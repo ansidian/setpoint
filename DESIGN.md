@@ -107,6 +107,12 @@ account names). The UI says "Done", never "handled".
   written so it doesn't match inside that scope (`tokens.ts › nightScope`). On the phone every menu
   follows the page's theme, as the bottom sheets do: the title menu and search's suggestions open
   from the Night header but draw in the page's own theme, light in Light (`tokens.ts › pageScope`).
+- **Glow** (Settings › Appearance, per browser, desktop only, off by default): up to four lights and
+  a grain on the frame, painted as one background fixed to the viewport under every frame surface,
+  so they read as one surface; the cards, Settings and ⌘K stay as they are. A light takes an
+  identity hue (Violet, Warm, Comf, Cyan, Sun) in Night's values, or a custom colour, never a role
+  colour (`accent`, `cool`, `caution`, `alert`, `good`). Grain is light specks with no light needed.
+  Over it a rail badge drops its cut-out ring.
 - **Roles**: each colour has one job, so a screen has two or three anchors. **`accent`**
   says "you are here" (named for its job, with `cool`'s values, so recolouring Personal never moves
   it). **`good`** says done or healthy. **`caution`** says "needs you": the attention pill and count,

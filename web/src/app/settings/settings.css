@@ -424,3 +424,41 @@
    group, the heading row in `ink2`, the rows under it indented. */
 .settings .cal-acct { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: 12.5px; color: var(--ink2); }
 .settings .cal-row.nest { padding-left: 36px; }
+
+/* Appearance › Glow (Glow.tsx): the map is a small shell on the frame, painted with the frame's own
+   layers against its width (100cqw), the cards drawn opaque over it as in the app. */
+.settings .glow-editor { flex-direction: column; align-items: stretch; gap: 14px; padding-top: 14px; padding-bottom: 16px; }
+.settings .glow-map { position: relative; aspect-ratio: 1677 / 1050; border-radius: 10px; overflow: hidden; container-type: inline-size; box-shadow: inset 0 0 0 1px var(--edge); touch-action: none; }
+.settings .glow-paint { position: absolute; inset: 0; display: grid; grid-template-columns: 14% 1fr 1.25fr; grid-template-rows: 7% 1fr; gap: 1.5%; padding: 0 1.5% 1.5% 0; }
+.settings .glow-paint > .gm-sb { grid-row: 1 / 3; display: flex; flex-direction: column; gap: 7%; padding: 18% 14%; }
+.settings .glow-paint > .gm-sb > i { display: block; height: 3px; border-radius: 2px; background: rgba(255,255,255,.13); }
+.settings .glow-paint > .gm-sb > i:first-child { width: 60%; margin-bottom: 14%; }
+.settings .glow-paint > .gm-hd { grid-column: 2 / 4; }
+.settings .glow-paint > :is(.gm-list, .gm-reader) { border-radius: 6px; background: var(--card); box-shadow: inset 0 0 0 1px var(--cardRing); }
+.settings .glow-ring { position: absolute; aspect-ratio: 1; translate: -50% -50%; border-radius: 999px; border: 1.5px dashed rgba(255,255,255,.45); pointer-events: none; }
+.settings .glow-dot { position: absolute; width: 20px; height: 20px; translate: -50% -50%; border-radius: 999px; background: var(--c); box-shadow: 0 0 0 2px #fff, 0 1px 6px rgba(0,0,0,.5); cursor: grab; }
+.settings .glow-dot:not(.on) { width: 14px; height: 14px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
+.settings .glow-dot:active { cursor: grabbing; }
+.settings .glow-knob { position: absolute; width: 14px; height: 14px; translate: -50% -50%; border-radius: 999px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); cursor: nwse-resize; }
+.settings .glow-remove { position: absolute; width: 22px; height: 22px; translate: 8px -32px; display: grid; place-items: center; border-radius: 999px; background: #000; color: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.3); }
+.settings .glow-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings .glow-chip { height: 30px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 8px; background: var(--sub); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink2); font-weight: 500; }
+.settings .glow-chip:not(.add)::before { content: ""; width: 10px; height: 10px; border-radius: 999px; background: var(--c); }
+.settings .glow-chip.on { background: var(--sub3); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edgeOn); }
+.settings .glow-chip.add { gap: 6px; padding-left: 10px; }
+@media (hover: hover) { .settings .glow-chip:not(.on):hover { background: var(--sub2); } }
+.settings .glow-field { display: flex; align-items: center; gap: 12px; min-height: 30px; }
+.settings .glow-field > .t { width: 84px; flex: none; }
+.settings .glow-field > .val { width: 36px; text-align: right; }
+.settings .swatches.glow { display: flex; padding: 0; }
+.settings .sw.custom { position: relative; cursor: pointer; }
+.settings .sw.custom > input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.settings .glow-grain { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 12px; padding-bottom: 12px; }
+.settings .glow-grain > .seg { align-self: stretch; }
+.settings .glow-grain > .seg > button { flex: 1; }
+/* A slider: a `sub3` track filled in `ink2` to its value, an `ink` thumb. */
+.settings .range { flex: 1; min-width: 0; height: 18px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.settings .range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--ink2) var(--fill), var(--sub3) var(--fill)); }
+.settings .range::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 999px; background: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.settings .range::-moz-range-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--ink2) var(--fill), var(--sub3) var(--fill)); }
+.settings .range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 999px; background: var(--ink); }

@@ -71,6 +71,16 @@ input { font: inherit; color: inherit; background: none; border: 0; padding: 0; 
      zero everywhere else. The phone's own layout keeps its top and bottom (phone.css). */
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .sb { background: var(--frame); display: flex; flex-direction: column; padding: 12px 10px 12px; gap: 2px; min-height: 0; overflow: hidden; }
+/* The frame's glow (Settings › Appearance, app/glow.ts): every frame surface paints the same layers
+   fixed to the viewport, so the lights read as one surface across the sidebar, gutters, header rows
+   and key hints. Cards stay opaque over it. Not on the phone. */
+@media (min-width: 640px) {
+  :root[data-glow] :is(.app, .sb, .pane.idle > .pane-keys, .rpane > .rp-foot:not(.imp-foot)) {
+    background-color: var(--frame); background-image: var(--glow-image); background-size: var(--glow-size);
+    background-repeat: var(--glow-repeat); background-attachment: fixed; }
+  /* A rail badge's cut-out ring is the frame's flat colour, a dark halo over a light. */
+  :root[data-glow] .sb.rail .nav > :is(.ubadge, .cnt) { box-shadow: none; }
+}
 .sb-top { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px 0 10px; margin-bottom: 8px; }
 .sb-name { font-size: 14px; font-weight: 600; letter-spacing: -.01em; flex: 1; }
 .sb-top .mark { width: 18px; height: 18px; }

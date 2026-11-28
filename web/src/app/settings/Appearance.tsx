@@ -1,10 +1,11 @@
-// Settings › Appearance (not drawn): System, Light or Night, kept on this device (the same choice as
-// ⌘K's Appearance). On the phone a line says the Home Screen app keeps its own, as iOS keeps its
-// storage apart from Safari's.
+// Settings › Appearance: System, Light or Night, kept on this device (the same choice as ⌘K's
+// Appearance), and on the desktop the frame's Glow (Glow.tsx). On the phone a line says the Home
+// Screen app keeps its own theme, as iOS keeps its storage apart from Safari's.
 import {THEME_CHOICES, THEME_LABELS} from '../../logic/theme.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {usePhone} from '../Phone.tsx';
 import {setThemeChoice, useThemeChoice} from '../theme.ts';
+import {GlowSection} from './Glow.tsx';
 import {Page, Section} from './parts.tsx';
 
 const ICONS = {system: 'contrast', light: 'light_mode', night: 'dark_mode'} as const;
@@ -28,6 +29,7 @@ export function AppearancePage() {
         </div>
         {phone && <p className="line">The Home Screen app keeps its own theme, apart from Safari’s.</p>}
       </Section>
+      {!phone && <GlowSection />}
     </Page>
   );
 }
