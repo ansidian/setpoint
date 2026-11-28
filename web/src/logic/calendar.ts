@@ -205,10 +205,16 @@ export function itemDays(item: ItemOut, timeZone: string): string[] {
   return item.starts_at ? [localDate(item.starts_at, timeZone)] : [];
 }
 
-/** Within a day: all-day events, then timed events by start, then tasks. */
+/**
+ * Within a day: all-day events, then timed events and timed tasks together by time (an event first
+ * at the same time), then untimed tasks.
+ */
 function dayOrder(a: ItemOut, b: ItemOut): number {
-  const rank = (item: ItemOut) => (item.kind === 'task' ? 2 : item.all_day ? 0 : 1);
-  return rank(a) - rank(b) || (a.starts_at ?? '').localeCompare(b.starts_at ?? '') || a.title.localeCompare(b.title) || a.key.localeCompare(b.key);
+  const time = (item: ItemOut) => (item.kind === 'task' ? item.due_at : item.all_day ? null : item.starts_at);
+  const rank = (item: ItemOut) => (item.kind !== 'task' && item.all_day ? 0 : time(item) ? 1 : 2);
+  const at = (item: ItemOut) => Date.parse(time(item) ?? '') || 0;
+  const taskLast = (item: ItemOut) => (item.kind === 'task' ? 1 : 0);
+  return rank(a) - rank(b) || at(a) - at(b) || taskLast(a) - taskLast(b) || a.title.localeCompare(b.title) || a.key.localeCompare(b.key);
 }
 
 /** Whether Calendar draws a calendar's items: listed in Settings › Calendar and checked in the sidebar. */

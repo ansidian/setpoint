@@ -172,6 +172,20 @@ describe('items on days', () => {
     expect(hiddenOn(date, loaded, calendars.map(cal => (off.includes(`-${cal.name}`) ? {...cal, visible: false, listed: false} : off.includes(cal.name) ? {...cal, visible: false} : cal)), zone)).toBe(count);
   });
 
+  test('within a day, timed tasks go among the timed events by time, an event first at the same time; untimed tasks last', () => {
+    const items = [
+      task('Give medicine', '2026-10-07', {due_at: at('2026-10-07', '20:00')}),
+      task('Heat water', '2026-10-07'),
+      task('Put rice on', '2026-10-07', {due_at: at('2026-10-07', '16:00')}),
+      task('Medicine at lunch', '2026-10-07', {due_at: at('2026-10-07', '08:00')}),
+      event('Gym', '2026-10-07', '08:00', '09:00'),
+      event('Dentist', '2026-10-07', '14:30', '15:30'),
+      item({title: 'Fall break', all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'}),
+    ];
+    expect(itemsByDay(items, calendars, zone).get('2026-10-07')!.map(one => one.title))
+      .toEqual(['Fall break', 'Gym', 'Medicine at lunch', 'Dentist', 'Put rice on', 'Give medicine', 'Heat water']);
+  });
+
   test('an item loaded twice (two months\' ranges) shows once', () => {
     const gym = event('Gym', '2026-10-07', '07:00', '08:00');
     expect(itemsByDay([gym, {...gym}], calendars, zone).get('2026-10-07')).toHaveLength(1);
