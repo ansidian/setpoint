@@ -38,7 +38,7 @@ describe('the week', () => {
   test.each([
     ['one month', '2026-10-04', 'Oct 4 – 10, 2026'],
     ['across months', '2026-09-27', 'Sep 27 – Oct 3, 2026'],
-    ['across years', '2026-12-27', 'Dec 27, 2026 – Jan 2, 2027'],
+    ['across years, the year once', '2026-12-27', 'Dec 27 – Jan 2, 2027'],
   ])('its title, %s', (_name, start, title) => expect(weekTitle(start)).toBe(title));
 
   test.each([['2026-09-27', '2026-09'], ['2026-11-29', '2026-12'], [WEEK, '2026-10']])('the week of %s is mostly in %s', (start, month) => expect(weekMonth(start)).toBe(month));

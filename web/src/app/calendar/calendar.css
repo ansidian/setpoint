@@ -3,7 +3,8 @@
    (without `.sp`), as boards 11 and 11b draw them. The app wins where they differ. */
 
 /* ---------- The header ---------- */
-.cal-title { min-width: 128px; }
+/* As wide as the widest title, "Nov 29 – Dec 5, 2026", so what follows it never moves. */
+.cal-title { width: 168px; }
 /* Paging swaps the title the way the grid went: a later month rises in 6 px,
    an earlier one falls in. A week slides in from the side its days come from. */
 .cal-title[data-dir] { animation: cal-title-in var(--titleSwap) var(--ease); }

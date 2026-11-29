@@ -24,11 +24,11 @@ const parts = (date: string) => {
   return {year, month, day};
 };
 
-/** The header's and the tab's title: "Oct 4 – 10, 2026", "Sep 27 – Oct 3, 2026", "Dec 27, 2026 – Jan 2, 2027". */
+/** The header's and the tab's title: "Oct 4 – 10, 2026", "Sep 27 – Oct 3, 2026", "Dec 27 – Jan 2, 2027". */
 export function weekTitle(start: string): string {
   const first = parts(start);
   const last = parts(addDays(start, 6));
-  if (first.year !== last.year) return `${first.month} ${first.day}, ${first.year} – ${last.month} ${last.day}, ${last.year}`;
+  // Across a year too: its months say the year turns, so the title keeps the width of the rest.
   if (first.month !== last.month) return `${first.month} ${first.day} – ${last.month} ${last.day}, ${last.year}`;
   return `${first.month} ${first.day} – ${last.day}, ${last.year}`;
 }
