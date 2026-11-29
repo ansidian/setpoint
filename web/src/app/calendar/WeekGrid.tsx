@@ -386,17 +386,20 @@ export function WeekGrid(props: WeekGridProps) {
     press.current = {kind: 'create', area, date, minutes: Math.max(0, Math.min(DAY, at.minutes)), x: event.clientX, y: event.clientY, week};
   };
 
-  // Where a press on empty hours would start: the 15-minute step under the
-  // pointer, as a 30-minute slot holding + and its time. It's gone over a block, off the hours, on a press.
-  const [hovered, setHovered] = useState<{date: string; minutes: number; shown: boolean} | null>(null);
+  // Where a press would start: the 15-minute step under the pointer, as a hairline across the week
+  // with its time in the middle of the pointer's day. Over an event (`onItem`) the line runs whole and
+  // the time goes to the gutter, the hour labels near it giving way, unless now's time is there. It's
+  // gone off the hours and on a press.
+  const [hovered, setHovered] = useState<{date: string; minutes: number; shown: boolean; onItem: boolean} | null>(null);
   const hoverSlot = (date: string, event: ReactPointerEvent<HTMLElement>) => {
-    if (event.pointerType !== 'mouse' || press.current || event.target !== event.currentTarget) {
+    if (event.pointerType !== 'mouse' || press.current) {
       if (hovered?.shown) setHovered({...hovered, shown: false});
       return;
     }
+    const onItem = event.target !== event.currentTarget;
     const at = whereAt(event.clientX, event.clientY);
     const minutes = Math.max(0, Math.min(DAY - 2 * tokens.snapMinutes, Math.floor(at.minutes / tokens.snapMinutes) * tokens.snapMinutes));
-    if (hovered?.date !== date || hovered.minutes !== minutes || !hovered.shown) setHovered({date, minutes, shown: true});
+    if (hovered?.date !== date || hovered.minutes !== minutes || !hovered.shown || hovered.onItem !== onItem) setHovered({date, minutes, shown: true, onItem});
   };
   const leaveSlot = () => setHovered(current => (current?.shown ? {...current, shown: false} : current));
 
@@ -411,6 +414,8 @@ export function WeekGrid(props: WeekGridProps) {
   const nowMinutes = minutesOf(now, timeZone);
   const nowTop = minuteTop(nowMinutes);
   const todayColumn = days.indexOf(today);
+  // The hover's time in the gutter, over an event. Near now, now's time keeps the gutter.
+  const gutterTop = hovered?.shown && hovered.onItem && !drag && !(todayColumn >= 0 && Math.abs(minuteTop(hovered.minutes) - nowTop) < 16) ? minuteTop(hovered.minutes) : null;
   const lines = allDay.lines;
   const allDayHeight = 2 * tokens.allDayPadPx + lines * tokens.linePx + (lines - 1) * tokens.lineGapPx;
   const columnClass = (date: string) => [isWeekend(date) && 'wk-weekend', date === selectedDay && 'wk-sel'].filter(Boolean).join(' ');
@@ -490,14 +495,25 @@ export function WeekGrid(props: WeekGridProps) {
           <div className="wk-body" role="region" aria-label="Hours">
             <div className="wk-gutter" aria-hidden="true">
               {HOURS.map(hour => {
-                const near = todayColumn >= 0 && Math.abs(minuteTop(hour * 60) - nowTop) < 16;
+                const near = (todayColumn >= 0 && Math.abs(minuteTop(hour * 60) - nowTop) < 16) || (gutterTop !== null && Math.abs(minuteTop(hour * 60) - gutterTop) < 16);
                 return near ? null : <span key={hour} className="wk-gut" style={{top: minuteTop(hour * 60) - 7}}>{clockTime(instantAt(today, hour * 60, timeZone), timeZone).replace(':00 ', ' ')}</span>;
               })}
               {todayColumn >= 0 && <span className="wk-gut now num" style={{top: nowTop - 7}}>{clockTime(now, timeZone)}</span>}
+              {hovered?.onItem && !drag && (
+                <span className={`wk-gut hover num${gutterTop === null ? ' gone' : ''}`} style={{transform: `translateY(${minuteTop(hovered.minutes) - 7}px)`}}>
+                  {clockTime(instantAt(hovered.date, hovered.minutes, timeZone), timeZone)}
+                </span>
+              )}
             </div>
             <div className="wk-cols" ref={cols} data-dir={slide} key={`cols:${week}`}>
               {/* Now, faintly across the week, under today's own line. */}
               {todayColumn >= 0 && <div className="wk-nowx" style={{top: nowTop}} aria-hidden="true" />}
+              {hovered && !drag && days.includes(hovered.date) && (
+                <div className={`wk-hover num${hovered.shown ? '' : ' gone'}${hovered.onItem ? ' whole' : ''}`} aria-hidden="true"
+                  style={{transform: `translateY(${minuteTop(hovered.minutes)}px)`, '--hc': `${((days.indexOf(hovered.date) + 0.5) / days.length) * 100}%`} as CSSProperties}>
+                  {!hovered.onItem && <span>{clockTime(instantAt(hovered.date, hovered.minutes, timeZone), timeZone)}</span>}
+                </div>
+              )}
               {days.map((date, column) => (
                 <div key={date} className={`wk-col ${columnClass(date)}${date === dropDay ? ' drop' : ''}`} data-date={date} onClick={event => clickSlot(date, event)}
                   style={date === dropDay ? {'--dc': dropColour} as CSSProperties : undefined}
@@ -512,11 +528,6 @@ export function WeekGrid(props: WeekGridProps) {
                     const at = whereAt(event.clientX, event.clientY);
                     props.onSlotMenu?.(event, date, Math.max(0, Math.min(DAY - 2 * tokens.snapMinutes, Math.floor(at.minutes / tokens.snapMinutes) * tokens.snapMinutes)));
                   }}>
-                  {hovered?.date === date && !drag && (
-                    <div className={`wk-hover num${hovered.shown ? '' : ' gone'}`} style={{transform: `translateY(${minuteTop(hovered.minutes)}px)`}} aria-hidden="true">
-                      <Icon name="add" size={12} />{clockTime(instantAt(date, hovered.minutes, timeZone), timeZone)}
-                    </div>
-                  )}
                   {perDay[column]!.blocks.map(block => (
                     <TimedBlock key={`${block.item.key}:${block.date}`} block={block} calendar={calendars.get(block.item.calendar_id)} selected={selected.has(block.item.key)}
                       look={lookOf(block.item.key)} lifted={preview.lifted.has(block.item.key)} now={now} timeZone={timeZone}

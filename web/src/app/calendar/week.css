@@ -121,15 +121,22 @@
 .wb .spin .icon { animation: spin 900ms linear infinite; }
 .wb .spin.retrying, .wb .spin.retrying .icon { animation: none; color: var(--caution); }
 
-/* Where a press would start a new event: a 30-minute slot at the 15-minute step under the pointer.
-   It shows + and its time in `ink3` and moves with the pointer over 120 ms. It shows only with a
-   pointer that hovers. */
-.wk-hover { position: absolute; top: 0; left: 4px; right: 5px; height: 22px; border-radius: 6px; background: var(--sub); box-shadow: inset 0 0 0 1px var(--edge);
-  display: flex; align-items: center; gap: 4px; padding: 0 6px; color: var(--ink3); font-size: 11px; white-space: nowrap; overflow: hidden; pointer-events: none;
+/* Where a press would start a new event: the 15-minute step under the pointer, as a 1 px hairline
+   across the whole week in `ink3` at 55%, broken in the middle of the pointer's day (`--hc`) for
+   its time in `ink2` at 500 ("—— 4:15 AM ——"). Over an event the line runs whole and the time sits
+   in the gutter instead, the hour labels within 16 px of it giving way as they do for now's. It
+   moves with the pointer over 120 ms, and shows only with a pointer that hovers. A press draws the
+   new event itself. */
+.wk-hover { --gap: 32px; position: absolute; top: 0; left: 0; right: 0; height: 1px; z-index: 2; pointer-events: none;
   transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); animation: wk-fade var(--dur-fast) var(--ease); }
-.wk-hover.gone { opacity: 0; }
-.wk-hover > .icon { flex: none; }
-@media (hover: none) { .wk-hover { display: none; } }
+.wk-hover::before { content: ''; position: absolute; inset: 0; background: color-mix(in oklch, var(--ink3) 55%, transparent);
+  mask: linear-gradient(to right, #000 calc(var(--hc) - var(--gap)), transparent calc(var(--hc) - var(--gap)) calc(var(--hc) + var(--gap)), #000 calc(var(--hc) + var(--gap))); }
+.wk-hover > span { position: absolute; left: var(--hc); top: 0; transform: translate(-50%, -50%); font-size: 11px; line-height: 14px; color: var(--ink2); font-weight: 500; white-space: nowrap; }
+.wk-hover.whole { --gap: 0px; }
+.wk-gut.hover { top: 0; color: var(--ink2); font-weight: 500; pointer-events: none;
+  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); animation: wk-fade var(--dur-fast) var(--ease); }
+.wk-hover.gone, .wk-gut.hover.gone { opacity: 0; }
+@media (hover: none) { .wk-hover, .wk-gut.hover { display: none; } }
 
 /* A block's resizing edges (its outer 5 px), and a bar's ends. */
 .wk-edge { position: absolute; z-index: 2; }
