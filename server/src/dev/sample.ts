@@ -364,7 +364,7 @@ type SampleItem = {calendar: (typeof CALENDARS)[number]['key']; title: string} &
   | {kind: 'event'; date: string; start: string; end: string; recurrence?: string; place?: string; address?: string; attendees?: string[]; reminders?: number[]; leave?: true; url?: string; free?: true; uid?: string; description?: string}
   // A subtask names its parent by title and has no date of its own.
   | {kind: 'task'; due?: string; project: string; done?: [string, string]; description?: string; parent?: string}
-  | {kind: 'day'; date: string}
+  | {kind: 'day'; date: string; birthday?: true}
 );
 
 /** October 2026's calendar (boards 11, 12a, 12b, 14, 16). */
@@ -409,6 +409,8 @@ export const SAMPLE_ITEMS: SampleItem[] = [
   {calendar: 'todoist', kind: 'task', title: 'Write the analysis', project: 'School', parent: 'CS 101 lab report'},
   {calendar: 'todoist', kind: 'task', title: 'Proofread', project: 'School', parent: 'CS 101 lab report'},
   {calendar: 'todoist', kind: 'task', title: 'Submit on the portal', project: 'School', parent: 'CS 101 lab report'},
+  // One of Google's birthdays, read-only, drawn with a cake. Last, so the items before keep their ids.
+  {calendar: 'personal', kind: 'day', title: 'Priya\'s birthday', date: '2026-11-19', birthday: true},
 ];
 
 /** Forecasts only on some days: sun on the 7th, clouds on the 8th, rain on the 13th. */
@@ -569,7 +571,7 @@ export function seedSampleData({sqlite, db}: OpenDatabase, {newsImagesDir = null
           icalUid: item.uid ?? null, description: item.description ?? null,
         }).run();
       } else if (item.kind === 'day') {
-        tx.insert(t.items).values({...common, kind: 'event', allDay: true, startDate: item.date, endDate: addDays(item.date, 1)}).run();
+        tx.insert(t.items).values({...common, kind: 'event', allDay: true, startDate: item.date, endDate: addDays(item.date, 1), readOnly: item.birthday ?? false, birthday: item.birthday ?? false}).run();
       } else {
         tx.insert(t.items).values({
           ...common, kind: 'task', allDay: true, dueDate: item.due ?? null, project: item.project, doneAt: item.done ? iso(item.done) : null, description: item.description ?? null,

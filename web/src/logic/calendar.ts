@@ -238,6 +238,19 @@ export function itemsByDay(items: ItemOut[], calendars: CalendarOut[] | undefine
   return days;
 }
 
+/** The most marks a day shows under its number in the sidebar's mini month. */
+export const MINI_MARKS = 4;
+
+/**
+ * A day's marks in the sidebar's mini month, from its items in the grid's order: its events first
+ * (a birthday as a cake), then its tasks, done or not, for what's left of the four.
+ */
+export function dayMarks(items: readonly ItemOut[]): {item: ItemOut; mark: 'event' | 'birthday' | 'task'}[] {
+  const events = items.filter(item => item.kind !== 'task');
+  const tasks = items.filter(item => item.kind === 'task');
+  return [...events, ...tasks].slice(0, MINI_MARKS).map(item => ({item, mark: item.kind === 'task' ? 'task' : item.birthday ? 'birthday' : 'event'}));
+}
+
 /**
  * A day's items with a dragged item's slot where it would land, in the grid's order:
  * the slot is `item` as it would be on that day, keyed `slot:`.

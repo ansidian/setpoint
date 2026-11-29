@@ -56,6 +56,8 @@ export interface ItemOut extends ItemWhen {
   command: CommandOut | null;
   // Google's own kinds of event (birthdays, focus time, out of office): shown, never changed here.
   read_only: boolean;
+  // One of Google's birthdays, drawn with a cake. False for everything else.
+  birthday: boolean;
   // A Todoist task's due as Todoist words it ("every mon"). `recurring` is true for a repeating task.
   due_string: string | null;
   // "Leave by 2:05 PM · 18 min": from Home by live routes, with Settings' buffer, when the event has

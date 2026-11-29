@@ -5,7 +5,7 @@ import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
-  addMonths, agenda, calendarGroups, calendarLabel, chipTime, dayCounts, dayHead, dayOfWeek, dayTitle, fitDay, FIRST_WEEK, glideStart, hangFrom, withSlot, hiddenOn, isPast, monthEdges, isWeekend, itemDays, itemKey,
+  addMonths, agenda, calendarGroups, calendarLabel, chipTime, dayCounts, dayHead, dayMarks, dayOfWeek, dayTitle, fitDay, FIRST_WEEK, glideStart, hangFrom, withSlot, hiddenOn, isPast, monthEdges, isWeekend, itemDays, itemKey,
   itemsByDay, miniMonth, monthAtScroll, monthTopRow, monthWeeks, playsDone, rangePick, rowsInView, subtaskDue, tasksHeading, timeRange, weatherOf, weekday, weekIndex, weekOutOfView,
 } from '../src/logic/calendar.ts';
 
@@ -19,7 +19,7 @@ function item(fields: Partial<ItemOut>): ItemOut {
   return {
     key: String(id), id, calendar_id: 1, kind: 'event', title: 'Item', time_zone: zone, recurring: false, recurrence: null, occurrence_start: null,
     place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null,
-    all_day: false, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: null, due_at: null, read_only: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
+    all_day: false, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: null, due_at: null, read_only: false, birthday: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
   };
 }
 // Pacific daylight time in October: 7 AM is 14:00Z.
@@ -32,6 +32,28 @@ const calendars: CalendarOut[] = [
   {id: 2, provider: 'google', account_id: 2, name: 'Classes', colour: 'cyan', position: 1, visible: true, listed: true, writable: true, command: null},
   {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 3, visible: true, listed: true, writable: true, command: null},
 ];
+
+describe('the mini month\'s marks', () => {
+  const day = '2026-10-07';
+  const holiday = item({title: 'Holiday', all_day: true, start_date: day, end_date: '2026-10-08'});
+  const birthday = item({title: 'Sam', all_day: true, start_date: day, end_date: '2026-10-08', birthday: true, read_only: true});
+  const gym = event('Gym', day, '07:00', '08:00');
+  const lunch = event('Lunch', day, '12:00', '13:00');
+  const dinner = event('Dinner', day, '19:00', '20:00');
+  const early = task('Early', day, {due_at: at(day, '06:00')});
+  const rent = task('Rent', day);
+  const done = task('Done', day, {done: true});
+  test.each([
+    ['nothing', [], []],
+    ['events, a birthday as a cake', [gym, birthday, holiday], ['Holiday event', 'Sam birthday', 'Gym event']],
+    ['tasks after the events, even one earlier in the day, done or not', [early, gym, done, rent], ['Gym event', 'Early task', 'Done task', 'Rent task']],
+    ['events take the four first', [early, rent, gym, lunch, dinner, holiday], ['Holiday event', 'Gym event', 'Lunch event', 'Dinner event']],
+    ['what the events leave goes to tasks', [rent, done, early, gym, dinner, lunch], ['Gym event', 'Lunch event', 'Dinner event', 'Early task']],
+  ])('%s', (_, items, marks) => {
+    const list = itemsByDay(items, calendars, zone).get(day) ?? [];
+    expect(dayMarks(list).map(one => `${one.item.title} ${one.mark}`)).toEqual(marks);
+  });
+});
 
 describe('weeks and months', () => {
   test.each([

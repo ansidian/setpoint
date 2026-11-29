@@ -19,7 +19,7 @@ function task(fields: Partial<ItemOut> = {}): ItemOut {
     key: '7', id: 7, calendar_id: 4, kind: 'task', title: 'Pay rent', time_zone: null, recurring: false, recurrence: null, occurrence_start: null,
     place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: 'Home', done: false, done_at: null, can_reopen: true, command: null,
     all_day: true, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: '2026-10-07', due_at: null,
-    read_only: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: null, description: null, subtasks: [], parent_id: null, ...fields,
+    read_only: false, birthday: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: null, description: null, subtasks: [], parent_id: null, ...fields,
   };
 }
 const sub = (done: boolean, command: SubtaskOut['command'] = null): SubtaskOut => ({id: 21, title: 'Plot the timing data', done, command, parent_id: 7, due_date: null, due_at: null, reminders: []});

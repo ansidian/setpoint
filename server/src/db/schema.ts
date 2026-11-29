@@ -401,6 +401,8 @@ export const items = sqliteTable('items', {
   expanded: integer('expanded', {mode: 'boolean'}).notNull().default(false),
   // Google's own kinds of event (birthdays, focus time, out of office) can't be changed here.
   readOnly: integer('read_only', {mode: 'boolean'}).notNull().default(false),
+  // One of Google's birthdays (its eventType 'birthday'), drawn with a cake.
+  birthday: integer('birthday', {mode: 'boolean'}).notNull().default(false),
   // A Todoist task's due as Todoist words it ("every mon"), and whether it repeats. A completed
   // occurrence of a repeating task is a row of its own (`recurring_item_id`, `original_start` =
   // its due date). This tombstone keeps it done on its day after Todoist moves the task on.

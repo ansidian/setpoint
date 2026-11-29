@@ -278,7 +278,8 @@ async function sweepAt(page: Page, setpoint: Setpoint, route: Route, width: numb
 
 // axe's own color-contrast floor, WCAG AA's 4.5. The mini-month's days outside its month are dim on purpose.
 const CONTRAST_FLOOR = 4.5;
-const DIM_ON_PURPOSE = '.mini > .o';
+// The sidebar's puts its number in a span beside its marks.
+const DIM_ON_PURPOSE = '.mini > .o, .mini > .o > .n';
 
 /** axe's violations in `theme`, as rule and element. */
 async function axe(page: Page, setpoint: Setpoint, route: Route, theme: typeof THEMES[number]): Promise<string[]> {

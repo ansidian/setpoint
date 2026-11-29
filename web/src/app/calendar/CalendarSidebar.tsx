@@ -3,12 +3,13 @@
 // Each toggle is a 14 px checkbox in its calendar's colour, Todoist's too with no mark of its own.
 // The toggles filter the grid and the agenda. A calendar's items fade out or in as it's toggled, and
 // its name is `ink3` while it's off. A name listed twice carries its account after it.
-import type {CalendarOut} from '@setpoint/shared';
+import type {CalendarOut, ItemsOut} from '@setpoint/shared';
+import {useMemo} from 'react';
 import type {CSSProperties} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
-import {CALENDARS_PATH, setCalendarVisible} from '../../api/items.ts';
-import {calendarLabel, monthOf} from '../../logic/calendar.ts';
+import {CALENDARS_PATH, monthItemsPath, setCalendarVisible} from '../../api/items.ts';
+import {addMonths, calendarLabel, dayMarks, itemsByDay, monthOf} from '../../logic/calendar.ts';
 import {weekStart} from '../../logic/week.ts';
 import {localDate} from '../../logic/format.ts';
 import type {Route} from '../../logic/route.ts';
@@ -18,7 +19,9 @@ import {useNow} from '../clock.ts';
 import {showToast, toastFailure} from '../toast.ts';
 import {navigate} from '../router.ts';
 import {CalendarsSkeleton} from '../states/Skeletons.tsx';
+import {useRingColour} from './Chip.tsx';
 import {CalendarName, MiniMonth} from './Pickers.tsx';
+import type {MiniMark} from './Pickers.tsx';
 import {fadeCalendar, revealDay, stepMini, useCalendarView} from './view.ts';
 
 // Hides waiting out their items' fade, by calendar.
@@ -64,6 +67,31 @@ export function showHidden(calendars: CalendarOut[]) {
   void show(true).catch(toastFailure(`Failed to show ${what}`));
 }
 
+const NO_ITEMS: ItemsOut['items'] = [];
+
+/**
+ * The mini month's marks by day: the shown month's and the days of the months either side it
+ * shows, from the calendars shown on the grid. An event takes its colour (its own, else its
+ * calendar's), a task its project's; a birthday's cake is always red.
+ */
+function useMiniMarks(month: string, calendars: CalendarOut[] | undefined): Map<string, MiniMark[]> {
+  const before = useResource<ItemsOut>(monthItemsPath(addMonths(month, -1))).data;
+  const shown = useResource<ItemsOut>(monthItemsPath(month)).data;
+  const after = useResource<ItemsOut>(monthItemsPath(addMonths(month, 1))).data;
+  const ring = useRingColour();
+  const zone = timeZone();
+  const byDay = useMemo(() => itemsByDay([before, shown, after].flatMap(one => one?.items ?? NO_ITEMS), calendars, zone), [before, shown, after, calendars, zone]);
+  const colours = new Map(calendars?.map(calendar => [calendar.id, calendar.colour]));
+  const marks = new Map<string, MiniMark[]>();
+  for (const [date, list] of byDay) {
+    marks.set(date, dayMarks(list).map(({item, mark}) => ({
+      key: item.key, mark,
+      style: mark === 'task' ? ring(item.project) : mark === 'birthday' ? undefined : {'--c': colourVar(item.colour ?? colours.get(item.calendar_id) ?? 'cool')} as CSSProperties,
+    })));
+  }
+  return marks;
+}
+
 export function CalendarSidebar({route}: {route: Extract<Route, {page: 'calendar'}>}) {
   const now = useNow();
   const today = localDate(now, timeZone());
@@ -74,6 +102,7 @@ export function CalendarSidebar({route}: {route: Extract<Route, {page: 'calendar
   const {list: accounts} = useAccounts();
   const month = view.mini ?? monthOf(route.date ?? today);
   const selected = view.selected ?? route.date ?? today;
+  const marks = useMiniMarks(month, allCalendars);
 
   const pick = (date: string) => {
     navigate({page: 'calendar', date, item: null, at: null});
@@ -83,7 +112,7 @@ export function CalendarSidebar({route}: {route: Extract<Route, {page: 'calendar
   return (
     <>
       <div className="sb-sec">
-        <MiniMonth headClass="sb-label" month={month} today={today} value={selected} week={route.view === 'week' ? view.week ?? weekStart(selected) : null} onMonth={stepMini} onPick={pick} />
+        <MiniMonth headClass="sb-label" month={month} today={today} value={selected} week={route.view === 'week' ? view.week ?? weekStart(selected) : null} marks={marks} onMonth={stepMini} onPick={pick} />
       </div>
 
       <div className="sb-sec">

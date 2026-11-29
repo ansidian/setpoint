@@ -325,6 +325,24 @@ button.subtask.add:hover { color: var(--ink2); }
 .mini[data-dir="prev"] > button { animation: mini-in-prev var(--dur-medium) var(--ease); }
 @keyframes mini-in-next { from { opacity: 0; transform: translateX(8px); } }
 @keyframes mini-in-prev { from { opacity: 0; transform: translateX(-8px); } }
+/* The sidebar's marks: up to four under each day's number, inside its disc. The days grow to
+   32 px (the sidebar's columns are 33), the number rises 3.5 px, and the row of marks sits 5 px
+   below the middle, where a 32 px disc is 27 px across: four checks at 6 px with 1 px between fit
+   inside it, so today's circle and the selected disc clip none. An event is a 4 px dot in its
+   colour, a birthday a 7 px cake in `alert` (red, whatever its calendar), a task a 6 px check stroked at 1.3 in its project's colour. On today's
+   `alert` disc they all take `onAlert`. */
+.mini.marked { --miniDay: 32px; }
+.mini.marked > button { position: relative; }
+.mini.marked > button > .n { transform: translateY(-3.5px); }
+.mini .mk { position: absolute; inset: calc(50% + 5px) 0 auto; height: 6px; display: flex; justify-content: center; align-items: center; gap: 1px;
+  pointer-events: none; animation: fade-in var(--dur-fast) var(--ease); }
+.mk-dot { flex: none; width: 4px; height: 4px; margin: 0 .5px; border-radius: 999px; background: var(--c); }
+.mk > .icon { flex: none; margin: 0 -.5px; }
+.mk > svg.mk-task { flex: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.mk-birthday { color: var(--alert); }
+.mk-task { color: oklch(from var(--ring, var(--ink3)) clamp(var(--ringMin), l, var(--ringMax)) c h); }
+.mini > .t .mk-dot { background: var(--onAlert); }
+.mini > .t .mk > svg { color: var(--onAlert); }
 .calrow { height: var(--calendarRow); width: 100%; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 10px; color: var(--ink2); flex: none; text-align: left; }
 .calrow:hover { background: var(--sub); }
 /* Off, a calendar's name recedes with its box. Todoist has no mark of its own. */

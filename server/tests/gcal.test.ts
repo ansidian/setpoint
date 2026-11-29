@@ -413,6 +413,8 @@ describe('changes through the command layer', () => {
     google.put(PERSONAL, {id: 'birthday1', summary: 'Sam\'s birthday', eventType: 'birthday', start: {date: '2026-10-20'}, end: {date: '2026-10-21'}, recurrence: ['RRULE:FREQ=YEARLY']});
     await run();
     expect(item('birthday1').readOnly).toBe(true);
+    expect(item('birthday1').birthday).toBe(true);
+    expect(item('gym').birthday).toBe(false);
     expect(() => updateItem(w.store, item('birthday1').id, itemUpdateInput.parse({changes: {title: 'x'}}))).toThrow(/be changed here/);
   });
 

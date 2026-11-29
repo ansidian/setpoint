@@ -122,7 +122,23 @@ const HEADS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
  * and stepping slides the days in from the side they come from. The date picker marks its `value`
  * most strongly.
  */
-export function MiniMonth({month, today, value, cursor = null, range = null, week = null, headClass = '', onMonth, onPick, onHover}: {
+/** One of a day's marks under its number in the sidebar's mini month: an event's dot, a birthday's cake or a task's check. */
+export interface MiniMark {
+  key: string;
+  mark: 'event' | 'birthday' | 'task';
+  style?: CSSProperties;
+}
+
+const MiniMarks = ({marks}: {marks: MiniMark[]}) => (
+  <span className="mk" aria-hidden="true">
+    {marks.map(({key, mark, style}) => (mark === 'event' ? <span key={key} className="mk-dot" style={style} />
+      : mark === 'birthday' ? <Icon key={key} name="cake-fill" size={7} className="mk-birthday" />
+      // A solid check: at 6 px, the 300-weight `check` reads as a hairline.
+      : <svg key={key} className="mk-task" style={style} width="6" height="6" viewBox="0 0 6 6" fill="none"><path d="M.9 3.2 2.4 4.6 5.1 1.4" /></svg>))}
+  </span>
+);
+
+export function MiniMonth({month, today, value, cursor = null, range = null, week = null, headClass = '', marks, onMonth, onPick, onHover}: {
   month: string;
   today: string;
   value: string | null;
@@ -131,6 +147,8 @@ export function MiniMonth({month, today, value, cursor = null, range = null, wee
   // The week view's shown week (its Sunday), marked as the selected day is.
   week?: string | null;
   headClass?: string;
+  // Each day's marks under its number (the sidebar's), by date. Without it, no day has room for any.
+  marks?: ReadonlyMap<string, MiniMark[]>;
   onMonth: (month: string) => void;
   onPick: (date: string) => void;
   onHover?: (date: string | null) => void;
@@ -147,7 +165,7 @@ export function MiniMonth({month, today, value, cursor = null, range = null, wee
           <button type="button" className="ibtn sm" aria-label="Next month" onClick={() => onMonth(addMonths(month, 1))}><Icon name="chevron_right" size={16} /></button>
         </span>
       </div>
-      <div className="mini num" key={month} data-dir={stepped.dir} onMouseLeave={onHover && (() => onHover(null))}>
+      <div className={marks ? 'mini num marked' : 'mini num'} key={month} data-dir={stepped.dir} onMouseLeave={onHover && (() => onHover(null))}>
         {HEADS.map((head, index) => <span key={index} className="h">{head}</span>)}
         {miniMonth(month, today, value, range, week).flat().map(day => (
           <button key={day.date} type="button"
@@ -155,7 +173,7 @@ export function MiniMonth({month, today, value, cursor = null, range = null, wee
               day.inWeek && 'wk', day.weekStart && 'ws', day.weekEnd && 'we'].filter(Boolean).join(' ') || undefined}
             aria-label={day.date} aria-current={day.today ? 'date' : undefined}
             onClick={() => onPick(day.date)} onMouseEnter={onHover && (() => onHover(day.date))}>
-            {day.day}
+            {marks ? <><span className="n">{day.day}</span>{!!marks.get(day.date)?.length && <MiniMarks marks={marks.get(day.date)!} />}</> : day.day}
           </button>
         ))}
       </div>

@@ -12,7 +12,7 @@ import type {EventTime, GoogleEvent} from './api.ts';
 
 /** The columns an event fills, as the mirror stores it. */
 export type EventColumns = Pick<ItemRow,
-  'title' | 'allDay' | 'startsAt' | 'endsAt' | 'startDate' | 'endDate' | 'timeZone' | 'recurrence' | 'place' | 'address' | 'attendees' | 'reminders' | 'leaveReminder' | 'etag' | 'expanded' | 'readOnly' | 'colour' | 'sourceUrl' | 'transparency' | 'icalUid' | 'description'>;
+  'title' | 'allDay' | 'startsAt' | 'endsAt' | 'startDate' | 'endDate' | 'timeZone' | 'recurrence' | 'place' | 'address' | 'attendees' | 'reminders' | 'leaveReminder' | 'etag' | 'expanded' | 'readOnly' | 'birthday' | 'colour' | 'sourceUrl' | 'transparency' | 'icalUid' | 'description'>;
 
 /** An event's Time to Leave, as a private extended property only Setpoint reads ("on" or "off"). */
 export const LEAVE_PROPERTY = 'setpointTimeToLeave';
@@ -97,6 +97,7 @@ export function eventColumns(event: GoogleEvent, calendarZone: string, calendarD
     leaveReminder: event.extendedProperties?.private?.[LEAVE_PROPERTY] === 'on',
     etag: event.etag ?? null,
     readOnly: (event.eventType ?? 'default') !== 'default',
+    birthday: event.eventType === 'birthday',
     colour: eventColourOf(event.colorId),
     sourceUrl: event.source?.url?.trim() || null,
     transparency: event.transparency === 'transparent' ? 'transparent' : 'opaque',

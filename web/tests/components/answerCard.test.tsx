@@ -37,7 +37,7 @@ const event = (fields: Partial<ItemOut>): ItemOut => ({
   key: '41', id: 41, calendar_id: 2, kind: 'event', title: 'Dinner with Sam', time_zone: SEED_TIME_ZONE, recurring: false, recurrence: null, occurrence_start: null,
   place: 'Blue Door', address: '2118 Sunset Blvd', attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null,
   all_day: false, starts_at: '2026-10-10T02:00:00.000Z', ends_at: '2026-10-10T04:00:00.000Z', start_date: null, end_date: null, due_date: null, due_at: null,
-  read_only: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
+  read_only: false, birthday: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
 });
 
 // Each day's items, by its date, as GET /api/items?from=…&to=… answers.
