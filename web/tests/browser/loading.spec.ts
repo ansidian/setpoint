@@ -109,7 +109,7 @@ test('Settings opening loads every page\'s answers, so the next page shows at on
     await page.locator('.settings .set-nav .nav', {hasText: 'Mail'}).click();
     await page.locator('.settings .rule').first().waitFor();
     await page.locator('.settings .dom').first().waitFor();
-    await page.locator('.settings .set-empty', {hasText: 'Mark read or trash mail once it lands'}).waitFor();
+    await page.locator('.settings [data-after-rule]').first().waitFor();
     assert.equal(await page.locator('.settings [data-skeleton]').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
