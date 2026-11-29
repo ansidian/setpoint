@@ -235,14 +235,14 @@ describe('the return', () => {
     expect(w.store.db.select().from(t.commands).where(eq(t.commands.targetId, bill)).all()).toEqual([]);
   });
 
-  test('a snooze whose time had already passed, kept offline and sent late, is taken due: a read FYI email returns as new on the next pass, and notifies once', async () => {
+  test('a snooze whose time had already passed, kept offline and sent late, returns at once: a read FYI email is back as new, and the next pass notifies once', async () => {
     const {w, push, pass} = await setUp();
     const read = seedEmail(w, 'fyi', false);
     snoozeMessage(w.store, read.id, later(w, -2 * HOUR));
-    expect(inInbox(w, read.id)).toBe(false);
-    await pass.tick();
     expect(rowOf(w, read.id)).toMatchObject({snoozedUntil: null, unread: true, returnedAt: w.store.now().toISOString()});
     expect(groupOf(w, read.id)?.rows[0]?.id).toBe(read.id);
+    await pass.tick();
+    await pass.tick();
     expect(push.shown().map(shown => shown.body)).toEqual([`Back from snooze · ${read.subject}`]);
   });
 
@@ -273,6 +273,17 @@ describe('the return', () => {
     snoozeMessage(w.store, bill, later(w, HOUR));
     w.advance(HOUR);
     await pass.tick();
+    expect(rowOf(w, bill).snoozedUntil).not.toBeNull();
+    confirmCommand(w.store, read.id);
+    await pass.tick();
+    expect(rowOf(w, bill)).toMatchObject({snoozedUntil: null, unread: true});
+  });
+
+  test('a snooze sent late, its time past, with a change of its own waiting stays due, and the pass after it settles returns it', async () => {
+    const {w, pass} = await setUp();
+    const bill = idOf(w, 'Bill is ready');
+    const read = setRead(w.store, bill, false);
+    snoozeMessage(w.store, bill, later(w, -HOUR));
     expect(rowOf(w, bill).snoozedUntil).not.toBeNull();
     confirmCommand(w.store, read.id);
     await pass.tick();
@@ -416,11 +427,12 @@ describe('the routes', () => {
     expect(snoozed.body).toMatchObject({id: bill, snoozed_until: until});
     expect((await api.send('GET', '/api/mail/snoozed')).body.rows.map((row: {id: number}) => row.id)).toEqual([bill]);
     expect((await api.send('POST', `/api/mail/messages/${bill}/snooze`, {body: {until: 'Monday'}})).status).toBe(400);
-    // A time already past is taken, due (a snooze kept offline that came due meanwhile): the next pass returns it.
-    expect((await api.send('POST', `/api/mail/conversations/${bill}/snooze`, {body: {until: '2026-10-01T09:00:00Z'}})).status).toBe(200);
     const back = await api.send('POST', `/api/mail/messages/${bill}/unsnooze`);
     expect(back.status).toBe(200);
     expect(back.body.snoozed_until).toBeUndefined();
     expect((await api.send('POST', `/api/mail/messages/${bill}/unsnooze`)).status).toBe(409);
+    // A time already past is taken, due (a snooze kept offline that came due meanwhile): it returns at once.
+    expect((await api.send('POST', `/api/mail/conversations/${bill}/snooze`, {body: {until: '2026-10-01T09:00:00Z'}})).status).toBe(200);
+    expect((await api.send('GET', '/api/mail/snoozed')).body.rows).toEqual([]);
   });
 });

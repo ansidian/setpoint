@@ -262,7 +262,7 @@ export const pinInput = z.strictObject({pinned: z.boolean()});
  * names expands only as any other does. Left out, the email it's opened at expands too.
  */
 export const openInput = z.strictObject({listed: z.boolean().optional()});
-/** Snooze until an instant: one already past (sent late, from offline) is due, and returns on the next pass. */
+/** Snooze until an instant: one already past (sent late, from offline) is due, and returns at once. */
 export const snoozeInput = z.strictObject({until: z.iso.datetime({offset: true})});
 /** A conversation's email in the reader: as any email's, with what its one collapsed line shows. */
 export interface ConversationMessageOut extends MessageOut {
