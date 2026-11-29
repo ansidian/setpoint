@@ -31,6 +31,7 @@ import {createSession, endSession, findSession, hasRecentPassword} from '../auth
 import type {Session} from '../auth/sessions.ts';
 import {commandPresenter, activeCommands, getCommand, moveBackCommand, retryCommand} from '../commands/index.ts';
 import type {CommandRow} from '../commands/index.ts';
+import {MEASURE_HASH} from '../domain/emailHtml.ts';
 import {ICS_MAX_BYTES} from '../domain/icsImport.ts';
 import * as t from '../db/schema.ts';
 import {conflict, forbidden, invalid, parse, SetpointError, unauthorized} from '../errors.ts';
@@ -146,8 +147,10 @@ async function body(c: Context): Promise<unknown> {
 const errorBody = (code: string, message: string, details?: unknown): ApiError => ({error: {code, message, ...(details === undefined ? {} : {details})}});
 
 /** The web app's policy: its own scripts, no framing, styles inline, images from its own origin. */
+// The measuring script's hash too: an email's body page kept for reading offline is drawn from a
+// blob: URL, which takes this policy, not its own (web/src/api/offline.ts).
 const WEB_POLICY = [
-  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'",
+  "default-src 'self'", `script-src 'self' 'sha256-${MEASURE_HASH}'`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'",
   "frame-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ');
 

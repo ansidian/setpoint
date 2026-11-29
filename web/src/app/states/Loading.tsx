@@ -2,7 +2,8 @@
 // says so, never "nothing". A skeleton stands where the rows will be, in their shapes
 // (Skeletons.tsx), appearing only after a short delay so a quick answer never flashes one, then
 // breathing quietly until the rows replace it with a short fade. A load that fails says so in place,
-// with Try again. Setpoint starting shows its mark.
+// with Try again. Offline, a load with nothing kept for it (api/offline.ts) says "Not available
+// offline" in the empty state's look instead. Setpoint starting shows its mark.
 import {useEffect, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
 import {refresh} from '../../api/client.ts';
@@ -70,24 +71,32 @@ export interface Load {
 /** A load that failed with nothing to show: data already shown stays, and the next live event tries again. */
 const failedLoad = (load: Load) => load.path !== null && load.error !== undefined && load.data === undefined;
 
-/**
- * Whether any of these loads failed with nothing to show, while Setpoint is reachable (offline, the
- * pill says so and the skeleton waits for it to come back).
- */
+/** Whether any of these loads failed with nothing to show. Offline, that's one nothing was kept for. */
 export function useLoadFailed(loads: Load[]): boolean {
-  const offline = useOfflineSince() !== null;
-  return !offline && loads.some(failedLoad);
+  return loads.some(failedLoad);
 }
 
 /**
  * "Failed to load the Inbox, something went wrong · Try again", in place of what didn't load:
  * the failing health line's look, its glyph `warning` in `caution`. Try again loads each failed one
- * again. Nothing while they're loading or loaded, or while Setpoint is offline.
+ * again. Offline (the pill showing), "Not available offline" instead, as an empty view: Setpoint
+ * coming back loads it. Nothing while they're loading or loaded.
  */
 export function LoadFailed({what, loads, className}: {what: string; loads: Load[]; className?: string}) {
   const failed = useLoadFailed(loads);
+  const offline = useOfflineSince() !== null;
   const [trying, setTrying] = useState(false);
   if (!failed) return null;
+  if (offline) {
+    return (
+      <div className={className ? `view-empty offline ${className}` : 'view-empty offline'} role="status">
+        <div className="ve-block">
+          <Icon name="cloud_off" size={24} />
+          <p className="ve-head">Not available offline</p>
+        </div>
+      </div>
+    );
+  }
   const first = loads.find(failedLoad)!;
   const again = () => {
     setTrying(true);

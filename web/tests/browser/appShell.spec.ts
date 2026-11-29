@@ -1,5 +1,5 @@
 // The service worker's app shell (src/sw.ts): after one launch Setpoint opens with no network,
-// drawing its frame and the offline state. Signing out leaves none of its caches behind, and the
+// drawing its frame and the offline state (what it draws from kept answers is offline.spec.ts's). Signing out leaves none of its caches behind, and the
 // next launch keeps the shell again.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
@@ -11,7 +11,7 @@ after(cleanUp);
 const workerState = (page: Page) => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/'))?.active?.state ?? null);
 const cacheNames = (page: Page) => page.evaluate(() => caches.keys());
 
-test('after one launch, Setpoint opens with no network to its frame and the offline pill, and signing out deletes the worker\'s caches until the next launch', async () => {
+test('after one launch, Setpoint opens with no network to the app and the offline pill, and signing out deletes the worker\'s caches until the next launch', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target', {worker: true});
@@ -21,13 +21,12 @@ test('after one launch, Setpoint opens with no network to its frame and the offl
     await until('the worker is active', () => workerState(page), state => state === 'activated');
     assert.equal((await cacheNames(page)).filter(name => name.startsWith('setpoint-shell-')).length, 1);
 
-    // No network: the page comes from the worker, and /api/me can't be reached.
+    // No network: the page comes from the worker, and /api/me can't be reached, so the app draws
+    // from what was kept.
     await page.context().setOffline(true);
     await page.reload();
-    const pill = page.locator('.boot .offline-pill');
-    await pill.waitFor();
-    assert.equal(await pill.textContent(), 'Can’t reach Setpoint, retryingRetry now');
-    await page.locator('.boot svg.mark').waitFor();
+    await until('the offline pill', () => page.locator('.offline-pill').textContent(), text => !!text?.startsWith('Offline, as of '));
+    assert.equal(await page.locator('.boot').count(), 0);
     assert.equal(await page.evaluate(() => navigator.serviceWorker.controller !== null), true, 'the worker drew it');
     assert.equal(await page.locator('.sign-in').count(), 0);
 

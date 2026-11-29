@@ -18,8 +18,16 @@
 // quoted history opens, so find's count holds steady. `counting` is a frame that isn't
 // shown, holding the email's whole page only to count what find matches in it: with no layout it
 // can't say a height, so it's sent them once its page has loaded.
+//
+// Each page shown is kept for reading offline (api/offline.ts). Offline, a frame that hasn't drawn
+// its page shows that copy from a blob: URL, and an email whose page wasn't kept says "Not available
+// offline". A page already drawn stays as it is.
 import {useEffect, useRef, useState} from 'react';
+import {serverNow} from '../api/auth.ts';
+import {useDown} from '../api/live.ts';
 import {emailBodyPath} from '../api/mail.ts';
+import {keepBody, keptBodyUrl} from '../api/offline.ts';
+import {Icon} from '../ui/Icon.tsx';
 import {findWords} from '../logic/find.ts';
 import {registerFrame, revealInPane, useFind} from './search/find.ts';
 import {usePhone} from './Phone.tsx';
@@ -50,6 +58,34 @@ function pressedKey(sent: unknown): KeyboardEventInit | null {
   return {key, code, ...Object.fromEntries(KEY_FLAGS.map(flag => [flag, (sent as Record<string, unknown>)[flag] === true]))};
 }
 
+/**
+ * Offline, the kept copy of the page at `src` as a blob: URL: undefined while it's looked for, null
+ * when there's none. Online, or once `src` has drawn (`drawn`), `src` itself, and the page shown is kept.
+ */
+function useFrameSource(src: string, keep: boolean, drawn: boolean): string | null | undefined {
+  const down = useDown() && !drawn;
+  const [kept, setKept] = useState<{src: string; url: string | null} | null>(null);
+  useEffect(() => {
+    if (!down) {
+      if (keep) void keepBody(src, serverNow());
+      return;
+    }
+    let live = true;
+    let url: string | null = null;
+    void keptBodyUrl(src).then(found => {
+      url = found;
+      if (live) setKept({src, url: found});
+      else if (found) URL.revokeObjectURL(found);
+    });
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [src, down, keep]);
+  if (!down) return src;
+  return kept?.src === src ? kept.url : undefined;
+}
+
 export function MailFrame({messageId, show, title, fold = false, counting = false, held, onCount}: {
   messageId: number;
   show: boolean;
@@ -64,11 +100,16 @@ export function MailFrame({messageId, show, title, fold = false, counting = fals
   // The phone's card gives the email no room, so its page gives a text-like email its own.
   const src = emailBodyPath(messageId, show, fold, usePhone());
   const frame = useRef<HTMLIFrameElement>(null);
-  // The page the frame holds, for the height it says.
+  // The network's page that has said its height: the connection dropping leaves it as it is.
+  const [drawn, setDrawn] = useState<string | null>(null);
+  const source = useFrameSource(src, !counting, drawn === src);
+  // The page the frame holds, for the height it says, and whether it's the network's.
   const shown = useRef(src);
+  const fromNetwork = useRef(true);
   useEffect(() => {
     shown.current = src;
-  }, [src]);
+    fromNetwork.current = source === src;
+  }, [src, source]);
   // Null until the page has said how tall it is: until then the frame holds 240 px on `sub`, unseen,
   // then fades in at its height. An email seen before starts at its last height.
   const [height, setHeight] = useState<number | null>(() => heights.get(src) ?? null);
@@ -117,6 +158,7 @@ export function MailFrame({messageId, show, title, fold = false, counting = fals
         const next = Math.min(Math.ceil(reported), TALLEST);
         keepHeight(shown.current, next);
         setHeight(next);
+        if (fromNetwork.current) setDrawn(shown.current);
         if (readyFor.current !== shown.current) {
           readyFor.current = shown.current;
           setReady(times => times + 1);
@@ -143,13 +185,23 @@ export function MailFrame({messageId, show, title, fold = false, counting = fals
 
   if (counting) {
     // Unseen, its page has no layout to say a height from, so its load says it's ready for the words.
-    return <iframe key={src} ref={frame} className="mailframe-count" title={title} aria-hidden="true" tabIndex={-1} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src}
-      onLoad={() => setReady(times => times + 1)} />;
+    return source ? <iframe key={source} ref={frame} className="mailframe-count" title={title} aria-hidden="true" tabIndex={-1} sandbox="allow-scripts" referrerPolicy="no-referrer" src={source}
+      onLoad={() => setReady(times => times + 1)} /> : null;
+  }
+  if (source === null) {
+    return (
+      <div className="view-empty offline" role="status">
+        <div className="ve-block">
+          <Icon name="cloud_off" size={24} />
+          <p className="ve-head">Not available offline</p>
+        </div>
+      </div>
+    );
   }
   return (
     <div ref={box} className={height === null ? 'mailframe-box measuring' : 'mailframe-box'} data-find-frame="" data-find-count={words ? count : 0}>
-      <iframe key={src} ref={frame} className="mailframe" title={title} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer"
-        src={src} style={{height: height ?? RESERVED}} />
+      {source && <iframe key={source} ref={frame} className="mailframe" title={title} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer"
+        src={source} style={{height: height ?? RESERVED}} />}
     </div>
   );
 }

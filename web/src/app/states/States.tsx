@@ -9,8 +9,8 @@ import {useResource} from '../../api/client.ts';
 import {retryNow, useOfflineSince, writesRefused} from '../../api/live.ts';
 import {ACCOUNTS_PATH, TRIAGE_PATH} from '../../api/mail.ts';
 import {authorizeGmail} from '../../api/settings.ts';
-import {clockTime} from '../../logic/format.ts';
 import {offlineRefuses} from '../../logic/live.ts';
+import {offlineSinceText} from '../../logic/offline.ts';
 import {inboxHealthLines, reconnectLine, reconnectTarget, triageNote} from '../../logic/health.ts';
 import type {SourceLine} from '../../logic/health.ts';
 import {DONE_MS, lineMovesOn, nextLines} from '../../logic/stateLines.ts';
@@ -164,8 +164,10 @@ export function OfflinePill() {
     window.addEventListener('keydown', block, true);
     return () => window.removeEventListener('keydown', block, true);
   }, []);
+  const now = useNow();
   if (since === null) return null;
-  return <Pill text={`Offline, as of ${clockTime(since, timeZone())}, retrying`} onRetry={retryNow} leaves />;
+  // On another day (a launch from what was kept yesterday), the date too: "Offline, as of Nov 27, 6:02 PM".
+  return <Pill text={`Offline, as of ${offlineSinceText(since, now, timeZone())}, retrying`} onRetry={retryNow} leaves />;
 }
 
 /**

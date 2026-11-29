@@ -150,6 +150,8 @@
 .load-failed .act .icon { color: var(--ink2); }
 .load-failed .act:disabled { opacity: .5; }
 @media (hover: hover) { .load-failed .act:enabled:hover { background: var(--sub); } }
+/* Offline with nothing kept: the empty view's look, its glyph in ink3 over the headline. */
+.view-empty.offline .ve-block > .icon { color: var(--ink3); margin-bottom: 10px; }
 /* In place: on the reader's body's line, under the right pane's date, in a Settings page's column. */
 .rd-body > .load-failed { padding: 0; }
 .rpane .load-failed { margin-top: 10px; padding: 0 16px 0 20px; }

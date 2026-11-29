@@ -1,6 +1,7 @@
 // Where the service worker (src/sw.ts) sends each request, first match winning:
 // - `worker`: the reader's email frame page (/api/mail/messages/12/body) goes through the worker's
-//   fetch handler, which is where its offline copy will come from. For now it goes to the network.
+//   fetch handler, which passes it to the network. A sandboxed frame's navigation never reaches the
+//   worker, so its offline copy is the page's own (api/offline.ts).
 // - `network`: the rest of /api (the live stream, sign-in, Clear-Site-Data answers), the health
 //   check, the worker's own script, other origins and anything but GET, untouched.
 // - `shell`: the built app from the worker's cache, and every other page Setpoint's index.html,

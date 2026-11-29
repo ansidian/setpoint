@@ -10,10 +10,15 @@
 // On the phone, where the share sheet takes files, Share stands in Download's place on the card and in
 // the preview's top bar: the share sheet saves to Files too. It fetches the file, then opens the
 // sheet; a cancelled share says nothing.
+//
+// Attachments aren't kept for reading offline (api/offline.ts): offline, opening, saving or sharing
+// one says it needs a connection.
 import type {AttachmentOut} from '@setpoint/shared';
 import {useEffect, useState} from 'react';
+import type {MouseEvent} from 'react';
 import {timeZone} from '../api/auth.ts';
 import {ApiFailure} from '../api/client.ts';
+import {writesRefused} from '../api/live.ts';
 import {readIcsAttachment} from '../api/icsImport.ts';
 import {attachmentBlob, attachmentUrl} from '../api/mail.ts';
 import {attachmentLabel, attachmentType, parseCsv, previewKind} from '../logic/reader.ts';
@@ -42,7 +47,7 @@ export function Attachments({messageId, files}: {messageId: number; files: Attac
   if (!files.length) return null;
   return (
     <>
-      <div className="attachments">
+      <div className="attachments" onClickCapture={offlineRefusal} onContextMenuCapture={offlineRefusal}>
         {files.map(file => {
           const kind = previewKind(file);
           const type = attachmentType(file);
@@ -111,6 +116,14 @@ function Invitation({messageId, file, phone}: {messageId: number; file: Attachme
       <Download messageId={messageId} file={file} />
     </div>
   );
+}
+
+/** Offline, any of the cards' actions says so rather than failing quietly. */
+function offlineRefusal(event: MouseEvent) {
+  if (!writesRefused()) return;
+  event.preventDefault();
+  event.stopPropagation();
+  showToast('Attachments need a connection', null, 'failed');
 }
 
 /** Download from a menu: as the card's own link would. */

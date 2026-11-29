@@ -5,9 +5,16 @@
 // Any 401 later swaps the app for the card and keeps the address. /api/me also gives the owner's
 // time zone and the server's clock, so the app's "now" is the server's. The dev server runs that
 // clock from the seed's moment.
-import type {AuthStatusOut, MeOut, RecoveryCodesOut, SignInOut} from '@setpoint/shared';
+//
+// Offline (api/offline.ts): /api/me is kept with the clock's offset. A launch that can't reach
+// Setpoint, with a kept /api/me, draws the app from kept answers under the offline pill
+// (`keptLaunch`), and keeps asking until Setpoint answers. A 401 then shows the sign-in card, as
+// ever. Leaving for the sign-in card, by signing out or a 401, deletes what was kept.
+import type {AuthStatusOut, ItemsOut, MeOut, RecoveryCodesOut, SignInOut, WeatherDayOut} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
-import {ApiFailure, clearCache, getJson, onUnauthorized, refreshAll, sendJson} from './client.ts';
+import {localDate} from '../logic/format.ts';
+import {clearCache, getJson, OFFLINE_REFUSAL, onUnauthorized, refreshAll, refuseWrites, sendJson, setOfflineClock, unreachable} from './client.ts';
+import {askToPersist, calendarWindowPaths, dropKept, keepCalendarWindow, keepMe, keptMe, lastKept, pruneKept, startKeeping} from './offline.ts';
 import {endPush, resyncPush} from './push.ts';
 
 export type AuthState = 'checking' | 'in' | 'out' | 'unreachable';
@@ -23,15 +30,24 @@ const subscribe = (listener: () => void) => {
 };
 const changed = () => listeners.forEach(listener => listener());
 
+// Drawn from kept answers since this moment (when Setpoint last answered), until it answers again.
+let fromKept: number | null = null;
+
 function set(next: AuthState) {
   if (state === next) return;
   state = next;
   changed();
   // Each launch and sign-in tells the server this device's push subscription again.
-  if (next === 'in') void resyncPush().catch(() => {});
+  if (next === 'in' && fromKept === null) void resyncPush().catch(() => {});
+  // The sign-in card: nothing of this session stays on the device.
+  if (next === 'out') void dropKept();
 }
 
 export const useAuth = () => useSyncExternalStore(subscribe, () => state);
+
+/** Since when the app has been drawn from kept answers, or null once Setpoint has answered. */
+export const keptLaunchSince = () => fromKept;
+export const useKeptLaunch = () => useSyncExternalStore(subscribe, keptLaunchSince);
 
 // A refusal asks /me whether the session is still there, and shows the sign-in card if it isn't. (A
 // change in Settings › Security replaces the session and refuses what left under the old one.)
@@ -52,8 +68,54 @@ export const timeZone = () => me?.time_zone ?? 'America/Los_Angeles';
 /** Now, by the server's clock. */
 export const serverNow = () => Date.now() + offset;
 
-/** Setpoint itself didn't answer: no connection, or the proxy in front of it answering 5xx while it restarts. */
-const unreachable = (error: unknown) => error instanceof ApiFailure && (error.code === 'unreachable' || error.status >= 500);
+setOfflineClock({now: serverNow, timeZone});
+
+// The calendar window was last kept at this moment (the browser's clock): at most once a minute,
+// but always as the page goes to the background, so a change just made is in it.
+let windowKept = -Infinity;
+const WINDOW_EVERY_MS = 60_000;
+
+/**
+ * Keeps the calendar's window for reading offline: on each online launch, when the live stream
+ * comes back, and as the page goes to the background (the phone put down, or into airplane mode).
+ */
+export async function keepCalendar(now = false): Promise<void> {
+  if (state !== 'in' || fromKept !== null || (!now && Date.now() - windowKept < WINDOW_EVERY_MS)) return;
+  windowKept = Date.now();
+  const paths = calendarWindowPaths(localDate(serverNow(), timeZone()));
+  try {
+    const [items, weather] = await Promise.all([getJson<ItemsOut>(paths.items), getJson<WeatherDayOut[]>(paths.weather).catch(() => [])]);
+    if (state === 'in') keepCalendarWindow(items, weather, serverNow());
+  } catch {
+    windowKept = -Infinity;
+  }
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') void keepCalendar(true);
+});
+
+/** Setpoint answered /api/me: kept answers start again from here, pruned. */
+function online(answer: MeOut) {
+  learn(answer);
+  startKeeping();
+  keepMe(answer, offset, serverNow());
+  void pruneKept(serverNow());
+  askToPersist();
+}
+
+/** Setpoint can't be reached at launch: the app from kept answers, if this device kept a session's. */
+async function launchFromKept(): Promise<boolean> {
+  const kept = await keptMe();
+  if (!kept || state === 'in') return false;
+  me = kept.me;
+  offset = kept.offset;
+  fromKept = await lastKept() ?? kept.at;
+  // Refused before anything draws: the reader opening an email marks it read as it mounts, before
+  // the live stream (Root) says it's offline.
+  refuseWrites(OFFLINE_REFUSAL);
+  changed();
+  return true;
+}
 
 let checking: Promise<void> | null = null;
 
@@ -65,11 +127,23 @@ let checking: Promise<void> | null = null;
 export function checkSession(): Promise<void> {
   checking ??= (async () => {
     try {
-      learn(await getJson<MeOut>('/me', {quiet401: true}));
+      online(await getJson<MeOut>('/me', {quiet401: true}));
+      const wasKept = fromKept !== null;
+      fromKept = null;
+      if (wasKept) {
+        changed();
+        refreshAll();
+        void resyncPush().catch(() => {});
+      }
       set('in');
+      void keepCalendar();
     } catch (error) {
-      if (!unreachable(error)) set('out');
-      else if (state !== 'in') set('unreachable');
+      if (!unreachable(error)) {
+        fromKept = null;
+        set('out');
+      } else if (state !== 'in') {
+        set(await launchFromKept() ? 'in' : 'unreachable');
+      }
     } finally {
       checking = null;
     }
@@ -83,9 +157,10 @@ export const authStatus = () => getJson<AuthStatusOut>('/auth/status');
 export const failureLine = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.');
 
 async function enter() {
-  learn(await getJson<MeOut>('/me'));
+  online(await getJson<MeOut>('/me'));
   refreshAll();
   set('in');
+  void keepCalendar();
 }
 
 /** The first sign-in: the setup token and a new password. Returns the recovery codes, shown once. */
@@ -148,7 +223,7 @@ export async function signOut() {
   const endpoint = await endPush();
   await sendJson('POST', '/auth/sign-out', endpoint ? {push_endpoint: endpoint} : undefined);
   clearCache();
-  await dropWorkerCaches();
+  await Promise.all([dropWorkerCaches(), dropKept()]);
   set('out');
   void sendJson('POST', '/auth/clear-cache', undefined, {quiet401: true, keepalive: true}).catch(() => {});
 }

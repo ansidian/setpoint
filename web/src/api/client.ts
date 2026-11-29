@@ -6,6 +6,7 @@
 // server (the lint enforces it).
 import type {ApiError} from '@setpoint/shared';
 import {useEffect, useSyncExternalStore} from 'react';
+import {keepAnswer, keptAnswer} from './offline.ts';
 
 export class ApiFailure extends Error {
   // 0 when the server couldn't be reached.
@@ -30,8 +31,33 @@ export function onUnauthorized(handler: () => Promise<boolean>) {
 
 // Why changes are refused for now (offline: live.ts), or null. They're refused, never queued.
 let refusal: string | null = null;
+/** Why changes are refused while offline. */
+export const OFFLINE_REFUSAL = 'Setpoint is offline: changes wait until it’s back.';
 export function refuseWrites(reason: string | null) {
   refusal = reason;
+}
+
+// The clock and zone kept answers are stamped and read by: the server's, from /api/me (auth.ts).
+let offlineClock = {now: () => Date.now(), timeZone: () => 'America/Los_Angeles'};
+export function setOfflineClock(clock: typeof offlineClock) {
+  offlineClock = clock;
+}
+
+/** Setpoint itself didn't answer: no connection, or the proxy in front of it answering 5xx while it restarts. */
+export const unreachable = (error: unknown) => error instanceof ApiFailure && (error.code === 'unreachable' || error.status >= 500);
+
+/**
+ * Shows the kept answer for `path` (api/offline.ts) when nothing is shown yet: Setpoint can't be
+ * reached, so what was last seen stands in until it answers. True when there was one.
+ */
+async function fillFromKept(path: string, current: Entry): Promise<boolean> {
+  if (current.data !== undefined) return false;
+  const kept = await keptAnswer(path, offlineClock.timeZone());
+  if (kept === undefined || current.data !== undefined) return false;
+  current.data = kept;
+  current.text = JSON.stringify(kept);
+  current.error = undefined;
+  return true;
 }
 
 // Writes made since a load began can't be in its answer, so a load only stands if none came after.
@@ -126,6 +152,14 @@ export function refresh(path: string): Promise<void> {
   const heldAtStart = isHeld(path);
   // An answer the same as the last keeps what's shown as it is, so nothing that shows it draws again.
   let same = false;
+  // Already offline: the kept answer shows at once, rather than after a fetch that may hang a while.
+  if (refusal && current.data === undefined) {
+    void fillFromKept(path, current).then(filled => {
+      if (!filled) return;
+      current.snapshot = {data: current.data};
+      notify();
+    });
+  }
   current.loading = getJson<unknown>(path).then(
     data => {
       if (current.version !== version) return;
@@ -138,13 +172,19 @@ export function refresh(path: string): Promise<void> {
       // A write went out meanwhile, so this answer may be from before it: load again.
       if (writes !== writesAtStart) queueMicrotask(() => void refresh(path));
       const text = JSON.stringify(data);
+      // What's on screen is kept for reading offline, as of now. A prefetch isn't: it was never seen.
+      if (mounted.has(path)) keepAnswer(path, data, offlineClock.now());
       same = text === current.text && current.error === undefined;
       if (same) return;
       current.data = data;
       current.text = text;
       current.error = undefined;
     },
-    (error: Error) => {
+    async (error: Error) => {
+      // No connection, or a 5xx while the live stream is down too (a restart). A 5xx with the stream
+      // up is Setpoint answering that something went wrong, and says so.
+      const offline = error instanceof ApiFailure && (error.code === 'unreachable' || (refusal !== null && unreachable(error)));
+      if (offline && await fillFromKept(path, current)) return;
       current.error = error;
     },
   ).finally(() => {

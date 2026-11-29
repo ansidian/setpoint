@@ -9,12 +9,15 @@
 // (client.ts). If the stream is still down after a 2 s grace, the pill says since when and the page
 // dims but stays readable. The grace means a laptop waking or a Wi-Fi handoff never cries wolf.
 // Retry now reconnects at once.
+//
+// A launch drawn from kept answers (auth.ts, api/offline.ts) is offline from the start: the pill
+// shows at once, and says when Setpoint last answered.
 import {LIVE_EVENT_TYPES} from '@setpoint/shared';
 import type {LiveEvent} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import {pathsForEvent} from '../logic/live.ts';
-import {serverNow} from './auth.ts';
-import {mountedPaths, refresh, refreshAll, refuseWrites} from './client.ts';
+import {keepCalendar, serverNow} from './auth.ts';
+import {mountedPaths, OFFLINE_REFUSAL, refresh, refreshAll, refuseWrites} from './client.ts';
 
 /** How long a refused stream, or a launch that found Setpoint unreachable (Root), waits to try again. */
 export const RECONNECT_MS = 5000;
@@ -38,7 +41,7 @@ const tell = () => listeners.forEach(listener => listener());
 function setOffline(offline: boolean) {
   if (offline === (downSince !== null)) return;
   downSince = offline ? serverNow() : null;
-  refuseWrites(offline ? 'Setpoint is offline: changes wait until it’s back.' : null);
+  refuseWrites(offline ? OFFLINE_REFUSAL : null);
   window.clearTimeout(grace);
   if (offline) {
     grace = window.setTimeout(() => {
@@ -75,6 +78,7 @@ function connect() {
   stream.addEventListener('ready', event => {
     note(event);
     setOffline(false);
+    void keepCalendar();
   });
   for (const type of LIVE_EVENT_TYPES) {
     stream.addEventListener(type, event => {
@@ -102,9 +106,17 @@ function connect() {
   };
 }
 
-/** Opens the stream. `refused` runs when it's turned away, to check the session. */
-export function startLive(refused: () => void) {
+/**
+ * Opens the stream. `refused` runs when it's turned away, to check the session. `offlineFrom`: the
+ * app is drawn from kept answers, last seen at that moment, so it's offline until the stream is up.
+ */
+export function startLive(refused: () => void, offlineFrom: number | null = null) {
   onRefused = refused;
+  if (offlineFrom !== null && downSince === null) {
+    downSince = offlineSince = offlineFrom;
+    refuseWrites(OFFLINE_REFUSAL);
+    tell();
+  }
   if (source || timer !== undefined) return;
   connect();
 }

@@ -336,7 +336,8 @@ export const MEASURE_SCRIPT = `(() => {
 export const PHONE_ROOM = ':root > body { padding: 16px 16px 0 !important; }';
 const ROOM_BELOW = '<setpoint-room style="display: block !important; height: 16px !important; margin: 0 !important; padding: 0 !important; border: 0 !important"></setpoint-room>';
 
-const MEASURE_HASH = createHash('sha256').update(MEASURE_SCRIPT).digest('base64');
+/** The measuring script's hash: the body page's policy lets it run, and so does the app's, for a copy kept offline (web/src/api/offline.ts). */
+export const MEASURE_HASH = createHash('sha256').update(MEASURE_SCRIPT).digest('base64');
 
 /**
  * The frame's whole page: the base style, the email's styles, the page's own box, its body, and the
