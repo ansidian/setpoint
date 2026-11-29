@@ -45,6 +45,12 @@ describe('fromProposal: what Alfred set', () => {
     expect(draft.fromAlfred).toEqual(['date', 'time']);
   });
 
+  test('an email\'s From: line links to it in Setpoint, on the page\'s own address', () => {
+    const fromEmail: ProposalOut = {...DENTIST, message_id: 4, from_email: ['title'], source: {subject: 'Your appointment', url: '/inbox/4'}};
+    const draft = fromProposal(emptyDraft('event', '2026-10-07'), {proposal: fromEmail, reminders: null, newProject: false}, zone, 'https://setpoint.example');
+    expect(createInput(draft, zone, 9)!.description).toMatch(/^From: <a href="https:\/\/setpoint\.example\/inbox\/4">Your appointment<\/a>/);
+  });
+
   test('an email\'s proposal keeps its From: line first, with his description after it', () => {
     const fromEmail: ProposalOut = {...DENTIST, message_id: 4, from_email: ['title'], source: {subject: 'Your appointment', url: null}, alfred: ['description']};
     const draft = open(fromEmail);

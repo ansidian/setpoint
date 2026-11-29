@@ -1088,20 +1088,20 @@ test('a proposal\'s Cancel takes its card away at once, and the copy it leaves g
   }
 });
 
-test('a proposal\'s Description starts "From:" its email, linked to Gmail; created, the link opens the email in Setpoint, from the detail and from the editor', async () => {
+test('a proposal\'s Description starts "From:" its email, linked to it in Setpoint; created, the link opens the email in place, from the detail and from the editor', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await load(setpoint);
     const all = await setpoint.api<AllOut>('GET', '/mail/all?limit=100');
     const exam = all.days.flatMap(day => day.rows).find(row => row.subject === 'Final exam schedule · CS 101')!;
-    const gmail = (await setpoint.api<MessageOut>('GET', `/mail/messages/${exam.id}`)).open_url!;
+    const own = `${setpoint.base}/inbox/${exam.id}`;
     await rowOf(page, 'Final exam schedule').click();
     await page.locator('.rd-acts .btn', {hasText: 'Add to calendar'}).click();
     const proposal = page.getByRole('form', {name: 'Proposal: add to calendar'});
     const field = proposal.getByRole('textbox', {name: 'Description'});
     await field.waitFor();
     assert.equal(await field.textContent(), 'From: Final exam schedule · CS 101');
-    assert.equal(await field.locator('a').getAttribute('href'), gmail);
+    assert.equal(await field.locator('a').getAttribute('href'), own);
     await proposal.locator('.desc-field .srcm[aria-label="From the email"]').waitFor();
     await proposal.getByRole('button', {name: 'Create event'}).click();
     await proposal.waitFor({state: 'detached'});
@@ -1109,23 +1109,23 @@ test('a proposal\'s Description starts "From:" its email, linked to Gmail; creat
     const created = await until('the exam created', () => setpoint.api<ItemsOut>('GET', '/items?from=2026-12-09&to=2026-12-10'),
       ({items}) => items.some(item => item.title === 'CS 101 final exam' && !item.command));
     const item = created.items.find(one => one.title === 'CS 101 final exam')!;
-    assert.equal(item.description, `From: <a href="${gmail.replaceAll('&', '&amp;')}">Final exam schedule · CS 101</a>`);
+    assert.equal(item.description, `From: <a href="${own}">Final exam schedule · CS 101</a>`);
 
     // The detail: a plain description link, "Opens in Setpoint" once it's known, opening the reader.
     await page.goto(`${setpoint.base}/calendar/item/${item.id}`);
     const link = page.locator('.fd .fd-desc a', {hasText: 'Final exam schedule · CS 101'});
     await page.locator('.fd .fd-desc a[data-tip="Opens in Setpoint"]').waitFor();
-    assert.equal(await link.getAttribute('href'), gmail);
+    assert.equal(await link.getAttribute('href'), own);
     await link.click();
     await page.waitForURL(`**/inbox/${exam.id}`);
     await page.locator('h1.rd-subj', {hasText: 'Final exam schedule'}).waitFor();
 
     // The editor's field: ⌘-click opens it the same way, its tip saying so.
     await page.goto(`${setpoint.base}/calendar/item/${item.id}/edit`);
-    const own = page.locator('.editor[aria-label="Edit event"]').getByRole('textbox', {name: 'Description'}).locator('a');
-    await own.hover();
+    const edited = page.locator('.editor[aria-label="Edit event"]').getByRole('textbox', {name: 'Description'}).locator('a');
+    await edited.hover();
     await page.locator('.editor .desc-edit a[data-tip="Opens in Setpoint · ⌘Click"]').waitFor();
-    await own.click({modifiers: ['ControlOrMeta']});
+    await edited.click({modifiers: ['ControlOrMeta']});
     await page.waitForURL(`**/inbox/${exam.id}`);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -1133,7 +1133,7 @@ test('a proposal\'s Description starts "From:" its email, linked to Gmail; creat
   }
 });
 
-test('another provider\'s email gives the From: line as text, and cleared it takes its mark and sends no description', async () => {
+test('an iCloud email\'s From: line links to it in Setpoint too, and cleared it takes its mark and sends no description', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await load(setpoint);
@@ -1147,7 +1147,8 @@ test('another provider\'s email gives the From: line as text, and cleared it tak
     const field = proposal.getByRole('textbox', {name: 'Description'});
     await field.waitFor();
     assert.equal(await field.textContent(), 'From: Bill is ready');
-    assert.equal(await field.locator('a').count(), 0);
+    const bill = (await setpoint.api<AllOut>('GET', '/mail/all?limit=100')).days.flatMap(day => day.rows).find(row => row.subject === 'Bill is ready')!;
+    assert.equal(await field.locator('a').getAttribute('href'), `${setpoint.base}/inbox/${bill.id}`);
     await proposal.locator('.desc-field .srcm').waitFor();
     await field.click();
     await page.keyboard.press('ControlOrMeta+a');

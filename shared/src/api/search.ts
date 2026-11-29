@@ -332,8 +332,9 @@ export type AlfredField = (typeof ALFRED_FIELDS)[number];
 
 /**
  * Where a proposal came from, for its description's first line, "From:
- * *subject*": the email's subject and its Gmail address (null for a non-Gmail account), or the
- * story's headline and Setpoint's address for it.
+ * *subject*": the email's subject and its path in Setpoint's Inbox ("/inbox/12", made absolute on
+ * the page's address), or the story's headline and Setpoint's address for it. An Alfred answer saved
+ * before then has the email's Gmail address, or null for a non-Gmail account.
  */
 export interface ProposalSourceOut {
   subject: string;

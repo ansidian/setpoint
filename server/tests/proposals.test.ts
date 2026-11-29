@@ -131,11 +131,6 @@ describe('the pure rules', () => {
 });
 
 const idOf = (w: World, subject: string) => w.store.db.select().from(t.messages).where(eq(t.messages.subject, subject)).get()!.id;
-const gmailOf = (w: World, subject: string) => {
-  const row = w.store.db.select({address: t.accounts.address, providerId: t.messages.providerId}).from(t.messages)
-    .innerJoin(t.accounts, eq(t.accounts.id, t.messages.accountId)).where(eq(t.messages.subject, subject)).get()!;
-  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(row.address)}#all/${encodeURIComponent(row.providerId)}`;
-};
 const calendarId = (w: World, name: string) => w.store.db.select().from(t.calendars).where(eq(t.calendars.name, name)).get()!.id;
 
 describe('proposals over the seed', () => {
@@ -154,7 +149,7 @@ describe('proposals over the seed', () => {
       },
       from_email: ['title', 'date', 'time', 'place'],
       conflict: {free: true, label: 'Free that evening'},
-      source: {subject: 'Final exam schedule · CS 101', url: gmailOf(w, 'Final exam schedule · CS 101')},
+      source: {subject: 'Final exam schedule · CS 101', url: `/inbox/${idOf(w, 'Final exam schedule · CS 101')}`},
     });
     // Nothing was created. Create is POST /api/items with the item as it stands.
     expect(w.store.db.select().from(t.items).all().length).toBe(before);
@@ -219,14 +214,13 @@ describe('proposals over the seed', () => {
     expect(proposeFromMessage(w.store, exam, 'event', {}, allDay)).toMatchObject({item: {title: 'CS 101 final exam', all_day: true, start_date: '2026-12-14', end_date: '2026-12-16', starts_at: null, place: 'Contoso University · Room 214'}, from_email: ['title', 'date', 'place']});
   });
 
-  test('the description\'s From: line links to the email in Gmail, as Open in Gmail does; another provider\'s has no link', async () => {
+  test('the description\'s From: line links to the email in Setpoint, whatever its account', () => {
     const w = world({seed: true});
-    const c = await signedIn(w);
     const lease = idOf(w, 'Lease renewal terms');
-    const open = (await c.send('GET', `/api/mail/messages/${lease}`)).body.open_url;
-    expect(open).toMatch(/^https:\/\/mail\.google\.com\/mail\/\?authuser=.+#all\/.+$/);
-    expect(proposeFromMessage(w.store, lease, 'task').source).toEqual({subject: 'Lease renewal terms', url: open});
-    expect(proposeFromMessage(w.store, idOf(w, 'Bill is ready'), 'task').source).toEqual({subject: 'Bill is ready', url: null});
+    const bill = idOf(w, 'Bill is ready');
+    expect(proposeFromMessage(w.store, lease, 'task').source).toEqual({subject: 'Lease renewal terms', url: `/inbox/${lease}`});
+    // An iCloud email links too.
+    expect(proposeFromMessage(w.store, bill, 'task').source).toEqual({subject: 'Bill is ready', url: `/inbox/${bill}`});
   });
 
   test('a description\'s Gmail link is looked up by its account, in any case, and Gmail\'s id', async () => {

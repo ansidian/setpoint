@@ -35,7 +35,6 @@ import {wordsOf} from '../domain/searchChips.ts';
 import {addDays, daysBetween, localDay, localTime, weekday, zonedInstant} from '../domain/time.ts';
 import {invalid, notFound} from '../errors.ts';
 import {itemsInRange} from '../queries/items.ts';
-import {gmailUrl} from '../queries/mail.ts';
 import {calendarWritable} from '../domain/calendarAccess.ts';
 import {attachmentFile} from '../queries/mailBody.ts';
 import {getSettings} from '../settings.ts';
@@ -206,9 +205,9 @@ export function proposeFromMessage(store: Store, messageId: number, kind: ItemKi
   // What the invite gave is the email's too.
   const marks = new Set([...fromEmail(email, fields, zone), ...invited]);
   const from_email = MARK_ORDER.filter(mark => marks.has(mark));
-  // The description's "From:" line, linking to the email in Gmail (plain text for another provider's).
-  const account = store.db.select({provider: t.accounts.provider, address: t.accounts.address}).from(t.accounts).where(eq(t.accounts.id, message.accountId)).get();
-  const source = {subject: message.subject, url: account?.provider === 'gmail' ? gmailUrl(account.address, message.providerId) : null};
+  // The description's "From:" line, linking to the email in Setpoint's Inbox, whatever its account.
+  // The page makes the path absolute on its own address.
+  const source = {subject: message.subject, url: `/inbox/${messageId}`};
   return {...proposalOf(store, kind, fields, when, extras), message_id: messageId, from_email, source};
 }
 

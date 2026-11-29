@@ -26,3 +26,17 @@ export function gmailLinkOf(href: string | null): {account: string; id: string} 
     return null;
   }
 }
+
+/** The email a link to Setpoint's own Inbox names (`origin`/inbox/12), or null for any other address. */
+export function setpointEmailOf(href: string | null, origin: string): number | null {
+  if (!href) return null;
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if (url.origin !== origin) return null;
+  const id = /^\/inbox\/(\d+)$/.exec(url.pathname)?.[1];
+  return id ? Number(id) : null;
+}

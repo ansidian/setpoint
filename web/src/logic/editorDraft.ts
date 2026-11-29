@@ -210,7 +210,7 @@ export function fromItem(item: ItemOut, timeZone: string): Draft {
  * reminders, Time to Leave, repeat, colour and description after the "From:" line) is filled in
  * and marked as his, and his repeat is held as if picked, so the line doesn't read it away.
  */
-export function fromProposal(draft: Draft, {proposal, reminders, newProject}: Handed, timeZone: string): Draft {
+export function fromProposal(draft: Draft, {proposal, reminders, newProject}: Handed, timeZone: string, origin: string | null = globalThis.location?.origin ?? null): Draft {
   const item = proposal.item;
   const date = item.kind === 'task' ? item.due_date : item.start_date ?? (item.starts_at ? localDate(item.starts_at, timeZone) : null);
   // No time from the email: all day (an event) or no time (a task). An hour when it gave no end.
@@ -226,7 +226,9 @@ export function fromProposal(draft: Draft, {proposal, reminders, newProject}: Ha
   if (set.includes('days')) alfred.push('date', 'time');
   if (set.includes('reminders') || set.includes('leave_reminder')) alfred.push('reminders');
   for (const field of ['calendar', 'colour', 'repeat', 'description'] as const) if (set.includes(field)) alfred.push(field);
-  const description = [...(source ? sourceLine(source) : []), ...readDescription(formatOf(item.kind), item.description).blocks];
+  // An email's path in Setpoint ("/inbox/12") is made absolute on the page's own address.
+  const url = source?.url?.startsWith('/') ? (origin ? new URL(source.url, origin).href : null) : source?.url ?? null;
+  const description = [...(source ? sourceLine({subject: source.subject, url}) : []), ...readDescription(formatOf(item.kind), item.description).blocks];
   const repeats = Boolean(item.kind === 'event' ? item.recurrence : item.repeat);
   return {
     ...draft, text: item.title, title: item.title, plain: wordSpans(item.title), date: date ?? draft.date, day: date ?? draft.day, undated: date === null,
