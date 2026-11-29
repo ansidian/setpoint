@@ -228,7 +228,9 @@ export interface Setpoint {
    * A browser page at `size` (or any desktop viewport), signed in when claimed. Its `goto` and
    * `reload` return once the page is ready (`ready`): its first data in and drawn, and its fonts.
    */
-  page: (size: SizeName | {width: number; height: number}) => Promise<Page>;
+  // `worker` lets the page run Setpoint's service worker, which keeps the app shell. Other checks
+  // block it: its fetches pass by `page.route` and the page's own requests.
+  page: (size: SizeName | {width: number; height: number}, options?: {worker?: boolean}) => Promise<Page>;
   // Uncaught errors in its pages, which a check asserts are none.
   pageErrors: string[];
   /**
@@ -405,12 +407,12 @@ export async function startSetpoint({claim = true, fixtures = [], clock = 'seed'
     async idle() {
       for (const [page, loading] of loadingByPage) if (!page.isClosed()) await answered(page, loading);
     },
-    async page(size) {
+    async page(size, {worker = false} = {}) {
       const chromium = await launchBrowser();
       const iphone = size === 'iphone';
       const context = await chromium.newContext({
         viewport: typeof size === 'string' ? SIZES[size] : size, deviceScaleFactor: 1, isMobile: iphone, hasTouch: iphone,
-        timezoneId: 'America/Los_Angeles', locale: 'en-US', colorScheme: 'dark',
+        timezoneId: 'America/Los_Angeles', locale: 'en-US', colorScheme: 'dark', serviceWorkers: worker ? 'allow' : 'block',
       });
       contexts.push(context);
       if (TRACE) await context.tracing.start({screenshots: true, snapshots: true});
