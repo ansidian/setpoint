@@ -36,6 +36,7 @@ import {addDays, daysBetween, localDay, localTime, weekday, zonedInstant} from '
 import {invalid, notFound} from '../errors.ts';
 import {itemsInRange} from '../queries/items.ts';
 import {gmailUrl} from '../queries/mail.ts';
+import {calendarWritable} from '../domain/calendarAccess.ts';
 import {attachmentFile} from '../queries/mailBody.ts';
 import {getSettings} from '../settings.ts';
 import type {Store} from '../store.ts';
@@ -106,13 +107,17 @@ function bestByWords<K>(title: string, candidates: {key: K; titles: string[]}[])
   return best?.key ?? null;
 }
 
-/** The Google calendar for a new event: where similar items live, else the account's first, else the first (News's keynotes have no account). */
-export function calendarFor(store: Store, title: string, accountId: number | null): number | null {
-  const calendars = store.db.select().from(t.calendars).where(eq(t.calendars.provider, 'google')).orderBy(asc(t.calendars.position)).all();
-  if (!calendars.length) return null;
+/**
+ * The Google calendar for a new event: where similar items live, else the first shown in the
+ * sidebar, as a plain New event takes. Only calendars it can write to count.
+ */
+export function calendarFor(store: Store, title: string): number | null {
+  const all = store.db.select().from(t.calendars).where(eq(t.calendars.provider, 'google')).orderBy(asc(t.calendars.position)).all();
+  const calendars = all.filter(calendar => calendarWritable(calendar.accessRole));
+  if (!calendars.length) return all[0]?.id ?? null;
   const items = store.db.select({calendarId: t.items.calendarId, title: t.items.title}).from(t.items).where(eq(t.items.kind, 'event')).all();
   const similar = bestByWords(title, calendars.map(calendar => ({key: calendar.id, titles: items.filter(item => item.calendarId === calendar.id).map(item => item.title)})));
-  return similar ?? calendars.find(calendar => calendar.accountId === accountId)?.id ?? calendars[0]!.id;
+  return similar ?? calendars.find(calendar => calendar.listed && calendar.visible)?.id ?? calendars.find(calendar => calendar.listed)?.id ?? calendars[0]!.id;
 }
 
 function projectFor(store: Store, title: string): {calendarId: number | null; project: string | null} {
@@ -204,7 +209,7 @@ export function proposeFromMessage(store: Store, messageId: number, kind: ItemKi
   // The description's "From:" line, linking to the email in Gmail (plain text for another provider's).
   const account = store.db.select({provider: t.accounts.provider, address: t.accounts.address}).from(t.accounts).where(eq(t.accounts.id, message.accountId)).get();
   const source = {subject: message.subject, url: account?.provider === 'gmail' ? gmailUrl(account.address, message.providerId) : null};
-  return {...proposalOf(store, kind, fields, message.accountId, when, extras), message_id: messageId, from_email, source};
+  return {...proposalOf(store, kind, fields, when, extras), message_id: messageId, from_email, source};
 }
 
 /**
@@ -213,7 +218,7 @@ export function proposeFromMessage(store: Store, messageId: number, kind: ItemKi
  */
 export function proposeFromWords(store: Store, kind: ItemKind, fields: ProposalFields, extras: Extras = {}): ProposalOut {
   if (!fields.title.trim()) throw invalid('A proposal needs a title.');
-  return {...proposalOf(store, kind, fields, null, null, extras), message_id: null, from_email: []};
+  return {...proposalOf(store, kind, fields, null, extras), message_id: null, from_email: []};
 }
 
 /** What Alfred set beyond the title, day, times and place, in the chip's order. */
@@ -230,7 +235,7 @@ function alfredFields(extras: Extras): AlfredField[] {
 }
 
 /** The item a proposal's fields make, in its calendar or project, with an event's conflict line. */
-function proposalOf(store: Store, kind: ItemKind, fields: ProposalFields, accountId: number | null, when: Invite | null, extras: Extras): Pick<ProposalOut, 'kind' | 'item' | 'conflict' | 'alfred'> {
+function proposalOf(store: Store, kind: ItemKind, fields: ProposalFields, when: Invite | null, extras: Extras): Pick<ProposalOut, 'kind' | 'item' | 'conflict' | 'alfred'> {
   const zone = store.timeZone;
   // An event over several days ends on its last day.
   const lastDay = kind === 'event' && extras.end_date && fields.date && extras.end_date > fields.date ? extras.end_date : null;
@@ -262,7 +267,7 @@ function proposalOf(store: Store, kind: ItemKind, fields: ProposalFields, accoun
   const allDay = Boolean(fields.date && !startsAt);
   const recurrence = extras.repeat && fields.date ? eventRule(extras.repeat, fields.date) : null;
   const item: ProposalItemOut = {
-    kind, calendar_id: extras.calendar_id ?? calendarFor(store, fields.title, accountId), title: fields.title, all_day: allDay,
+    kind, calendar_id: extras.calendar_id ?? calendarFor(store, fields.title), title: fields.title, all_day: allDay,
     starts_at: startsAt, ends_at: endsAt, start_date: allDay ? fields.date : null, end_date: allDay ? (lastDay ? addDays(lastDay, 1) : when?.end_date ?? dayAfter(fields.date!)) : null,
     due_date: null, due_at: null, time_zone: zone, place: fields.place, project: null,
     ...set, ...(extras.leave_reminder ? {leave_reminder: true} : {}), ...(extras.colour ? {colour: extras.colour} : {}), ...(recurrence ? {recurrence} : {}),

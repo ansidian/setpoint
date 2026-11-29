@@ -28,7 +28,7 @@ export function proposeFromNewsEvent(store: Store, eventId: number, origin: stri
   return {
     kind: 'event', news_event_id: event.id, story_id: event.storyId, from_email: fromNews,
     item: {
-      kind: 'event', calendar_id: calendarFor(store, event.name, null), title: event.name, all_day: event.allDay,
+      kind: 'event', calendar_id: calendarFor(store, event.name), title: event.name, all_day: event.allDay,
       starts_at: startsAt, ends_at: endsAt, start_date: event.allDay ? date : null, end_date: event.allDay ? dayAfter(date) : null,
       due_date: null, due_at: null, time_zone: zone, place: null, project: null,
     },

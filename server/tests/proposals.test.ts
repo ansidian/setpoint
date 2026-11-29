@@ -175,6 +175,19 @@ describe('proposals over the seed', () => {
     expect(dinner.from_email).toEqual(['place']);
   });
 
+  test('an event no past event shares words with goes on the first calendar shown, not the first of the account it arrived on', () => {
+    const w = world({seed: true});
+    // The interview email arrived on the Jobs account.
+    const message = idOf(w, 'Interview availability for Software Engineer I');
+    const propose = () => proposeFromMessage(w.store, message, 'event', {title: 'Quokka parade', date: '2026-10-09'}).item.calendar_id;
+    expect(propose()).toBe(calendarId(w, 'Personal'));
+    // Unchecked in the sidebar, the next one shown; switched off in Settings, the same.
+    w.store.db.update(t.calendars).set({visible: false}).where(eq(t.calendars.name, 'Personal')).run();
+    expect(propose()).toBe(calendarId(w, 'Classes'));
+    w.store.db.update(t.calendars).set({visible: true, listed: false}).where(eq(t.calendars.name, 'Personal')).run();
+    expect(propose()).toBe(calendarId(w, 'Classes'));
+  });
+
   test('Add as task on the lease email: due on the key date, in Todoist; and an email with no key date', () => {
     const w = world({seed: true});
     const task = proposeFromMessage(w.store, idOf(w, 'Lease renewal terms'), 'task');
@@ -185,7 +198,7 @@ describe('proposals over the seed', () => {
     const exam = proposeFromMessage(w.store, idOf(w, 'Lab 5 posted'), 'task');
     expect(exam.item).toMatchObject({due_date: '2026-10-07', project: 'School'});
     const undated = proposeFromMessage(w.store, idOf(w, 'Interview availability for Software Engineer I'), 'event');
-    expect(undated).toMatchObject({conflict: null, from_email: ['title'], item: {all_day: false, starts_at: null, start_date: null, calendar_id: calendarId(w, 'Jobs')}});
+    expect(undated).toMatchObject({conflict: null, from_email: ['title'], item: {all_day: false, starts_at: null, start_date: null, calendar_id: calendarId(w, 'Personal')}});
     const allDay = proposeFromMessage(w.store, idOf(w, 'Lease renewal terms'), 'event');
     expect(allDay.item).toMatchObject({all_day: true, start_date: '2026-10-31', end_date: '2026-11-01'});
     expect(allDay.conflict).toEqual({free: true, label: 'Free that day'});
