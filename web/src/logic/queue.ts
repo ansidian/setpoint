@@ -1,11 +1,11 @@
 // The changes Setpoint keeps while it's offline and sends once it's back (api/queue.ts keeps them):
-// read and unread, Done, pin and unpin, snooze, and a task's complete and uncomplete. Everything
+// read and unread, Done, pin and unpin, snooze and unsnooze, and a task's complete and uncomplete. Everything
 // else is refused at once, as it is with nothing kept. These are the pure rules: which changes are
 // kept, how two to the same thing fold together, what an answer does to one being sent, and how the
 // queue shows on an answer from before it.
-import type {AllOut, InboxOut, ItemOut, ItemsOut, MailConversationOut, MessageOut, MessageRowOut} from '@setpoint/shared';
+import type {AllOut, InboxOut, ItemOut, ItemsOut, MailConversationOut, MessageOut, MessageRowOut, SnoozedOut} from '@setpoint/shared';
 import {holds} from './conversation.ts';
-import {inboxAfterDone, inboxAfterOpen, inboxAfterPin, inboxAfterSnooze, inboxAfterUnread} from './inbox.ts';
+import {inboxAfterDone, inboxAfterOpen, inboxAfterPin, inboxAfterSnooze, inboxAfterUnread, inboxAfterUnsnooze} from './inbox.ts';
 
 /** What a kept change changes: one email's conversation (by any of its emails' ids), or one task. */
 export interface QueuedTarget {
@@ -23,9 +23,10 @@ export interface QueuedChange {
   // The thing and what about it (`done:12`): two changes with one key fold together.
   key: string;
   target: QueuedTarget;
-  // What it makes it: unread or not, Done, pinned, the snooze's time, the task done.
+  // What it makes it: unread or not, Done, pinned, the snooze's time (false: unsnoozed), the task done.
   value: boolean | string;
-  // A pin's row as it was shown, for the Pinned shelf when the Inbox's groups don't hold it (pinned from All).
+  // A pin's row as it was shown, for the Pinned shelf when the Inbox's groups don't hold it (pinned
+  // from All), and a snoozed or unsnoozed one's, for its place in Snoozed or back in the Inbox.
   row?: MessageRowOut;
 }
 
@@ -33,7 +34,7 @@ type Field = 'read' | 'done' | 'pin' | 'snooze' | 'complete';
 // A pin or a task's check can only flip, so its opposite brings back what was there before.
 const FLIPS = new Set<Field>(['pin', 'complete']);
 
-const CONVERSATION = /^\/mail\/conversations\/(\d+)\/(open|read|done|pin|snooze)$/;
+const CONVERSATION = /^\/mail\/conversations\/(\d+)\/(open|read|done|pin|snooze|unsnooze)$/;
 const COMPLETE = /^\/items\/(\d+)\/complete$/;
 
 /** The change as it's kept, if it's one that is (without its place in the queue), or null when it's refused offline. */
@@ -54,6 +55,8 @@ export function queueableChange(method: string, path: string, body: unknown): Om
     case 'done': return input.done === true ? kept('done', 'conversation', id, true) : null;
     case 'pin': return typeof input.pinned === 'boolean' ? kept('pin', 'conversation', id, input.pinned) : null;
     case 'snooze': return typeof input.until === 'string' ? kept('snooze', 'conversation', id, input.until) : null;
+    // Unsnooze is the snooze's own change, to none: the later of the two stands.
+    case 'unsnooze': return kept('snooze', 'conversation', id, false);
     default: return null;
   }
 }
@@ -131,6 +134,10 @@ function rowAfter<T extends MessageRowOut>(row: T, change: QueuedChange): T {
     case 'done': return {...row, done: true};
     case 'pin': return {...row, pinned: change.value as boolean};
     case 'snooze': {
+      if (change.value === false) {
+        const {snoozed_until: _until, ...rest} = row;
+        return rest as T;
+      }
       const {returned_at: _returned, ...rest} = row;
       return {...rest, snoozed_until: change.value as string} as T;
     }
@@ -144,9 +151,17 @@ function inboxAfter(inbox: InboxOut, change: QueuedChange): InboxOut {
     case 'read': return change.value ? inboxAfterUnread(inbox, id) : inboxAfterOpen(inbox, id);
     case 'done': return inboxAfterDone(inbox, id);
     case 'pin': return inboxAfterPin(inbox, id, change.value as boolean, change.row ?? null);
-    case 'snooze': return inboxAfterSnooze(inbox, id);
+    case 'snooze': return change.value === false ? (change.row ? inboxAfterUnsnooze(inbox, change.row) : inbox) : inboxAfterSnooze(inbox, id);
     default: return inbox;
   }
+}
+
+/** Snoozed as a snooze or unsnooze leaves it: out of the list, or in it at its new time, soonest first. */
+function snoozedAfter(snoozed: SnoozedOut, change: QueuedChange): SnoozedOut {
+  const rows = snoozed.rows.filter(row => !holds(row, change.target.id));
+  const row = change.row ?? snoozed.rows.find(one => holds(one, change.target.id));
+  if (change.value === false || !row) return {...snoozed, rows};
+  return {...snoozed, rows: [...rows, rowAfter(row, change)].sort((a, b) => a.snoozed_until!.localeCompare(b.snoozed_until!) || a.id - b.id)};
 }
 
 const taskAfter = (item: ItemOut, change: QueuedChange): ItemOut => {
@@ -157,8 +172,8 @@ const taskAfter = (item: ItemOut, change: QueuedChange): ItemOut => {
 
 const isMailPath = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}?`);
 
-/** Whether the queue shows on `path`'s answers: the Inbox, All, the counts, an email or conversation, the calendar's items. */
-export const queueTouches = (path: string) => isMailPath(path, '/mail/inbox') || isMailPath(path, '/mail/all') || path === '/mail/counts'
+/** Whether the queue shows on `path`'s answers: the Inbox, All, the counts, Snoozed, an email or conversation, the calendar's items. */
+export const queueTouches = (path: string) => isMailPath(path, '/mail/inbox') || isMailPath(path, '/mail/all') || path === '/mail/counts' || path === '/mail/snoozed'
   || path.startsWith('/mail/conversations/') || path.startsWith('/mail/messages/') || isMailPath(path, '/items');
 
 /**
@@ -181,6 +196,7 @@ export function queuedView(path: string, data: unknown, queue: QueuedChange[]): 
   if (path.startsWith('/mail/messages/')) {
     return mail.reduce((message, change) => (holds(message, change.target.id) ? rowAfter(message, change) : message), data as MessageOut);
   }
+  if (path === '/mail/snoozed') return mail.filter(change => fieldOf(change) === 'snooze').reduce(snoozedAfter, data as SnoozedOut);
   if (isMailPath(path, '/items')) return tasks.reduce((items, change) => ({...items, items: items.items.map(item => taskAfter(item, change))}), data as ItemsOut);
   return data;
 }

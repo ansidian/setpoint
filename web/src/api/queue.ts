@@ -1,5 +1,5 @@
 // The changes made while Setpoint is offline that are kept and sent once it's back: read and unread,
-// Done, pin and unpin, snooze, and a task's complete and uncomplete (logic/queue.ts has the rules).
+// Done, pin and unpin, snooze and unsnooze, and a task's complete and uncomplete (logic/queue.ts has the rules).
 // Every other change is refused at once, as ever.
 //
 // A kept change shows at once, as an online one does, and its row carries the waiting mark until
@@ -104,6 +104,16 @@ function answerFor(change: QueuedChange): Promise<unknown> {
   return Promise.resolve({commands: [], undo} satisfies ConversationChangeOut);
 }
 
+// The row a snooze or unsnooze is about to take off its list, as shown, by the email it's called
+// for: noted just before the change (api/mail.ts), so a kept one knows where it goes.
+const leaving = new Map<number, MessageRowOut>();
+
+/** The row a snooze or unsnooze of email `id` takes off its list, noted before it goes (null: none shown). */
+export function noteLeavingRow(id: number, row: MessageRowOut | null) {
+  if (row) leaving.set(id, row);
+  else leaving.delete(id);
+}
+
 /** Email `id`'s conversation's row as shown, from the Inbox's groups or All's days, for a pin's shelf. */
 function withRow(id: number): {row?: MessageRowOut} {
   const rows = [
@@ -121,7 +131,10 @@ function keep(method: string, path: string, body: unknown, offline: boolean): Pr
   if (!found) return null;
   // The same check kept anew hands over to an item not known yet: its Undo cancels it in the queue.
   if (found.target.kind === 'item' && handed.get(found.target.id)?.done === found.value) handed.delete(found.target.id);
-  const change: QueuedChange = {...found, seq: nextSeq(), ...(found.key.startsWith('pin:') && found.value ? withRow(found.target.id) : {})};
+  const noted = leaving.get(found.target.id);
+  leaving.delete(found.target.id);
+  const row = found.key.startsWith('snooze:') ? (noted ? {row: noted} : withRow(found.target.id)) : found.key.startsWith('pin:') && found.value ? withRow(found.target.id) : {};
+  const change: QueuedChange = {...found, seq: nextSeq(), ...row};
   const head = inFlight && queue[0] === inFlight ? [inFlight] : [];
   save([...head, ...foldChange(queue.slice(head.length), change)]);
   if (!offline) void flushQueue();

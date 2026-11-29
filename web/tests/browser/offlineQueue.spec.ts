@@ -3,6 +3,8 @@
 // server in order and the mark goes. A kept change the server refuses (404) is dropped, with one
 // toast saying so; one answered 401 stays kept through the sign-in card and goes once signed in
 // again. A kept change's Undo takes it back out, and a cold launch with no network shows what's kept.
+// Unsnooze offline takes the email out of Snoozed and back into the Inbox at once, with the mark,
+// and its Undo puts it back.
 // A repeating task completed offline, its Undo pressed once the completion was sent, reopens the
 // done occurrence the server made, and a done occurrence reopened offline, its Undo pressed once the
 // reopen was sent, completes the task again.
@@ -13,7 +15,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {InboxOut, ItemsOut, MessageOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
-import {cleanUp, holdToast, PASSWORD, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, PASSWORD, point, rested, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
@@ -262,6 +264,61 @@ test('a repeating task\'s done occurrence reopened offline, its Undo pressed onc
     await until('done again', rents, list => list.length === 1 && list[0]!.done && list[0]!.id !== rent!.id);
     await setpoint.idle();
     assert.equal(await page.locator('.toast', {hasText: 'Failed'}).count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('offline, Unsnooze takes the email out of Snoozed and back into the Inbox at once with the waiting mark, its Undo puts it back, and it reaches the server once it\'s back', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    const sent: string[] = [];
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/unsnooze')) sent.push(request.url());
+    });
+    await page.goto(`${setpoint.base}/inbox`);
+    const id = Number(await northwind(page).getAttribute('data-id'));
+    await setpoint.api('POST', `/mail/conversations/${id}/snooze`, {until: '2026-10-09T16:00:00.000Z'});
+    await until('out of the Inbox', () => northwind(page).count(), count => count === 0);
+    await page.getByRole('link', {name: /^Snoozed/}).first().click();
+    const snoozedRow = page.locator(`.list .row[data-id="${id}"]`);
+    await snoozedRow.waitFor();
+    const snoozed = async () => (await setpoint.api<{rows: {id: number}[]}>('GET', '/mail/snoozed')).rows.map(row => row.id);
+    const unsnooze = async () => {
+      // The row's own Unsnooze shows on the row under the pointer.
+      await point(snoozedRow);
+      await snoozedRow.locator('.unpin', {hasText: 'Unsnooze'}).click();
+      await until('out of Snoozed', () => snoozedRow.count(), count => count === 0);
+    };
+
+    // Offline, unsnoozed and then undone: it's back in Snoozed, still out of the Inbox, and nothing goes.
+    await offline(page);
+    await unsnooze();
+    const toast = await holdToast(page);
+    await until('the toast', () => toast.textContent(), text => text!.includes('Back in the Inbox'));
+    await toast.locator('button', {hasText: 'Undo'}).click();
+    await snoozedRow.waitFor();
+    await page.getByRole('link', {name: /^Inbox/}).first().click();
+    await page.locator('.list .row').first().waitFor();
+    await setpoint.idle();
+    assert.equal(await northwind(page).count(), 0);
+
+    // Unsnoozed again: back in the Inbox at once, with the mark.
+    await page.getByRole('link', {name: /^Snoozed/}).first().click();
+    await snoozedRow.waitFor();
+    await unsnooze();
+    await page.getByRole('link', {name: /^Inbox/}).first().click();
+    await northwind(page).locator('.waiting[aria-label="Waiting to sync"]').waitFor();
+    await setpoint.idle();
+    assert.deepEqual(await snoozed(), [id], 'the server doesn\'t have it yet');
+
+    await online(page);
+    await until('the unsnooze lands', snoozed, ids => ids.length === 0);
+    await until('the mark goes', () => northwind(page).locator('.waiting').count(), count => count === 0);
+    assert.equal(await northwind(page).count(), 1);
+    assert.equal(sent.length, 1, 'only the unsnooze that stood is sent');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

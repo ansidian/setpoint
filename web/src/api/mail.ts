@@ -5,10 +5,10 @@
 // by the live stream.
 import type {AllOut, ConversationChangeOut, ConversationUndo, InboxOut, MailConversationOut, MailCountsOut, MarkAllReadOut, MessageOut, MessageRowOut, SnoozedOut, TrustedDomainOut} from '@setpoint/shared';
 import {holds, replyTarget} from '../logic/conversation.ts';
-import {countsAfterDone, countsAfterOpen, inboxAfterDone, inboxAfterMarkAllRead, inboxAfterOpen, inboxAfterPin, inboxAfterSnooze, inboxAfterUnread, markAllReads} from '../logic/inbox.ts';
+import {countsAfterDone, countsAfterOpen, inboxAfterDone, inboxAfterMarkAllRead, inboxAfterOpen, inboxAfterPin, inboxAfterSnooze, inboxAfterUnread, inboxAfterUnsnooze, markAllReads} from '../logic/inbox.ts';
 import type {PatternPrompt} from '../logic/inbox.ts';
 import {afterPending, ApiFailure, cachedPaths, getCached, getJson, holdLoads, loadingOf, refreshIfShown, sendJson, setCached, updateCached} from './client.ts';
-import {undoFor} from './queue.ts';
+import {noteLeavingRow, undoFor} from './queue.ts';
 
 export const INBOX_PATH = '/mail/inbox';
 export const COUNTS_PATH = '/mail/counts';
@@ -312,6 +312,7 @@ const unreturned = ({returned_at: _returned, ...row}: MessageRowOut): MessageRow
 export function snooze(id: number, until: number): Promise<ConversationChangeOut> {
   const at = new Date(until).toISOString();
   const row = cachedRow(id)?.row ?? cachedAllRow(id) ?? getCached<SnoozedOut>(SNOOZED_PATH)?.rows.find(one => holds(one, id)) ?? null;
+  noteLeavingRow(id, row);
   for (const path of inboxPaths()) updateCached<InboxOut>(path, inbox => inboxAfterSnooze(inbox, id));
   followInboxCounts();
   updateAllRows(one => (holds(one, id) ? {...unreturned(one), snoozed_until: at} : one));
@@ -322,8 +323,14 @@ export function snooze(id: number, until: number): Promise<ConversationChangeOut
   return changeConversation(id, updateMessage(id, {snoozed_until: at, returned_at: undefined}), 'snooze', {until: at});
 }
 
-/** Unsnooze (Snoozed's and the reader's): back in the Inbox as it was, once the server has it. */
+/** Unsnooze (Snoozed's and the reader's): back in the Inbox as it was at once, its counts with it, and out of Snoozed. */
 export function unsnooze(id: number): Promise<ConversationChangeOut> {
+  const row = getCached<SnoozedOut>(SNOOZED_PATH)?.rows.find(one => holds(one, id)) ?? cachedAllRow(id) ?? null;
+  noteLeavingRow(id, row);
+  if (row) {
+    for (const path of inboxPaths()) updateCached<InboxOut>(path, inbox => inboxAfterUnsnooze(inbox, row));
+    followInboxCounts();
+  }
   updateAllRows(one => (holds(one, id) ? unsnoozed(one) : one));
   updateCached<SnoozedOut>(SNOOZED_PATH, list => ({rows: list.rows.filter(one => !holds(one, id))}));
   return changeConversation(id, updateMessage(id, {snoozed_until: undefined}), 'unsnooze');

@@ -1,7 +1,7 @@
 // The changes Setpoint keeps while offline and sends once it's back, as tables: which changes are
 // kept, how two to the same thing fold together, what each answer does to the queue, and how the
 // queue shows on an answer that doesn't have it yet.
-import type {AllOut, InboxOut, ItemsOut, MailConversationOut, MessageRowOut} from '@setpoint/shared';
+import type {AllOut, InboxOut, ItemsOut, MailConversationOut, MessageRowOut, SnoozedOut} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {answerOutcome, completePath, foldChange, handedOver, queuedView, queueableChange, syncFailureLine} from '../src/logic/queue.ts';
 import type {HandOver, Outcome, QueuedChange} from '../src/logic/queue.ts';
@@ -20,13 +20,14 @@ describe('which changes are kept while offline', () => {
     ['POST', '/mail/conversations/12/pin', {pinned: false}, {key: 'pin:12', target: {kind: 'conversation', id: 12}, value: false}],
     // Snooze, with its time.
     ['POST', '/mail/conversations/12/snooze', {until: '2026-12-01T17:00:00.000Z'}, {key: 'snooze:12', target: {kind: 'conversation', id: 12}, value: '2026-12-01T17:00:00.000Z'}],
+    // Unsnooze, the snooze's own change to none.
+    ['POST', '/mail/conversations/12/unsnooze', undefined, {key: 'snooze:12', target: {kind: 'conversation', id: 12}, value: false}],
     // Task complete and uncomplete, a repeating one's occurrence included.
     ['POST', '/items/40/complete', {done: true, occurrence_date: null}, {key: 'complete:40', target: {kind: 'item', id: 40}, value: true}],
     ['POST', '/items/40/complete', {done: true, occurrence_date: '2026-11-29'}, {key: 'complete:40', target: {kind: 'item', id: 40}, value: true}],
     ['POST', '/items/40/complete', {done: false}, {key: 'complete:40', target: {kind: 'item', id: 40}, value: false}],
     // Everything else is refused at once, as before.
     ['POST', '/mail/conversations/12/done', {done: false}, null],
-    ['POST', '/mail/conversations/12/unsnooze', undefined, null],
     ['POST', '/mail/conversations/12/trash', undefined, null],
     ['POST', '/mail/conversations/undo', {emails: [], read: [], trashed: []}, null],
     ['POST', '/mail/mark-all-read', {}, null],
@@ -56,6 +57,7 @@ const read = (seq: number, id: number, unread: boolean) => change(seq, 'POST', `
 const open = (seq: number, id: number) => change(seq, 'POST', `/mail/conversations/${id}/open`);
 const pin = (seq: number, id: number, pinned: boolean) => change(seq, 'POST', `/mail/conversations/${id}/pin`, {pinned});
 const snooze = (seq: number, id: number, until: string) => change(seq, 'POST', `/mail/conversations/${id}/snooze`, {until});
+const unsnooze = (seq: number, id: number) => change(seq, 'POST', `/mail/conversations/${id}/unsnooze`);
 const complete = (seq: number, id: number, doneTask: boolean, occurrence: string | null = null) => change(seq, 'POST', `/items/${id}/complete`, {done: doneTask, occurrence_date: occurrence});
 
 describe('how a change folds into the queue', () => {
@@ -166,6 +168,31 @@ describe('how the queue shows on an answer that doesn\'t have it yet', () => {
   test('pin puts it on the shelf, snooze takes it out', () => {
     expect((queuedView('/mail/inbox', inbox(), [pin(1, 13, true)]) as InboxOut).groups.map(group => group.group)).toEqual(['pinned', 'attention']);
     expect((queuedView('/mail/inbox', inbox(), [snooze(1, 13, '2026-12-01T17:00:00.000Z')]) as InboxOut).groups[0]!.rows.map(one => one.id)).toEqual([12]);
+  });
+
+  test('unsnooze puts the row it kept back in its group by its time, its counts with it', () => {
+    const back = {...unsnooze(1, 30), row: row(30, {unread: true, snoozed_until: '2026-12-01T17:00:00.000Z', received_at: '2026-11-29T10:00:00.000Z'})};
+    const answer = inbox();
+    answer.groups[0]!.rows = [row(12, {unread: true, received_at: '2026-11-29T12:00:00.000Z'}), row(13, {received_at: '2026-11-29T08:00:00.000Z'})];
+    const view = queuedView('/mail/inbox', answer, [back]) as InboxOut;
+    expect(view.groups[0]!.rows.map(one => [one.id, one.snoozed_until])).toEqual([[12, undefined], [30, undefined], [13, undefined]]);
+    expect([view.groups[0]!.count, view.counts.attention, view.counts.unread]).toEqual([3, 3, 2]);
+    // Without a row it kept, the Inbox is as answered until the server's has it.
+    expect(queuedView('/mail/inbox', answer, [unsnooze(1, 30)])).toEqual(answer);
+  });
+
+  test('Snoozed loses an unsnoozed row, and a snooze puts its row in at its time, soonest first', () => {
+    const snoozed: SnoozedOut = {rows: [row(12, {snoozed_until: '2026-12-01T09:00:00.000Z'}), row(13, {snoozed_until: '2026-12-02T09:00:00.000Z'})]};
+    expect((queuedView('/mail/snoozed', snoozed, [unsnooze(1, 12)]) as SnoozedOut).rows.map(one => one.id)).toEqual([13]);
+    const kept = {...snooze(1, 30, '2026-12-01T17:00:00.000Z'), row: row(30, {returned_at: '2026-11-28T09:00:00.000Z'})};
+    const view = queuedView('/mail/snoozed', snoozed, [kept, snooze(2, 13, '2026-11-30T09:00:00.000Z')]) as SnoozedOut;
+    expect(view.rows.map(one => [one.id, one.snoozed_until, one.returned_at])).toEqual([
+      [13, '2026-11-30T09:00:00.000Z', undefined], [12, '2026-12-01T09:00:00.000Z', undefined], [30, '2026-12-01T17:00:00.000Z', undefined],
+    ]);
+  });
+
+  test('a snooze and then an unsnooze of one email fold to the unsnooze', () => {
+    expect(foldChange([snooze(1, 12, '2026-12-01T17:00:00.000Z')], unsnooze(2, 12)).map(one => [one.seq, one.value])).toEqual([[2, false]]);
   });
 
   test('a pin of an email only All has lands on the shelf, from the row it kept', () => {

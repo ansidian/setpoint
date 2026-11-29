@@ -172,6 +172,17 @@ function rowsOf(inbox: InboxOut, id: number): {group: InboxGroupOut; row: Messag
   return inbox.groups.flatMap(group => group.rows.filter(row => holds(row, id)).map(row => ({group, row})));
 }
 
+/** The counts with an email back in the Inbox (Unsnooze): in Attention's when it's there, and in the unread ones when it's unread. */
+function countsBack(counts: MailCountsOut, row: MessageRowOut, attention: boolean): MailCountsOut {
+  const unread = row.unread ? 1 : 0;
+  return {
+    attention: counts.attention + (attention ? 1 : 0),
+    unread: counts.unread + unread,
+    unread_fyi: counts.unread_fyi + (row.lane === 'fyi' ? unread : 0),
+    accounts: counts.accounts.map(account => (account.account_id === row.account_id ? {...account, unread: account.unread + unread} : account)),
+  };
+}
+
 function countsAfter(counts: MailCountsOut, row: MessageRowOut, change: {read: boolean; leavesAttention: boolean}): MailCountsOut {
   const read = change.read && row.unread;
   return {
@@ -232,6 +243,56 @@ export function inboxAfterSnooze(inbox: InboxOut, id: number): InboxOut {
   const {row} = found[0]!;
   const wasAttention = found.some(({group}) => group.group === 'attention') && !row.done;
   return {...inbox, groups: withoutEmails(inbox.groups, new Set([row.id])), counts: countsAfter(inbox.counts, row, {read: true, leavesAttention: wasAttention})};
+}
+
+const FYI_GROUPS = {security: 'security', deliveries: 'deliveries', money: 'money', career: 'career', people: 'people', updates: 'updates', other: 'other'} as const;
+
+/**
+ * The group a row from outside the Inbox belongs to (the Pinned shelf aside), or null when it isn't
+ * in the Inbox: the server's rule (src/domain/inbox.ts there › laneGroup). Done mail is out, as is
+ * read FYI and Noise mail.
+ */
+export function inboxGroupOf(row: Pick<MessageRowOut, 'done' | 'lane' | 'kind' | 'unread'>): InboxGroup | null {
+  if (row.done) return null;
+  if (row.lane === null) return 'unsorted';
+  if (row.lane === 'attention') return 'attention';
+  if (!row.unread) return null;
+  if (row.lane === 'noise') return 'noise';
+  return FYI_GROUPS[row.kind ?? 'other'];
+}
+
+// A group's rows, newest first: a returned email by its return, as the server sorts them.
+const sortAt = (row: MessageRowOut) => row.returned_at ?? row.received_at;
+
+/**
+ * Unsnooze puts an email back in the Inbox as it was: in its group by its time, on the Pinned shelf
+ * too when it's pinned, and in the counts. One the Inbox already holds stays as it is, and one that
+ * belongs to no group and isn't pinned stays out, as does one of another account than the Inbox shows.
+ */
+export function inboxAfterUnsnooze(inbox: InboxOut, from: MessageRowOut): InboxOut {
+  if (rowsOf(inbox, from.id).length || (inbox.account_id !== null && inbox.account_id !== from.account_id)) return inbox;
+  const {snoozed_until: _until, ...row} = from;
+  const group = inboxGroupOf(row);
+  if (!group && !row.pinned) return inbox;
+  let groups = inbox.groups;
+  if (group) {
+    const present = groups.find(one => one.group === group);
+    if (present) {
+      groups = groups.map(one => {
+        if (one !== present) return one;
+        const at = one.rows.findIndex(other => sortAt(other) < sortAt(row));
+        const rows = at < 0 ? [...one.rows, row] : [...one.rows.slice(0, at), row, ...one.rows.slice(at)];
+        return {...one, count: one.count + 1, unread: one.unread + (row.unread ? 1 : 0), rows};
+      });
+    } else {
+      const order = INBOX_GROUPS.indexOf(group);
+      const at = groups.findIndex(one => INBOX_GROUPS.indexOf(one.group) > order);
+      const added: InboxGroupOut = {group, count: 1, unread: row.unread ? 1 : 0, rows: [row]};
+      groups = at < 0 ? [...groups, added] : [...groups.slice(0, at), added, ...groups.slice(at)];
+    }
+  }
+  const back = {...inbox, groups, counts: countsBack(inbox.counts, row, group === 'attention')};
+  return row.pinned ? inboxAfterPin(back, row.id, true, row) : back;
 }
 
 /**

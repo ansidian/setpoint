@@ -4,7 +4,7 @@
 import type {InboxGroupOut, InboxOut, MailCountsOut, MessageRowOut} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
-  accountColumn, codeExpired, countsAfterOpen, inSight, letGo, withHeld, withoutEmails, inboxAfterDone, inboxAfterMarkAllRead, inboxAfterOpen, inboxAfterPin, inboxAfterUnread, keepCursor, LEFT_OUT_KEY, MENTIONS_KEY, searchStops, markAllReadIds, markAllReads, moveCursor, neighbour, nextAfterLeaving,
+  accountColumn, codeExpired, countsAfterOpen, inSight, letGo, withHeld, withoutEmails, inboxAfterDone, inboxAfterMarkAllRead, inboxAfterOpen, inboxAfterPin, inboxAfterUnread, inboxAfterUnsnooze, inboxGroupOf, keepCursor, LEFT_OUT_KEY, MENTIONS_KEY, searchStops, markAllReadIds, markAllReads, moveCursor, neighbour, nextAfterLeaving,
   nextCodeChange, promptText, rowLine, showsPending, visiblePrompt, withoutExpiredCodes,
 } from '../src/logic/inbox.ts';
 import type {PatternPrompt} from '../src/logic/inbox.ts';
@@ -99,6 +99,40 @@ describe('Pin, Mark all as read and Mark unread show at once', () => {
     const after = inboxAfterPin(inbox, old.id, true, old);
     expect(after.groups.filter(item => item.group === 'pinned').map(item => item.rows.map(one => one.id))).toEqual([[30, 27]]);
     expect(after.groups.filter(item => item.group !== 'pinned').some(item => item.rows.some(one => one.id === old.id))).toBe(false);
+  });
+  test.each<[string, Partial<MessageRowOut>, string | null]>([
+    ['Attention, read or not', {lane: 'attention', unread: false}, 'attention'],
+    ['not sorted yet', {lane: null, unread: false}, 'unsorted'],
+    ['unread FYI, by its kind', {lane: 'fyi', kind: 'money'}, 'money'],
+    ['unread FYI of no kind', {lane: 'fyi', kind: null}, 'other'],
+    ['unread Noise', {lane: 'noise', kind: null}, 'noise'],
+    ['read FYI: not in the Inbox', {lane: 'fyi', unread: false}, null],
+    ['Done: not in the Inbox', {lane: 'attention', done: true}, null],
+  ])('an unsnoozed email\'s group: %s', (_name, fields, expected) => {
+    expect(inboxGroupOf(row(fields))).toBe(expected);
+  });
+  test('Unsnooze puts it back in its group by its time, and in the counts', () => {
+    const back = row({id: 40, account_id: 1, organisation: 'Woodgrove Bank', kind: 'money', snoozed_until: '2026-10-09T09:00:00.000Z'});
+    const after = inboxAfterUnsnooze(inbox, back);
+    expect(after.groups.map(item => item.group)).toEqual(['pinned', 'attention', 'security', 'deliveries', 'money', 'career', 'noise']);
+    const money = after.groups.find(item => item.group === 'money')!;
+    expect(money).toMatchObject({count: 1, unread: 1, rows: [{id: 40}]});
+    expect('snoozed_until' in money.rows[0]!).toBe(false);
+    expect(after.counts).toEqual({...counts, unread: 9, unread_fyi: 6, accounts: [{account_id: 1, unread: 3}, {account_id: 2, unread: 4}, {account_id: 4, unread: 2}]});
+    const newer = row({id: 41, lane: 'attention', unread: false, received_at: '2026-10-07T15:30:00.000Z'});
+    expect(inboxAfterUnsnooze(inbox, newer).groups.find(item => item.group === 'attention')!.rows.map(one => one.id)).toEqual([41, 2, 5, 22]);
+    expect(inboxAfterUnsnooze(inbox, newer).counts.attention).toBe(4);
+  });
+  test('Unsnooze of a pinned email puts it on the shelf too; a read FYI one, or one already back, changes nothing', () => {
+    const pinned = row({id: 42, lane: 'attention', pinned: true, unread: false});
+    expect(inboxAfterUnsnooze(inbox, pinned).groups[0]!.rows.map(one => one.id)).toEqual([42, 27]);
+    expect(inboxAfterUnsnooze(inbox, row({id: 43, unread: false}))).toBe(inbox);
+    expect(inboxAfterUnsnooze(inbox, ups)).toBe(inbox);
+  });
+  test('Unsnooze leaves an Inbox showing another account as it is', () => {
+    const one = {...inbox, account_id: 2};
+    expect(inboxAfterUnsnooze(one, row({id: 44, account_id: 1, lane: 'attention'}))).toBe(one);
+    expect(inboxAfterUnsnooze(one, row({id: 45, account_id: 2, lane: 'attention'})).groups.find(item => item.group === 'attention')!.count).toBe(4);
   });
   test('Mark all as read: Attention and Security stay as they are, the rest reads and leaves, and the counts drop by each', () => {
     const after = inboxAfterMarkAllRead(inbox);
