@@ -7,7 +7,7 @@ import type {CommandOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {agendaOverlap, conflictLine, overlapsWith, shortDuration, spanOf, timelineLabels, timelineWindow} from '../src/logic/conflict.ts';
-import {asRetried, canMove, copyOf, dropChange, dropLabel, edgeScroll, deletes, failedFrom, failedTitle, inverseOf, pasteOn, pendingItem, selectWith, withCreating, withHeldDone} from '../src/logic/manipulate.ts';
+import {asRetried, canMove, copyOf, dropChange, dropLabel, edgeScroll, deletes, failedFrom, failedTitle, inverseOf, pasteOn, pendingItem, selectWith, checkWhileHeld, withCreating, withHeldDone} from '../src/logic/manipulate.ts';
 import type {Creating} from '../src/logic/manipulate.ts';
 import {calendarMoveChoices, moveLine, scopeChoices} from '../src/logic/scope.ts';
 
@@ -285,4 +285,21 @@ describe('a held completion', () => {
     ['reopening, the list yet to have the task: the task, open, not its done occurrence', [rent, occurrence], [{item: water, doneId: occurrence.id}], [rent, water]],
     ['reopening, the list has the task: the task once', [rent, water], [{item: water, doneId: occurrence.id}], [rent, water]],
   ])('%s', (_name, list, held, shown) => expect(drawn(withHeldDone(list, held))).toEqual(drawn(shown)));
+});
+
+// A task's check while completions are held: which holds end now, and whether the check goes on.
+describe('a check while completions are held', () => {
+  const water = {key: '30', id: 30};
+  const occurrence = {key: '31', id: 31};
+  const rent = {key: '32', id: 32};
+  test.each<[string, {key: string; doneId: number | null}[], {key: string; id: number}, boolean, {handOver: string[]; goes: boolean}]>([
+    ['nothing held: it goes', [], water, false, {handOver: [], goes: true}],
+    ['the held row\'s own check: nothing more, it\'s on its way', [{key: water.key, doneId: occurrence.id}], water, false, {handOver: [], goes: false}],
+    ['the held row\'s check, the server yet to answer: nothing more', [{key: water.key, doneId: null}], water, false, {handOver: [], goes: false}],
+    ['another task\'s check: it goes, the hold stays', [{key: water.key, doneId: occurrence.id}], rent, false, {handOver: [], goes: true}],
+    ['Undo, answered online with the done occurrence: the hold ends, and it goes to the occurrence', [{key: water.key, doneId: occurrence.id}], occurrence, true, {handOver: [water.key], goes: true}],
+    ['Undo of a completion kept offline, answered with the task itself: the hold ends, and it goes', [{key: water.key, doneId: water.id}], water, true, {handOver: [water.key], goes: true}],
+    ['the held row\'s own check, kept offline: nothing more', [{key: water.key, doneId: water.id}], water, false, {handOver: [], goes: false}],
+    ['Undo of another task\'s completion: only its hold ends', [{key: water.key, doneId: occurrence.id}, {key: rent.key, doneId: rent.id}], rent, true, {handOver: [rent.key], goes: true}],
+  ])('%s', (_name, holds, check, undoing, out) => expect(checkWhileHeld(holds, check, undoing)).toEqual(out));
 });

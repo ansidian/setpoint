@@ -27,7 +27,7 @@ import {CALENDARS_PATH, completeItem, createItems, createSubtask, deleteItem, it
 import {addMonths, dayTitle, FIRST_WEEK, hiddenOn, itemDays, itemKey, itemsByDay, monthOf, monthTopRow, timeRange, weekIndex} from '../../logic/calendar.ts';
 import type {Rect} from '../../logic/calendar.ts';
 import {addDays, localDate, monthName} from '../../logic/format.ts';
-import {asRetried, copyOf, dayOf, deletes, dropChange, inverseOf, movedItem, pasteOn, pendingItem, selectWith, withCreating, withHeldDone} from '../../logic/manipulate.ts';
+import {asRetried, checkWhileHeld, copyOf, dayOf, deletes, dropChange, inverseOf, movedItem, pasteOn, pendingItem, selectWith, withCreating, withHeldDone} from '../../logic/manipulate.ts';
 import type {Creating} from '../../logic/manipulate.ts';
 import type {Deleting, HeldDone} from '../../logic/manipulate.ts';
 import {DONE_HELD_MS} from '../../logic/today.ts';
@@ -1011,10 +1011,11 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   };
 
   const complete = (task: ItemOut, undoing = false) => {
-    // A held row is on its way, as a pending one is: its check does nothing more.
-    if (holds.current.has(task.key)) return;
-    // Undo of a completion still held: its done occurrence takes its place now, and reopens.
-    for (const hold of [...holds.current.values()]) if (hold.doneId === task.id) handOver(hold.task, task.id);
+    // A held row is on its way, as a pending one is: its check does nothing more. Undo of a completion
+    // still held: its done occurrence takes its place now, and reopens (checkWhileHeld).
+    const {handOver: ending, goes} = checkWhileHeld([...holds.current].map(([key, hold]) => ({key, doneId: hold.doneId})), task, undoing);
+    for (const key of ending) handOver(holds.current.get(key)!.task, task.id);
+    if (!goes) return;
     // A repeating task's done occurrence is another item, so the clicked row is held through its moment.
     const holding = task.recurring && !task.done;
     // Reopening its done occurrence removes that item and puts the task back: the task is held in its

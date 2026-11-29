@@ -15,7 +15,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {InboxOut, ItemsOut, MessageOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
-import {cleanUp, holdToast, PASSWORD, point, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, PASSWORD, pauseClock, point, rested, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
@@ -205,13 +205,16 @@ test('a repeating task completed offline, its Undo pressed once the completion w
     const rents = async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-08')).items.filter(item => item.title === 'Pay rent');
     const [rent] = await rents();
     assert.equal(rent!.recurring, true);
+    await page.clock.install();
     await page.goto(`${setpoint.base}/calendar`);
     await page.locator('.cell[data-date="2026-10-07"]').click({position: {x: 70, y: 150}});
     const pane = page.locator('.rpane');
     await pane.getByRole('button', {name: 'Complete Pay rent'}).waitFor();
 
     // Offline, completed: the toast's Undo is held while the completion goes once Setpoint is back.
+    // Stopped, so the completion's moment still plays when Undo is pressed.
     await offline(page);
+    await pauseClock(page);
     await pane.getByRole('button', {name: 'Complete Pay rent'}).click();
     const toast = await holdToast(page);
     await until('the toast', () => toast.textContent(), text => text!.includes('Completed Pay rent'));

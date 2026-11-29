@@ -216,3 +216,16 @@ export function withHeldDone(items: ItemOut[], held: readonly HeldDone[]): ItemO
   const out = new Set(held.flatMap(hold => [hold.item.key, ...(hold.doneId === null ? [] : [String(hold.doneId)])]));
   return [...items.filter(item => !out.has(item.key)), ...held.map(hold => hold.item)];
 }
+
+/**
+ * What a task's check does while completions are held, by the holds' task keys and their done
+ * occurrences' ids: the holds it ends now, and whether it goes on. An Undo of a held completion goes
+ * to its done occurrence, which takes the task's place now. Kept offline, the completion's at-once
+ * answer could name only the task itself, so that Undo has the held row's own key. Any other check
+ * on a held row does nothing more: it's on its way.
+ */
+export function checkWhileHeld(holds: readonly {key: string; doneId: number | null}[], check: {key: string; id: number}, undoing: boolean): {handOver: string[]; goes: boolean} {
+  const own = holds.find(hold => hold.key === check.key);
+  if (own && !(undoing && own.doneId === check.id)) return {handOver: [], goes: false};
+  return {handOver: holds.filter(hold => hold.doneId === check.id).map(hold => hold.key), goes: true};
+}
