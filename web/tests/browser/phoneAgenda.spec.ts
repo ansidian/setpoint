@@ -116,6 +116,30 @@ test('the agenda puts now in today\'s order, at the seed\'s 9:12 AM between the 
   }
 });
 
+test('each line\'s time lies within its column, not under the chip beside it, a range across noon included', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('iphone');
+    await page.goto(`${setpoint.base}/calendar`);
+    // The Career fair runs 10:00 AM – 2:00 PM, the seed's widest range.
+    await page.locator('.ph-agenda [data-days="2026-10-15"] .pitem', {hasText: 'Career fair'}).waitFor();
+    const covered = await rested(() => page.locator('.ph-agenda .pitem').evaluateAll(lines => lines.flatMap(line => {
+      const when = line.querySelector('.when')!;
+      if (!when.textContent) return [];
+      const column = when.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(when);
+      const {left, right} = text.getBoundingClientRect();
+      const next = line.querySelector('.mk, .ell')!.getBoundingClientRect().left;
+      return left >= column.left - 0.5 && right <= column.right + 0.5 && right <= next ? [] : [`${when.textContent}|${line.querySelector('.ell')!.textContent}`];
+    })));
+    assert.deepEqual(covered, []);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
 /** A day's items as the API has them: "Gym 7:00 AM", with any change still on its way marked. */
 async function day(setpoint: Setpoint, date: string) {
   const next = new Date(Date.parse(`${date}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
@@ -186,7 +210,7 @@ test('+ opens the editor sheet on the day in view, its Colour picks the event\'s
     await sheet.waitFor({state: 'detached'});
     await page.locator('.toast', {hasText: 'Created Lunch with Ana'}).waitFor();
     await line(page, 'Lunch with Ana').waitFor();
-    assert.equal(await page.locator('.ph-agenda [data-days="2026-10-07"] .pitem', {hasText: 'Lunch with Ana'}).locator('.when').textContent(), '12:00 – 1:00 PM');
+    assert.deepEqual(await page.locator('.ph-agenda [data-days="2026-10-07"] .pitem', {hasText: 'Lunch with Ana'}).locator('.when > span').allTextContents(), ['12:00 PM', '1:00 PM']);
     assert.equal((await day(setpoint, '2026-10-07')).find(item => item.title === 'Lunch with Ana')?.colour, 'sun');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {

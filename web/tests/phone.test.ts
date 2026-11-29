@@ -71,14 +71,14 @@ describe('the agenda (board 21)', () => {
   const sections = phoneAgenda('2026-10-07', '2026-10-07', itemsByDay(items, undefined, zone), now, zone);
 
   test('days with their items, the weekend folded into one line, nothing past the 8th day', () => {
-    expect(sections.map(section => (section.kind === 'day' ? [section.title, section.lines.map(line => `${line.when}|${line.item.title}${line.past ? ' (past)' : ''}`)] : [section.title, 'No events']))).toEqual([
-      ['Today · Wed, Oct 7', ['7:00 – 8:00 AM|Gym (past)', '2:30 – 3:30 PM|Dentist', '|CS 101 lab report', '|Pay rent']],
-      ['Thu, Oct 8', ['6:00 – 7:15 PM|CS 101 lecture', '|Renew car registration']],
-      ['Fri, Oct 9', ['7:00 – 8:00 AM|Gym', '6:30 – 8:30 PM|Study group', '7:00 – 9:00 PM|Dinner with Sam']],
+    expect(sections.map(section => (section.kind === 'day' ? [section.title, section.lines.map(line => `${line.when}${line.until ? `/${line.until}` : ''}|${line.item.title}${line.past ? ' (past)' : ''}`)] : [section.title, 'No events']))).toEqual([
+      ['Today · Wed, Oct 7', ['7:00 AM/8:00 AM|Gym (past)', '2:30 PM/3:30 PM|Dentist', '|CS 101 lab report', '|Pay rent']],
+      ['Thu, Oct 8', ['6:00 PM/7:15 PM|CS 101 lecture', '|Renew car registration']],
+      ['Fri, Oct 9', ['7:00 AM/8:00 AM|Gym', '6:30 PM/8:30 PM|Study group', '7:00 PM/9:00 PM|Dinner with Sam']],
       ['Sat, Oct 10 – Sun, Oct 11', 'No events'],
-      ['Mon, Oct 12', ['7:00 – 8:00 AM|Gym']],
-      ['Tue, Oct 13', ['6:00 – 7:15 PM|CS 101 lecture']],
-      ['Wed, Oct 14', ['7:00 – 8:00 AM|Gym']],
+      ['Mon, Oct 12', ['7:00 AM/8:00 AM|Gym']],
+      ['Tue, Oct 13', ['6:00 PM/7:15 PM|CS 101 lecture']],
+      ['Wed, Oct 14', ['7:00 AM/8:00 AM|Gym']],
     ]);
   });
 

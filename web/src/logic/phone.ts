@@ -104,8 +104,10 @@ export function snoozeEnd(at: number, now: number, timeZone: string): string {
 
 export interface AgendaLine {
   item: ItemOut;
-  // "7:00 – 8:00 AM", "All day", a timed task's "9:00 AM", or nothing for a task due on the day.
+  // A timed event's start, "7:00 AM", its end in `until`; "All day", a timed task's "9:00 AM", or nothing for a task due on the day.
   when: string;
+  // A timed event's end, "8:00 AM", which the line stacks under its start. Null for the rest.
+  until: string | null;
   past: boolean;
 }
 
@@ -140,7 +142,7 @@ export function phoneAgenda(start: string, today: string, byDay: Map<string, Ite
     const items = (byDay.get(date) ?? []).filter(item => date !== today || !overdue.has(item.key));
     const title = date === today ? `Today · ${dayTitle(date)}` : dayTitle(date);
     if (items.length) {
-      const lines = items.map(item => ({item, when: when(item, timeZone), past: isPast(item, now, timeZone)}));
+      const lines = items.map(item => ({item, ...when(item, timeZone), past: isPast(item, now, timeZone)}));
       sections.push({kind: 'day', date, title, today: date === today, lines, nowAt: date === today ? agendaNowAt(lines) : null});
       continue;
     }
@@ -153,9 +155,12 @@ export function phoneAgenda(start: string, today: string, byDay: Map<string, Ite
   return sections;
 }
 
-function when(item: ItemOut, timeZone: string): string {
-  if (item.kind === 'task') return item.due_at ? clockTime(item.due_at, timeZone) : '';
-  return timeRange(item, timeZone);
+/** A line's time: a timed event's start and end, each whole, else timeRange's one time or "All day". */
+function when(item: ItemOut, timeZone: string): {when: string; until: string | null} {
+  if (item.kind === 'task') return {when: item.due_at ? clockTime(item.due_at, timeZone) : '', until: null};
+  const range = timeRange(item, timeZone);
+  if (!range.includes(' – ')) return {when: range, until: null};
+  return {when: clockTime(item.starts_at!, timeZone), until: clockTime(item.ends_at!, timeZone)};
 }
 
 /** The home indicator's height on an iPhone held upright, and on its side. */
