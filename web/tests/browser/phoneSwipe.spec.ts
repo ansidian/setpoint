@@ -78,12 +78,15 @@ test('on the phone a swipe\'s Pin and Unpin each say so, with Undo, as the row m
     await until('pinned', pinnedNow, pinned => pinned === true);
     await toast.locator('button', {hasText: 'Undo'}).tap();
     await until('Undo unpins it', pinnedNow, pinned => pinned === false);
+    // The shelf's row while it's listed: one folding out has no key, and takes no swipe.
+    const shelved = page.locator('.list .row.shelf[data-key]', {hasText: 'Woodgrove Bank'});
+    // The page has the unpin too, so the row found below is the next pin's.
+    await shelved.waitFor({state: 'detached'});
     await page.evaluate(() => document.documentElement.removeAttribute('data-hold-toast'));
     await page.locator('.toast').waitFor({state: 'detached'});
 
     // On the shelf, the swipe's Unpin says so too, and its Undo pins it again.
     await setpoint.api('POST', `/mail/messages/${id}/pin`, {pinned: true});
-    const shelved = page.locator('.list .row.shelf', {hasText: 'Woodgrove Bank'});
     await shelved.waitFor();
     await swipe(shelved, 300, 180);
     await shelved.locator('.sw-b', {hasText: 'Unpin'}).tap();
