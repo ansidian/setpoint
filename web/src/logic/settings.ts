@@ -3,6 +3,7 @@ import type {HealthOut, HealthState, Kind, Lane, MessageType, RuleMatch, RuleOut
 import type {ScopeChoice} from './scope.ts';
 import type {IconName} from '../ui/glyphs.ts';
 import type {SettingsPage} from './route.ts';
+import {KINDS} from '@setpoint/shared';
 import {splitProviderMessage} from './providerWords.ts';
 import {repeats} from './tip.ts';
 
@@ -278,6 +279,15 @@ export function ruleActionWords({mark_read = false, trash = 'never'}: Partial<Pi
   ];
   return words.map(word => `, ${word}`).join('');
 }
+
+/** An after-sorting rule's actions as its row says them: "Mark read", "Trash after 1 week", "Mark read, trash now". */
+export function afterActionWords({mark_read, trash}: Pick<RuleOut, 'mark_read' | 'trash'>): string {
+  const words = ruleActionWords({mark_read, trash}).slice(2);
+  return words ? `${words[0]!.toUpperCase()}${words.slice(1)}` : '';
+}
+
+/** The FYI kinds the kind menu offers: "Any kind" first. */
+export const AFTER_KINDS: {value: Kind | 'any'; label: string}[] = [{value: 'any', label: 'Any kind'}, ...KINDS.map(kind => ({value: kind, label: KIND_LABELS[kind]}))];
 
 const emails = (count: number) => (count === 1 ? '1 email' : `${count} emails`);
 

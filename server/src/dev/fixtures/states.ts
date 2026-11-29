@@ -12,7 +12,8 @@
 //                    9:10 AM, Weather 9:00 AM)
 //   triage-down      19a: triage down since 9:09 AM, with two emails waiting in Unsorted
 //   backfill         search's indexing line: the first backfill 62% through
-//   mail-rules       18a: three written rules, two learned ones and 78 trusted domains
+//   mail-rules       18a: three written rules, two learned ones, an after-sorting rule (its longest
+//                    line) and 78 trusted domains
 //   ntfy             18b: ntfy set up at an `.example` server (never reached), last sent 8:02 AM,
 //                    and Home set for Time to Leave (17's Weather row names it too)
 //
@@ -139,6 +140,7 @@ export function mailRules({db}: OpenDatabase) {
   RULES.forEach((rule, position) => {
     db.insert(t.triageRules).values({origin: rule.origin, match: rule.match, lane: rule.lane, kind: rule.kind, position: rule.origin === 'written' ? position : 0, createdAt: rule.at}).run();
   });
+  db.insert(t.afterRules).values({lane: 'fyi', kind: 'deliveries', markRead: true, trash: '1w', changedAt: zoned('2026-10-01', '09:00'), createdAt: zoned('2026-10-01', '09:00')}).run();
   const all = [...DOMAINS, ...Array.from({length: 67}, (_, index) => `sender-${String(index + 1).padStart(2, '0')}.example.com`)];
   const newest = Date.parse(zoned('2026-10-06', '18:00'));
   db.insert(t.trustedDomains).values(all.map((domain, index) => ({domain, createdAt: new Date(newest - index * 86_400_000).toISOString()}))).run();

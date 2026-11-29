@@ -9,6 +9,10 @@
 //   PATCH  /api/mail/rules/:id              RuleUpdateInput            RuleOut
 //   DELETE /api/mail/rules/:id[?waiting=cancel]  204 (a learned rule's prompt then stays quiet)
 //   PUT    /api/mail/rules/order            {rule_ids}                 RuleOut[] (written rules' order)
+//   GET    /api/mail/after-rules            AfterRuleOut[] (Noise, then FYI any kind, then each FYI kind)
+//   POST   /api/mail/after-rules            AfterRuleInput             AfterRuleOut (201; 409 when its lane and kind has one)
+//   PATCH  /api/mail/after-rules/:id        AfterRuleUpdateInput       AfterRuleOut
+//   DELETE /api/mail/after-rules/:id        204
 //   GET    /api/ai                          AiOut (Settings › AI: keys set, models in use, the catalogue, 30 days of
 //                                           cost, News's group and this month's usage)
 //
@@ -199,6 +203,51 @@ export interface RuleOut {
   matches_this_month: number;
   // Emails it set to be trashed that haven't gone yet (not pinned): Turn off and Delete ask about them.
   trashes_waiting: number;
+}
+
+/**
+ * The lanes an after-sorting rule watches: never Attention.
+ */
+export const AFTER_RULE_LANES = ['noise', 'fyi'] as const;
+export type AfterRuleLane = (typeof AFTER_RULE_LANES)[number];
+
+const doesSomething = (rule: {mark_read?: boolean; trash?: RuleTrash}) => rule.mark_read === true || (rule.trash !== undefined && rule.trash !== 'never');
+
+/**
+ * Settings › Mail's After sorting: "When an email lands in Noise → mark read". It acts after
+ * whatever sorted the email and never changes its lane. FYI may be narrowed to one kind (null is
+ * any kind), Noise has none. Its actions are a written rule's, on mail arriving after it's saved,
+ * never protected mail. One rule per lane and kind.
+ */
+export const afterRuleInput = z.strictObject({
+  lane: z.enum(AFTER_RULE_LANES),
+  kind: z.enum(KINDS).nullable().default(null),
+  enabled: z.boolean().default(true),
+  mark_read: z.boolean().default(false),
+  trash: z.enum(RULE_TRASH).default('never'),
+}).refine(rule => rule.lane !== 'noise' || rule.kind === null, 'Noise has no kind')
+  .refine(doesSomething, 'A rule needs something to do');
+export type AfterRuleInput = z.infer<typeof afterRuleInput>;
+
+export const afterRuleUpdateInput = z.strictObject({
+  lane: z.enum(AFTER_RULE_LANES),
+  kind: z.enum(KINDS).nullable(),
+  enabled: z.boolean(),
+  mark_read: z.boolean(),
+  trash: z.enum(RULE_TRASH),
+}).partial().refine(changes => Object.keys(changes).length > 0, 'Nothing to change');
+export type AfterRuleUpdateInput = z.infer<typeof afterRuleUpdateInput>;
+
+export interface AfterRuleOut {
+  id: number;
+  lane: AfterRuleLane;
+  kind: Kind | null;
+  enabled: boolean;
+  mark_read: boolean;
+  trash: RuleTrash;
+  created_at: string;
+  // Emails it acted on this calendar month ("9 this month").
+  matches_this_month: number;
 }
 
 /** A model Settings › AI offers. */

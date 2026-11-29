@@ -85,16 +85,18 @@ export function trashMessage(store: Store, messageId: number, trashed: boolean):
 const earlier = (a: string | null, b: string | null) => (a === null ? b : b === null ? a : a < b ? a : b);
 
 /**
- * A written rule's actions on new mail it just sorted, carried out as the user's own Mark read and
- * Trash are. Each is a command, the mirror changes at once, and a refusal fails in place with Try
- * again and Move back. Trash now with Mark read is one trash command that marks it read first,
- * because an email takes one change at a time. A delayed trash only stores when it's due, for the
- * minute pass (ruleTrashDue). Returns the command, or null when there's nothing to send.
+ * The rules' actions on new mail just sorted (a written rule's and the after-sorting rules',
+ * combined), carried out as the user's own Mark read and Trash are. Each is a command, the mirror
+ * changes at once, and a refusal fails in place with Try again and Move back. Trash now with Mark
+ * read is one trash command that marks it read first, because an email takes one change at a
+ * time. A delayed trash only stores when it's due, for the minute pass (ruleTrashDue), and
+ * `afterTrash` says the delay is an after-sorting rule's. `ruleId` is the written rule's, null when
+ * only after-sorting rules act. Returns the command, or null when there's nothing to send.
  */
-export function ruleActions(store: Store, messageId: number, ruleId: number, actions: {markRead: boolean; trash: RuleTrash}): CommandRow | null {
+export function ruleActions(store: Store, messageId: number, ruleId: number | null, actions: {markRead: boolean; trash: RuleTrash}, afterTrash = false): CommandRow | null {
   const row = message(store, messageId);
   const due = earlier(row.trashDueAt, trashDueAt(row.receivedAt, actions.trash));
-  if (due !== null && due !== row.trashDueAt && row.pinnedAt === null) store.db.update(t.messages).set({trashDueAt: due}).where(eq(t.messages.id, row.id)).run();
+  if (due !== null && due !== row.trashDueAt && row.pinnedAt === null) store.db.update(t.messages).set({trashDueAt: due, trashDueAfter: afterTrash}).where(eq(t.messages.id, row.id)).run();
   const markRead = actions.markRead && row.unread;
   const trashNow = actions.trash === 'now' && row.trashedAt === null;
   if (!markRead && !trashNow) return null;
@@ -179,7 +181,7 @@ export function setPinned(store: Store, messageId: number, pinned: boolean): Mes
 /**
  * A delayed trash, now due (the minute pass, src/triage/ruleTrash.ts): a rule's or a code's. It's
  * the user's own Trash command, sent once, so the due time goes as it's sent. Its payload says which:
- * `code` when the due time is the code's expiry, else the rule's `rule_id`. Refused, changing nothing,
+ * `code` when the due time is the code's expiry, `after_sorting` when it's an after-sorting rule's, else the rule's `rule_id`. Refused, changing nothing,
  * while the email has a change of its own waiting. The due time then stays for the next pass. A trash
  * the provider refuses fails in place, and the pass tries it again (`delayed` in its payload).
  */
@@ -188,9 +190,10 @@ export function ruleTrashDue(store: Store, messageId: number): CommandRow {
   const byCode = row.codeTrash && row.trashDueAt === row.codeExpiresAt;
   return createCommand(store, {
     target: 'message', kind: 'trash', sourceId: mailSourceId(store, row.accountId),
-    payload: byCode ? {message_id: row.id, code: true, delayed: true} : {message_id: row.id, rule_id: row.triageRuleId, delayed: true},
+    payload: byCode ? {message_id: row.id, code: true, delayed: true}
+      : row.trashDueAfter ? {message_id: row.id, after_sorting: true, delayed: true} : {message_id: row.id, rule_id: row.triageRuleId, delayed: true},
     prepare: () => {
-      store.db.update(t.messages).set({trashedAt: isoNow(store), trashDueAt: null}).where(eq(t.messages.id, row.id)).run();
+      store.db.update(t.messages).set({trashedAt: isoNow(store), trashDueAt: null, trashDueAfter: false}).where(eq(t.messages.id, row.id)).run();
       return {targetId: row.id, previous: before(row), touched: {messages: [row.id], accounts: [row.accountId]}};
     },
   });

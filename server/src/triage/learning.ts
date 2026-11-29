@@ -129,8 +129,9 @@ function monthStart(store: Store): string {
 }
 
 // A rule's waiting trashes: due, not yet sent, not spared by a pin, and the rule's own time,
-// not a code's earlier expiry.
+// not a code's or an after-sorting rule's earlier one.
 const waitingOf = (ruleIds: number[]) => and(inArray(t.messages.triageRuleId, ruleIds), isNotNull(t.messages.trashDueAt), isNull(t.messages.trashedAt), isNull(t.messages.pinnedAt),
+  eq(t.messages.trashDueAfter, false),
   sql`not (${t.messages.codeTrash} and ${t.messages.trashDueAt} = ${t.messages.codeExpiresAt})`);
 
 function presentRules(store: Store, rows: RuleRow[]): RuleOut[] {

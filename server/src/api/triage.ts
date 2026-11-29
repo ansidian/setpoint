@@ -1,13 +1,14 @@
 // Triage's routes (shapes and the list in `@setpoint/shared` src/api/triage.ts): its health for the
-// Unsorted line, pattern prompts and their answers, rules written and learned and
+// Unsorted line, pattern prompts and their answers, rules written and learned, after-sorting rules and
 // Settings › AI. Mounted under /api behind the session, like the rest of the API.
-import {patternPromptAnswerInput, RULE_WAITING, ruleInput, ruleOrderInput, ruleUpdateInput} from '@setpoint/shared';
+import {afterRuleInput, afterRuleUpdateInput, patternPromptAnswerInput, RULE_WAITING, ruleInput, ruleOrderInput, ruleUpdateInput} from '@setpoint/shared';
 import type {TriageStatusOut} from '@setpoint/shared';
 import {Hono} from 'hono';
 import type {Context} from 'hono';
 import {z} from 'zod';
 import {invalid, parse} from '../errors.ts';
 import type {Store} from '../store.ts';
+import {createAfterRule, deleteAfterRule, listAfterRules, updateAfterRule} from '../triage/afterSorting.ts';
 import {triageStatus} from '../triage/health.ts';
 import {historyProgress} from '../triage/history.ts';
 import {aiOverview, answerPrompt, createRule, currentPrompts, deleteRule, listRules, reorderRules, updateRule} from '../triage/learning.ts';
@@ -36,6 +37,13 @@ export function triageApi(store: Store) {
   api.patch('/mail/rules/:id', async c => c.json(updateRule(store, id(c.req.param('id')), parse(ruleUpdateInput, await body(c)))));
   api.delete('/mail/rules/:id', c => {
     deleteRule(store, id(c.req.param('id')), parse(ruleDeleteQuery, c.req.query()).waiting);
+    return c.body(null, 204);
+  });
+  api.get('/mail/after-rules', c => c.json(listAfterRules(store)));
+  api.post('/mail/after-rules', async c => c.json(createAfterRule(store, parse(afterRuleInput, await body(c))), 201));
+  api.patch('/mail/after-rules/:id', async c => c.json(updateAfterRule(store, id(c.req.param('id')), parse(afterRuleUpdateInput, await body(c)))));
+  api.delete('/mail/after-rules/:id', c => {
+    deleteAfterRule(store, id(c.req.param('id')));
     return c.body(null, 204);
   });
   api.get('/ai', c => c.json(aiOverview(store)));

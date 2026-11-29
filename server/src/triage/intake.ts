@@ -8,12 +8,14 @@ import {and, eq, inArray, isNull} from 'drizzle-orm';
 import {bodyOf} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
 import {ruleActions} from '../commands/mail.ts';
+import {afterRulesFor, combineActions, earlierTrash} from '../domain/afterSorting.ts';
 import {enqueueJob} from '../sync/jobs.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import {getSettings} from '../settings.ts';
 import {triageHistory} from './pipeline.ts';
 import type {Outcome, TriageEmail} from './pipeline.ts';
+import {loadAfterRules, recordHits} from './afterSorting.ts';
 import {loadRules} from './rules.ts';
 
 type MessageRow = typeof t.messages.$inferSelect;
@@ -34,7 +36,8 @@ export function triageEmailOf(store: Store, message: MessageRow): TriageEmail {
  * Writes triage's decision to the record, once: only while the email is still Unsorted (a second
  * job for it, or a late answer, changes nothing). Returns whether it was written. The deciding
  * written rule's actions go with it, in the same transaction, on new mail that arrived since the
- * rule was saved and isn't protected. New mail sorted with a code row, while
+ * rule was saved and isn't protected, combined with the after-sorting rules' for where it landed
+ * (src/domain/afterSorting.ts). New mail sorted with a code row, while
  * the code is still live, is due for the trash at its expiry. A rule's earlier delay wins.
  * If the email already has a change of its own waiting, the actions can't queue: the whole decision
  * is refused and the job retries.
@@ -56,8 +59,17 @@ export function applyOutcome(store: Store, messageId: number, outcome: Outcome):
     }
     noteLive(store, {type: 'mail', messages: [messageId], accounts: [updated.accountId], commands: []});
     const {actions, ruleId} = outcome;
-    if (actions && ruleId !== null && !updated.protected && !updated.backfill && Date.parse(updated.receivedAt) >= Date.parse(actions.since)) {
-      ruleActions(store, messageId, ruleId, actions);
+    const written = actions && ruleId !== null && !updated.protected && !updated.backfill && Date.parse(updated.receivedAt) >= Date.parse(actions.since) ? actions : null;
+    // After-sorting rules act on where it landed, whatever sorted it.
+    const after = afterRulesFor(loadAfterRules(store), updated);
+    recordHits(store, messageId, after.map(rule => rule.id));
+    const combined = combineActions([...written ? [written] : [], ...after]);
+    if (combined) {
+      const afterTrash = combineActions(after)?.trash ?? 'never';
+      const writtenTrash = written?.trash ?? 'never';
+      // The due time is theirs when it's earlier than the written rule's.
+      const theirs = afterTrash !== writtenTrash && earlierTrash(afterTrash, writtenTrash) === afterTrash;
+      ruleActions(store, messageId, written ? ruleId : null, combined, theirs);
     }
     return true;
   });
