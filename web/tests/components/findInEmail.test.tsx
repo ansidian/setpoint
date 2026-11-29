@@ -188,3 +188,47 @@ test('a frame told to bring its match into view before its page has loaded bring
     return top >= pane.top && top + 20 <= pane.bottom;
   }).toBe(true);
 });
+
+test('while an HTML email\'s history opens to its whole page, find holds the count it had until that page answers', async () => {
+  // The test plays every frame's page: what each is asked, and what it answers.
+  const pages = new Map<HTMLIFrameElement, {port: MessagePort; asks: {words: string; current: number}[]}>();
+  const own = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow')!;
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {configurable: true, get(this: HTMLIFrameElement) {
+    let one = pages.get(this);
+    if (!one) {
+      const {port1: port} = new MessageChannel();
+      const asks: {words: string; current: number}[] = [];
+      port.postMessage = (message: {setpointFind: {words: string; current: number}}) => {
+        asks.push(message.setpointFind);
+      };
+      one = {port, asks};
+      pages.set(this, one);
+    }
+    return one.port;
+  }});
+  try {
+    const emails = [{...email(1, 'Passing this on for the weekend.', true), body_html: '<div>Passing this on for the weekend.</div>', quoted_history: true}];
+    const conversation: MailConversationOut = {account_id: 1, thread_id: 't1', subject: SUBJECT, opened_id: 1, row: emails[0]!, emails, draft: null, summary: null};
+    await render(<Reader><ConversationStack conversation={conversation} accounts={new Map()} now={NOW} timeZone={SEED_TIME_ZONE} marks={[]} from={undefined} composer={null} onCard={vi.fn()} /></Reader>);
+    const frame = (selector: string) => document.querySelector<HTMLIFrameElement>(selector);
+    const asked = (element: HTMLIFrameElement | null) => (element && pages.get(element)?.asks.at(-1)) ?? null;
+    const says = (element: HTMLIFrameElement, found: {words: string; current: number; count: number}) =>
+      window.dispatchEvent(new MessageEvent('message', {data: {setpointFound: {...found, top: null, bottom: null}}, source: element.contentWindow}));
+
+    selectSearch('email');
+    await userEvent.keyboard('hammock');
+    // The folded page shows no match; the whole page, counted unseen, holds one in the history.
+    const folded = frame('iframe.mailframe')!;
+    await expect.poll(() => asked(folded)).toEqual({words: 'hammock', current: -1});
+    says(folded, {words: 'hammock', current: -1, count: 0});
+    await expect.poll(() => asked(frame('iframe.mailframe-count'))).toEqual({words: 'hammock', current: -1});
+    says(frame('iframe.mailframe-count')!, {words: 'hammock', current: -1, count: 1});
+    // Find opens the history: the frame loads the whole page, which hasn't answered yet.
+    await expect.poll(() => frame('iframe.mailframe')?.getAttribute('src')).toBe('/api/mail/messages/1/body?images=hide');
+    // Its match stays the current one, asked of the loading page, and the count holds.
+    await expect.poll(() => asked(frame('iframe.mailframe'))).toEqual({words: 'hammock', current: 0});
+    expect(count()).toBe('1 of 1');
+  } finally {
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', own);
+  }
+});

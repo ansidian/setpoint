@@ -13,7 +13,9 @@
 // current one sits, so the reading pane can bring it into view. A page loaded again (Show, the
 // quoted history) is sent them again once it says its height, still asking for its match to be
 // brought into view if find asked before the page had loaded: that lasts until the page answers
-// where the match sits. `counting` is a frame that isn't
+// where the match sits. Until a page loaded again answers, the frame counts what it counted
+// before, or `held`: what its new page is known to hold, such as the whole page's count as the
+// quoted history opens, so find's count holds steady. `counting` is a frame that isn't
 // shown, holding the email's whole page only to count what find matches in it: with no layout it
 // can't say a height, so it's sent them once its page has loaded.
 import {useEffect, useRef, useState} from 'react';
@@ -48,12 +50,14 @@ function pressedKey(sent: unknown): KeyboardEventInit | null {
   return {key, code, ...Object.fromEntries(KEY_FLAGS.map(flag => [flag, (sent as Record<string, unknown>)[flag] === true]))};
 }
 
-export function MailFrame({messageId, show, title, fold = false, counting = false, onCount}: {
+export function MailFrame({messageId, show, title, fold = false, counting = false, held, onCount}: {
   messageId: number;
   show: boolean;
   title: string;
   fold?: boolean;
   counting?: boolean;
+  // What a page loaded again holds, counted until it answers.
+  held?: number;
   // How many of find's matches the page holds, as it answers.
   onCount?: (count: number) => void;
 }) {
@@ -72,7 +76,9 @@ export function MailFrame({messageId, show, title, fold = false, counting = fals
   // Find's words, the matches the page last counted, and which one is current here.
   const find = useFind();
   const words = find.open ? findWords(find.text) : '';
-  const [count, setCount] = useState(0);
+  // The count, and the page that answered it.
+  const [answered, setAnswered] = useState({src, count: 0});
+  const count = answered.src === src ? answered.count : held ?? answered.count;
   const box = useRef<HTMLDivElement>(null);
   const asked = useRef({words: '', current: -1, reveal: false});
   // Moves when a page first says its height: it's ready for the words.
@@ -118,7 +124,7 @@ export function MailFrame({messageId, show, title, fold = false, counting = fals
       }
       const found = data?.setpointFound as {words?: unknown; current?: unknown; count?: unknown; top?: unknown; bottom?: unknown} | undefined;
       if (found && found.words === asked.current.words && typeof found.count === 'number') {
-        setCount(found.count);
+        setAnswered({src: shown.current, count: found.count});
         counted.current?.(found.count);
         if (asked.current.reveal && found.current === asked.current.current && typeof found.top === 'number' && typeof found.bottom === 'number') {
           asked.current = {...asked.current, reveal: false};

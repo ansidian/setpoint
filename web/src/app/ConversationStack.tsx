@@ -288,6 +288,9 @@ export function Body({message, marks, arrived, fold, findable = false, findQuote
   // An HTML email's folded history: what its whole page holds less what the folded page shows.
   const [whole, setWhole] = useState(0);
   const [folded, setFolded] = useState(0);
+  // While the frame loads the other page, it holds what find counted: the folded page's and its
+  // history's as the history opens, the folded page's as it folds.
+  const held = fold === 'html' ? (history ? Math.max(folded, findQuoted ? whole : 0) : folded) : undefined;
   // A folded history that find skips counts nothing until the user opens it.
   const hiddenHtml = !!words && fold === 'html' && !history && findQuoted;
   return (
@@ -304,7 +307,7 @@ export function Body({message, marks, arrived, fold, findable = false, findQuote
       )}
       {message.body_html ? (
         <>
-          <MailFrame messageId={message.id} show={images.load} title={message.subject} fold={fold === 'html' && !history} onCount={setFolded} />
+          <MailFrame messageId={message.id} show={images.load} title={message.subject} fold={fold === 'html' && !history} held={held} onCount={fold === 'html' && !history ? setFolded : undefined} />
           {hiddenHtml && <MailFrame messageId={message.id} show={false} title={message.subject} counting onCount={setWhole} />}
           {fold === 'html' && <QuotedHistory open={history} onToggle={setHistory} find={hiddenHtml ? {key: `quoted:${message.id}`, count: Math.max(0, whole - folded)} : undefined} />}
         </>
