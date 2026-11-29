@@ -157,3 +157,24 @@ function when(item: ItemOut, timeZone: string): string {
   if (item.kind === 'task') return item.due_at ? clockTime(item.due_at, timeZone) : '';
   return timeRange(item, timeZone);
 }
+
+/** The home indicator's height on an iPhone held upright, and on its side. */
+export const HOME_INDICATOR = 34;
+export const HOME_INDICATOR_SIDEWAYS = 21;
+
+/**
+ * The bottom inset the home-screen app gives itself, or null to keep the browser's. iOS starts the
+ * app's page under the status bar and runs it to the screen's bottom edge, under the home indicator,
+ * yet reports no bottom inset. Upright, that shows as a page shorter than the screen by just a
+ * notched status bar (more than a home-button phone's 20 pt bar, less than a status bar and a home
+ * indicator together). On its side there is no status bar: the page is as tall as the screen is
+ * wide, on a phone whose upright screen says it has a notch. `screen` is the upright screen's size.
+ */
+export function homeIndicatorInset(standalone: boolean, screen: {width: number; height: number}, page: {width: number; height: number}): number | null {
+  if (!standalone) return null;
+  const notched = screen.height / screen.width > 2;
+  if (page.width > page.height) return notched && page.height === screen.width ? HOME_INDICATOR_SIDEWAYS : null;
+  if (page.width !== screen.width) return null;
+  const above = screen.height - page.height;
+  return above >= 40 && above <= 70 ? HOME_INDICATOR : null;
+}

@@ -17,6 +17,9 @@ html { -webkit-tap-highlight-color: transparent; }
    near-black until the tokens are drawn, as index.html paints it. The phone's is the frame (phone.css). */
 html { background: var(--page, #0b0c0e); }
 :root { --zoom: 1; zoom: var(--zoom); }
+/* The home indicator's inset under the bottom bars and sheets: the browser's, or the one the
+   home-screen app is given where iOS reports none (app/phone/homeIndicator.ts). */
+:root { --safe-bottom: env(safe-area-inset-bottom); }
 /* A MacBook at its default size reads a little larger, a wide screen larger still. */
 @media (min-width: 1440px) { :root { --zoom: 1.075; } }
 @media (min-width: 2200px) { :root { --zoom: 1.25; } }
@@ -66,10 +69,12 @@ input { font: inherit; color: inherit; background: none; border: 0; padding: 0; 
 .icon, .mark { flex: none; display: block; }
 
 /* ---------- The shell ---------- */
+/* The phone's fixed strip at the page's top edge (phone.css). */
+#top-edge { display: none; }
 .app { position: relative; height: 100%; background: var(--frame); display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); overflow: hidden;
-  /* Clear of a phone's camera housing and home indicator turned on its side (viewport-fit=cover);
-     zero everywhere else. The phone's own layout keeps its top and bottom (phone.css). */
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  /* Clear of whatever insets the browser reports; zero where the page sits inside the safe area, as
+     it does without viewport-fit=cover. The phone's own layout keeps its top and bottom (phone.css). */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--safe-bottom) env(safe-area-inset-left); }
 .sb { background: var(--frame); display: flex; flex-direction: column; padding: 12px 10px 12px; gap: 2px; min-height: 0; overflow: hidden; }
 /* The frame's glow (Settings › Appearance, app/glow.ts): every frame surface paints the same layers
    fixed to the viewport, so the lights read as one surface across the sidebar, gutters, header rows

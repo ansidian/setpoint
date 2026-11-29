@@ -4,8 +4,8 @@
    reader's bars) only render there. */
 @media (max-width: 639px) {
   /* ---------- The shell: one column, the tab bar at the bottom ---------- */
-  /* The page reaches the screen's edges (viewport-fit=cover) and keeps clear of the status bar and
-     the home indicator by their insets. */
+  /* The page starts under the status bar, which sits on the canvas (no viewport-fit=cover, index.html),
+     and keeps clear of the home indicator by --safe-bottom. */
   /* The bottom bars' own height, the home indicator's inset outside it: the tab bar and the reader's
      and Select's bars are all this tall above the inset, so swapping them moves nothing, and what sits
      above them (the detail card, a toast's lift) is placed from it. On the root, so the sheets
@@ -33,6 +33,13 @@
      scroller keeps its own bounce. */
   html, body { background: var(--frame, #0b0c0e); overscroll-behavior: none; }
   :is(.list, .ph-agenda, .rd-scroll, .nw-list, .ph-sheet-body, .set-main) { overscroll-behavior-y: contain; }
+  /* iOS lays a blurred band, tinted the canvas's colour, over the top of a home-screen app's page
+     unless a fixed layer in a solid colour sits at the page's top edge: then it draws that layer's
+     colour behind the status bar and leaves the page sharp. The reader and the sheets are such layers.
+     Over the shell it is this strip (index.html), in the frame's colour and mostly above the edge, so
+     it covers 6 px of the header's own frame and no press fill to speak of. The shell can't be the
+     fixed layer itself, or its toasts would sit under the sheets. */
+  #top-edge { display: block; position: fixed; inset: -6px 0 auto; height: 12px; z-index: 1; background: var(--frame, #0b0c0e); pointer-events: none; }
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
   /* A long press on a tab, an agenda line or a picture opens no link preview; the links stay links. */
   .app :is(a, img), .ph-sheet img { -webkit-touch-callout: none; }
@@ -48,7 +55,7 @@
   .content { padding: 0; gap: 0; background: var(--card); border-radius: 10px 10px 0 0; overflow: hidden; }
   .content > :is(.list, .nw-list) { border-radius: 0; box-shadow: none; }
   /* The tab bar: its own height, then the home indicator's inset under it. */
-  .ph-tabs { height: calc(var(--ph-bar) + env(safe-area-inset-bottom)); background: var(--frame); display: grid; grid-template-columns: repeat(3, 1fr); padding-bottom: env(safe-area-inset-bottom); }
+  .ph-tabs { height: calc(var(--ph-bar) + var(--safe-bottom)); background: var(--frame); display: grid; grid-template-columns: repeat(3, 1fr); padding-bottom: var(--safe-bottom); }
   .ph-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11.5px; color: var(--ink3); }
   .ph-tab.on { color: var(--ink); }
   /* The header's attention pill, shrunk onto the Inbox tab while another page shows. */
@@ -236,7 +243,7 @@
   /* The actions share the width, three of them. Done leads, with its label `ink` 500 and its
      check `good`, the done glyph's own colour. */
   /* The tab bar's height, so Select taking its place moves nothing; each button's press fill is 46 px. */
-  .ph-acts { height: calc(var(--ph-bar) + env(safe-area-inset-bottom)); flex: none; background: var(--frame); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 5px 8px calc(5px + env(safe-area-inset-bottom)); }
+  .ph-acts { height: calc(var(--ph-bar) + var(--safe-bottom)); flex: none; background: var(--frame); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 5px 8px calc(5px + var(--safe-bottom)); }
   .ph-acts > button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 14px; color: var(--ink2); font-size: 11.5px; }
   .ph-acts .icon { color: var(--ink); }
   .ph-acts > .ph-done { color: var(--ink); font-weight: 500; }
@@ -310,7 +317,7 @@
   @keyframes ph-fade { from { opacity: 0; } }
   @keyframes ph-rise { from { transform: translateY(24px); opacity: 0; } }
   /* 12 px above the tab bar, whatever its inset. */
-  .fd.ph-detail { position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(var(--ph-bar) + env(safe-area-inset-bottom) + 12px); width: auto; z-index: 6; will-change: auto; animation: ph-rise var(--dur-medium) var(--ease); }
+  .fd.ph-detail { position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(var(--ph-bar) + var(--safe-bottom) + 12px); width: auto; z-index: 6; will-change: auto; animation: ph-rise var(--dur-medium) var(--ease); }
   /* Its first line where it sat when the header centred one line in 48 px. A wrapped title grows down from there. */
   .ph-detail .card-h { min-height: 48px; padding-top: 14px; }
 
@@ -335,7 +342,7 @@
   .ph-sheet-title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; text-align: center; }
   .ph-sheet-top > .ph-sheet-act { grid-column: 3; justify-self: end; height: 36px; padding: 0 16px; font-size: 15px; }
   .ph-sheet-act:disabled { opacity: .5; }
-  .ph-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
+  .ph-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: var(--safe-bottom); }
   .ph-sheet[data-keyboard] .ph-sheet-body { padding-bottom: 0; }
   /* A sheet whose content draws its own foot (compose's format row, the editor's scope prompt, the
      import's foot) takes the inset there, once. */
@@ -345,7 +352,7 @@
      as its scrim fades in. It follows a drag down and settles back over 180 ms. */
   .ph-bs-scrim { position: fixed; inset: 0; z-index: 32; background: var(--scrim); animation: ph-fade var(--dur-slow) var(--ease); }
   .ph-bs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 33; max-height: calc(100% - 48px - env(safe-area-inset-top)); overflow-y: auto; display: flex; flex-direction: column;
-    padding: 0 8px max(12px, env(safe-area-inset-bottom)); border-radius: var(--r-popover) var(--r-popover) 0 0; background: var(--modal); box-shadow: inset 0 1px 0 var(--edgeOn), var(--shadow-pop);
+    padding: 0 8px max(12px, var(--safe-bottom)); border-radius: var(--r-popover) var(--r-popover) 0 0; background: var(--modal); box-shadow: inset 0 1px 0 var(--edgeOn), var(--shadow-pop);
     touch-action: none; outline: none; animation: ph-bs-in var(--dur-slow) var(--ease); }
   @keyframes ph-bs-in { from { transform: translateY(100%); } }
   /* Choices past the screen's height scroll under a finger; the grab and the title still drag it. */
@@ -396,9 +403,12 @@
   .sign-in { width: calc(100% - 32px); top: 18vh; }
   /* The mark that stands where the card's top sits while Setpoint can't be reached follows it. */
   .boot-at { top: 18vh; }
-  /* Starting, unreachable and signing in fill the screen with the page's ground: the status bar keeps
-     the frame above it, as everywhere else. */
-  :is(.boot, .sign-in-page) { background: linear-gradient(var(--frame) env(safe-area-inset-top), var(--page) 0); }
+  /* Starting, unreachable and signing in fill the screen with the page's ground. They are fixed layers
+     in the frame's colour over the top strip, so the status bar keeps the frame; the ground is drawn
+     over that. */
+  :is(.boot, .sign-in-page) { position: fixed; inset: 0; z-index: 2; height: auto; background: var(--frame); }
+  :is(.boot, .sign-in-page)::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--page); pointer-events: none; }
+  .sign-in-page.leaving::before { display: none; }
   /* 16 px, so iOS doesn't zoom the page into a field it focuses (as search's). Placeholders as they were. */
   .sign-in .input { font-size: 16px; }
   .sign-in .input::placeholder { font-size: 13.5px; }
@@ -410,3 +420,6 @@
   .sign-in-foot .btn { height: var(--ph-tap); justify-content: center; font-size: 15px; }
   .sign-in-foot .btn.quiet { margin: 0; }
 }
+/* A phone on its side gets the rail layout, inset from the camera housing by iOS: the canvas shows
+   either side of it, so it is the frame there too. */
+@media (min-width: 640px) and (max-height: 500px) and (pointer: coarse) { html, body { background: var(--frame, #0b0c0e); } }

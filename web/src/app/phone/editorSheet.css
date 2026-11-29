@@ -6,7 +6,7 @@
   .ph-sheet .ph-sheet-body:has(> .ph-editor, > .ph-import) { display: flex; flex-direction: column; overflow: hidden; }
   .ph-editor, .ph-import { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; outline: none; }
   .ph-editor .ed-head { height: 52px; padding: 0 12px 0 20px; }
-  .ph-editor .ed-scroll { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .ph-editor .ed-scroll { padding-bottom: max(24px, var(--safe-bottom)); }
   /* Edit has no head row: its fields start a step under the top bar. */
   .ph-editor:not(:has(> .ed-head)) > .ed-scroll { padding-top: 12px; }
   .ph-sheet .kbd { display: none; }
@@ -67,7 +67,7 @@
   /* Menus and pickers stay inside the screen: never wider than it, and scrolling when long. */
   .ph-editor .pop.menu { max-width: calc(100vw - 32px); max-height: min(360px, 50dvh); overflow-y: auto; }
   .ph-editor .lr-pop { width: calc(100vw - 32px); }
-  .ph-editor .scope-pop { margin: auto 12px max(12px, env(safe-area-inset-bottom)); }
+  .ph-editor .scope-pop { margin: auto 12px max(12px, var(--safe-bottom)); }
   .ph-editor .ropt { min-height: 48px; }
   .ph-editor .scope-acts .btn { height: 40px; }
 
@@ -76,7 +76,7 @@
   .ph-import .rp-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   .ph-import .imp-row { min-height: 44px; }
   .ph-import .select { height: 40px; font-size: 16px; }
-  .ph-import .imp-foot { padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); }
+  .ph-import .imp-foot { padding: 12px 20px max(12px, var(--safe-bottom)); border-top: 1px solid var(--hair); }
 
   /* The detail's actions: Edit, then the task's Complete and Delete, sized for a finger. */
   .ph-detail .card-acts { display: flex; padding: 8px 12px 12px; }
@@ -87,7 +87,7 @@
   .ph-detail .card-h .ibtn { width: 40px; height: 40px; margin: -7px -7px -7px 0; }
   /* A toast (Saved, Completed, Reopened) rises under the open detail rather than over its actions:
      the card lifts clear of it while it shows. */
-  .main:has(.toast:not(.leaving)) .fd.ph-detail { bottom: calc(var(--ph-bar) + env(safe-area-inset-bottom) + 24px + var(--ph-tap) + 12px); transition: bottom var(--dur-medium) var(--ease); }
+  .main:has(.toast:not(.leaving)) .fd.ph-detail { bottom: calc(var(--ph-bar) + var(--safe-bottom) + 24px + var(--ph-tap) + 12px); transition: bottom var(--dur-medium) var(--ease); }
   /* A task's ring keeps its 17 px column, so the title lines up with the lines under it. Its tap
      reaches the card's edge and the title's start, over the title's done line (the shared hit area's centred one
      would run into it). */

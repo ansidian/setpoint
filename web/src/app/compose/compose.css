@@ -198,7 +198,7 @@
 /* Its format row's buttons are finger-sized, 44 px each with 20 px glyphs: eight of them, Discard
    being Cancel's choice, so they fit the screen. Should they not, the row scrolls sideways; a link's
    address keeps the row's height. */
-.ph-sheet .composer .desc-bar { min-height: 52px; gap: 0; padding: 4px 4px max(4px, env(safe-area-inset-bottom)); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.ph-sheet .composer .desc-bar { min-height: 52px; gap: 0; padding: 4px 4px max(4px, var(--safe-bottom)); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .ph-sheet[data-keyboard] .composer .desc-bar { padding-bottom: 4px; }
 .ph-sheet .composer .desc-bar::-webkit-scrollbar { display: none; }
 .ph-sheet .composer .desc-bar .ibtn { width: 44px; height: 44px; flex: none; border-radius: 12px; }

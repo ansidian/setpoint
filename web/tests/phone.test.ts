@@ -1,11 +1,12 @@
 // The phone's rules as tables (board 21): the day the agenda opens on and what it loads, when it
 // stops loading by itself, its header's month, its days with empty runs collapsed and today's
-// Overdue group, how long a task is overdue and when its snooze ends.
+// Overdue group, how long a task is overdue and when its snooze ends, and the home-screen app's
+// home-indicator inset.
 import type {ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {itemsByDay} from '../src/logic/calendar.ts';
-import {agendaAnchor, agendaChunks, agendaMonth, agendaNowAt, loadsOn, overdueFor, phoneAgenda, phoneSlide, readerStep, snoozeEnd} from '../src/logic/phone.ts';
+import {agendaAnchor, agendaChunks, agendaMonth, agendaNowAt, homeIndicatorInset, loadsOn, overdueFor, phoneAgenda, phoneSlide, readerStep, snoozeEnd} from '../src/logic/phone.ts';
 
 const now = Date.parse(SEED_NOW);
 const zone = SEED_TIME_ZONE;
@@ -198,4 +199,19 @@ test.each([
   ['the desktop\'s close pushes too', false, 4, null, false, true, {how: 'push', overList: false}],
 ] as const)('the reader\'s history step: %s', (_name, phone, from, to, moving, over, expected) => {
   expect(readerStep(phone, from, to, moving, over)).toEqual(expected);
+});
+
+// The home-screen app's page against an upright 402 × 874 screen.
+test.each([
+  ['a browser tab keeps the browser\'s inset', false, [402, 874], [402, 812], null],
+  ['the page under a notched status bar, to the bottom edge', true, [402, 874], [402, 812], 34],
+  ['a smaller notch', true, [375, 812], [375, 765], 34],
+  ['a home-button phone\'s 20 pt bar: no indicator', true, [375, 667], [375, 647], null],
+  ['a page already clear of the bar and the indicator', true, [402, 874], [402, 778], null],
+  ['a page that fills the screen', true, [402, 874], [402, 874], null],
+  ['on its side, the page under the indicator', true, [402, 874], [750, 402], 21],
+  ['on its side, a page that ends above it', true, [402, 874], [750, 381], null],
+  ['a home-button phone on its side', true, [375, 667], [667, 375], null],
+] as const)('homeIndicatorInset: %s', (_name, standalone, [sw, sh], [pw, ph], expected) => {
+  expect(homeIndicatorInset(standalone, {width: sw, height: sh}, {width: pw, height: ph})).toBe(expected);
 });

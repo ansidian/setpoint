@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- No viewport-fit=cover: a home-screen app that draws under the status bar ends short of the
+         screen's bottom, and iOS never hides the blurred, tinted band it lays over the page's top. The
+         page starts under the status bar instead, which sits on html's ground (phone.css). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- The frame's near-black, before any script or stylesheet: no white flash after the splash, and
          the status bar sits on the frame from the first paint (theme.ts keeps the tint the drawn theme's). -->
     <meta name="theme-color" content="#0b0c0e" />
@@ -20,6 +23,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
   </head>
   <body>
+    <div id="top-edge"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
