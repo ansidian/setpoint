@@ -11,7 +11,7 @@
 import {sql} from 'drizzle-orm';
 import {blob, check, index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
 import {
-  ACCOUNT_PROVIDERS, AI_PROVIDERS, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
+  ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
   COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, NOTIFY_TOPICS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
   DRAFT_KINDS, SEND_STATES, type AnswerApplicationOut, type AnswerItemOut, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
@@ -86,11 +86,15 @@ export const messages = sqliteTable('messages', {
   openedAt: text('opened_at'),
   // In the provider's trash. It is out of every view until Undo (untrash) or the provider purges it.
   trashedAt: text('trashed_at'),
-  // When a delayed trash is due: the earlier of a written rule's (arrival plus its delay) and
-  // the code's (its expiry). The minute pass (src/triage/ruleTrash.ts) trashes it then.
-  // Pinning clears it, and so does the pass once it sends the trash. Unpinning brings back only
-  // the code's, while it hasn't expired. The rule's is `triage_rule_id`, the rule that sorted it.
+  // When a delayed trash is due: the earliest of a written rule's and the after-sorting rules'
+  // (arrival plus their delay) and the code's (its expiry). The minute pass
+  // (src/triage/ruleTrash.ts) trashes it then. Pinning clears it, and so does the pass once it
+  // sends the trash. Unpinning brings back only the code's, while it hasn't expired. A rule's is
+  // `triage_rule_id`'s, the rule that sorted it, unless `trash_due_after` says an after-sorting
+  // rule's was earlier.
   trashDueAt: text('trash_due_at'),
+  // The due time is an after-sorting rule's, not the sorting rule's: that rule has none waiting.
+  trashDueAfter: integer('trash_due_after', {mode: 'boolean'}).notNull().default(false),
   // Its code row is trashed at the code's expiry. Triage sets it once, when it sorts new mail with
   // a code, so codes from before it, history and codes read again later are never trashed.
   codeTrash: integer('code_trash', {mode: 'boolean'}).notNull().default(false),
@@ -849,6 +853,38 @@ export const triageRules = sqliteTable('triage_rules', {
   check('triage_rules_lane', sql`${table.lane} in (${quoted(LANES)})`),
   check('triage_rules_kind', sql`${table.kind} is null or ${table.kind} in (${quoted(KINDS)})`),
   check('triage_rules_noise', sql`${table.lane} <> 'noise' or ${table.kind} is null`),
+]);
+
+/**
+ * An after-sorting rule (src/domain/afterSorting.ts): "When an email lands in Noise → mark read".
+ * It watches Noise, or FYI (`kind` null for any kind), one rule per lane and kind. Its actions apply
+ * to mail that arrived at or after `changed_at` (created, edited or turned on).
+ */
+export const afterRules = sqliteTable('after_rules', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  lane: text('lane', {enum: AFTER_RULE_LANES}).notNull(),
+  kind: text('kind', {enum: KINDS}),
+  enabled: integer('enabled', {mode: 'boolean'}).notNull().default(true),
+  markRead: integer('mark_read', {mode: 'boolean'}).notNull().default(false),
+  trash: text('trash', {enum: RULE_TRASH}).notNull().default('never'),
+  changedAt: text('changed_at').notNull(),
+  createdAt: text('created_at').notNull(),
+}, table => [
+  uniqueIndex('after_rules_pair').on(table.lane, sql`coalesce(${table.kind}, '')`),
+  check('after_rules_lane', sql`${table.lane} in (${quoted(AFTER_RULE_LANES)})`),
+  check('after_rules_kind', sql`${table.kind} is null or ${table.kind} in (${quoted(KINDS)})`),
+  check('after_rules_noise', sql`${table.lane} <> 'noise' or ${table.kind} is null`),
+  check('after_rules_trash', sql`${table.trash} in (${quoted(RULE_TRASH)})`),
+  check('after_rules_acts', sql`${table.markRead} or ${table.trash} <> 'never'`),
+]);
+
+/** Each email an after-sorting rule acted on, for its "N this month". Gone with the rule. */
+export const afterRuleHits = sqliteTable('after_rule_hits', {
+  ruleId: integer('rule_id').notNull().references(() => afterRules.id, {onDelete: 'cascade'}),
+  messageId: integer('message_id').notNull().references(() => messages.id, {onDelete: 'cascade'}),
+}, table => [
+  uniqueIndex('after_rule_hits_pair').on(table.ruleId, table.messageId),
+  index('after_rule_hits_message').on(table.messageId),
 ]);
 
 /**
