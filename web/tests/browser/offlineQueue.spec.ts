@@ -4,7 +4,8 @@
 // toast saying so; one answered 401 stays kept through the sign-in card and goes once signed in
 // again. A kept change's Undo takes it back out, and a cold launch with no network shows what's kept.
 // A repeating task completed offline, its Undo pressed once the completion was sent, reopens the
-// done occurrence the server made.
+// done occurrence the server made, and a done occurrence reopened offline, its Undo pressed once the
+// reopen was sent, completes the task again.
 // Which changes are kept, how they fold, and what each answer does are the tables' (queue.test.ts).
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -221,6 +222,44 @@ test('a repeating task completed offline, its Undo pressed once the completion w
     await toast.locator('button', {hasText: 'Undo'}).click();
     await until('the task is back', rents, list => list.length === 1 && list[0]!.id === rent!.id && !list[0]!.done);
     await pane.getByRole('button', {name: 'Complete Pay rent'}).waitFor();
+    await setpoint.idle();
+    assert.equal(await page.locator('.toast', {hasText: 'Failed'}).count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a repeating task\'s done occurrence reopened offline, its Undo pressed once the reopen was sent, completes the task again', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
+    try {
+      database.exec('PRAGMA busy_timeout = 5000');
+      database.prepare('UPDATE items SET due_recurring = 1, due_string = ? WHERE title = ?').run('every month', 'Pay rent');
+    } finally {
+      database.close();
+    }
+    const page = await setpoint.page('target');
+    const rents = async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-08')).items.filter(item => item.title === 'Pay rent');
+    const [rent] = await rents();
+    await page.goto(`${setpoint.base}/calendar`);
+    await page.locator('.cell[data-date="2026-10-07"]').click({position: {x: 70, y: 150}});
+    const pane = page.locator('.rpane');
+    await pane.getByRole('button', {name: 'Complete Pay rent'}).click();
+    await until('the done occurrence', rents, list => list.length === 1 && list[0]!.done && list[0]!.id !== rent!.id && !list[0]!.command);
+
+    // Offline, the done occurrence reopened: the toast's Undo is held while the reopen goes once Setpoint is back.
+    await offline(page);
+    await pane.getByRole('button', {name: 'Reopen Pay rent'}).click();
+    const toast = await holdToast(page);
+    await until('the toast', () => toast.textContent(), text => text!.includes('Reopened Pay rent'));
+    await online(page);
+    await until('the task is open again', rents, list => list.length === 1 && list[0]!.id === rent!.id && !list[0]!.done && !list[0]!.command);
+
+    // Its Undo completes the task again: the occurrence it reopened is gone.
+    await toast.locator('button', {hasText: 'Undo'}).click();
+    await until('done again', rents, list => list.length === 1 && list[0]!.done && list[0]!.id !== rent!.id);
     await setpoint.idle();
     assert.equal(await page.locator('.toast', {hasText: 'Failed'}).count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);

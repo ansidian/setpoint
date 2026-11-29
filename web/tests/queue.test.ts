@@ -3,8 +3,8 @@
 // queue shows on an answer that doesn't have it yet.
 import type {AllOut, InboxOut, ItemsOut, MailConversationOut, MessageRowOut} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {answerOutcome, completePath, doneOccurrence, foldChange, queuedView, queueableChange, syncFailureLine} from '../src/logic/queue.ts';
-import type {Outcome, QueuedChange} from '../src/logic/queue.ts';
+import {answerOutcome, completePath, foldChange, handedOver, queuedView, queueableChange, syncFailureLine} from '../src/logic/queue.ts';
+import type {HandOver, Outcome, QueuedChange} from '../src/logic/queue.ts';
 
 describe('which changes are kept while offline', () => {
   test.each<[string, string, unknown, Pick<QueuedChange, 'key' | 'target' | 'value'> | null]>([
@@ -112,27 +112,30 @@ describe('what an answer does to a change being sent', () => {
   });
 });
 
-describe('where a task\'s Undo goes once its completion was sent', () => {
-  // A repeating task's completion is answered with the done occurrence it made, an item of its own.
-  test.each<[string, QueuedChange, unknown, number | null]>([
-    ['a repeating task\'s completion: its done occurrence', complete(1, 40, true, '2026-11-29'), {target: 'item', target_id: 77}, 77],
+describe('where a task\'s Undo goes once its check was sent', () => {
+  // A repeating task's completion is answered with the done occurrence it made, an item of its own,
+  // and that occurrence's reopen with the task, the occurrence gone.
+  test.each<[string, QueuedChange, unknown, HandOver | null]>([
+    ['a repeating task\'s completion: its done occurrence', complete(1, 40, true, '2026-11-29'), {target: 'item', target_id: 77}, {id: 77, done: true}],
+    ['a done occurrence\'s reopen: the task', complete(1, 77, false), {target: 'item', target_id: 40}, {id: 40, done: false}],
     ['a task that doesn\'t repeat: the task itself, nothing to note', complete(1, 40, true), {target: 'item', target_id: 40}, null],
-    ['a reopen: nothing to note', complete(1, 77, false), {target: 'item', target_id: 40}, null],
     ['an email\'s change: nothing to note', done(1, 12), {commands: [], undo: {emails: [], read: [], trashed: []}}, null],
     ['no answer: nothing to note', complete(1, 40, true), undefined, null],
   ])('%s', (_name, sent, answer, expected) => {
-    expect(doneOccurrence(sent, answer)).toBe(expected);
+    expect(handedOver(sent, answer)).toEqual(expected);
   });
 
-  // The Undo of a completion kept offline was made with the task's own id, before its done occurrence
-  // was known: it reopens that occurrence.
-  const occurrences = new Map([[40, 77]]);
+  // The Undo of a check kept offline was made with the item's own id, before the server's item was
+  // known: it goes to that item.
+  const handed = new Map<number, HandOver>([[40, {id: 77, done: true}], [78, {id: 41, done: false}]]);
   test.each<[string, number, boolean, string]>([
     ['the Undo of a sent repeating completion reopens its done occurrence', 40, false, '/items/77/complete'],
     ['completing it again goes to the task', 40, true, '/items/40/complete'],
-    ['another task\'s reopen goes to that task', 41, false, '/items/41/complete'],
+    ['the Undo of a sent occurrence\'s reopen completes the task', 78, true, '/items/41/complete'],
+    ['reopening it again goes to the occurrence', 78, false, '/items/78/complete'],
+    ['another task\'s reopen goes to that task', 42, false, '/items/42/complete'],
   ])('%s', (_name, id, doneTask, expected) => {
-    expect(completePath(id, doneTask, occurrences)).toBe(expected);
+    expect(completePath(id, doneTask, handed)).toBe(expected);
   });
 });
 

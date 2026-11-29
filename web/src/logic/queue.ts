@@ -93,20 +93,29 @@ export function answerOutcome(status: number, code: string): Outcome {
   return {change: 'kept', then: 'stop'};
 }
 
-/**
- * The done occurrence a sent completion made, from the server's answer, or null. A repeating task's
- * completion is answered with an item of its own, which its Undo reopens; a kept one's at-once answer
- * could only give the task's own id.
- */
-export function doneOccurrence(change: QueuedChange, answer: unknown): number | null {
-  if (change.target.kind !== 'item' || change.value !== true) return null;
-  const made = (answer as {target_id?: unknown} | undefined)?.target_id;
-  return typeof made === 'number' && made !== change.target.id ? made : null;
+/** The item a sent check's answer named in place of its own, and which way that check went. */
+export interface HandOver {
+  id: number;
+  done: boolean;
 }
 
-/** Where a task's check goes: a reopen of a task whose completion was sent goes to the done occurrence it made. */
-export const completePath = (id: number, done: boolean, occurrences: ReadonlyMap<number, number>) =>
-  `/items/${done ? id : occurrences.get(id) ?? id}/complete`;
+/**
+ * The item a sent check handed over to, from the server's answer, or null. A repeating task's
+ * completion is answered with the done occurrence it made, and the reopen of that occurrence with
+ * the task, the occurrence gone: the check's Undo goes to that item. A kept check's at-once answer
+ * could only give its own id.
+ */
+export function handedOver(change: QueuedChange, answer: unknown): HandOver | null {
+  if (change.target.kind !== 'item' || typeof change.value !== 'boolean') return null;
+  const named = (answer as {target_id?: unknown} | undefined)?.target_id;
+  return typeof named === 'number' && named !== change.target.id ? {id: named, done: change.value} : null;
+}
+
+/** Where a task's check goes: the opposite of a sent check that handed over goes to the item it handed over to. */
+export function completePath(id: number, done: boolean, handed: ReadonlyMap<number, HandOver>): string {
+  const over = handed.get(id);
+  return `/items/${over && over.done !== done ? over.id : id}/complete`;
+}
 
 /** The toast for changes the server refused as they were sent: "1 change couldn’t sync, the email changed elsewhere". */
 export function syncFailureLine(dropped: {email: number; task: number}): string {
