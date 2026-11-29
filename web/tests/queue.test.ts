@@ -3,7 +3,7 @@
 // queue shows on an answer that doesn't have it yet.
 import type {AllOut, InboxOut, ItemsOut, MailConversationOut, MessageRowOut} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {answerOutcome, foldChange, queuedView, queueableChange, syncFailureLine} from '../src/logic/queue.ts';
+import {answerOutcome, completePath, doneOccurrence, foldChange, queuedView, queueableChange, syncFailureLine} from '../src/logic/queue.ts';
 import type {Outcome, QueuedChange} from '../src/logic/queue.ts';
 
 describe('which changes are kept while offline', () => {
@@ -109,6 +109,30 @@ describe('what an answer does to a change being sent', () => {
     [{email: 1, task: 1}, '2 changes couldn’t sync, they changed elsewhere'],
   ])('the toast for %j dropped', (dropped, line) => {
     expect(syncFailureLine(dropped)).toBe(line);
+  });
+});
+
+describe('where a task\'s Undo goes once its completion was sent', () => {
+  // A repeating task's completion is answered with the done occurrence it made, an item of its own.
+  test.each<[string, QueuedChange, unknown, number | null]>([
+    ['a repeating task\'s completion: its done occurrence', complete(1, 40, true, '2026-11-29'), {target: 'item', target_id: 77}, 77],
+    ['a task that doesn\'t repeat: the task itself, nothing to note', complete(1, 40, true), {target: 'item', target_id: 40}, null],
+    ['a reopen: nothing to note', complete(1, 77, false), {target: 'item', target_id: 40}, null],
+    ['an email\'s change: nothing to note', done(1, 12), {commands: [], undo: {emails: [], read: [], trashed: []}}, null],
+    ['no answer: nothing to note', complete(1, 40, true), undefined, null],
+  ])('%s', (_name, sent, answer, expected) => {
+    expect(doneOccurrence(sent, answer)).toBe(expected);
+  });
+
+  // The Undo of a completion kept offline was made with the task's own id, before its done occurrence
+  // was known: it reopens that occurrence.
+  const occurrences = new Map([[40, 77]]);
+  test.each<[string, number, boolean, string]>([
+    ['the Undo of a sent repeating completion reopens its done occurrence', 40, false, '/items/77/complete'],
+    ['completing it again goes to the task', 40, true, '/items/40/complete'],
+    ['another task\'s reopen goes to that task', 41, false, '/items/41/complete'],
+  ])('%s', (_name, id, doneTask, expected) => {
+    expect(completePath(id, doneTask, occurrences)).toBe(expected);
   });
 });
 

@@ -93,6 +93,21 @@ export function answerOutcome(status: number, code: string): Outcome {
   return {change: 'kept', then: 'stop'};
 }
 
+/**
+ * The done occurrence a sent completion made, from the server's answer, or null. A repeating task's
+ * completion is answered with an item of its own, which its Undo reopens; a kept one's at-once answer
+ * could only give the task's own id.
+ */
+export function doneOccurrence(change: QueuedChange, answer: unknown): number | null {
+  if (change.target.kind !== 'item' || change.value !== true) return null;
+  const made = (answer as {target_id?: unknown} | undefined)?.target_id;
+  return typeof made === 'number' && made !== change.target.id ? made : null;
+}
+
+/** Where a task's check goes: a reopen of a task whose completion was sent goes to the done occurrence it made. */
+export const completePath = (id: number, done: boolean, occurrences: ReadonlyMap<number, number>) =>
+  `/items/${done ? id : occurrences.get(id) ?? id}/complete`;
+
 /** The toast for changes the server refused as they were sent: "1 change couldn’t sync, the email changed elsewhere". */
 export function syncFailureLine(dropped: {email: number; task: number}): string {
   const total = dropped.email + dropped.task;

@@ -5,7 +5,8 @@
 // A kept change shows at once, as an online one does, and its row carries the waiting mark until
 // it's sent. Its call answers at once too, with an answer of its own: a conversation change's Undo
 // takes it back out of the queue (or, sent meanwhile, sends the server's own Undo), and a task's
-// Undo is its opposite, which cancels it. The queue is
+// Undo is its opposite, which cancels it (or, sent meanwhile, reopens the done occurrence a
+// repeating task's completion made). The queue is
 // kept in IndexedDB (api/offline.ts), so it outlives the app being closed. Every answer shows it on
 // top, kept ones included, until it's sent.
 //
@@ -16,7 +17,7 @@
 // says how many couldn't sync; Setpoint not answering keeps it for the next time. Signing out
 // discards it, unsent.
 import {useSyncExternalStore} from 'react';
-import {answerOutcome, foldChange, queueableChange, queuedView, queueTouches, syncFailureLine, taskWaits} from '../logic/queue.ts';
+import {answerOutcome, completePath, doneOccurrence, foldChange, queueableChange, queuedView, queueTouches, syncFailureLine, taskWaits} from '../logic/queue.ts';
 import type {QueuedChange} from '../logic/queue.ts';
 import type {AllOut, CommandOut, ConversationChangeOut, ConversationUndo, InboxOut, MessageRowOut} from '@setpoint/shared';
 import {holds} from '../logic/conversation.ts';
@@ -71,6 +72,13 @@ const undos = new WeakMap<ConversationUndo, number>();
 // A sent conversation change's Undo from the server, by its place in the queue, for an Undo pressed
 // after it went.
 const sentUndos = new Map<number, ConversationUndo>();
+// A repeating task's done occurrence, by the task, from a sent completion's answer: the Undo of a
+// completion kept offline has only the task's own id, and reopens that occurrence instead.
+const occurrences = new Map<number, number>();
+
+/** Where task `id`'s Complete or Reopen goes (completeItem's call). */
+export const taskCompletePath = (id: number, done: boolean) => completePath(id, done, occurrences);
+
 // The send on its way, settled once its answer is in.
 let sending: Promise<unknown> = Promise.resolve();
 
@@ -110,6 +118,8 @@ function keep(method: string, path: string, body: unknown, offline: boolean): Pr
   if (!offline && read && !queue.length) return null;
   const found = queueableChange(method, path, body);
   if (!found) return null;
+  // A completion kept anew makes an occurrence not known yet: its Undo cancels it in the queue.
+  if (found.target.kind === 'item' && found.value === true) occurrences.delete(found.target.id);
   const change: QueuedChange = {...found, seq: nextSeq(), ...(found.key.startsWith('pin:') && found.value ? withRow(found.target.id) : {})};
   const head = inFlight && queue[0] === inFlight ? [inFlight] : [];
   save([...head, ...foldChange(queue.slice(head.length), change)]);
@@ -179,12 +189,16 @@ export function flushQueue(): Promise<void> {
         inFlight = change;
         let status = 200;
         let code = 'ok';
-        const send = sendNow<unknown>(change.method, change.path, change.body);
+        // A reopen kept while its completion was on its way goes to the occurrence that completion made.
+        const path = change.target.kind === 'item' ? completePath(change.target.id, change.value as boolean, occurrences) : change.path;
+        const send = sendNow<unknown>(change.method, path, change.body);
         sending = send;
         try {
           const answer = await send;
           const undo = (answer as Partial<ConversationChangeOut> | undefined)?.undo;
           if (change.target.kind === 'conversation' && undo) sentUndos.set(change.seq, undo);
+          const occurrence = doneOccurrence(change, answer);
+          if (occurrence !== null) occurrences.set(change.target.id, occurrence);
         } catch (error) {
           status = error instanceof ApiFailure ? error.status : 0;
           code = error instanceof ApiFailure ? error.code : 'unreachable';
@@ -222,5 +236,6 @@ export function discardQueue() {
   inFlight = null;
   queue = [];
   sentUndos.clear();
+  occurrences.clear();
   changed();
 }

@@ -128,14 +128,6 @@ describe('Snooze and Unsnooze', () => {
     expect(snoozedMail(w.store).rows.map(row => row.id)).toEqual([second, first]);
   });
 
-  test.each([
-    ['a time already past', -1000, /in the future/],
-    ['now', 0, /in the future/],
-  ])('Snooze refuses %s', (_, ms, error) => {
-    const w = world({seed: true});
-    expect(() => snoozeMessage(w.store, idOf(w, 'Bill is ready'), later(w, ms))).toThrow(error);
-  });
-
   test('Snooze refuses a trashed email, and Unsnooze one that isn\'t snoozed', () => {
     const w = world({seed: true});
     const bill = idOf(w, 'Bill is ready');
@@ -241,6 +233,17 @@ describe('the return', () => {
     await pass.tick();
     expect(rowOf(w, bill)).toMatchObject({snoozedUntil: null, unread: true, returnedAt: w.store.now().toISOString()});
     expect(w.store.db.select().from(t.commands).where(eq(t.commands.targetId, bill)).all()).toEqual([]);
+  });
+
+  test('a snooze whose time had already passed, kept offline and sent late, is taken due: a read FYI email returns as new on the next pass, and notifies once', async () => {
+    const {w, push, pass} = await setUp();
+    const read = seedEmail(w, 'fyi', false);
+    snoozeMessage(w.store, read.id, later(w, -2 * HOUR));
+    expect(inInbox(w, read.id)).toBe(false);
+    await pass.tick();
+    expect(rowOf(w, read.id)).toMatchObject({snoozedUntil: null, unread: true, returnedAt: w.store.now().toISOString()});
+    expect(groupOf(w, read.id)?.rows[0]?.id).toBe(read.id);
+    expect(push.shown().map(shown => shown.body)).toEqual([`Back from snooze · ${read.subject}`]);
   });
 
   test('a restart returns everything that fell due while the server was down', async () => {
@@ -413,7 +416,8 @@ describe('the routes', () => {
     expect(snoozed.body).toMatchObject({id: bill, snoozed_until: until});
     expect((await api.send('GET', '/api/mail/snoozed')).body.rows.map((row: {id: number}) => row.id)).toEqual([bill]);
     expect((await api.send('POST', `/api/mail/messages/${bill}/snooze`, {body: {until: 'Monday'}})).status).toBe(400);
-    expect((await api.send('POST', `/api/mail/messages/${bill}/snooze`, {body: {until: '2026-10-01T09:00:00Z'}})).status).toBe(400);
+    // A time already past is taken, due (a snooze kept offline that came due meanwhile): the next pass returns it.
+    expect((await api.send('POST', `/api/mail/conversations/${bill}/snooze`, {body: {until: '2026-10-01T09:00:00Z'}})).status).toBe(200);
     const back = await api.send('POST', `/api/mail/messages/${bill}/unsnooze`);
     expect(back.status).toBe(200);
     expect(back.body.snoozed_until).toBeUndefined();

@@ -9,7 +9,7 @@ import {and, eq, inArray, isNotNull, notInArray} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {markAllReadTargets} from '../domain/inbox.ts';
 import {trashDueAt} from '../domain/triageRules.ts';
-import {conflict, invalid, notFound} from '../errors.ts';
+import {conflict, notFound} from '../errors.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import {activeCommand, createCommand} from './index.ts';
@@ -203,12 +203,13 @@ export function ruleTrashDue(store: Store, messageId: number): CommandRow {
  * Snooze takes an email out of the Inbox until `until`, when it returns (returnFromSnooze). It keeps
  * its lane, pin and read state meanwhile, and stays in All and search. Snoozing it again moves the
  * time and clears the mark of an earlier return. As pinning does, it cancels a waiting trash (a
- * rule's or a code's), so the email the user set aside is never trashed before it returns.
+ * rule's or a code's), so the email the user set aside is never trashed before it returns. A time
+ * already past (a snooze kept offline and sent once Setpoint was back) is taken as due, and the next
+ * pass returns it as any return.
  */
 export function snoozeMessage(store: Store, messageId: number, until: string): MessageRow {
   return transaction(store, () => {
     const row = message(store, messageId);
-    if (Date.parse(until) <= store.now().getTime()) throw invalid('A snooze ends in the future.');
     if (row.trashedAt) throw conflict('unchanged', 'That email is in the trash.');
     if (!row.received) throw conflict('unchanged', 'Only mail that came to you can be snoozed.');
     const updated = store.db.update(t.messages).set({snoozedUntil: new Date(until).toISOString(), returnedAt: null, trashDueAt: null})
