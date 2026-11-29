@@ -9,9 +9,16 @@
 // SETPOINT_PAGE_ORIGIN. Vite's host check refuses unknown host names, so a rebound name can't pose
 // as the page.
 // Fonts and glyphs are bundled: nothing loads from the network at runtime.
-// The service worker (src/sw.ts) is /sw.js, unhashed and at the root so its scope is the whole app:
-// built as its own entry, and in development served by Vite from the source.
+// The service worker (src/sw.ts) is /sw.js, unhashed and at the root so its scope is the whole app,
+// one classic script: built as its own entry, and in development bundled from the source by
+// esbuild. The build prepends the app shell it keeps (`self.SETPOINT_SHELL`): every file of the
+// build and of public/, and a version from their content, so any change makes a new worker. In
+// development it has none and caches nothing.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import react from '@vitejs/plugin-react';
+import {build as bundle} from 'esbuild';
 import {defineConfig} from 'vite';
 import type {Plugin, ProxyOptions} from 'vite';
 
@@ -30,24 +37,57 @@ function asPage(origin: string): ProxyOptions['configure'] {
   });
 }
 
-/** /sw.js in development: src/sw.ts as Vite compiles it (it has no imports, so it runs as is). */
+/** /sw.js in development: src/sw.ts bundled as is, with no shell. */
 function serviceWorker(): Plugin {
   return {
     name: 'setpoint-service-worker',
     configureServer(server) {
       server.middlewares.use('/sw.js', (_request, response, next) => {
-        server.transformRequest('/src/sw.ts').then(result => {
+        bundle({entryPoints: [path.join(server.config.root, 'src/sw.ts')], bundle: true, write: false, format: 'iife', target: 'es2022'}).then(result => {
           response.setHeader('Content-Type', 'text/javascript');
           response.setHeader('Cache-Control', 'no-cache');
-          response.end(result?.code ?? '');
+          response.end(result.outputFiles[0]?.text ?? '');
         }, next);
       });
     },
   };
 }
 
+/** The built sw.js with the app shell before it: the build's files and public/'s, and their version. */
+function appShell(): Plugin {
+  let publicDir = '';
+  return {
+    name: 'setpoint-app-shell',
+    apply: 'build',
+    // After Vite's own, which emits index.html.
+    enforce: 'post',
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    generateBundle(_options, output) {
+      const files = new Map<string, string | Uint8Array>();
+      for (const [name, item] of Object.entries(output)) {
+        if (name === 'sw.js' || name.endsWith('.map')) continue;
+        files.set(`/${name}`, item.type === 'chunk' ? item.code : item.source);
+      }
+      if (publicDir && fs.existsSync(publicDir)) {
+        for (const name of fs.readdirSync(publicDir, {recursive: true, encoding: 'utf8'})) {
+          const file = path.join(publicDir, name);
+          if (fs.statSync(file).isFile()) files.set(`/${name.split(path.sep).join('/')}`, fs.readFileSync(file));
+        }
+      }
+      const list = [...files.keys()].sort();
+      const hash = crypto.createHash('sha256');
+      for (const name of list) hash.update(name).update('\0').update(files.get(name)!).update('\0');
+      const worker = output['sw.js'];
+      if (worker?.type !== 'chunk') throw new Error('The build has no sw.js.');
+      worker.code = `self.SETPOINT_SHELL = ${JSON.stringify({version: hash.digest('hex').slice(0, 16), files: list})};\n${worker.code}`;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), serviceWorker()],
+  plugins: [react(), serviceWorker(), appShell()],
   server: {
     cors: false,
     proxy: {'/api': {target: `http://127.0.0.1:${process.env.SETPOINT_PORT ?? 7430}`, changeOrigin: false, ...(pageOrigin ? {configure: asPage(pageOrigin)} : {})}},

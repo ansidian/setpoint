@@ -127,6 +127,19 @@ export async function signInWithPasskey(): Promise<void> {
 }
 
 /**
+ * Empties the service worker's caches (sw.ts). Clear-Site-Data's "cache" isn't relied on for
+ * them, and its "storage" would also remove the worker and this device's notifications.
+ */
+async function dropWorkerCaches(): Promise<void> {
+  if (!('caches' in window)) return;
+  try {
+    await Promise.all((await caches.keys()).map(name => caches.delete(name)));
+  } catch {
+    // A browser that refuses storage here has none to clear.
+  }
+}
+
+/**
  * Signs out, then asks the browser to clear what it kept (the email bodies) without waiting: a
  * browser can take seconds over that answer, and the sign-in card shows meanwhile.
  */
@@ -135,6 +148,7 @@ export async function signOut() {
   const endpoint = await endPush();
   await sendJson('POST', '/auth/sign-out', endpoint ? {push_endpoint: endpoint} : undefined);
   clearCache();
+  await dropWorkerCaches();
   set('out');
   void sendJson('POST', '/auth/clear-cache', undefined, {quiet401: true, keepalive: true}).catch(() => {});
 }
