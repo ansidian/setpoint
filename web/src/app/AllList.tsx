@@ -23,8 +23,10 @@ import type {Entry, Folded, FoldRules} from '../logic/fold.ts';
 import {age, clockTime, codeGroups, dayOf, fullTimestamp, localDate, trashLeft} from '../logic/format.ts';
 import {codeExpired, GROUP_GLYPHS, GROUP_LABELS, groupKey, promptText, rowKey, showsPending} from '../logic/inbox.ts';
 import type {PatternPrompt} from '../logic/inbox.ts';
+import {rowWaits} from '../logic/queue.ts';
 import {snoozeable, snoozedLine, snoozeWhen} from '../logic/snooze.ts';
-import {Icon} from '../ui/Icon.tsx';
+import {useWaiting} from '../api/queue.ts';
+import {Icon, WaitingMark} from '../ui/Icon.tsx';
 import {keepTextUnselected} from '../ui/keys.ts';
 import type {IconName} from '../ui/glyphs.ts';
 import {dotStyle} from './accounts.ts';
@@ -137,6 +139,8 @@ export function AllList({attention, days, shelf, lanes = true, fill = false, emp
     if (fill && section.current && nearEnd(section.current)) onNearEnd();
   });
   const phone = usePhone();
+  // Changes made offline, waiting to be sent: their rows' mark.
+  const waiting = useWaiting();
   const entries = useMemo(() => {
     const rowEntry = (row: MessageRowOut, group: InboxGroup | null, part: 'attention' | 'all', aged: boolean, noise: string | null = null): Entry<Part> =>
       ({key: listKey(part, row.id), id: row.id, item: {kind: 'row', row, group, shelf: false, aged, noise}});
@@ -257,6 +261,7 @@ export function AllList({attention, days, shelf, lanes = true, fill = false, emp
         const line = allRowLine(row);
         const rowAccount = accounts.get(row.account_id);
         const tick = ticked.has(row.id);
+        const waits = rowWaits(row, waiting);
         // Attention's dot and ring are `caution`, and Noise recedes, wherever they are.
         const classes = ['row', item.shelf && 'shelf', row.lane === 'attention' && 'att', row.lane === 'noise' && 'noise', row.unread && 'unread', row.done && 'done', tick && 'ticked', !leaving && cursor === key && 'cur', !leaving && openId === row.id && 'open', !leaving && selected.has(row.id) && 'sel', showsPending(row) && 'pending', leaving && 'leaving', beat && `beat-${beat}`, snoozing === key && 'menu-open']
           .filter(Boolean).join(' ');
@@ -293,10 +298,11 @@ export function AllList({attention, days, shelf, lanes = true, fill = false, emp
               </span>
             )}
             {/* The marks: a paperclip when any email has a file, the reply mark when the user's reply is
-                the newest, a snooze's, and a draft's tag.
+                the newest, a snooze's, a draft's tag, and a change made offline waiting to be sent.
                 One box, so the phone's row gives them one place on the sender's line. */}
-            {(row.replied_at || row.snoozed_until || row.returned_at || row.draft || row.attachment_count > 0) && (
+            {(waits || row.replied_at || row.snoozed_until || row.returned_at || row.draft || row.attachment_count > 0) && (
               <span className="marks">
+                {waits && <WaitingMark />}
                 {row.attachment_count > 0 && <AttachedMark />}
                 {row.replied_at && <RepliedMark at={row.replied_at} now={now} timeZone={timeZone} />}
                 {row.snoozed_until && <SnoozedMark until={row.snoozed_until} now={now} timeZone={timeZone} />}

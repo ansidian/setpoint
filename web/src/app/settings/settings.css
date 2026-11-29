@@ -30,6 +30,7 @@
    was, and Sign out solid `ink` beside it. */
 .settings .sign-out-ask { display: flex; flex-direction: column; gap: 8px; padding: 6px 10px 4px; outline: none; }
 .settings .sign-out-ask .ask-q { margin: 0; font-size: 13px; color: var(--ink2); }
+.settings .sign-out-ask .ask-n { margin: 2px 0 0; font-size: 12px; color: var(--ink3); }
 .settings .sign-out-ask .acts { display: flex; gap: 6px; }
 .settings .sign-out-ask .acts .btn.quiet { margin-left: -10px; }
 .settings .sign-out-ask .btn:has(.kbd) { padding-right: 4px; }

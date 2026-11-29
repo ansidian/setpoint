@@ -1,7 +1,8 @@
 // Setpoint's JSON API, with a small shared cache. A view shows what it last fetched at once and
 // refreshes behind it: on mount, on focus and when a live event names it (live.ts). A write's
 // answer, or its at-once effect (opening an email drops the counts), goes into the cache straight
-// away. A 401 means the session is gone, and the sign-in card takes over (auth.ts), unless this
+// away. While Setpoint is offline a few changes are kept and sent once it's back (api/queue.ts), and
+// every answer shows them meanwhile. A 401 means the session is gone, and the sign-in card takes over (auth.ts), unless this
 // browser has replaced the session meanwhile. This folder is the only place that talks to the
 // server (the lint enforces it).
 import type {ApiError} from '@setpoint/shared';
@@ -29,7 +30,8 @@ export function onUnauthorized(handler: () => Promise<boolean>) {
   unauthorized = handler;
 }
 
-// Why changes are refused for now (offline: live.ts), or null. They're refused, never queued.
+// Why changes are refused for now (offline: live.ts), or null. Read, Done, pin, snooze and a task's
+// check are kept instead and sent once Setpoint is back (api/queue.ts); every other change is refused.
 let refusal: string | null = null;
 /** Why changes are refused while offline. */
 export const OFFLINE_REFUSAL = 'Setpoint is offline: changes wait until it’s back.';
@@ -43,6 +45,19 @@ export function setOfflineClock(clock: typeof offlineClock) {
   offlineClock = clock;
 }
 
+/** The queue's part (api/queue.ts): keeping a change, and showing what's kept on an answer. */
+interface Queue {
+  // The answer to show for a change it keeps, or null when it isn't one it keeps. `offline`: changes are refused now.
+  keep: (method: string, path: string, body: unknown, offline: boolean) => Promise<unknown> | null;
+  view: (path: string, data: unknown) => unknown;
+  // Whether the queue shows on the path's answers.
+  touches: (path: string) => boolean;
+}
+let queue: Queue = {keep: () => null, view: (_path, data) => data, touches: () => false};
+export function attachQueue(part: Queue) {
+  queue = part;
+}
+
 /** Setpoint itself didn't answer: no connection, or the proxy in front of it answering 5xx while it restarts. */
 export const unreachable = (error: unknown) => error instanceof ApiFailure && (error.code === 'unreachable' || error.status >= 500);
 
@@ -54,10 +69,41 @@ async function fillFromKept(path: string, current: Entry): Promise<boolean> {
   if (current.data !== undefined) return false;
   const kept = await keptAnswer(path, offlineClock.timeZone());
   if (kept === undefined || current.data !== undefined) return false;
-  current.data = kept;
-  current.text = JSON.stringify(kept);
+  current.raw = kept;
+  current.data = queue.view(path, kept);
+  current.text = JSON.stringify(current.data);
   current.error = undefined;
   return true;
+}
+
+/**
+ * Offline, what the queue touches shows as last answered with the queue on it, so a change taken
+ * back out of the queue (its Undo, a pair that cancelled) shows as it was. True when it did.
+ */
+function againFromRaw(path: string, current: Entry): boolean {
+  if (current.raw === undefined || !queue.touches(path)) return false;
+  const data = queue.view(path, current.raw);
+  const text = JSON.stringify(data);
+  if (text !== current.text) {
+    current.data = data;
+    current.text = text;
+  }
+  current.error = undefined;
+  return true;
+}
+
+/** Shows the queue again on everything on screen it touches, as last answered: the queue has changed, or been read at launch. */
+export function viewAgain() {
+  for (const [path, current] of cache) {
+    if (current.raw === undefined || !queue.touches(path) || current.loading) continue;
+    const data = queue.view(path, current.raw);
+    const text = JSON.stringify(data);
+    if (text === current.text) continue;
+    current.data = data;
+    current.text = text;
+    current.snapshot = {data, error: current.error};
+  }
+  notify();
 }
 
 // Writes made since a load began can't be in its answer, so a load only stands if none came after.
@@ -101,7 +147,15 @@ async function request<T>(method: string, path: string, body?: unknown, {quiet40
 export const getJson = <T>(path: string, options?: {quiet401?: boolean}) => request<T>('GET', path, undefined, options);
 
 export async function sendJson<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  // One the queue keeps, offline or behind changes still waiting, answers at once and goes later.
+  const kept = queue.keep(method, path, body, refusal !== null);
+  if (kept) return kept as Promise<T>;
   if (refusal) throw new ApiFailure(0, 'offline', refusal);
+  return sendNow<T>(method, path, body, options);
+}
+
+/** Sends a change now, offline or not: the queue's, as it sends what it kept. */
+export async function sendNow<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
   writes += 1;
   try {
     return await request<T>(method, path, body, options);
@@ -120,6 +174,8 @@ interface Entry {
   version: number;
   // The last answer's JSON, so an answer the same as it draws nothing again. A write clears it.
   text?: string;
+  // The last answer as the server gave it (or as it was kept), before the queue shows on it.
+  raw?: unknown;
   snapshot: {data?: unknown; error?: Error};
 }
 
@@ -161,7 +217,7 @@ export function refresh(path: string): Promise<void> {
     });
   }
   current.loading = getJson<unknown>(path).then(
-    data => {
+    answer => {
       if (current.version !== version) return;
       // An answer asked or given while a change to it is on its way may be from before that change.
       // What's shown stays, and the hold's end loads it again.
@@ -171,9 +227,13 @@ export function refresh(path: string): Promise<void> {
       }
       // A write went out meanwhile, so this answer may be from before it: load again.
       if (writes !== writesAtStart) queueMicrotask(() => void refresh(path));
+      // What's on screen is kept for reading offline, as of now, as the server answered. A prefetch
+      // isn't: it was never seen.
+      if (mounted.has(path)) keepAnswer(path, answer, offlineClock.now());
+      // Changes still waiting to be sent show on it.
+      current.raw = answer;
+      const data = queue.view(path, answer);
       const text = JSON.stringify(data);
-      // What's on screen is kept for reading offline, as of now. A prefetch isn't: it was never seen.
-      if (mounted.has(path)) keepAnswer(path, data, offlineClock.now());
       same = text === current.text && current.error === undefined;
       if (same) return;
       current.data = data;
@@ -184,6 +244,7 @@ export function refresh(path: string): Promise<void> {
       // No connection, or a 5xx while the live stream is down too (a restart). A 5xx with the stream
       // up is Setpoint answering that something went wrong, and says so.
       const offline = error instanceof ApiFailure && (error.code === 'unreachable' || (refusal !== null && unreachable(error)));
+      if (offline && refusal !== null && againFromRaw(path, current)) return;
       if (offline && await fillFromKept(path, current)) return;
       current.error = error;
     },

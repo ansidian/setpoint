@@ -9,13 +9,16 @@
 // Offline (api/offline.ts): /api/me is kept with the clock's offset. A launch that can't reach
 // Setpoint, with a kept /api/me, draws the app from kept answers under the offline pill
 // (`keptLaunch`), and keeps asking until Setpoint answers. A 401 then shows the sign-in card, as
-// ever. Leaving for the sign-in card, by signing out or a 401, deletes what was kept.
+// ever. Leaving for the sign-in card, by signing out or a 401, deletes what was kept. A 401 keeps the
+// changes made offline that wait to be sent (api/queue.ts), which go once Setpoint answers a sign-in;
+// signing out discards them.
 import type {AuthStatusOut, ItemsOut, MeOut, RecoveryCodesOut, SignInOut, WeatherDayOut} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import {localDate} from '../logic/format.ts';
 import {clearCache, getJson, OFFLINE_REFUSAL, onUnauthorized, refreshAll, refuseWrites, sendJson, setOfflineClock, unreachable} from './client.ts';
-import {askToPersist, calendarWindowPaths, dropKept, keepCalendarWindow, keepMe, keptMe, lastKept, pruneKept, startKeeping} from './offline.ts';
+import {askToPersist, calendarWindowPaths, dropAnswers, dropKept, keepCalendarWindow, keepMe, keptMe, lastKept, pruneKept, startKeeping} from './offline.ts';
 import {endPush, resyncPush} from './push.ts';
+import {discardQueue, flushQueue} from './queue.ts';
 
 export type AuthState = 'checking' | 'in' | 'out' | 'unreachable';
 
@@ -30,6 +33,9 @@ const subscribe = (listener: () => void) => {
 };
 const changed = () => listeners.forEach(listener => listener());
 
+// Signing out, which discards everything itself.
+let signingOut = false;
+
 // Drawn from kept answers since this moment (when Setpoint last answered), until it answers again.
 let fromKept: number | null = null;
 
@@ -39,8 +45,8 @@ function set(next: AuthState) {
   changed();
   // Each launch and sign-in tells the server this device's push subscription again.
   if (next === 'in' && fromKept === null) void resyncPush().catch(() => {});
-  // The sign-in card: nothing of this session stays on the device.
-  if (next === 'out') void dropKept();
+  // The sign-in card: nothing this session read stays on the device. Signing out has deleted it all already.
+  if (next === 'out' && !signingOut) void dropAnswers();
 }
 
 export const useAuth = () => useSyncExternalStore(subscribe, () => state);
@@ -101,6 +107,8 @@ function online(answer: MeOut) {
   keepMe(answer, offset, serverNow());
   void pruneKept(serverNow());
   askToPersist();
+  // Changes made offline go now.
+  void flushQueue();
 }
 
 /** Setpoint can't be reached at launch: the app from kept answers, if this device kept a session's. */
@@ -222,8 +230,11 @@ export async function signOut() {
   // This device stops getting notifications with it.
   const endpoint = await endPush();
   await sendJson('POST', '/auth/sign-out', endpoint ? {push_endpoint: endpoint} : undefined);
+  discardQueue();
   clearCache();
   await Promise.all([dropWorkerCaches(), dropKept()]);
+  signingOut = true;
   set('out');
+  signingOut = false;
   void sendJson('POST', '/auth/clear-cache', undefined, {quiet401: true, keepalive: true}).catch(() => {});
 }

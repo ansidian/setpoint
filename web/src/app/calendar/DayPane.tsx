@@ -19,6 +19,7 @@ import {Saving} from './Saving.tsx';
 import {subtaskCount, Subtasks} from './Subtasks.tsx';
 import type {CSSProperties, MouseEvent as ReactMouseEvent, ReactNode} from 'react';
 import {useResource} from '../../api/client.ts';
+import {useTaskWaits} from '../../api/queue.ts';
 import {SOURCES_PATH} from '../../api/settings.ts';
 import {clockTime} from '../../logic/format.ts';
 import {agenda, dayCounts, dayTitle, tasksHeading, timeRange, weatherOf} from '../../logic/calendar.ts';
@@ -28,7 +29,7 @@ import {leaveLine} from '../../logic/detail.ts';
 import {calendarHealthLines} from '../../logic/health.ts';
 import type {SourceLine} from '../../logic/health.ts';
 import type {LinePhase} from '../../logic/stateLines.ts';
-import {Icon, TaskGlyph} from '../../ui/Icon.tsx';
+import {Icon, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {colourVar} from '../accounts.ts';
 import {useCheckNow} from '../states/checkNow.ts';
 import {CheckNow, useLinePhase, useShownLines} from '../states/States.tsx';
@@ -77,6 +78,7 @@ export function DayPane({date, today, loading, failed, items, hidden, forecast, 
   // The tasks whose checklists are open under their rows, by key.
   const [open, setOpen] = useState(new Set<string>());
   const ring = useRingColour();
+  const waits = useTaskWaits();
   // A calendar just toggled fades its rows out or in, as its chips do.
   const fade = useCalendarFade();
   // A task ticked off here lands its done check and draws its strike, the one completion moment (done.ts).
@@ -140,6 +142,7 @@ export function DayPane({date, today, loading, failed, items, hidden, forecast, 
               {time
                 ? <span className="grow"><span className="title"><span className="done-tx">{task.title}</span></span><span className="ink3 num line">{time}</span></span>
                 : <span className="grow title"><span className="done-tx">{task.title}</span></span>}
+              {waits(task) && <WaitingMark />}
               {/* Waiting, the spinner comes before the project, which stays. */}
               {task.command?.state === 'pending' && <Saving command={task.command} timeZone={timeZone} size={16} />}
               {task.subtasks.length > 0 && (

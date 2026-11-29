@@ -337,12 +337,13 @@ describe('live events refresh only what they name', () => {
   });
 });
 
-// Offline, the keys that change something are refused. Reading goes on.
+// Offline, the keys that change something are refused. Reading goes on, and so do the changes kept
+// for when Setpoint is back (api/queue.ts): Done, Pin and Mark unread or read.
 describe('the keys offline refuses', () => {
   const key = (name: string, mods: {shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean} = {}) => ({key: name, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...mods});
   test.each([
-    ['H (Done)', key('h'), true], ['E (Trash, Edit)', key('e'), true], ['P (Pin)', key('p'), true], ['C (New event)', key('c'), true], ['D (New task)', key('d'), true],
-    ['Delete', key('Delete'), true], ['Backspace', key('Backspace'), true], ['⇧I (Mark all as read)', key('I', {shiftKey: true}), true], ['⇧U (Mark unread)', key('U', {shiftKey: true}), true],
+    ['H (Done, kept)', key('h'), false], ['E (Trash, Edit)', key('e'), true], ['P (Pin, kept)', key('p'), false], ['C (New event)', key('c'), true], ['D (New task)', key('d'), true],
+    ['Delete', key('Delete'), true], ['Backspace', key('Backspace'), true], ['⇧I (Mark all as read)', key('I', {shiftKey: true}), true], ['⇧U (Mark unread or read, kept)', key('U', {shiftKey: true}), false],
     ['⌘Z (Undo)', key('z', {metaKey: true}), true], ['Ctrl-Z', key('z', {ctrlKey: true}), true],
     ['J', key('j'), false], ['U (Unread or All)', key('u'), false], ['⌘K', key('k', {metaKey: true}), false], ['⇧H is no change', key('H', {shiftKey: true}), false],
   ])('%s: refused %s', (_name, event, refused) => expect(offlineRefuses(event)).toBe(refused));

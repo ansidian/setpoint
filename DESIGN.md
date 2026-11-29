@@ -277,7 +277,8 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   `mark_email_read`, Reply and an email the user answered (its row's mark, "You replied") `reply`,
   Reply all `reply_all`, Forward `forward`, popping the composer out `pip` (its window's × is `close`), help me write's undo and redo `undo` and `redo`, attaching a file `attach_file`, Drafts `draft` (an email's row says "Draft" in `alert`
   instead), an attachment of an unknown type `unknown_document`, snoozing (an overdue task, an email, the
-  Snoozed row, a snoozed email's return time and a returned email's mark) `snooze`,
+  Snoozed row, a snoozed email's return time and a returned email's mark) `snooze`, a change made
+  offline that waits to be sent (on its row or task, "Waiting to sync") `pending` in `ink3`,
   a Settings page its nav's glyph wherever it's named.
 - **Tones**: `caution` and `alert` are close in hue, so a state's shape says how serious it is
   before its words do. **Caution**, something Setpoint depends on struggling (a source failing or

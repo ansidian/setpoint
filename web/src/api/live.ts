@@ -5,8 +5,8 @@
 // server down, or the session gone) reconnects after a few seconds and asks whether it's still
 // signed in.
 //
-// While the stream is down, Setpoint is offline. Changes are refused at once rather than queued
-// (client.ts). If the stream is still down after a 2 s grace, the pill says since when and the page
+// While the stream is down, Setpoint is offline. Read, Done, pin, snooze and a task's check are kept
+// and sent once it's back (api/queue.ts); every other change is refused at once (client.ts). If the stream is still down after a 2 s grace, the pill says since when and the page
 // dims but stays readable. The grace means a laptop waking or a Wi-Fi handoff never cries wolf.
 // Retry now reconnects at once.
 //
@@ -18,6 +18,7 @@ import {useSyncExternalStore} from 'react';
 import {pathsForEvent} from '../logic/live.ts';
 import {keepCalendar, serverNow} from './auth.ts';
 import {mountedPaths, OFFLINE_REFUSAL, refresh, refreshAll, refuseWrites} from './client.ts';
+import {flushQueue} from './queue.ts';
 
 /** How long a refused stream, or a launch that found Setpoint unreachable (Root), waits to try again. */
 export const RECONNECT_MS = 5000;
@@ -52,8 +53,11 @@ function setOffline(offline: boolean) {
     offlineSince = null;
   }
   tell();
-  // Back: whatever changed meanwhile shows.
-  if (!offline) refreshAll();
+  // Back: whatever changed meanwhile shows, and the changes kept meanwhile go.
+  if (!offline) {
+    refreshAll();
+    void flushQueue();
+  }
 }
 
 const subscribe = (listener: () => void) => {

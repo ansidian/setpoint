@@ -18,6 +18,7 @@ import type {CSSProperties} from 'react';
 import {serverNow, timeZone} from '../../api/auth.ts';
 import {useResource, useResources} from '../../api/client.ts';
 import {CALENDARS_PATH, itemPath, itemsPath, weatherPath} from '../../api/items.ts';
+import {useTaskWaits} from '../../api/queue.ts';
 import {dayTitle, itemDays, itemKey, itemsByDay, weatherOf} from '../../logic/calendar.ts';
 import {addDays, clockTime, localDate} from '../../logic/format.ts';
 import {SNOOZES} from '../../logic/overdueBanner.ts';
@@ -26,7 +27,7 @@ import type {Route} from '../../logic/route.ts';
 import {routePath} from '../../logic/route.ts';
 import {placeName} from '../../logic/place.ts';
 import {tabTitle} from '../../logic/title.ts';
-import {Icon, Mark, TaskGlyph} from '../../ui/Icon.tsx';
+import {Icon, Mark, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {colourVar} from '../accounts.ts';
 import {useRingColour} from './Chip.tsx';
 import {useNow} from '../clock.ts';
@@ -390,6 +391,7 @@ function AgendaLine({item, when, past, overdue = false, calendar, selected, ring
   const to: CalendarRoute = {page: 'calendar', date: null, item: item.id, at: item.occurrence_start};
   // Events are their calendar's chip, as on the grids. Tasks keep their ring.
   const chip = item.kind === 'event';
+  const waits = useTaskWaits();
   return (
     <a className={['pitem', chip && 'chip', past && 'past', item.done && 'done', overdue && 'late', selected && 'sel'].filter(Boolean).join(' ')} href={routePath(to)} data-key={item.key}
       style={{'--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties}
@@ -400,6 +402,7 @@ function AgendaLine({item, when, past, overdue = false, calendar, selected, ring
       <span className="when">{when}</span>
       {!chip && <span className="mk">{item.done ? <TaskGlyph done size={13} /> : <span className="ring" style={ring(item.project)} />}</span>}
       <span className="ell">{item.title}{placeName(item) && <span className="pl"> · {placeName(item)}</span>}</span>
+      {!chip && waits(item) && <WaitingMark />}
     </a>
   );
 }

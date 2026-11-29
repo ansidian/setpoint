@@ -22,6 +22,7 @@ import type {MouseEvent, ReactNode} from 'react';
 import {timeZone} from '../api/auth.ts';
 import {useResource} from '../api/client.ts';
 import {CALENDARS_PATH, completeItem, createSubtask, deleteItem, itemsPath, moveBack, reorderSubtasks, retryChange, SETTINGS_PATH} from '../api/items.ts';
+import {useTaskWaits} from '../api/queue.ts';
 import type {Entry, FoldRules} from '../logic/fold.ts';
 import {overdueTasks} from '../logic/overdue.ts';
 import {bannerRange, earlierOverdue, shortDue} from '../logic/overdueBanner.ts';
@@ -30,7 +31,7 @@ import {routePath} from '../logic/route.ts';
 import {byTime, DONE_MOMENT_MS, nextUp, onListed, shownTomorrow, todayBlock, todayRange} from '../logic/today.ts';
 import type {TodayEvent, TodayTask, TomorrowEvent} from '../logic/today.ts';
 import {Burst} from '../ui/Burst.tsx';
-import {Icon, TaskGlyph} from '../ui/Icon.tsx';
+import {Icon, TaskGlyph, WaitingMark} from '../ui/Icon.tsx';
 import {dotStyle} from './accounts.ts';
 import {useRingColour} from './calendar/Chip.tsx';
 import {subtaskCount} from './calendar/Subtasks.tsx';
@@ -82,6 +83,7 @@ export function TodayBlock({rail = false}: {rail?: boolean}) {
   // Read again whenever the snoozes change.
   const snoozed = useSyncExternalStore(onSnoozes, snoozesVersion);
   const ring = useRingColour();
+  const waits = useTaskWaits();
   // "3 more due tomorrow" opens every line until the page reloads.
   const [all, setAll] = useState(false);
   // The line whose card is open, by its item's key.
@@ -275,6 +277,7 @@ export function TodayBlock({rail = false}: {rail?: boolean}) {
           <span className="ell title" data-tip={title}><span className="done-tx">{title}</span></span>
           {time && <span className="when"><span className={passed ? 't num passed' : 't num'}>{time}</span></span>}
         </span>
+        {waits(item) && <WaitingMark />}
         {/* A task with subtasks ends in their count, done of all, as its chip does. */}
         {item.subtasks.length > 0 && <span className="count num"><Icon name="subtask" size={12} />{subtaskCount(item)}</span>}
       </a>

@@ -13,9 +13,10 @@ import {TODOIST_COLOURS} from '@setpoint/shared';
 import type {CSSProperties, MouseEvent, PointerEvent} from 'react';
 import {useResource} from '../../api/client.ts';
 import {TODOIST_PROJECTS_PATH} from '../../api/items.ts';
+import {useTaskWaits} from '../../api/queue.ts';
 import {chipTime, isPast} from '../../logic/calendar.ts';
 import {Burst} from '../../ui/Burst.tsx';
-import {Icon, TaskGlyph} from '../../ui/Icon.tsx';
+import {Icon, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {useJustDone} from './done.ts';
 import {colourVar} from '../accounts.ts';
 import {useLanding} from './landing.ts';
@@ -60,6 +61,7 @@ export function useRingColour(): (project: string | null) => CSSProperties | und
 
 export function Chip({item, calendar, selected, look, now, timeZone, onSelect, onPress, onComplete, time: shownTime, label}: ChipProps) {
   const ring = useRingColour();
+  const waits = useTaskWaits();
   // A task ticked off here plays the completion moment.
   const justDone = useJustDone(item.kind === 'task' ? [item] : []).has(item.key);
   // A calendar just toggled fades its items out or in.
@@ -100,6 +102,7 @@ export function Chip({item, calendar, selected, look, now, timeZone, onSelect, o
         )}
         {taskShown && <span className="t">{taskShown}</span>}
         <span className="title"><span className="done-tx">{item.title}</span></span>
+        {waits(item) && <WaitingMark size={12} />}
         {counted && <span className="count num"><Icon name="subtask" size={12} />{subtaskCount(item)}</span>}
         {pending && <Saving command={item.command} timeZone={timeZone} size={14} />}
       </div>

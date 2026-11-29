@@ -152,9 +152,9 @@ function Pill({text, onRetry, leaves = false}: {text: string; onRetry: () => voi
  */
 export function OfflinePill() {
   const since = useOfflineSince();
-  // Changes are refused, not queued, from the moment the stream drops (asked as each key comes, so one
-  // pressed with the drop is caught too). The keys that change something reach nothing, while reading
-  // goes on (J, K, Enter, the arrows). A field's typing, Settings and ⌘K keep their keys
+  // Changes are refused from the moment the stream drops (asked as each key comes, so one pressed with
+  // the drop is caught too), but for the few kept until Setpoint is back (api/queue.ts). The keys that
+  // change something else reach nothing, while reading goes on (J, K, Enter, the arrows). A field's typing, Settings and ⌘K keep their keys
   // (their changes are refused, client.ts).
   useEffect(() => {
     const block = (event: KeyboardEvent) => {

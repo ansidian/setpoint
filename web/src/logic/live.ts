@@ -15,16 +15,17 @@
 import type {LiveEvent} from '@setpoint/shared';
 
 /**
- * The keys refused while Setpoint is offline, those that change something: H, E, P, C, D,
- * Delete and Backspace, ⇧I, ⇧U and ⌘Z. Reading keys go through: J, K, Enter, Esc, /, 1, 2, 3, the
- * arrows, U, O, M, W, T and N.
+ * The keys refused while Setpoint is offline, those that change something: E, C, D, Delete and
+ * Backspace, ⇧I and ⌘Z. Reading keys go through: J, K, Enter, Esc, /, 1, 2, 3, the arrows, U, O, M,
+ * W, T and N. So do H (Done), P (Pin) and ⇧U (Mark unread or read), whose changes are kept and sent
+ * once Setpoint is back (api/queue.ts).
  */
 export function offlineRefuses(event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'>): boolean {
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (event.metaKey || event.ctrlKey) return key === 'z';
   if (event.altKey) return false;
-  if (event.shiftKey) return key === 'i' || key === 'u';
-  return ['h', 'e', 'p', 'c', 'd', 'Delete', 'Backspace'].includes(key);
+  if (event.shiftKey) return key === 'i';
+  return ['e', 'c', 'd', 'Delete', 'Backspace'].includes(key);
 }
 
 // The agenda rail's USPS mail rides on `mail` too: a digest's scans come as an email does.

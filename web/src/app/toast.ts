@@ -13,6 +13,7 @@
 // goes: its time ended, swiped away, replaced, or its action run.
 import {useSyncExternalStore} from 'react';
 import {ApiFailure} from '../api/client.ts';
+import {onSyncFailures} from '../api/queue.ts';
 import {TOAST_MS, toastGlyph, toastMs, toastTone} from '../logic/toast.ts';
 import type {ToastTone} from '../logic/toast.ts';
 import {motion, viewport} from '../tokens.ts';
@@ -108,7 +109,8 @@ export const failureWhy = (error: unknown) => (error instanceof ApiFailure ? err
 
 /**
  * A change's `.catch` that says in the toast what failed and why: `.catch(toastFailure('Failed to pin'))`.
- * Not while Setpoint is offline: the offline pill already says changes are refused.
+ * Not while Setpoint is offline: the offline pill already says changes other than the few it keeps
+ * (api/queue.ts) are refused.
  */
 export const toastFailure = (what: string) => (error: unknown) => {
   if (!(error instanceof ApiFailure && error.code === 'offline')) showToast(failureLine(what, error), null, 'failed');
@@ -136,3 +138,6 @@ const subscribe = (listener: () => void) => {
 };
 
 export const useToast = () => useSyncExternalStore(subscribe, () => current);
+
+// Changes kept offline that the server refused once it was back: one toast says how many.
+onSyncFailures(line => showToast(line, null, 'failed'));

@@ -40,11 +40,12 @@ button.check-now:hover { background: var(--sub); color: var(--ink); }
 .offline-pill .retry:hover { background: color-mix(in oklch, var(--onAlert) 22%, transparent); }
 /* Everything under the pill: dimmed, lighter, so what's on screen can still be read, scrolled and
    opened. Only what would change something is held back, its keys refused (States.tsx)
-   and its writes too (client.ts). The dim comes and goes over 180 ms. */
+   and its writes too (client.ts), but for the changes kept until Setpoint is back: a task's check,
+   Unpin and the reader's kept tools (api/queue.ts). The dim comes and goes over 180 ms. */
 .main > .content { transition: opacity var(--dur-medium) var(--ease), filter var(--dur-medium) var(--ease); }
 .main.offline > .content { opacity: .62; filter: grayscale(.5); }
-.main.down :is(.rd-tools .tool, .rd-acts .btn, .check, .hd .mark-all, .unpin, .copy, .check-now, .hbar .act) { pointer-events: none; }
-.main.offline :is(.rd-tools .tool, .rd-acts .btn, .check, .hd .mark-all, .unpin, .copy, .check-now, .hbar .act) { opacity: .4; }
+.main.down :is(.rd-tools .tool:not(.kept), .rd-acts .btn, .hd .mark-all, .copy, .check-now, .hbar .act) { pointer-events: none; }
+.main.offline :is(.rd-tools .tool:not(.kept), .rd-acts .btn, .hd .mark-all, .copy, .check-now, .hbar .act) { opacity: .4; }
 
 /* Setpoint unreachable at launch: the mark at 36 px where the sign-in
    card's top sits, dimmed, and the pill 22 px under it. */

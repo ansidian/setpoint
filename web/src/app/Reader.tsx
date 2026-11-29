@@ -251,17 +251,17 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
       <div ref={toolsBar} className="rd-tools" data-size={size}>
         {/* Only in the compact tier, where the reader covers the list. */}
         <button className="ibtn rd-back" type="button" aria-label="Back to the list" data-tip="Back · Esc" onClick={actions.close}><Icon name="arrow_back" /></button>
-        {doneable && <button className="tool done" type="button" data-hint="h" aria-label="Done" data-tip={tip('Done · H')} onClick={actions.done}><Icon name="check" /><span className="lbl">Done</span><span className="kbd">H</span></button>}
+        {doneable && <button className="tool done kept" type="button" data-hint="h" aria-label="Done" data-tip={tip('Done · H')} onClick={actions.done}><Icon name="check" /><span className="lbl">Done</span><span className="kbd">H</span></button>}
         {isDone && <span className="rd-done"><Icon name="check" />Done</span>}
         <button className="tool trash" type="button" data-hint="e" aria-label="Trash" data-tip={tip('Trash · E')} onClick={actions.trash}><Icon name="delete" /><span className="lbl">Trash</span><span className="kbd">E</span></button>
         {!sentMail && !snoozedUntil && (
-          <button className={pinned ? 'tool active' : 'tool'} type="button" data-hint="p" aria-pressed={pinned} aria-label={pinned ? 'Unpin' : 'Pin'} data-tip={tip(pinned ? 'Unpin · P' : 'Pin · P')} onClick={actions.pin}>
+          <button className={pinned ? 'tool kept active' : 'tool kept'} type="button" data-hint="p" aria-pressed={pinned} aria-label={pinned ? 'Unpin' : 'Pin'} data-tip={tip(pinned ? 'Unpin · P' : 'Pin · P')} onClick={actions.pin}>
             <Icon name={pinned ? 'keep-fill' : 'keep'} /><span className="lbl">{pinned ? 'Unpin' : 'Pin'}</span><span className="kbd">P</span>
           </button>
         )}
         {canSnooze && (
           <SnoozeMenu keyed="reader" onPick={actions.snooze!} button={(open, toggle) => (
-            <button className="tool" type="button" data-hint={actions.snoozeKey ? 's' : undefined} aria-label="Snooze" aria-haspopup="menu" aria-expanded={open}
+            <button className="tool kept" type="button" data-hint={actions.snoozeKey ? 's' : undefined} aria-label="Snooze" aria-haspopup="menu" aria-expanded={open}
               data-tip={open ? undefined : tip(actions.snoozeKey ? 'Snooze · S' : 'Snooze')} onClick={toggle}>
               <Icon name="snooze" /><span className="lbl">Snooze</span>{actions.snoozeKey && <span className="kbd">S</span>}
             </button>
@@ -270,7 +270,7 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
         {/* A snoozed email's Snoozed, its return in its tip and atop its menu, which changes the time or ends it. */}
         {snoozedMenu && (
           <SnoozeMenu keyed="reader" onPick={actions.snooze!} onUnsnooze={actions.unsnooze} title={snoozedLine(snoozedUntil!, now, timeZone)} button={(open, toggle) => (
-            <button className="tool snoozed" type="button" data-hint={actions.snoozeKey ? 's' : undefined} aria-label={snoozedLine(snoozedUntil, now, timeZone)} aria-haspopup="menu" aria-expanded={open}
+            <button className="tool snoozed kept" type="button" data-hint={actions.snoozeKey ? 's' : undefined} aria-label={snoozedLine(snoozedUntil, now, timeZone)} aria-haspopup="menu" aria-expanded={open}
               data-tip={open ? undefined : `${snoozedLine(snoozedUntil, now, timeZone)}${actions.snoozeKey ? ' · S' : ''}`} onClick={toggle}>
               <Icon name="snooze" /><span className="lbl">Snoozed</span>{actions.snoozeKey && <span className="kbd">S</span>}
             </button>
@@ -283,7 +283,7 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
         )}
         {/* Reply, Reply all and Forward are each email's, in the stack. Mark unread is the conversation's. */}
         {!phone && !sentMail && (
-          <button className="tool" type="button" aria-label="Mark unread" data-tip={tip('Mark unread · ⇧U')} onClick={actions.markUnread}>
+          <button className="tool kept" type="button" aria-label="Mark unread" data-tip={tip('Mark unread · ⇧U')} onClick={actions.markUnread}>
             <Icon name="mark_email_unread" /><span className="lbl">Mark unread</span><span className="kbd">⇧U</span>
           </button>
         )}

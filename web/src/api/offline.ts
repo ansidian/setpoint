@@ -10,14 +10,20 @@
 // origin of its own never reaches it. The blob takes the app's policy, which lets the measuring
 // script run by its hash, so the copy sizes itself as the page does. Its remote images don't load.
 //
-// An online launch prunes it: emails and frame pages opened more than 14 days ago. Signing out,
-// or a 401, deletes it all (dropKept). Until the next sign-in nothing is written, so a load that lands
-// after sign-out can't bring mail back.
+// An online launch prunes it: emails and frame pages opened more than 14 days ago. Signing out
+// deletes it all (dropKept). A 401 deletes the answers and pages but keeps the changes waiting to be
+// sent (dropAnswers), which go once the user signs in again. Until the next sign-in no answer is
+// written, so a load that lands after sign-out can't bring mail back.
+//
+// The same database keeps those changes (api/queue.ts), in their own store, in order.
 import type {ItemsOut, MeOut, WeatherDayOut} from '@setpoint/shared';
+import type {QueuedChange} from '../logic/queue.ts';
 import {calendarWindow, itemsWithin, keptKind, keptStays, rangeOf, weatherWithin} from '../logic/offline.ts';
 
 const DATABASE = 'setpoint-offline';
 const STORE = 'answers';
+// The changes made offline, waiting to be sent, by their place in the queue.
+const CHANGES = 'changes';
 /** The reader's frame pages, kept. */
 const BODY_CACHE = 'setpoint-bodies';
 const KEPT_AT = 'X-Setpoint-Kept';
@@ -46,11 +52,15 @@ function open(): Promise<IDBDatabase | null> {
   opening ??= new Promise(resolve => {
     let request: IDBOpenDBRequest;
     try {
-      request = indexedDB.open(DATABASE, 1);
+      request = indexedDB.open(DATABASE, 2);
     } catch {
       return resolve(null);
     }
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE, {keyPath: 'path'});
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, {keyPath: 'path'});
+      if (!db.objectStoreNames.contains(CHANGES)) db.createObjectStore(CHANGES, {keyPath: 'seq'});
+    };
     request.onsuccess = () => {
       const db = request.result;
       // Another tab signing out deletes it: let go, so its delete goes ahead.
@@ -66,13 +76,13 @@ function open(): Promise<IDBDatabase | null> {
   return opening;
 }
 
-async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T> | void, name = STORE): Promise<T | undefined> {
   const db = await open();
   if (!db) return undefined;
   return new Promise(resolve => {
     try {
-      const transaction = db.transaction(STORE, mode);
-      const request = work(transaction.objectStore(STORE));
+      const transaction = db.transaction(name, mode);
+      const request = work(transaction.objectStore(name));
       transaction.oncomplete = () => resolve(request ? request.result : undefined);
       transaction.onerror = () => resolve(undefined);
       transaction.onabort = () => resolve(undefined);
@@ -189,7 +199,40 @@ export function startKeeping() {
   keeping = true;
 }
 
-/** Signing out, or the session gone: deletes every kept answer and frame page, and keeps none until the next sign-in. */
+/** The changes waiting to be sent, in order. */
+export async function keptChanges(): Promise<QueuedChange[]> {
+  if (!await hasDatabase()) return [];
+  const changes = await run<QueuedChange[]>('readonly', store => store.getAll(), CHANGES) ?? [];
+  return changes.sort((a, b) => a.seq - b.seq);
+}
+
+/** Keeps the queue as it is now, in place of what was kept. Kept while signed in or after a 401, and gone with sign-out. */
+export const keepChanges = (changes: QueuedChange[]) => run('readwrite', store => {
+  store.clear();
+  for (const change of changes) store.put(change);
+}, CHANGES);
+
+async function hasDatabase(): Promise<boolean> {
+  if (!available()) return false;
+  if (opening) return true;
+  try {
+    return typeof indexedDB.databases !== 'function' || (await indexedDB.databases()).some(database => database.name === DATABASE);
+  } catch {
+    return true;
+  }
+}
+
+/** The session gone (a 401): deletes every kept answer and frame page, and keeps none until the next sign-in. The changes waiting stay. */
+export async function dropAnswers(): Promise<void> {
+  keeping = false;
+  await Promise.all([
+    // A device that kept nothing gets no database for it.
+    hasDatabase().then(has => (has ? run('readwrite', store => void store.clear()) : undefined)),
+    'caches' in globalThis ? caches.delete(BODY_CACHE).catch(() => false) : undefined,
+  ]);
+}
+
+/** Signing out: deletes every kept answer, frame page and waiting change, and keeps none until the next sign-in. */
 export async function dropKept(): Promise<void> {
   keeping = false;
   const db = await opening;

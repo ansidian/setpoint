@@ -8,6 +8,7 @@ import {holds, replyTarget} from '../logic/conversation.ts';
 import {countsAfterDone, countsAfterOpen, inboxAfterDone, inboxAfterMarkAllRead, inboxAfterOpen, inboxAfterPin, inboxAfterSnooze, inboxAfterUnread, markAllReads} from '../logic/inbox.ts';
 import type {PatternPrompt} from '../logic/inbox.ts';
 import {afterPending, ApiFailure, cachedPaths, getCached, getJson, holdLoads, loadingOf, refreshIfShown, sendJson, setCached, updateCached} from './client.ts';
+import {undoFor} from './queue.ts';
 
 export const INBOX_PATH = '/mail/inbox';
 export const COUNTS_PATH = '/mail/counts';
@@ -359,8 +360,15 @@ export const trashMessage = (id: number) => changeConversation(id, edit(id), 'tr
  * A change's Undo: each email of the conversation back as it was before it (Done, pin, snooze,
  * read state, out of the trash). `id` is the conversation's, to load it again.
  */
-export function undoChange(id: number, undo: ConversationUndo, mark = edit(id)): Promise<ConversationChangeOut> {
-  return change(() => afterPending(() => sendJson<ConversationChangeOut>('POST', `${CONVERSATIONS_PATH}/undo`, undo)).finally(() => settled(id, mark)));
+export async function undoChange(id: number, undo: ConversationUndo, mark = edit(id)): Promise<ConversationChangeOut> {
+  // The Undo of a change made offline: taken back out of the queue while it waits, or the server's
+  // own once it's been sent.
+  const sent = await undoFor(undo);
+  if (!sent) {
+    settled(id, mark);
+    return {commands: [], undo};
+  }
+  return change(() => afterPending(() => sendJson<ConversationChangeOut>('POST', `${CONVERSATIONS_PATH}/undo`, sent)).finally(() => settled(id, mark)));
 }
 
 /** The Pinned toast's Undo: the pin taken back on screen at once, and each email as it was before it. */

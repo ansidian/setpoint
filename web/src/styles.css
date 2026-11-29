@@ -420,6 +420,10 @@ input { font: inherit; color: inherit; background: none; border: 0; padding: 0; 
 .row .replied { flex: none; display: inline-flex; color: var(--ink3); }
 /* A file in any of the conversation's emails, in `ink3`. */
 .row .attached { flex: none; display: inline-flex; color: var(--ink3); }
+/* A change made offline that waits to be sent, wherever its row or task is (api/queue.ts). */
+.waiting { flex: none; display: inline-flex; align-items: center; color: var(--ink3); }
+.tk .waiting { vertical-align: -2px; margin-left: 4px; }
+.ag-item .waiting { align-self: center; }
 /* The marks' box is the phone's (phone.css): here each mark sits in the row as before. */
 .row .marks { display: contents; }
 /* An email with an unsent draft says so in words, in `alert`, as a draft waiting on the user. */

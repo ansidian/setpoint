@@ -33,7 +33,7 @@ test('Business needs sign-in, iCloud stale, triage down and offline each say so'
   }
 });
 
-test('offline: changes are refused at once, not queued; after 2 s the pill shows and the page dims, still readable; Retry now tries again, and the stream\'s return clears it', async () => {
+test('offline: a change that isn\'t kept is refused at once; after 2 s the pill shows and the page dims, still readable; Retry now tries again, and the stream\'s return clears it', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await setpoint.page('target');
@@ -55,8 +55,9 @@ test('offline: changes are refused at once, not queued; after 2 s the pill shows
     await pauseClock(page);
     await network(page, false);
     await until('the page knows it\'s offline', () => page.evaluate(() => (window as unknown as {wentOffline?: boolean}).wentOffline === true), offline => offline);
-    // H (Done) on the cursor row, at once, long before the pill: it reaches nothing, and nothing is sent or kept for later.
-    await page.keyboard.press('h');
+    // E (Trash) on the cursor row, at once, long before the pill: it reaches nothing, and nothing is
+    // sent or kept for later. (Done, Pin and read are kept: offlineQueue.spec.ts.)
+    await page.keyboard.press('e');
     const pill = page.locator('.offline-pill');
     // The grace not yet over: no pill.
     await page.clock.runFor(1999);

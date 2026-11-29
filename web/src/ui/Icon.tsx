@@ -65,3 +65,8 @@ export function Mark({size = 18, settle = false}: {size?: number; settle?: boole
     </svg>
   );
 }
+
+/** A change made offline that waits to be sent (api/queue.ts): `pending` in `ink3`, "Waiting to sync" in its tip. */
+export function WaitingMark({size = 14}: {size?: number}) {
+  return <span className="waiting" role="img" aria-label="Waiting to sync" data-tip="Waiting to sync"><Icon name="pending" size={size} /></span>;
+}
