@@ -102,7 +102,7 @@ import {SearchField, SearchResults} from './search/Search.tsx';
 import {LoadFailed, useAfter, useArrival, useLoadFailed} from './states/Loading.tsx';
 import {AllSkeleton, SearchSkeleton} from './states/Skeletons.tsx';
 import {skeleton} from '../tokens.ts';
-import {useKept, useKeptOpen, useKeptScroll} from './keptPlace.ts';
+import {useFresh, useKept, useKeptOpen, useKeptScroll} from './keptPlace.ts';
 import {useSearch} from './search/mailSearch.ts';
 import {alfredOf, closeAlfred, startAlfred, useAlfredThread, useClaim} from './search/alfred.ts';
 import {dismissToast, showToast, toastFailure} from './toast.ts';
@@ -311,6 +311,11 @@ export function InboxPage({route}: {route: InboxRoute}) {
     setSelectMode(false);
     clearSelection();
   };
+  // A fresh start ends the selection and Alfred's thread from search (the search leaves by itself).
+  useFresh(() => {
+    endSelecting();
+    if (alfred.open) closeAlfred();
+  });
 
   const open = route.open;
   // The way the user last stepped to an email.

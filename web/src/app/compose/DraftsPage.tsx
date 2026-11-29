@@ -23,7 +23,7 @@
 // Discard (not one being sent), which a full swipe runs, with Undo in the toast. Nothing selects.
 import type {DraftOut, DraftRowOut, DraftsOut} from '@setpoint/shared';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {useKept, useKeptScroll} from '../keptPlace.ts';
+import {useFresh, useKept, useKeptScroll} from '../keptPlace.ts';
 import type {CSSProperties, MouseEvent as ReactMouseEvent, ReactNode} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
@@ -116,6 +116,7 @@ export function DraftsPage({route}: {route: DraftsRoute}) {
   // The selection's front card in its pane.
   const stackFront = rows.find(row => row.id === stacked(selection, selected)[0]);
   const clearSelection = () => setSelection(NO_SELECTION);
+  useFresh(clearSelection);
 
   // The address names the open draft: it opens in the pane. The composer closing (Esc, Send,
   // Discard) empties the pane, and one opening here (C, Undo) takes the address.

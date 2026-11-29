@@ -6,7 +6,7 @@ import type {PlacePage} from '../logic/keptPlace.ts';
 import {parseRoute, routePath} from '../logic/route.ts';
 import type {Route} from '../logic/route.ts';
 import {rememberedMode} from './calendar/mode.ts';
-import {dropPlace, keepAddress, keptAddress} from './keptPlace.ts';
+import {dropPlace, keepAddress, keptAddress, startFresh} from './keptPlace.ts';
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(listener => listener());
@@ -71,11 +71,11 @@ export function navigate(route: Route, {replace = false, overList = false, kept 
 
 /**
  * A page's way in (its link, number key, palette or phone tab): its kept place, or from the page
- * itself its fresh start (logic/keptPlace.ts).
+ * itself its fresh start (logic/keptPlace.ts), made in place: the page isn't drawn anew.
  */
 export function goTo(page: PlacePage) {
   const {route, fresh} = wayIn(page, currentRoute(), keptAddress(page));
-  if (fresh) dropPlace(page);
+  if (fresh) startFresh(page);
   navigate(route, {kept: true});
 }
 

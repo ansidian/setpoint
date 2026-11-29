@@ -1,12 +1,13 @@
 // Each page's kept place (logic/keptPlace.ts has the rules), in memory while the app is open: its last
 // address, and what the page wrote there while it showed (scroll, search, folds, cursor). A page reads
 // it back as it mounts. The router drops a page's place when the page is arrived at any other way
-// than a way back to it, and a fresh start drops it and draws the page anew.
+// than a way back to it. A fresh start (the page's way in from itself) empties it in place instead:
+// what the page kept goes back to its start, its list glides to the top, and nothing is drawn anew.
 //
 // A place belongs to one visit at a time: a dropped place is replaced by a new one, so whatever the
 // page that kept it still writes goes nowhere. What only matters as the page is left (scroll) is
 // written then, by the leave hooks, while the page is still on screen.
-import {createContext, createElement, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {createContext, createElement, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import type {Dispatch, ReactNode, SetStateAction} from 'react';
 import {anchorRow} from '../logic/keptPlace.ts';
 import type {PlacePage, ScrollAnchor} from '../logic/keptPlace.ts';
@@ -17,6 +18,11 @@ export interface Place {
   values: Map<string, unknown>;
   /** What to write as the page is left. */
   leaving: Set<() => void>;
+  /** What to put back to its start on a fresh start. */
+  fresh: Set<() => void>;
+  /** How many fresh starts emptied it, and the keys the latest one took out. */
+  starts: number;
+  cleared: ReadonlySet<string>;
 }
 
 let ids = 0;
@@ -28,7 +34,7 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-const newPlace = (): Place => ({id: ++ids, values: new Map(), leaving: new Set()});
+const newPlace = (): Place => ({id: ++ids, values: new Map(), leaving: new Set(), fresh: new Set(), starts: 0, cleared: new Set()});
 const placeOf = (page: PlacePage) => places.get(page) ?? places.set(page, newPlace()).get(page)!;
 const placePage = (page: Route['page']): PlacePage | null => (page === 'settings' ? null : page);
 
@@ -50,47 +56,92 @@ export function dropPlace(page: Route['page']) {
   listeners.forEach(listener => listener());
 }
 
-const PlaceContext = createContext<Place | null>(null);
+/**
+ * The page's fresh start, in place: its kept address and what it kept go, each `useKept` that kept
+ * something takes its start again, and the page's `useFresh` hooks run (its list glides to the top).
+ * Only what changes draws again, so a second one changes nothing.
+ */
+export function startFresh(page: PlacePage) {
+  routes.delete(page);
+  const place = places.get(page);
+  if (!place) return;
+  if (place.values.size) {
+    place.cleared = new Set(place.values.keys());
+    place.values.clear();
+    place.starts++;
+    listeners.forEach(listener => listener());
+  }
+  place.fresh.forEach(start => start());
+}
 
-function Visit({place, children}: {place: Place; children: ReactNode}) {
+const PlaceContext = createContext<{place: Place; starts: number} | null>(null);
+
+function Visit({place, starts, children}: {place: Place; starts: number; children: ReactNode}) {
   useLayoutEffect(() => () => place.leaving.forEach(leave => leave()), [place]);
-  return createElement(PlaceContext.Provider, {value: place}, children);
+  const value = useMemo(() => ({place, starts}), [place, starts]);
+  return createElement(PlaceContext.Provider, {value}, children);
 }
 
 /** A page with its place: drawn anew when the place is dropped. */
 export function KeptPlace({page, children}: {page: Route['page']; children: ReactNode}) {
   const one = placePage(page);
   const place = useSyncExternalStore(subscribe, () => (one ? placeOf(one) : null));
+  const starts = useSyncExternalStore(subscribe, () => place?.starts ?? 0);
   if (!place) return children;
-  return createElement(Visit, {key: `${one}:${place.id}`, place, children});
+  return createElement(Visit, {key: `${one}:${place.id}`, place, starts, children});
 }
 
 /** The place of the page this is drawn in, or none outside one. */
-export const usePlace = () => useContext(PlaceContext);
+export const usePlace = () => useContext(PlaceContext)?.place ?? null;
 
-/** Runs `leave` as the page is left, while it's still on screen. */
-export function useOnLeave(leave: () => void) {
+/** Runs the latest `run` whenever the place's `hooks` do, while the page shows. */
+function useHook(hooks: (place: Place) => Set<() => void>, run: () => void) {
   const place = usePlace();
-  const latest = useRef(leave);
+  const latest = useRef(run);
   useLayoutEffect(() => {
-    latest.current = leave;
+    latest.current = run;
   });
   useLayoutEffect(() => {
     if (!place) return;
     const one = () => latest.current();
-    place.leaving.add(one);
-    return () => void place.leaving.delete(one);
-  }, [place]);
+    const set = hooks(place);
+    set.add(one);
+    return () => void set.delete(one);
+  }, [place, hooks]);
 }
+
+const leavingOf = (place: Place) => place.leaving;
+const freshOf = (place: Place) => place.fresh;
+
+/** Runs `leave` as the page is left, while it's still on screen. */
+export const useOnLeave = (leave: () => void) => useHook(leavingOf, leave);
+
+/**
+ * Runs `start` on the page's fresh start, to put back what it holds outside `useKept` (a search, a
+ * selection). It runs on every one, so it changes only what isn't at its start already.
+ */
+export const useFresh = (start: () => void) => useHook(freshOf, start);
 
 /**
  * useState, kept in the page's place: it comes back with the page. Outside a page it's plain state.
  * A change is kept as it's made, so one made as the page goes (find folding back what it opened) is too.
  */
 export function useKept<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
-  const place = usePlace();
-  const [value, setValue] = useState<T>(() => (place?.values.has(key) ? place.values.get(key) as T : typeof initial === 'function' ? (initial as () => T)() : initial));
+  const kept = useContext(PlaceContext);
+  const place = kept?.place ?? null;
+  const first = () => (typeof initial === 'function' ? (initial as () => T)() : initial);
+  const [value, setValue] = useState<T>(() => (place?.values.has(key) ? place.values.get(key) as T : first()));
   const latest = useRef({key, value});
+  // A fresh start that took this key out puts it back to its start, from this drawing's props.
+  const starts = kept?.starts ?? 0;
+  const [seen, setSeen] = useState(starts);
+  if (seen !== starts) {
+    setSeen(starts);
+    if (place?.cleared.has(key)) setValue(first());
+  }
+  useLayoutEffect(() => {
+    if (place?.cleared.has(key)) latest.current = {key, value};
+  }, [starts]); // eslint-disable-line react-hooks/exhaustive-deps -- once per fresh start, with the value it put back
   const [set] = useState(() => (action: SetStateAction<T>) => {
     const next = typeof action === 'function' ? (action as (now: T) => T)(latest.current.value) : action;
     latest.current = {...latest.current, value: next};
@@ -190,6 +241,12 @@ export function useKeptScroll(key: string, list: () => HTMLElement | null, ready
     held.current = {list: element, anchor: kept, let: release};
   });
   useLayoutEffect(() => () => held.current?.let(), []);
+  // A fresh start lets go of the kept row and glides to the top, once what it changed is drawn.
+  useFresh(() => {
+    pending.current = undefined;
+    held.current?.let();
+    requestAnimationFrame(() => find.current()?.scrollTo({top: 0, behavior: 'smooth'}));
+  });
   useOnLeave(() => {
     if (!place) return;
     const element = find.current();

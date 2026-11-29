@@ -1,9 +1,11 @@
 // Every page keeps its place while the app is open, with the app around it, on a fresh seed each:
 // - the Inbox's open email, the reader's place in it and the list's row at the top come back after
 //   2 and 1, and with a search showing its field, results and open result, with nothing focused
-// - 1 on the Inbox goes to its fresh start, and an email trashed meanwhile comes back closed
+// - 1 on the Inbox goes to its fresh start in place, the page not drawn anew, and an email trashed
+//   meanwhile comes back closed
 // - Back returns to the kept place too
-// - the Calendar's month and open item come back, a draft with no field focused, and 2 on it goes fresh
+// - the Calendar's month and open item come back, a draft with no field focused, and 2 on it goes
+//   fresh, back to today's month from one paged to
 // - the phone's tabs keep the list's place, and the current tab goes fresh
 // A place is anchored to rows, so each check asks which row or email is in view, never a scroll offset.
 import assert from 'node:assert/strict';
@@ -107,7 +109,7 @@ test('a search comes back after 2 and 1: its field, results and open result, wit
   }
 });
 
-test('1 on the Inbox goes to its fresh start: no email, no search, at its top; Back returns to the kept place', async () => {
+test('1 on the Inbox goes to its fresh start in place: no email, no search, at its top, the page not drawn anew; Back returns to the kept place', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await setpoint.page('target');
@@ -127,10 +129,19 @@ test('1 on the Inbox goes to its fresh start: no email, no search, at its top; B
     await until('Back to the email', async () => path(page), now => now === opened);
     await until('the list at its row', () => topRow(page), shown => shown === key);
 
+    // The list as drawn, marked: a page drawn anew would draw it without the mark.
+    await page.locator(LIST).evaluate(list => list.setAttribute('data-drawn', 'before'));
     await page.keyboard.press('1');
     await until('the plain Inbox', async () => path(page), now => now === '/inbox');
     await page.locator('.pane .rd-subj').waitFor({state: 'detached'});
     await until('the list at its top', () => topRow(page), shown => shown === first);
+    assert.equal(await page.locator(LIST).getAttribute('data-drawn'), 'before');
+
+    // Again, from its fresh start: nothing changes.
+    await page.keyboard.press('1');
+    assert.equal(await rested(() => topRow(page)), first);
+    assert.equal(path(page), '/inbox');
+    assert.equal(await page.locator(LIST).getAttribute('data-drawn'), 'before');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -197,6 +208,15 @@ test('the Calendar\'s month and open item come back after 1 and 2, a draft with 
     await page.keyboard.press('2');
     await until('the plain Calendar', async () => path(page), now => now === '/calendar');
     await until('October', () => page.title(), title => title.startsWith('October 2026'));
+
+    // Paged on, 2 brings today's month back in place, the page not drawn anew.
+    await page.locator('.main').evaluate(main => main.firstElementChild!.setAttribute('data-drawn', 'before'));
+    await page.keyboard.press('n');
+    await page.keyboard.press('n');
+    await until('December', () => page.title(), title => title.startsWith('December 2026'));
+    await page.keyboard.press('2');
+    await until('October again', () => page.title(), title => title.startsWith('October 2026'));
+    assert.equal(await page.locator('.main').evaluate(main => main.firstElementChild!.getAttribute('data-drawn')), 'before');
 
     // A draft left by clicking out of its field comes back as it was, nothing focused.
     await page.keyboard.press('c');

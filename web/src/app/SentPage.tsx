@@ -66,7 +66,7 @@ import {NewMessagePane} from './compose/Composer.tsx';
 import type {ReaderActions, Travel} from './Reader.tsx';
 import {navigate} from './router.ts';
 import {SearchField, SearchResults} from './search/Search.tsx';
-import {useKept, useKeptOpen, useKeptScroll} from './keptPlace.ts';
+import {useFresh, useKept, useKeptOpen, useKeptScroll} from './keptPlace.ts';
 import {useSearch} from './search/mailSearch.ts';
 import {AnswerTools, PaneTool, SelectionPane} from './SelectionPane.tsx';
 import {ALL_ACCOUNTS, SentAccounts} from './SentAccounts.tsx';
@@ -174,6 +174,7 @@ export function SentPage({route}: {route: SentRoute}) {
   const selected = useMemo(() => (phone ? [] : inListOrder(selection.ids, stops)), [phone, selection.ids, stops]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const clearSelection = () => setSelection(NO_SELECTION);
+  useFresh(clearSelection);
 
   const open = route.open;
   // On the phone, the sent emails a conversation's line was opened from, newest last, as the Inbox's:

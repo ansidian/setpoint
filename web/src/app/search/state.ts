@@ -12,7 +12,7 @@ import {searchNews} from '../../api/news.ts';
 import {searchCalendar} from '../../api/search.ts';
 import type {ShownFix} from '../../api/search.ts';
 import {finishedWords, isSearching} from '../../logic/search.ts';
-import {useOnLeave, usePlace} from '../keptPlace.ts';
+import {useFresh, useOnLeave, usePlace} from '../keptPlace.ts';
 
 export const TYPING_MS = 120;
 
@@ -154,7 +154,7 @@ function useSearchField<C, R, O extends Page<C, R>>(fetch: (text: string, chips:
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  return {
+  const self: SearchFieldState<C, O, R> = {
     chips, text, active, out, results, error, pending: active && asked !== answered,
     setText(next) {
       setTextState(next);
@@ -188,6 +188,11 @@ function useSearchField<C, R, O extends Page<C, R>>(fetch: (text: string, chips:
       }, () => {});
     },
   };
+  // A fresh start of the page leaves its search.
+  useFresh(() => {
+    if (isSearching(chips, text)) self.clear();
+  });
+  return self;
 }
 
 export type CalendarSearch = SearchFieldState<CalendarSearchChip, CalendarSearchOut, CalendarSearchResultOut>;

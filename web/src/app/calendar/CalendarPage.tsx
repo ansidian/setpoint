@@ -18,7 +18,7 @@
 // asked first. The view rides in the address (?view=week).
 import type {CalendarOut, CalendarSearchResultOut, CommandOut, EventColour, ItemChanges, ItemCreateInput, ItemOut, ItemsOut, RecurringScope, SubtaskOut, WeatherDayOut} from '@setpoint/shared';
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {useKept} from '../keptPlace.ts';
+import {useFresh, useKept} from '../keptPlace.ts';
 import type {DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {ApiFailure, getJson, useResource} from '../../api/client.ts';
@@ -453,6 +453,16 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
       requestAnimationFrame(() => requestAnimationFrame(pulseToday));
     } else scrollToMonth(monthOf(today), 'today');
   };
+  // A fresh start (2 on the Calendar) closes the popover, lets go of the selection (the search
+  // leaves by itself) and glides to today, as Today does, unless today is showing already.
+  useFresh(() => {
+    setPopover(null);
+    setSelection(now => (now.length ? [] : now));
+    setPickedInPane(null);
+    if (mode === 'week') {
+      if (week !== weekStart(today)) revealDay(today);
+    } else if ((view.gliding ?? shown) !== monthOf(today)) scrollToMonth(monthOf(today), 'today');
+  });
   // Week is Month zoomed in on the selected week: it scales up into place from
   // that week's row, and Month settles back out around it.
   const [zoom, setZoom] = useState<{to: CalendarMode; y: number} | null>(null);

@@ -18,7 +18,7 @@ import {searchChipRemoved, searchMail, searchOpened, searchSuggestion, searchSug
 import type {SearchQuery, SearchScope} from '../../api/search.ts';
 import {alfredQuestion, asksForSuggestion, foldFor, isSearching, sameSuggestion, standsForWords, suggestionKey, toggledFold, typedAfter, wordsBack} from '../../logic/search.ts';
 import type {LeftOut, MentionsFold} from '../../logic/search.ts';
-import {useOnLeave, usePlace} from '../keptPlace.ts';
+import {useFresh, useOnLeave, usePlace} from '../keptPlace.ts';
 import {TYPING_MS} from './state.ts';
 import type {SearchFieldState, Settled} from './state.ts';
 
@@ -292,7 +292,7 @@ export function useSearch(plain = false, scope: SearchScope = {}, keep = false):
   }, []);
 
   const update = (change: (rows: SearchResultOut[]) => SearchResultOut[]) => setResults(change);
-  return {
+  const self: Search = {
     chips, text, out, results, error, suggestion, answering,
     active: isSearching(chips, text),
     pending: isSearching(chips, text) && asked !== answered,
@@ -393,4 +393,9 @@ export function useSearch(plain = false, scope: SearchScope = {}, keep = false):
     },
     question: () => alfredQuestion(chips, text, typed.current),
   };
+  // A fresh start of the page leaves its search.
+  useFresh(() => {
+    if (isSearching(chips, text)) self.clear();
+  });
+  return self;
 }
