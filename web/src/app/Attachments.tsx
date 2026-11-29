@@ -6,6 +6,10 @@
 // server into the same review as an import from Calendar. An invitation that can't be read says so
 // in place of its size. On the phone the reader stays, and the editor or the review opens over it
 // in the full-screen sheet.
+//
+// On the phone, where the share sheet takes files, Share stands in Download's place on the card and in
+// the preview's top bar: the share sheet saves to Files too. It fetches the file, then opens the
+// sheet; a cancelled share says nothing.
 import type {AttachmentOut} from '@setpoint/shared';
 import {useEffect, useState} from 'react';
 import {timeZone} from '../api/auth.ts';
@@ -21,7 +25,7 @@ import {openContextMenu} from './ContextMenu.tsx';
 import {usePhone} from './Phone.tsx';
 import {Sheet} from './phone/Sheet.tsx';
 import {PreviewSkeleton} from './states/Skeletons.tsx';
-import {failureLine} from './toast.ts';
+import {failureLine, showToast, toastFailure} from './toast.ts';
 import {failureText} from '../logic/providerWords.ts';
 
 const CSV_ROWS = 500;
@@ -34,6 +38,7 @@ export const TYPE_GLYPHS: Record<AttachmentType, IconName> = {
 export function Attachments({messageId, files}: {messageId: number; files: AttachmentOut[]}) {
   const [open, setOpen] = useState<AttachmentOut | null>(null);
   const phone = usePhone();
+  const save = (file: AttachmentOut) => (phone && canShareFile(file) ? <Share messageId={messageId} file={file} /> : <Download messageId={messageId} file={file} />);
   if (!files.length) return null;
   return (
     <>
@@ -58,8 +63,10 @@ export function Attachments({messageId, files}: {messageId: number; files: Attac
               {id: 'download', label: 'Download', icon: 'download', run: () => download(attachmentUrl(messageId, file.id), file.filename)},
             ])}>
               <button type="button" className="open" onClick={() => setOpen(file)}>{about}<span className="look"><Icon name="visibility" size={16} /></span></button>
-              <Download messageId={messageId} file={file} />
+              {save(file)}
             </div>
+          ) : phone && canShareFile(file) ? (
+            <div key={file.id} className="attach" data-id={file.id} data-type={type}>{about}<Share messageId={messageId} file={file} /></div>
           ) : (
             <a key={file.id} className="attach" data-id={file.id} data-type={type} href={attachmentUrl(messageId, file.id)} download={file.filename}>{about}<span className="dl"><Icon name="download" size={16} />Download</span></a>
           );
@@ -118,6 +125,47 @@ function Download({messageId, file}: {messageId: number; file: AttachmentOut}) {
   return <a className="dl" href={attachmentUrl(messageId, file.id)} download={file.filename}><Icon name="download" size={16} />Download</a>;
 }
 
+/** Whether the share sheet takes this attachment as a file: iOS's Safari and the installed app do. */
+export function canShareFile(file: AttachmentOut): boolean {
+  if (typeof navigator.canShare !== 'function') return false;
+  try {
+    return navigator.canShare({files: [new File([], file.filename, {type: file.mime_type})]});
+  } catch {
+    return false;
+  }
+}
+
+// The last file fetched to share, so a second tap shares it at once: iOS refuses the sheet when the
+// fetch outlasts the tap's permission to open it.
+let fetched: {key: string; file: File} | null = null;
+
+/** Fetches the attachment and opens the share sheet with it. Cancelling the sheet says nothing. */
+export async function shareAttachment(messageId: number, file: AttachmentOut) {
+  const key = `${messageId}:${file.id}`;
+  let shared: File;
+  try {
+    if (fetched?.key !== key) {
+      const blob = await attachmentBlob(messageId, file.id);
+      fetched = {key, file: new File([blob], file.filename, {type: blob.type || file.mime_type})};
+    }
+    shared = fetched.file;
+  } catch (error) {
+    toastFailure(`Failed to share ${file.filename}`)(error);
+    return;
+  }
+  try {
+    await navigator.share({files: [shared]});
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    const why = error instanceof DOMException && error.name === 'NotAllowedError' ? 'Tap Share again.' : error instanceof Error ? error.message : String(error);
+    showToast(failureText(`Failed to share ${file.filename}`, why), null, 'failed');
+  }
+}
+
+function Share({messageId, file}: {messageId: number; file: AttachmentOut}) {
+  return <button type="button" className="dl" onClick={() => void shareAttachment(messageId, file)}><Icon name="open_in_new" size={16} />Share</button>;
+}
+
 type Loaded = {state: 'loading'} | {state: 'failed'; message: string} | {state: 'ready'; url: string; rows: string[][] | null};
 
 /**
@@ -172,7 +220,9 @@ function Preview({messageId, file, kind, phone, onClose}: {messageId: number; fi
   );
   if (phone) {
     return (
-      <Sheet title={file.filename} back="Back" onClose={onClose} action={{label: 'Download', onClick: () => download(attachmentUrl(messageId, file.id), file.filename)}}>
+      <Sheet title={file.filename} back="Back" onClose={onClose} action={canShareFile(file)
+        ? {label: 'Share', onClick: () => void shareAttachment(messageId, file)}
+        : {label: 'Download', onClick: () => download(attachmentUrl(messageId, file.id), file.filename)}}>
         <div className="ph-preview">{body}</div>
       </Sheet>
     );

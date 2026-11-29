@@ -63,6 +63,19 @@
   /* A fingertip tall, so its action (Undo) takes a tap the toast's whole height. */
   .toast.ph { height: var(--ph-tap); }
   .toast.ph.failed { min-height: var(--ph-tap); }
+  /* The Add to Home Screen tip (HomeScreenTip.tsx): the toast's pill, its glyph `accent`. The pill
+     opens to its steps on a tap of its words; its × keeps a fingertip's tap. Open, it's the steps
+     over two or three lines, then Got it. It drops in at the top, under the status bar, as iOS's
+     own banners do, and waits there. */
+  .home-tip { top: calc(env(safe-area-inset-top) + 16px); bottom: auto; animation: ph-tip-in var(--dur-medium) var(--ease); padding-left: 12px; padding-right: 2px; gap: 6px; }
+  @keyframes ph-tip-in { from { transform: translate(-50%, -8px); opacity: 0; } }
+  .home-tip .tone { color: var(--accent); }
+  .home-tip-open { display: flex; align-items: center; gap: 14px; min-width: 0; height: 100%; color: var(--ink); }
+  .home-tip .ibtn { width: var(--ph-tap); height: var(--ph-tap); color: var(--ink3); }
+  .home-tip.open { width: calc(100% - 32px); height: auto; min-height: var(--ph-tap); padding: 10px 6px 10px 12px; gap: 10px; border-radius: 20px; white-space: normal; align-items: center; }
+  .home-tip.open .txt { overflow: visible; line-height: 19px; }
+  .home-tip.open .txt b { font-weight: 600; }
+  .home-tip.open .tone { align-self: flex-start; margin-top: 1px; }
 
   /* The top: the mark, the page's name and what's on the right, 48 px. On the Inbox, the search sits under it. */
   .hd { height: auto; min-height: 48px; flex-wrap: wrap; column-gap: 10px; row-gap: 0; padding: 0 12px 0 20px; border-bottom: 0; }
