@@ -1,8 +1,7 @@
 // Find in email with the app around it, on the seed's cabin conversation:
 // - ⌘F with an email open searches that email: a match in a collapsed email, inside an HTML email's
 //   frame and in the oldest email's folded quoted history opens what holds it and is marked and in
-//   view, while a newer email's folded quote, which repeats the emails above it, finds nothing; Esc
-//   folds back what it opened and gives the field back to the Inbox
+//   view; Esc folds back what it opened and gives the field back to the Inbox
 // - `/` with an email open, and ⌘F with none open, search the Inbox
 // - the field's focus dims the page around its scope, and a click on a dimmed part ends it and does
 //   what it does
@@ -107,10 +106,7 @@ test('⌘F with an email open searches it: a match in a collapsed email, in an H
     assert.equal(await focused(page), `Search ${SUBJECT}`, 'Enter keeps the keys');
     assert.equal(await dim(page), 'email');
 
-    // Only in a newer email's folded quote, which repeats the emails above it: nothing.
-    await page.keyboard.press('Meta+a');
-    await page.keyboard.type('thermos');
-    await until('the count', () => count(page), line => line === 'No matches');
+    // A newer email's folded quote finding nothing is findInEmail.test.tsx's.
     // Only in the oldest email's folded history: it opens to the email's whole page.
     await page.keyboard.press('Meta+a');
     await page.keyboard.type('hammock');

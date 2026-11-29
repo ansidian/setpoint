@@ -2,7 +2,7 @@
 // All | Unread | Attention | FYI | Noise in the header, with Tab and Shift-Tab stepping them. Then
 // Unread's red badge and Attention's count, an email read in Unread staying there until the view
 // changes, each view's part of the list, and Mark all as read following the view. Then an empty
-// view's drawing, quiet line and Show All, and the sidebar's Inbox and 1 going back to All. The seed
+// view's line, quiet line and Show All, and the sidebar's Inbox and 1 going back to All. The seed
 // starts at 3 attention and 19 unread.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
@@ -122,14 +122,14 @@ test('Attention, FYI and Noise each show their part; Mark all as read reads only
   }
 });
 
-test('an empty view draws its own picture and says so, and Show All goes to All', async () => {
+test('an empty view says so, with when the last one came from the list, Done or not, and Show All goes to All', async () => {
   const setpoint = await startSetpoint();
   try {
     const inbox = await setpoint.api<InboxOut>('GET', '/mail/inbox');
     for (const one of inbox.groups.find(group => group.group === 'attention')!.rows) await setpoint.api('POST', `/mail/messages/${one.id}/done`, {done: true});
     const page = await load(setpoint, '/inbox?view=attention');
     assert.equal(await page.locator('.list .view-empty .ve-head').textContent(), 'Nothing needs you');
-    assert.equal(await page.locator('.list .view-empty .ve-art').count(), 1);
+    assert.equal(await page.locator('.list .view-empty .ve-quiet').textContent(), 'The last one came at 8:52 AM');
     assert.equal(await rows(page).count(), 0);
     await page.locator('.list .view-empty .btn', {hasText: 'Show All'}).click();
     await until('All', async () => viewOf(page), now => now === null);
@@ -141,16 +141,3 @@ test('an empty view draws its own picture and says so, and Show All goes to All'
   }
 });
 
-test('an empty Attention tells when the last one needing the user came, from the list, Done or not', async () => {
-  const setpoint = await startSetpoint();
-  try {
-    const inbox = await setpoint.api<InboxOut>('GET', '/mail/inbox');
-    for (const one of inbox.groups.find(group => group.group === 'attention')!.rows) await setpoint.api('POST', `/mail/messages/${one.id}/done`, {done: true});
-    const page = await load(setpoint, '/inbox?view=attention');
-    assert.equal(await page.locator('.list .view-empty .ve-head').textContent(), 'Nothing needs you');
-    assert.equal(await page.locator('.list .view-empty .ve-quiet').textContent(), 'The last one came at 8:52 AM');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});

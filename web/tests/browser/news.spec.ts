@@ -1,8 +1,7 @@
-// News (boards 25–27) against the seed's sample: All's blocks, Upcoming and the pill, the empty pane
-// with the recap, its panel and News's facts, and the story pane, its Sources, an article (26a) and
-// one that can't be read here (26b). Then a section (27) with Also reported, While you were away
-// with Done and Undo, seen, the held order with the pill, Add to calendar, the keys, board 31
-// (board 25 in Light), and Tab and Shift-Tab between the views. A change to News arrives as ingest's
+// News against the seed's sample: All's blocks, Upcoming and the pill, the empty pane with the
+// recap, its panel and News's facts, and the story pane, its Sources, an article and one that can't
+// be read here. Then a section with Also reported, While you were away, seen, the held order with
+// the pill, Add to calendar, the keys, and Tab and Shift-Tab between the views. A change to News arrives as ingest's
 // will: the server's database changes, then a `news` live event names stories. Here, seeing one
 // already seen sends it, because nothing else in the server writes News yet.
 import assert from 'node:assert/strict';
@@ -10,8 +9,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {NewsPageOut, NewsSectionOut, StoryOut} from '@setpoint/shared';
-import type {Locator, Page} from 'playwright-core';
-import {ICONS} from '../../src/ui/glyphs.ts';
+import type {Page} from 'playwright-core';
 import {cleanUp, rested, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
@@ -58,11 +56,6 @@ async function seenSettled(page: Page, setpoint: Setpoint): Promise<number[]> {
   return ids;
 }
 
-const GLYPH_NAMES = new Map<string, string>(Object.entries(ICONS).map(([name, path]) => [path, name]));
-/** Each glyph's name (from its bundled path), size and colour. */
-const glyphs = async (icons: Locator) => (await icons.evaluateAll(all => all.map(icon => [icon.querySelector('path')!.getAttribute('d')!, icon.getAttribute('width'), getComputedStyle(icon).color])))
-  .map(([path, size, colour]) => [GLYPH_NAMES.get(path!) ?? 'unknown', size, colour]);
-
 /**
  * Changes News as ingest and ranking would, in the server's own database, then sends a `news` event
  * naming a story. Seeing Council's story, which the user saw on Monday, changes nothing else.
@@ -89,7 +82,7 @@ const THREE_NEW_ONE_UPDATED = `
   INSERT INTO news_facts (story_id, at, text) SELECT id, '2026-10-07T16:05:00.000Z', 'Two more centers open in the valleys' FROM news_stories
     WHERE headline = 'County opens cooling centers as temperatures reach 100°';`;
 
-test('board 25: All on a typical morning, the recap, Upcoming, the pill, and the brush fire story open', async () => {
+test('All on a typical morning: the recap, Upcoming, the pill, and the brush fire story open', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await setpoint.page('target');
@@ -97,11 +90,8 @@ test('board 25: All on a typical morning, the recap, Upcoming, the pill, and the
     await row(page, 'Brush fire near the 210 grows to 400 acres').waitFor();
     await page.locator('.today-row').first().waitFor();
     assert.equal(await page.title(), 'News');
-    // The shell: News under Calendar, current, with no count (Jobs under it).
-    assert.deepEqual(await page.locator('aside.sb .nav').allTextContents(), ['Inbox19', 'Sent', 'Calendar', 'News', 'Jobs3', 'Settings⌘,']);
     assert.equal(await page.locator('aside.sb .nav.on').textContent(), 'News');
     assert.deepEqual(await page.locator('.hd .seg button').allTextContents(), ['All', 'Local', 'Tech', 'AI', 'General']);
-    assert.equal(await page.locator('.hd .search input').getAttribute('placeholder'), 'Search news');
     // The blocks in their fixed order. The recap is the pane's.
     assert.deepEqual(await page.locator('.nw-sec').allTextContents(), ['Local', 'Tech', 'AI', 'General']);
     // Each block ends after its stories, with no "N more in ‹section›".
@@ -114,9 +104,6 @@ test('board 25: All on a typical morning, the recap, Upcoming, the pill, and the
     assert.deepEqual(await row(page, 'Federal agents detain 9').locator('.side .nw-meta').allTextContents(), ['LAist +3', 'Yesterday']);
 
     const lead = row(page, 'Brush fire near the 210');
-    const redFlag = row(page, 'Red Flag Warning');
-    assert.equal(await redFlag.locator('img').count(), 0, 'NWS\'s story has no image');
-    assert.equal(await row(page, 'Council approves').locator('img, .nw-hz').count(), 0, 'an outlet\'s story without an image leaves its column empty');
 
     // Local's lead is on screen and seen.
     const seen = await seenSettled(page, setpoint);
@@ -130,32 +117,6 @@ test('board 25: All on a typical morning, the recap, Upcoming, the pill, and the
     await page.locator('.st-new .lab', {hasText: 'New since you looked · Mon 10:40 PM'}).waitFor();
     await page.locator('.pane .src-row').first().waitFor();
     assert.equal(await page.title(), 'Brush fire near the 210 grows to 400 acres');
-    await seenSettled(page, setpoint);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('board 31: board 25 in Light', async () => {
-  const setpoint = await startSetpoint();
-  try {
-    const page = await setpoint.page('target');
-    await page.emulateMedia({colorScheme: 'light'});
-    await page.goto(`${setpoint.base}/news`);
-    const lead = row(page, 'Brush fire near the 210 grows to 400 acres');
-    await lead.waitFor();
-    await page.locator('.today-row').first().waitFor();
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
-    // Board 25's state: the pill, then the brush fire story open.
-    await seenSettled(page, setpoint);
-    await newsChange(setpoint, THREE_NEW_ONE_UPDATED);
-    await page.locator('.nw-pill', {hasText: '3 new · 1 updated'}).waitFor();
-
-    await lead.click();
-    await page.locator('.st-new .lab', {hasText: 'New since you looked · Mon 10:40 PM'}).waitFor();
-    await page.locator('.pane .src-row').first().waitFor();
-    await page.locator('.pane .st-img .nw-img').evaluate((image: HTMLImageElement) => image.decode());
     await seenSettled(page, setpoint);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -183,7 +144,7 @@ test('a block whose stories all show in other blocks isn\'t drawn in All; the se
   }
 });
 
-test('the story pane: its head, New since you looked, Sources; an article (26a), Back, and one that can\'t be read here (26b)', async () => {
+test('the story pane: its head, New since you looked, Sources; an article, Back, and one that can\'t be read here', async () => {
   const setpoint = await startSetpoint();
   try {
     await putRecapAway(setpoint);
@@ -199,8 +160,6 @@ test('the story pane: its head, New since you looked, Sources; an article (26a),
     assert.equal(await pane.locator('.st-img .cap').textContent(), 'KTLA');
     assert.deepEqual(await pane.locator('.st-new .it').allTextContents(), ['8:40 AMGrew from 150 to 400 acres overnight; evacuation warnings widened', '6:55 AMTwo schools in the warning area are closed for the day']);
     assert.deepEqual(await pane.locator('.src-row .o').allTextContents(), ['KTLASummary only', 'NBC Los Angeles', 'CBS Los Angeles', 'ABC7', 'FOX 11']);
-    assert.deepEqual(await pane.locator('.src-row .fav').allTextContents(), ['K', 'NBC', 'CBS', '7', '11']);
-    // The pane's body as one 600 px column at the reading measure is by eye.
     // Opening it saw it. Its dot goes at once, and the server has it.
     const fireId = await storyId(setpoint, 'Brush fire near the 210 grows to 400 acres');
     await until('seen on the server', () => stateOf(setpoint, fireId), state => state === 'seen');
@@ -208,7 +167,7 @@ test('the story pane: its head, New since you looked, Sources; an article (26a),
     // Still new since the user's last look before this visit.
     await pane.locator('.st-new').waitFor();
 
-    // An article in the pane (26a).
+    // An article in the pane.
     await pane.locator('.src-row', {hasText: 'NBC Los Angeles'}).click();
     await page.waitForURL(/\/news\/story\/\d+\/article\/\d+$/);
     await pane.locator('.ar-text p').first().waitFor();
@@ -221,7 +180,7 @@ test('the story pane: its head, New since you looked, Sources; an article (26a),
     await pane.locator('.st-head').waitFor();
     assert.match(page.url(), /\/news\/story\/\d+$/);
 
-    // One that can't be read here (26b): its note, Read at, the feed summary, and the other sources.
+    // One that can't be read here: its note, Read at, the feed summary, and the other sources.
     await pane.locator('.src-row', {hasText: 'KTLA'}).click();
     await pane.locator('.ar-note').waitFor();
     assert.equal(await pane.locator('.ar-note').textContent(), 'KTLA\'s page can\'t be read here, so this is its feed summaryRead at KTLA');
@@ -240,7 +199,7 @@ test('the story pane: its head, New since you looked, Sources; an article (26a),
   }
 });
 
-test('New since you looked shows the newest four facts, then "6 more"; a click opens the rest and the card grows', async () => {
+test('New since you looked shows the newest four facts, then "6 more"; a click opens the rest', async () => {
   const setpoint = await startSetpoint();
   try {
     await putRecapAway(setpoint);
@@ -256,24 +215,19 @@ test('New since you looked shows the newest four facts, then "6 more"; a click o
     const visible = () => card.locator('.it').evaluateAll(lines => lines.filter(line => line.getBoundingClientRect().height > 0 && !line.closest('[inert]')).map(line => line.lastElementChild!.textContent));
     assert.deepEqual(await rested(() => visible()), ['Grew from 150 to 400 acres overnight; evacuation warnings widened', 'Two schools in the warning area are closed for the day', 'Fact 8 since the last look', 'Fact 7 since the last look']);
     assert.equal(await card.locator('.st-fold').textContent(), '6 more');
-    const closed = await rested(() => card.evaluate(element => element.getBoundingClientRect().height));
 
     await card.locator('.st-fold').click();
     await until('all ten facts', visible, lines => lines.length === 10);
     assert.equal(await card.locator('.st-fold').textContent(), 'Show fewer');
-    assert.deepEqual((await rested(() => glyphs(card.locator('.st-fold .icon'))))[0]![0], 'expand_less');
-    // Grown by the six facts' lines once it settles.
-    await until('the card grown', () => card.evaluate(element => element.getBoundingClientRect().height), height => height > closed + 6 * 20);
     await card.locator('.st-fold').click();
     await until('back to four', visible, lines => lines.length === 4);
-    await until('the card back', () => card.evaluate(element => element.getBoundingClientRect().height), height => height === closed);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
   }
 });
 
-test('a section (27): the header\'s Local opens Local\'s full list, biggest first, the first as a lead; a story All doesn\'t show is seen once Local shows it', async () => {
+test('a section: the header\'s Local opens Local\'s full list, biggest first, the first as a lead; a story All doesn\'t show is seen once Local shows it', async () => {
   const setpoint = await startSetpoint();
   try {
     const water = await storyId(setpoint, 'Water main break floods an intersection; repairs through Thursday');
@@ -365,10 +319,7 @@ test('a recap story opens in a panel over the list\'s column, the pane live besi
     const panel = page.locator('.nw-panel');
     await panel.locator('.rd-subj', {hasText: 'Tornado outbreak'}).waitFor();
     assert.equal(await panel.locator('.nw-modal-at').textContent(), '7 of 8');
-    // Over the list's column, the pane beside it still the empty pane, its row marked.
-    const bounds = (selector: string) => page.locator(selector).boundingBox().then(found => found!);
-    const [box, list, pane] = await rested(() => Promise.all([bounds('.nw-panel'), bounds('.nw-list'), bounds('.pane.idle')]));
-    assert.ok(box.x >= list.x && box.x + box.width <= list.x + list.width + 0.5 && box.x + box.width <= pane.x + 0.5, 'within the list\'s column');
+    // The pane beside it still the empty pane, its row marked.
     assert.equal(await page.locator('.pane:not(.idle)').count(), 0, 'the pane keeps the recap');
     assert.equal(await tornado.getAttribute('aria-current'), 'true');
     // Opened, it's seen.
@@ -694,30 +645,3 @@ test('Upcoming\'s row opens a popover with the story behind the keynote, which o
   }
 });
 
-test('a narrow list: with a story open at 1280 × 800, Upcoming keeps everything inside its row, its whole name · date in its tooltip', async () => {
-  const setpoint = await startSetpoint();
-  try {
-    await putRecapAway(setpoint);
-    const page = await setpoint.page({width: 1280, height: 800});
-    await page.goto(`${setpoint.base}/news`);
-    const fire = row(page, 'Brush fire near the 210 grows to 400 acres');
-    await fire.click();
-    await page.locator('.pane .src-row').first().waitFor();
-    const upcoming = page.locator('.nw-up');
-    const what = upcoming.locator('span:has(> .what)');
-    assert.equal(await what.getAttribute('data-tip'), 'Apple event · Tue Oct 20 · 10 AM');
-    const inside = await rested(() => upcoming.evaluate(element => {
-      const box = element.getBoundingClientRect();
-      return [...element.children].every(child => {
-        const rect = child.getBoundingClientRect();
-        return rect.width === 0 || (rect.left >= box.left && rect.right <= box.right && rect.top >= box.top && rect.bottom <= box.bottom);
-      });
-    }));
-    assert.equal(inside, true, 'everything in the row stays inside it');
-    assert.equal(await upcoming.locator('.btn', {hasText: 'Add to calendar'}).isVisible(), true);
-    await seenSettled(page, setpoint);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});

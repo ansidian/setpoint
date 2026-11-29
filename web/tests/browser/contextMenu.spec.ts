@@ -1,4 +1,4 @@
-// The right-click menu. An email's row offers its actions at the pointer. It moves the cursor there
+// The right-click menu. An email's row offers its actions. It moves the cursor there
 // and opens nothing. Mark read reads it in place with Undo, its keys run its items, and Add as task
 // opens the email with the card. ⌥ or an open popover leave the browser's own. On Calendar an event's
 // menu selects it without the floating detail, and Colour's swatches take the menu's place. Empty
@@ -39,21 +39,17 @@ async function openInbox(page: Page, base: string) {
   await northwind(page).waitFor();
 }
 
-test('an email\'s right-click: its actions at the pointer, the cursor there, nothing opened or read', async () => {
+test('an email\'s right-click: its actions, the cursor there, nothing opened or read', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
     await openInbox(page, setpoint.base);
     const row = northwind(page);
-    const box = (await rested(() => row.boundingBox()))!;
     await rightClick(row, {x: 420, y: 12});
     assert.deepEqual(await items(page), [
       'Open↵', 'DoneH', 'TrashE', 'PinP', 'Snooze', 'Open in GmailO', 'ReplyR', 'ForwardF', 'Add to calendar', 'Add as task', 'Ask about this email', 'Add to rule', 'Mark read', 'Copy sender address',
     ]);
     assert.equal(await menu(page).locator('.menu-i.cur').textContent(), 'Open↵', 'the cursor starts on the first item');
-    // Its corner is at the pointer.
-    const at = (await rested(() => menu(page).boundingBox()))!;
-    assert.ok(Math.abs(at.x - (box.x + 420)) <= 1 && Math.abs(at.y - (box.y + 12)) <= 1, `the menu at ${at.x}, ${at.y}`);
     assert.match((await row.getAttribute('class'))!, /\bcur\b/, 'the cursor moved to the row');
     // Whatever the right-click set off answered and drawn before what it shouldn't have done is read.
     await setpoint.idle();

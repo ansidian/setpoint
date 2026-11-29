@@ -5,8 +5,8 @@
 // offers its own. E trashes every one with one toast, and ⌘Z brings every one back. Mark read, Pin
 // and Done act on all of it. ⌘A selects every email the list holds, and in the search field its text.
 // R, A and F on two to five selected open a composer window for each, in the list's order. S opens
-// the pane's snooze menu (where a pane covers the list, the first selected row's), the right-click
-// menu's Snooze has the times, and a time snoozes every one.
+// the pane's snooze menu (where a pane covers the list, the first selected row's), and a time
+// snoozes every one. The menu's Snooze is emailActions.test.tsx's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -95,8 +95,6 @@ test('⌘-click and ⇧-click select without opening or reading; the pane lists 
     assert.deepEqual(await selectedRows(page), [first!.id, second!.id, third!.id]);
     assert.equal(await pane(page).locator('.sel-head .rd-subj').textContent(), '3 emails selected');
     assert.equal(await page.evaluate(() => getSelection()?.toString() ?? ''), '', 'the ⇧-click selected no text');
-    // A selected row is drawn as the open one is: lifted, with the 3 px accent edge.
-    await until('drawn selected', () => row(page, second!.id).evaluate(element => getComputedStyle(element).boxShadow), shadow => /3px 0px 0px 0px inset/.test(shadow));
 
     // × takes one out; ⌘-click on a selected row does too.
     await pane(page).locator(`.sel-stack > [data-id="${second!.id}"] > .sel-drop`).click();
@@ -350,30 +348,6 @@ test('where a pane covers the list, S on a selection opens the first selected ro
     const snoozed = () => setpoint.api<SnoozedOut>('GET', '/mail/snoozed').then(list => list.rows.map(one => one.id));
     await until('both snoozed at the server', snoozed, found => ids.every(id => found.includes(id)));
     await until('the selection ended', () => selectedRows(page), selectedIds => selectedIds.length === 0);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('a selection\'s right-click Snooze › Tomorrow snoozes every one', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openInbox(page, setpoint.base);
-    const shown = new Set(await onScreen(page));
-    const ids = (await allRows(setpoint)).filter(one => shown.has(one.id) && !one.pinned && one.lane !== 'attention').slice(0, 2).map(one => one.id);
-    for (const id of ids) await row(page, id).locator('.from').click({modifiers: ['ControlOrMeta']});
-    await until('two selected', () => listed(page), listedIds => listedIds.length === 2);
-    await rightClick(row(page, ids[1]!));
-    await menu(page).locator('.menu-i', {hasText: /^Snooze$/}).click();
-    const times = await items(page);
-    assert.ok(times[0]!.startsWith('Tomorrow · '), `Tomorrow first in ${times.join()}`);
-    assert.equal(times.at(-1), 'Pick a date and time…');
-    await menu(page).locator('.menu-i', {hasText: /^Tomorrow/}).click();
-    await page.locator('.toast', {hasText: /^Snoozed/}).waitFor();
-    const snoozed = () => setpoint.api<SnoozedOut>('GET', '/mail/snoozed').then(list => list.rows.map(one => one.id));
-    await until('both snoozed at the server', snoozed, found => ids.every(id => found.includes(id)));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

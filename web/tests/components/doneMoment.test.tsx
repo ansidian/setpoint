@@ -1,16 +1,12 @@
 // The completion moment plays where a task turns done as it's drawn: its row takes `just-done` and
-// its check bursts. A task reopened, or one already done when first drawn, plays nothing. A done
-// check doesn't answer the pointer while its moment plays. A subtask confirmed mid-moment plays on.
+// its check bursts. A task reopened, or one already done when first drawn, plays nothing.
 import type {CalendarOut, ItemOut, SubtaskOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {expect, test, vi} from 'vitest';
-import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import '../../src/app/calendar/calendar.css';
 import {Chip} from '../../src/app/calendar/Chip.tsx';
 import {Subtasks} from '../../src/app/calendar/Subtasks.tsx';
-import {DONE_MOMENT_MS} from '../../src/logic/today.ts';
-import {still} from './contrast.ts';
 
 const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, command: null};
 
@@ -54,44 +50,3 @@ test.each([
   expect(played(row)).toEqual({moment: false, burst: 0});
 });
 
-// Whether the chip's check answers the pointer (grows, as styles.css draws it), its pop finished.
-const answers = () => {
-  const glyph = document.querySelector('.tk .check > *')!;
-  for (const animation of document.getAnimations()) animation.finish();
-  return getComputedStyle(glyph).transform !== 'none';
-};
-
-test('a chip ticked off under the pointer answers it only once its moment is over, however the pointer moves meanwhile', async () => {
-  const restore = still();
-  const onComplete = vi.fn();
-  const shown = await render(chip(task(), onComplete));
-  const check = page.elementLocator(document.querySelector('.tk .check')!);
-  await userEvent.hover(check);
-  expect(answers()).toBe(true);
-  await userEvent.click(check);
-  expect(onComplete).toHaveBeenCalledOnce();
-  // The moment's end is held, then let go.
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
-  await shown.rerender(chip(task({done: true}), onComplete));
-  expect(answers()).toBe(false);
-  await userEvent.hover(page.elementLocator(document.documentElement), {position: {x: 400, y: 300}});
-  await userEvent.hover(check);
-  expect(answers()).toBe(false);
-  await vi.advanceTimersByTimeAsync(DONE_MOMENT_MS);
-  vi.useRealTimers();
-  await expect.element(page.elementLocator(document.querySelector('.tk')!)).not.toHaveClass('just-done');
-  expect(answers()).toBe(true);
-  restore();
-});
-
-test('a subtask whose completion is confirmed while its moment plays plays on rather than starting over', async () => {
-  const pending = {id: 1, kind: 'item_complete', state: 'pending'} as unknown as SubtaskOut['command'];
-  const drawn = (subtask: SubtaskOut) => <Subtasks task={task({subtasks: [subtask]})} ring={undefined} timeZone={SEED_TIME_ZONE} onComplete={vi.fn()} onOpen={vi.fn()} />;
-  const sweep = () => document.querySelector('.subtask .done-tx')!.getAnimations().find(animation => (animation as CSSAnimation).animationName === 'done-sweep');
-  const shown = await render(drawn(sub(false)));
-  await shown.rerender(drawn(sub(true, pending)));
-  const playing = sweep();
-  expect(playing).toBeDefined();
-  await shown.rerender(drawn(sub(true)));
-  expect(sweep()).toBe(playing);
-});

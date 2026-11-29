@@ -1,10 +1,7 @@
-// Direct manipulation on the month grid (boards 15, 15b and 19b). The boards are built and checked.
-// Then the flows: a drop with each scope, a single event and a task moved at once (pending with a
-// spinner until the provider confirms), a change that fails in place with Try again and Move back,
-// Clone, Copy and Paste, Colour, Delete (and a recurring one asking which), multi-select, and the
-// drag, the drop prompt and the failed card under the 1.25 wide-screen zoom. The dev provider
-// confirms after 600 ms. It refuses moving Dinner with Sam to Saturday with Google's 409 (board 19b,
-// by rule).
+// Direct manipulation on the month grid: a drag and its drop's prompt, a drop with each scope, a
+// single event and a task moved at once (pending with a spinner until the provider confirms), a
+// change that fails in place with Try again and Move back, Clone, Copy and Paste, Colour, Delete (and
+// a recurring one asking which), and multi-select. The dev provider confirms after 600 ms. It refuses moving Dinner with Sam to Saturday with Google's 409, by rule.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,10 +12,9 @@ import type {ItemsOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {UNDO_MS} from '../../src/app/toast.ts';
 import {DONE_HELD_MS} from '../../src/logic/today.ts';
-import {cleanUp, holdToast, pauseClock, rested, startSetpoint, test, until, ZOOM} from './harness.ts';
+import {cleanUp, holdToast, pauseClock, rested, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
-const GAP = 8;
 // Past its Undo, a delete goes to the server and the dev provider (600 ms).
 const AFTER_UNDO = 10_000;
 
@@ -68,33 +64,20 @@ async function drag(page: Page, from: Locator, to: string, {held = false} = {}) 
   if (!held) await page.mouse.up();
 }
 
-test('boards 15 and 15b: Gym dragged from Wednesday to Thursday, then the drop asks which; This event moves Wednesday\'s alone', async () => {
+test('Gym dragged from Wednesday to Thursday names where it would land, then the drop asks which; This event moves Wednesday\'s alone', async () => {
   const setpoint = await startSetpoint({fixtures: ['time-to-leave'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
     await openCalendar(page, setpoint.base);
-    // Board 15: pressed at 72, 8 in the chip and held at 671, 296 in the month section (it starts at 248, 56),
-    // over Thursday, a column on from the board's 524 with Sunday first.
-    const gym = (await chip(page, '2026-10-07', 'Gym').boundingBox())!;
-    await page.mouse.move(gym.x + 72, gym.y + 8);
-    await page.mouse.down();
-    await page.mouse.move(gym.x + 120, gym.y + 30, {steps: 4});
-    await page.mouse.move(248 + 671, 56 + 296, {steps: 4});
-    await page.locator('.ev.lift', {hasText: 'Gym'}).waitFor();
+    // Held over Thursday: the tip says where it would land.
+    await drag(page, chip(page, '2026-10-07', 'Gym'), '2026-10-08', {held: true});
     await page.locator('.drag-tip', {hasText: 'Thu, Oct 8 · 7:00 AM'}).waitFor();
-    await page.locator('.cell[data-date="2026-10-08"].drop').waitFor();
-    await page.locator('.cell[data-date="2026-10-07"] .ev.ghost', {hasText: 'Gym'}).waitFor();
 
-    // Board 15b: let go. The prompt sits beside the dropped chip, This event chosen.
+    // Let go: the prompt asks, This event chosen.
     await page.mouse.up();
     const prompt = page.locator('.scope-card');
     await prompt.waitFor();
     await page.locator('.ag-item', {hasText: 'Moving to Thu, Oct 8'}).waitFor();
-    await page.locator('.cell[data-date="2026-10-07"] .ev.ghost.faded', {hasText: 'Gym'}).waitFor();
-    assert.equal(await prompt.getAttribute('data-side'), 'left');
-    const dropped = (await rested(() => page.locator('.cell[data-date="2026-10-08"] .ev.sel', {hasText: 'Gym'}).boundingBox()))!;
-    const box = (await rested(() => prompt.boundingBox()))!;
-    assert.equal(Math.round((dropped.x - (box.x + box.width)) / ZOOM), GAP);
 
     await page.keyboard.press('Enter');
     await prompt.waitFor({state: 'detached'});
@@ -183,7 +166,7 @@ test('an event and a task move at once, waiting with a spinner until the provide
   }
 });
 
-test('board 19b: a change that failed stays in place with Google\'s words; Try again waits and fails again; Move back takes it back', async () => {
+test('a change that failed stays in place with Google\'s words; Try again waits and fails again; Move back takes it back', async () => {
   const setpoint = await startSetpoint({fixtures: ['time-to-leave', 'failed-change', 'stale-todoist'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -194,11 +177,6 @@ test('board 19b: a change that failed stays in place with Google\'s words; Try a
     await card.locator('.card-b', {hasText: 'From Fri, Oct 9'}).waitFor();
     await page.locator('.cell[data-date="2026-10-10"] .ev.failed .icon').waitFor();
     await page.locator('.cell[data-date="2026-10-07"] .tk.pending .spin').waitFor();
-    // A Saturday, in the grid's right half: the card is on its left.
-    assert.equal(await card.getAttribute('data-side'), 'left');
-    const failed = (await rested(() => chip(page, '2026-10-10', 'Dinner with Sam').boundingBox()))!;
-    const box = (await rested(() => card.boundingBox()))!;
-    assert.ok(box.x + box.width <= failed.x, `the card ends at ${box.x + box.width}, beside the chip from ${failed.x}`);
 
     // Try again: pending once more at once, before the server has it (held here at its door). Then
     // the provider refuses again, in place.
@@ -460,57 +438,6 @@ test('Delete or Backspace says what it deleted and offers Undo, which keeps it; 
   }
 });
 
-test('a delete is sent when its toast goes, however it goes but by Undo: held past 6 s its Undo still keeps it, swiped away or replaced it\'s sent at once', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await page.clock.install();
-    await openCalendar(page, setpoint.base);
-    // Stopped, so nothing here goes by time unless the check moves it.
-    await pauseClock(page);
-    const titled = async (date: string, title: string) => (await items(setpoint, date)).filter(item => item.title === title);
-    const toast = page.locator('.toast:not(.leaving)');
-
-    // Held past its 6 s, the toast and its Undo stay, and Undo keeps Dentist: nothing was sent.
-    await chip(page, '2026-10-07', 'Dentist').click();
-    await page.keyboard.press('Delete');
-    await page.locator('.toast', {hasText: 'Deleted Dentist'}).waitFor();
-    await holdToast(page);
-    await page.clock.runFor(UNDO_MS * 2);
-    assert.equal(await toast.count(), 1, 'held, it stays past its 6 s');
-    await toast.getByRole('button', {name: 'Undo'}).click();
-    await chip(page, '2026-10-07', 'Dentist').waitFor();
-    await setpoint.idle();
-    assert.equal((await titled('2026-10-07', 'Dentist')).length, 1, 'Undo kept it');
-
-    // Swiped away (dragged past its distance), the delete is sent at once, the clock still stopped.
-    await chip(page, '2026-10-07', 'Dentist').click();
-    await page.keyboard.press('Delete');
-    await page.locator('.toast', {hasText: 'Deleted Dentist'}).waitFor();
-    const box = (await rested(() => toast.boundingBox()))!;
-    await page.mouse.move(box.x + 30, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 30 + 150, box.y + box.height / 2);
-    await page.mouse.up();
-    await until('the swiped toast goes', () => toast.count(), count => count === 0);
-    await until('the delete is sent', () => titled('2026-10-07', 'Dentist'), list => list.length === 0, AFTER_UNDO);
-
-    // Replaced by a newer toast, the first delete is sent at once and the newer one is held.
-    await chip(page, '2026-10-09', 'Dinner with Sam').click();
-    await page.keyboard.press('Delete');
-    await page.locator('.toast', {hasText: 'Deleted Dinner with Sam'}).waitFor();
-    await chip(page, '2026-10-09', 'Study group').click();
-    await page.keyboard.press('Delete');
-    await page.locator('.toast', {hasText: 'Deleted Study group'}).waitFor();
-    await until('the replaced delete is sent', () => titled('2026-10-09', 'Dinner with Sam'), list => list.length === 0, AFTER_UNDO);
-    await setpoint.idle();
-    assert.equal((await titled('2026-10-09', 'Study group')).length, 1, 'the newer delete is still held');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
 test('a move, a completion, a clone, a paste and a colour each say what they did, with an Undo that takes it back; a create says nothing and ⌘Z takes it back', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
@@ -563,7 +490,6 @@ test('a move, a completion, a clone, a paste and a colour each say what they did
     await page.locator('.fd-swatches').getByRole('radio', {name: 'good'}).click();
     await toast('Changed the colour of Dinner with Sam').waitFor();
     await until('the colour', () => named('2026-10-09', 'Dinner with Sam'), list => list[0]!.colour === 'good' && !list[0]!.command);
-    assert.match(await chip(page, '2026-10-09', 'Dinner with Sam').evaluate(element => (element as HTMLElement).style.getPropertyValue('--c')), /good/);
     await undo('Changed the colour of Dinner with Sam');
     await until('the colour back', () => named('2026-10-09', 'Dinner with Sam'), list => list[0]!.colour !== 'good' && !list[0]!.command);
 

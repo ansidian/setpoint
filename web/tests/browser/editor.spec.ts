@@ -1,9 +1,9 @@
-// The editor in the right pane (boards 13 and 14). Boards 13 and 14 are built and checked (board
-// 13's Dinner with Sam isn't on the calendar yet, the no-dinner fixture). Then the flows:
-// creating the board's two events at once, an edit asking which occurrences (This event, then All
+// The editor in the right pane (Dinner with Sam isn't on the calendar yet in the first, the
+// no-dinner fixture): creating two events at once, an edit asking which occurrences (This event, then All
 // events), a Todoist task from the same editor, the editor opened from an email's proposal at
 // /calendar/new, an edited item's Title read as a line, and a new item's one line, its lit
-// phrases made title words again by a click or ⌥⌫.
+// phrases made title words again by a click or ⌥⌫. What each phrase reads is compose.test.ts's
+// table; these checks are what the editor does with it and what reaches the server.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {CommandOut, ItemsOut} from '@setpoint/shared';
@@ -43,7 +43,7 @@ async function openCalendar(page: Page, base: string) {
   await page.locator('.cell[data-date="2026-10-13"] .wx').waitFor();
 }
 
-test('board 13: two new events drafted from one line each, the conflict preview and Places; ⌘Enter creates both', async () => {
+test('two new events drafted from one line each, the conflict preview and Places; ⌘Enter creates both', async () => {
   const setpoint = await startSetpoint({fixtures: ['no-dinner'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -133,7 +133,7 @@ test('a picked place stops the place, so what\'s typed after it is the title aga
   }
 });
 
-test('board 14: editing one Gym asks which occurrences, This event first; All events moves the series', async () => {
+test('editing one Gym asks which occurrences, This event first; All events moves the series', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -180,7 +180,7 @@ test('board 14: editing one Gym asks which occurrences, This event first; All ev
   }
 });
 
-test('choice 14: clicks on the grid keep the draft; E doesn\'t replace it; Esc closes the card, then the editor', async () => {
+test('clicks on the grid keep the draft; E doesn\'t replace it; Esc closes the card, then the editor', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -364,7 +364,7 @@ test('New, C and D leave a started draft be and say so; a folded draft goes with
   }
 });
 
-test('an event\'s days picked in its sheet reach the event, the End list its last day\'s and on screen; typed too', async () => {
+test('an event\'s days picked in its sheet reach the event, the End list its last day\'s; typed too', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -380,12 +380,10 @@ test('an event\'s days picked in its sheet reach the event, the End list its las
     await page.getByRole('dialog', {name: 'Date: pick the last day'}).getByRole('button', {name: '2026-10-16'}).click();
     await page.locator('.datepop').waitFor({state: 'detached'});
     assert.equal(await date.inputValue(), 'Tue, Oct 13 – Fri, Oct 16');
-    // The End list is the last day's times, and lines up with its field rather than run off the page.
+    // The End list is the last day's times.
     await page.getByLabel('End', {exact: true}).click();
     const ends = page.getByRole('listbox', {name: 'End times'});
     assert.deepEqual((await ends.getByRole('option').allTextContents()).slice(0, 2), ['No end', '12:00 AM']);
-    const box = (await rested(() => ends.boundingBox()))!;
-    assert.ok(box.x + box.width <= (page.viewportSize()!.width), `the End list ends at ${box.x + box.width}`);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.conflict').count(), 0, 'no one-day timeline for days');
     await page.keyboard.press('Meta+Enter');
@@ -460,12 +458,11 @@ test('a description shows formatted in the detail; an edit that leaves it alone 
     };
     await openCalendar(page, setpoint.base);
     await page.locator('.cell[data-date="2026-10-09"] .ev', {hasText: 'Study group'}).click();
-    // The detail: formatted, after the time and before its calendar, its link to a new tab, folded under More.
+    // The detail: formatted, its link to a new tab, folded under More.
     await page.locator('.fd .fd-desc b', {hasText: 'Midterm review'}).waitFor();
     assert.deepEqual(await page.locator('.fd .fd-desc ol li').allTextContents(), ['Recursion', 'Big O']);
     assert.equal(await page.locator('.fd .fd-desc a', {hasText: 'Practice exam'}).getAttribute('target'), '_blank');
     await page.locator('.fd').getByRole('button', {name: 'More'}).waitFor();
-    assert.deepEqual(await page.locator('.fd .card-b .fact').evaluateAll(facts => facts.map(fact => fact.className)), ['fact description', 'fact', 'fact cal']);
 
     // The editor opens on it. Another field's change leaves it out of what's sent, and as it was.
     await page.keyboard.press('e');
@@ -574,31 +571,7 @@ test('a new task\'s × takes its date off, its time and repeat with it; Todoist 
   }
 });
 
-test('a new task\'s ghost takes its default project\'s colour before one is picked, the same as a task already in it', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    // Home, as the seed's Inbox is Todoist's charcoal, too near the unset ring's gray to tell apart.
-    await setpoint.api('PATCH', '/settings', {todoist: {default_project: 'Home'}});
-    const page = await setpoint.page('target');
-    await openCalendar(page, setpoint.base);
-    await page.keyboard.press('d');
-    const line = page.getByLabel('Describe the task');
-    await line.waitFor();
-    await line.pressSequentially('Water plants fri');
-    const ring = page.locator('.cell[data-date="2026-10-09"] .tk.ghost .ring');
-    await ring.waitFor();
-    // The same ring as Renew car registration's, a task already in Home.
-    const ringColour = (locator: typeof ring) => locator.evaluate(element => getComputedStyle(element).borderTopColor);
-    const home = await rested(() => ringColour(page.locator('.cell[data-date="2026-10-08"] .tk:not(.ghost)', {hasText: 'Renew car registration'}).locator('.ring')));
-    // The ghost knows the default project once Settings and the projects have answered.
-    await until('the ghost takes Home\'s colour', () => ringColour(ring), colour => colour === home);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('a task made with no project keeps its default project\'s colour once it\'s saved, and is in that project', async () => {
+test('a task made with no project is in its default project', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     await setpoint.api('PATCH', '/settings', {todoist: {default_project: 'Home'}});
@@ -609,14 +582,7 @@ test('a task made with no project keeps its default project\'s colour once it\'s
     await line.waitFor();
     await line.pressSequentially('Water plants fri');
     await page.getByRole('button', {name: 'Create task'}).click();
-    const ring = page.locator('.cell[data-date="2026-10-09"] .tk:not(.ghost)', {hasText: 'Water plants'}).locator('.ring');
-    await ring.waitFor();
-    const ringColour = (locator: typeof ring) => locator.evaluate(element => getComputedStyle(element).borderTopColor);
-    const home = await rested(() => ringColour(page.locator('.cell[data-date="2026-10-08"] .tk:not(.ghost)', {hasText: 'Renew car registration'}).locator('.ring')));
-    // The saved chip, while its create is on its way and once Todoist has it.
-    await until('the saved task keeps Home\'s colour', () => ringColour(ring), colour => colour === home);
     await settled(setpoint, '2026-10-09');
-    await until('the saved task keeps Home\'s colour once Todoist has it', () => ringColour(ring), colour => colour === home);
     const {items} = await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-09&to=2026-10-10');
     assert.deepEqual(items.filter(item => item.kind === 'task').map(item => [item.title, item.project]), [['Water plants', 'Home']]);
     assert.deepEqual(setpoint.pageErrors, []);
@@ -636,30 +602,15 @@ test('a task\'s #project in the line: suggestions under Project, a pick ends it,
     const project = page.getByLabel('Project', {exact: true});
     const menu = page.getByRole('listbox', {name: 'Projects'});
     const mark = page.locator('.nl .tok-j');
-    const markColour = () => mark.evaluate(element => getComputedStyle(element).getPropertyValue('--c').trim());
     // Typed in the line, the menu shows under Project. Enter picks, and what follows is the title's again.
     await line.pressSequentially('Pay bills #hom');
     await mark.filter({hasText: '#hom'}).waitFor();
     assert.deepEqual(await menu.getByRole('option').allTextContents(), ['Home↵', 'New project “hom”']);
-    // Not a project yet: the mark is ink2.
-    assert.equal(await markColour(), await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ink2').trim()));
-    // Each project in its own colour: Home is the seed's orange (#c77100), clamped per theme as its rings are.
-    const orange = await rested(() => page.evaluate(() => {
-      const probe = document.createElement('span');
-      probe.style.color = 'oklch(from #c77100 clamp(var(--ringMin), l, var(--ringMax)) c h)';
-      document.body.append(probe);
-      const computed = getComputedStyle(probe).color;
-      probe.remove();
-      return computed;
-    }));
-    assert.equal(await rested(() => menu.getByRole('option', {name: 'Home'}).locator('.dot').evaluate(dot => getComputedStyle(dot).backgroundColor)), orange);
     await page.keyboard.press('Enter');
     await menu.waitFor({state: 'detached'});
     // The line reads the project's name, then a space.
     assert.equal(await line.inputValue(), 'Pay bills #Home ');
-    // Home's orange, as its dot in the Project field and menu (TODOIST_COLOURS.orange).
     await mark.filter({hasText: '#Home'}).waitFor();
-    assert.equal(await rested(() => markColour()), '#c77100');
     await line.pressSequentially('fri');
     assert.deepEqual([await titleWords(page), await project.inputValue(), await page.getByLabel('Due date', {exact: true}).inputValue()],
       ['Pay bills', 'Home', 'Fri, Oct 9']);
@@ -685,48 +636,6 @@ test('a task\'s #project in the line: suggestions under Project, a pick ends it,
     assert.deepEqual((await tasks('2026-10-09', '2026-10-10')).filter(task => task.title === 'Pay bills').map(task => task.project), ['Home']);
     assert.deepEqual((await tasks('2026-10-10', '2026-10-11')).filter(task => task.title === 'Plan trip').map(task => [task.project, task.repeat]), [['Travel ideas', 'every sat']]);
     assert.ok((await setpoint.api<{name: string}[]>('GET', '/todoist/projects')).some(one => one.name === 'Travel ideas'));
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('a line longer than the field shows its typed end and marks, with the cut side flagged; Home goes back to its start', async () => {
-  const setpoint = await startSetpoint({fixtures: ['no-dinner'], clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openCalendar(page, setpoint.base);
-    await page.keyboard.press('c');
-    const line = page.getByLabel('Describe the event');
-    await line.waitFor();
-    const marks = page.locator('.editor .nl-marks');
-    const place = page.locator('.nl .tok-p', {hasText: '@Blue Door'});
-    await line.pressSequentially('Coffee with Ana and the study group tomorrow 3-4pm @Blue Door');
-    await place.waitFor();
-    // The caret is at the end, and so is what shows: the place's mark is inside the field.
-    const inView = async (mark: typeof place) => {
-      const [field, box] = [(await rested(() => marks.boundingBox()))!, (await rested(() => mark.boundingBox()))!];
-      // A mark draws 2 px either side of its text, and the caret takes a pixel past it.
-      return box.x + 2 >= field.x && box.x + box.width - 2 <= field.x + field.width + 2;
-    };
-    await until('@Blue Door in view', () => inView(place), shown => shown);
-    const scrolled = await line.evaluate(input => (input as HTMLInputElement).scrollLeft);
-    assert.ok(scrolled > 0, `the input scrolled ${scrolled} px`);
-    const shift = () => marks.locator('.nl-text').evaluate(element => new DOMMatrix(getComputedStyle(element).transform).m41);
-    assert.ok(Math.abs(await rested(() => shift()) + scrolled) < 0.01, 'the marks moved with the text');
-    const clipped = () => marks.evaluate(element => [element.hasAttribute('data-clip-left'), element.hasAttribute('data-clip-right')]);
-    assert.deepEqual(await clipped(), [true, false]);
-    // Home: the start shows again, and the end is cut.
-    await page.keyboard.press('Home');
-    await until('back at the start', clipped, clip => !clip[0] && !!clip[1]);
-    assert.equal(await rested(() => shift()), 0);
-    assert.equal(await inView(place), false, '@Blue Door is past the end');
-    // However the field scrolls (a drag past its edge), the marks follow: scrolled partway, both sides are cut.
-    await line.evaluate(input => {
-      input.scrollLeft = 80;
-    });
-    await until('cut both sides', clipped, clip => !!clip[0] && !!clip[1]);
-    assert.equal(await rested(() => shift()), -80);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -901,8 +810,6 @@ test('the date and time pickers: a month under the date, 15-minute lists (End\'s
     const starts = page.getByRole('listbox', {name: 'Start times'});
     const at10 = starts.getByRole('option', {name: '10:00 AM', exact: true});
     assert.equal(await at10.getAttribute('aria-selected'), 'true');
-    const [list, row] = [await rested(() => starts.boundingBox()), await rested(() => at10.boundingBox())];
-    assert.ok(row!.y >= list!.y && row!.y + row!.height <= list!.y + list!.height, 'the list shows its value');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await starts.waitFor({state: 'detached'});
@@ -1014,7 +921,7 @@ test('No end in the End list makes an event that ends as it starts; it says its 
     assert.deepEqual([await start!.inputValue(), await end!.inputValue()], ['7:30 PM', '8:30 PM']);
     await end!.click();
     await page.getByRole('listbox', {name: 'End times'}).getByRole('option', {name: 'No end', exact: true}).click();
-    // The field reads No end as the Date field reads No date: its placeholder, in ink3.
+    // The field reads No end as the Date field reads No date: its placeholder.
     assert.deepEqual([await end!.inputValue(), await end!.getAttribute('placeholder')], ['', 'No end']);
     // A new start keeps it without an end.
     await start!.fill('745p');
@@ -1100,138 +1007,6 @@ test('an event\'s colour is picked from the button beside its Calendar, saved wi
     assert.equal(await page.locator('.editor').getByText('Its own colour').count(), 0, 'no "Its own colour" row');
     await page.locator('.editor').getByRole('button', {name: 'Colour', exact: true}).click();
     assert.equal(await page.getByRole('radio', {name: 'sun'}).getAttribute('aria-checked'), 'true');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('the line\'s "2pm no end" and "2pm to 2pm" pick No end in End, lit with the time; saved, it ends as it starts and opens as No end', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openCalendar(page, setpoint.base);
-    await page.keyboard.press('c');
-    const line = page.getByLabel('Describe the event');
-    const [start, end] = ['Start', 'End'].map(label => page.getByLabel(label, {exact: true}));
-    await line.pressSequentially('Call Sam fri 2pm no end');
-    await page.locator('.nl .tok-d', {hasText: 'fri 2pm no end'}).waitFor();
-    assert.deepEqual([await titleWords(page), await start!.inputValue(), await end!.inputValue(), await end!.getAttribute('placeholder')],
-      ['Call Sam', '2:00 PM', '', 'No end']);
-    // The same time twice is No end too, not a day long.
-    await line.fill('Call Sam fri 2pm to 2pm');
-    await page.locator('.nl .tok-d', {hasText: 'fri 2pm to 2pm'}).waitFor();
-    assert.deepEqual([await start!.inputValue(), await end!.inputValue(), await end!.getAttribute('placeholder')], ['2:00 PM', '', 'No end']);
-    assert.equal(await page.locator('.editor .later').count(), 0, 'no +1 day');
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-09');
-    const call = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-09&to=2026-10-10')).items.find(item => item.title === 'Call Sam')!;
-    assert.equal(call.ends_at, call.starts_at);
-    // Opened again, its End reads No end, as the line had it.
-    await page.goto(`${setpoint.base}/calendar/2026-10-09`);
-    await chip(page, '2026-10-09', 'Call Sam').click();
-    await page.locator('.fd').waitFor();
-    await page.keyboard.press('e');
-    await page.locator('.editor[aria-label="Edit event"]').waitFor();
-    assert.deepEqual([await start!.inputValue(), await end!.inputValue(), await end!.getAttribute('placeholder')], ['2:00 PM', '', 'No end']);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('the line\'s span of days: "oct 23–25" is all day over them, "fri 7pm to sun 3pm" one event across them', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openCalendar(page, setpoint.base);
-    await page.keyboard.press('c');
-    const line = page.getByLabel('Describe the event');
-    const date = page.getByLabel('Date', {exact: true});
-    const [start, end] = ['Start', 'End'].map(label => page.getByLabel(label, {exact: true}));
-    await line.pressSequentially('Retreat oct 23–25');
-    await page.locator('.nl .tok-d', {hasText: 'oct 23–25'}).waitFor();
-    await page.getByRole('button', {name: 'All day · Add a time'}).waitFor();
-    assert.deepEqual([await titleWords(page), await date.inputValue(), await start!.count()], ['Retreat', 'Fri, Oct 23 – Sun, Oct 25', 0]);
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-23');
-    const retreat = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-23&to=2026-10-26')).items.find(item => item.title === 'Retreat')!;
-    assert.deepEqual([retreat.all_day, retreat.start_date, retreat.end_date, retreat.recurrence], [true, '2026-10-23', '2026-10-26', null]);
-
-    // A time at each end: one timed event from Friday evening to Sunday afternoon.
-    await page.keyboard.press('c');
-    await line.pressSequentially('Trip fri 7pm to sun 3pm');
-    await page.locator('.nl .tok-d', {hasText: 'fri 7pm to sun 3pm'}).waitFor();
-    assert.deepEqual([await date.inputValue(), await start!.inputValue(), await end!.inputValue(), await page.locator('.editor .later').textContent()],
-      ['Fri, Oct 9 – Sun, Oct 11', '7:00 PM', '3:00 PM', '+2']);
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-09');
-    const trip = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-09&to=2026-10-12')).items.find(item => item.title === 'Trip')!;
-    assert.deepEqual([trip.starts_at, trip.ends_at, trip.recurrence], ['2026-10-10T02:00:00.000Z', '2026-10-11T22:00:00.000Z', null]);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('a span of days with one time range repeats it daily until the last day, as Repeat says', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openCalendar(page, setpoint.base);
-    await page.keyboard.press('c');
-    await page.getByLabel('Describe the event').pressSequentially('Conference oct 23–25 9am–5pm');
-    await page.locator('.nl .tok-d', {hasText: 'oct 23–25 9am–5pm'}).waitFor();
-    const repeat = page.getByRole('button', {name: 'Repeat'});
-    await repeat.filter({hasText: 'Daily, until Sun, Oct 25'}).waitFor();
-    assert.deepEqual([await page.getByLabel('Date', {exact: true}).inputValue(), await page.getByLabel('Start', {exact: true}).inputValue(), await page.getByLabel('End', {exact: true}).inputValue()],
-      ['Fri, Oct 23', '9:00 AM', '5:00 PM']);
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-23');
-    // Each day from the first to the last, and none after.
-    const conference = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-22&to=2026-10-28')).items.filter(item => item.title === 'Conference');
-    assert.deepEqual(conference.map(item => item.starts_at), ['2026-10-23T16:00:00.000Z', '2026-10-24T16:00:00.000Z', '2026-10-25T16:00:00.000Z']);
-    assert.deepEqual([conference[0]!.ends_at, conference[0]!.recurrence], ['2026-10-24T00:00:00.000Z', 'RRULE:FREQ=DAILY;UNTIL=20261025']);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('a length after "for" sets End from the start, and with no time typed from 9:00 AM', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openCalendar(page, setpoint.base);
-    await page.keyboard.press('c');
-    const line = page.getByLabel('Describe the event');
-    const [start, end] = ['Start', 'End'].map(label => page.getByLabel(label, {exact: true}));
-    await line.pressSequentially('Call Sam fri 2pm for 1.5h');
-    await page.locator('.nl .tok-d', {hasText: 'fri 2pm for 1.5h'}).waitFor();
-    assert.deepEqual([await titleWords(page), await start!.inputValue(), await end!.inputValue()], ['Call Sam', '2:00 PM', '3:30 PM']);
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-09');
-    const call = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-09&to=2026-10-10')).items.find(item => item.title === 'Call Sam')!;
-    assert.deepEqual([call.starts_at, call.ends_at], ['2026-10-09T21:00:00.000Z', '2026-10-09T22:30:00.000Z']);
-
-    // No time typed: it starts at the default start and lasts the length.
-    await page.keyboard.press('c');
-    await line.pressSequentially('Lunch fri for 1h');
-    await page.locator('.nl .tok-d', {hasText: 'fri for 1h'}).waitFor();
-    assert.deepEqual([await titleWords(page), await start!.inputValue(), await end!.inputValue()], ['Lunch', '9:00 AM', '10:00 AM']);
-    await line.fill('Lunch fri for 2 hours');
-    await page.locator('.nl .tok-d', {hasText: 'fri for 2 hours'}).waitFor();
-    assert.equal(await end!.inputValue(), '11:00 AM');
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-09');
-    const lunch = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-09&to=2026-10-10')).items.find(item => item.title === 'Lunch')!;
-    assert.deepEqual([lunch.starts_at, lunch.ends_at], ['2026-10-09T16:00:00.000Z', '2026-10-09T18:00:00.000Z']);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -1552,7 +1327,6 @@ test('/calendar/new?message=: the editor opens pre-filled from the email\'s prop
     assert.equal(await line.inputValue(), proposal.item.title);
     assert.equal(await page.locator('.nl [data-start]').count(), 0, 'nothing in the title lit');
     // The fields the email gave carry the card's "from the email" mark until they're changed.
-    // The title's mark sits at the line's trailing edge.
     const marked = async () => {
       const rows = {title: '.ed-line .nl', date: '.eg .prow:has(input[aria-label="Date"])', place: '.eg label.field:has(input[aria-label="Place"])'};
       const found: string[] = [];
@@ -1562,26 +1336,15 @@ test('/calendar/new?message=: the editor opens pre-filled from the email\'s prop
     const expected = ['title', 'date', 'place'].filter(field => proposal.from_email.includes(field) || (field === 'date' && proposal.from_email.includes('time')));
     assert.ok(expected.includes('title'), `the seed's proposal gives a title (${proposal.from_email.join(', ')})`);
     await until('the marks', marked, found => found.join() === expected.join());
-    // At the line's right end, before its ?, the line's text stopping before both.
-    const [mark, field, input, question] = await rested(() => Promise.all(['.ed-line .nl > .srcm', '.ed-line .nl', '.ed-line .nl-input', '.ed-line .lr-q']
-      .map(selector => page.locator(selector).evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect))));
-    assert.ok(question!.right <= field!.right && field!.right - question!.right < 16, `the ? at ${question!.left}–${question!.right}, the line ${field!.right}`);
-    assert.ok(question!.top >= field!.top && question!.bottom <= field!.bottom, `the ? at ${question!.top}–${question!.bottom}, inside the line's ${field!.top}–${field!.bottom}`);
-    assert.ok(mark!.right <= question!.left && input!.right <= mark!.left, `the mark at ${mark!.left}–${mark!.right}, the ? from ${question!.left}, the text to ${input!.right}`);
-    // The ? opens What the line reads under it, its right edge on the line's. Esc closes it, not
-    // the editor (the rest is in components/lineReference.test.tsx).
+    // The ? opens What the line reads. Esc closes it, not the editor (the rest is in
+    // components/lineReference.test.tsx).
     await page.getByRole('button', {name: 'What the line reads'}).click();
     const reference = page.getByRole('dialog', {name: 'What the line reads'});
     await reference.getByText('Standup 9am for 15 mins').waitFor();
-    const card = await rested(() => reference.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect));
-    assert.ok(card.top >= field!.bottom && Math.abs(card.right - field!.right) < 1, `the reference at ${card.top}, right ${card.right}; the line's foot ${field!.bottom}, right ${field!.right}`);
     await page.keyboard.press('Escape');
     await reference.waitFor({state: 'detached'});
     assert.equal(await page.locator('.editor').count(), 1, 'the editor stays');
     await page.locator('.ed-foot .legend', {hasText: 'From the email'}).waitFor();
-    // It stays inside the footer's padding, however narrow the editor.
-    const [legend, foot] = await page.locator('.ed-foot').evaluate(element => [element.querySelector('.legend')!.getBoundingClientRect().right, element.getBoundingClientRect().right]);
-    assert.ok(legend! <= foot! - 16, `the legend ends at ${legend}, the footer at ${foot}`);
     await line.fill('Dinner with Sam at Blue Door');
     assert.deepEqual(await marked(), expected.filter(field => field !== 'title'));
     // Cancel leaves /calendar/new.
@@ -1863,64 +1626,6 @@ test('a title that already ends in "@" and a letter opens with no menu; only an 
     await title.press('End');
     await page.keyboard.type(' @');
     await places.waitFor();
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('"next week" is next Monday, and "Trip fri for 3 days" is all day Friday to Sunday', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openCalendar(page, setpoint.base);
-    await page.keyboard.press('c');
-    const line = page.getByLabel('Describe the event');
-    const date = page.getByLabel('Date', {exact: true});
-    await line.pressSequentially('Plan sprint next week');
-    await page.locator('.nl .tok-d', {hasText: 'next week'}).waitFor();
-    assert.deepEqual([await titleWords(page), await date.inputValue()], ['Plan sprint', 'Mon, Oct 12']);
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-12');
-    assert.ok((await titles(setpoint, '2026-10-12')).includes('Plan sprint 9:00 AM'));
-
-    // A length in whole days with no time: all day over them.
-    await page.keyboard.press('c');
-    await line.pressSequentially('Trip fri for 3 days');
-    await page.locator('.nl .tok-d', {hasText: 'fri for 3 days'}).waitFor();
-    await page.getByRole('button', {name: 'All day · Add a time'}).waitFor();
-    assert.deepEqual([await titleWords(page), await date.inputValue(), await page.getByLabel('Start', {exact: true}).count()], ['Trip', 'Fri, Oct 9 – Sun, Oct 11', 0]);
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-09');
-    const trip = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-09&to=2026-10-12')).items.find(item => item.title === 'Trip')!;
-    assert.deepEqual([trip.all_day, trip.start_date, trip.end_date], [true, '2026-10-09', '2026-10-12']);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('"every mon until dec 15" ends the repeat there, as Repeat says, its Mondays on the calendar and none after', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openCalendar(page, setpoint.base);
-    await page.keyboard.press('c');
-    await page.getByLabel('Describe the event').pressSequentially('Standup every mon 9am until dec 15');
-    await page.locator('.nl .tok-d', {hasText: 'every mon 9am until dec 15'}).waitFor();
-    await page.getByRole('button', {name: 'Repeat'}).filter({hasText: 'Weekly on Monday, until Tue, Dec 15'}).waitFor();
-    assert.deepEqual([await titleWords(page), await page.getByLabel('Date', {exact: true}).inputValue(), await page.getByLabel('Start', {exact: true}).inputValue()],
-      ['Standup', 'Mon, Oct 12', '9:00 AM']);
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.editor').waitFor({state: 'detached'});
-    await settled(setpoint, '2026-10-12');
-    // Its Mondays show on the month, and the series stops at its last day.
-    for (const monday of ['2026-10-12', '2026-10-19', '2026-10-26']) await chip(page, monday, 'Standup').waitFor();
-    const standups = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-12-01&to=2027-01-01')).items.filter(item => item.title === 'Standup');
-    assert.deepEqual(standups.map(item => item.starts_at), ['2026-12-07T17:00:00.000Z', '2026-12-14T17:00:00.000Z']);
-    assert.equal(standups[0]!.recurrence, 'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261215');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

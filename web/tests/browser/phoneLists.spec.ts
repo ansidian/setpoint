@@ -1,4 +1,4 @@
-// The phone's Sent, Drafts and Snoozed at 390 × 844 (board 21), reached from the Inbox's title menu:
+// The phone's Sent, Drafts and Snoozed at 390 × 844, reached from the Inbox's title menu:
 // Sent's reader naming who it went to with Back to Sent, and its rows swiping to Trash; a draft
 // opening in the composer's sheet, Cancel leaving no address behind, and its row swiping to Discard;
 // Snoozed's rows swiping to Unsnooze or to the snooze sheet, and the reader's More doing the same.

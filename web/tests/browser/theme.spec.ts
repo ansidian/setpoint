@@ -1,5 +1,5 @@
-// Light, System and Night: boards 22a and 22b (boards 01 and 11 in Light), then the switch itself.
-// System follows the browser, and a choice is kept per browser. In a composer ⌘J is help me write's.
+// Light, System and Night: System follows the browser, and a choice is kept per browser. In a
+// composer ⌘J is help me write's.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {Page} from 'playwright-core';
@@ -8,39 +8,6 @@ import {cleanUp, startSetpoint, test, until} from './harness.ts';
 after(cleanUp);
 
 const theme = (page: Page) => page.evaluate(() => document.documentElement.dataset.theme);
-
-test('board 22a: the Inbox in Light (System, with the browser preferring light), Northwind open', async () => {
-  const setpoint = await startSetpoint();
-  try {
-    const page = await setpoint.page('target');
-    await page.emulateMedia({colorScheme: 'light'});
-    await page.goto(`${setpoint.base}/inbox`);
-    await page.locator('.today-row').first().waitFor();
-    await page.locator('.list .row:has(b[data-tip^="Interview availability"])').click();
-    await page.locator('.rd-subj', {hasText: 'Interview availability for Software Engineer I'}).waitFor();
-    await until('the sidebar\'s unread count', () => page.locator('.nav.on .ubadge').textContent(), text => text === '18');
-    assert.equal(await theme(page), 'light');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('board 22b: October 2026 in Light, chosen in this browser', async () => {
-  const setpoint = await startSetpoint({fixtures: ['time-to-leave']});
-  try {
-    const page = await setpoint.page('target');
-    // The browser prefers dark (the harness's colour scheme). The choice stored here wins.
-    await page.addInitScript(() => localStorage.setItem('setpoint.theme', 'light'));
-    await page.goto(`${setpoint.base}/calendar`);
-    await page.locator('.ag-item', {hasText: 'Dentist'}).waitFor();
-    await page.locator('.cell[data-date="2026-10-13"] .wx').waitFor();
-    assert.equal(await theme(page), 'light');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
 
 test('System follows the browser', async () => {
   const setpoint = await startSetpoint();

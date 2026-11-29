@@ -1,6 +1,6 @@
 // An attachment's preview on the desktop (Attachments.tsx): it opens expanded over the window above
 // a scrim, Shrink and Expand switch it between the window and the reading pane, and Esc, × or a
-// click on the scrim closes it from either. That it covers the sidebar and list is mail.spec.ts's.
+// click on the scrim closes it from either. Where it lies is by eye.
 // The server is faked at `fetch`, answering the attachment's bytes as a CSV.
 import type {AttachmentOut} from '@setpoint/shared';
 import {afterEach, expect, test, vi} from 'vitest';

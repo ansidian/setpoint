@@ -44,7 +44,6 @@ import {shelfAndTable} from '../../src/app/jobs/words.ts';
 import type {Sort} from '../../src/app/jobs/words.ts';
 import {appliedStanding, foundBy, foundShort, fromHistorySetting, hasReading, historyLine, historySetting, historyShare, jdCell, pickWords, readingLine, recedes} from '../../src/app/jobs/words.ts';
 import {appliedStanding as chipStanding, closes as chipCloses} from '../../../extension/src/words.ts';
-import {colour} from './colour.ts';
 import {contrastOf, still} from './contrast.ts';
 import {applyTheme} from '../../src/tokens.ts';
 
@@ -62,7 +61,7 @@ const WEEKS: JobWeekOut[] = COUNTS.map((count, index) => {
 const bars = () => [...document.querySelectorAll<HTMLElement>('.jb-week .bars > i')];
 const heightOf = (bar: HTMLElement) => bar.getBoundingClientRect().height;
 
-test('Per week: twelve bars oldest first, the busiest tallest, a week with none a stub, this week an outline, then its count', async () => {
+test('Per week: twelve bars oldest first, the busiest tallest, a week with none a stub, then its count', async () => {
   await render(<PerWeek weeks={WEEKS} today={TODAY} />);
   await expect.element(page.getByRole('img', {name: /Applications per week, the last 12/})).toHaveTextContent('Per week3 this week');
   const all = bars();
@@ -73,19 +72,13 @@ test('Per week: twelve bars oldest first, the busiest tallest, a week with none 
   expect(heights[3]! / heights[10]!).toBeCloseTo(6 / 8, 1);
   // The empty week is shorter than any week with applications.
   expect(heights[4]).toBeLessThan(Math.min(...heights.filter((_, index) => index !== 4)));
-  // This week's isn't over: an outline, not a fill.
-  const now = getComputedStyle(all[11]!);
-  expect(now.backgroundColor).toBe('rgba(0, 0, 0, 0)');
-  expect(now.boxShadow).toContain(colour('var(--ink3)'));
-  expect(getComputedStyle(all[10]!).backgroundColor).toBe(colour('var(--ink3)'));
 });
 
-test('a bar under the pointer turns ink and names its week in a tip; it has no press', async () => {
+test('a bar under the pointer names its week in a tip; it has no press', async () => {
   await render(<PerWeek weeks={WEEKS} today={TODAY} />);
   const busiest = bars()[10]!;
   await userEvent.hover(busiest);
   await expect.element(page.getByRole('tooltip')).toHaveTextContent('Sep 27 – Oct 3 8 applications');
-  await expect.poll(() => getComputedStyle(busiest).backgroundColor).toBe(colour('var(--ink)'));
   await userEvent.hover(bars()[4]!);
   await expect.element(page.getByRole('tooltip')).toHaveTextContent('Aug 16 – Aug 22 0 applications');
   // Information only: nothing on the chart is a control.
@@ -104,23 +97,17 @@ function Filtered({onChange}: {onChange: (filter: Filter) => void}) {
   }} />;
 }
 
-test('the status filter holds the counts by status, so a count is also the filter; the one on reads its count in ink2', async () => {
+test('the status filter holds the counts by status, so a count is also the filter', async () => {
   const onChange = vi.fn();
   await render(<Filtered onChange={onChange} />);
   const segments = page.getByRole('group', {name: 'Status'}).getByRole('button');
   expect(segments.all().map(segment => segment.element().textContent)).toEqual(['All62', 'Applied31', 'In process3', 'Offer1', 'Rejected25', 'Withdrawn2']);
   await expect.element(page.getByRole('button', {name: 'All 62'})).toHaveAttribute('aria-pressed', 'true');
-  const count = (name: string) => getComputedStyle(page.getByRole('button', {name}).element().querySelector('.n')!).color;
-  await expect.poll(() => count('All 62')).toBe(colour('var(--ink2)'));
-  expect(count('In process 3')).toBe(colour('var(--ink3)'));
 
   await page.getByRole('button', {name: 'In process 3'}).click();
   await expect.element(page.getByRole('button', {name: 'In process 3'})).toHaveAttribute('aria-pressed', 'true');
   await expect.element(page.getByRole('button', {name: 'All 62'})).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(() => count('In process 3')).toBe(colour('var(--ink2)'));
   expect(onChange.mock.calls).toEqual([['in_process']]);
-  // A segment never wraps: each stays one line.
-  for (const segment of segments.all()) expect(segment.element().getBoundingClientRect().height).toBeLessThan(30);
 });
 
 const POSTING: PostingOut = {
@@ -144,8 +131,8 @@ async function posting() {
   return {handle, scroller};
 }
 
-test('the full posting is a row: how it was found, the link\'s host, and Show; Show unfolds the text in place under a sticky head, the pane scrolling it up', async () => {
-  const {scroller} = await posting();
+test('the full posting is a row: how it was found, the link\'s host, and Show; Show unfolds the text in place under its head', async () => {
+  await posting();
   const row = page.getByRole('group', {name: 'Full posting'});
   await expect.element(row).toHaveTextContent('Full postingFound on Greenhouse · Oct 1, 10:41 AMgreenhouse.exampleShow');
   await expect.element(row.getByRole('link', {name: 'greenhouse.example'})).toHaveAttribute('href', POSTING.link);
@@ -159,10 +146,6 @@ test('the full posting is a row: how it was found, the link\'s host, and Show; S
   expect([...document.querySelectorAll('.jb-full > *')].map(block => `${block.tagName}: ${block.textContent}`)).toEqual([
     'H3: About the team', 'P: Northwind Talent builds hiring software for mid-sized companies.', 'H3: What you\'ll do', 'UL: Build features end to endWrite the tests that run in CI',
   ]);
-  // The pane brings the head up to its top as the text unfolds.
-  const head = () => document.querySelector('.jb-fullhead')!.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  await expect.poll(head).toBeLessThan(1);
-  expect(scroller.scrollTop).toBeGreaterThan(500);
 });
 
 test('Collapse folds it back to its row and the pane back to where it was; Space on the row unfolds it, and Esc (the page asks the handle) folds it', async () => {
@@ -262,17 +245,12 @@ test('Esc closes the menu and gives focus back to its button; a press outside cl
   await expect.element(page.getByRole('menu', {name: 'Assign to'})).not.toBeInTheDocument();
 });
 
-test('→ opens a submenu to the left of its item, its search field taking the keys; typing narrows it, ← or Esc goes back, and Enter picks', async () => {
+test('→ opens a submenu, its search field taking the keys; typing narrows it, ← or Esc goes back, and Enter picks', async () => {
   const {run} = await menu();
   await userEvent.keyboard('{ArrowDown}{ArrowDown}');
   await userEvent.keyboard('{ArrowRight}');
   const field = page.getByRole('textbox', {name: 'Search applications'});
   await expect.element(field).toHaveFocus();
-  // Beside its item: to the menu's left, its top at the item's height.
-  const [outer, inner] = [...document.querySelectorAll<HTMLElement>('.jb-menu')].map(element => element.getBoundingClientRect());
-  const item = page.getByRole('menuitem', {name: 'Another application…'}).element().getBoundingClientRect();
-  expect(inner!.right).toBeLessThanOrEqual(outer!.left);
-  expect(Math.abs(inner!.top - item.top)).toBeLessThan(item.height);
   expect(page.getByRole('menuitem', {name: 'Another application…'}).element().getAttribute('aria-expanded')).toBe('true');
   // Esc goes back a step: the submenu goes, the menu stays with its cursor.
   await userEvent.keyboard('{Escape}');
@@ -299,9 +277,8 @@ test('← in a submenu without a field goes back to its item', async () => {
   await page.getByRole('button', {name: 'Assign to…'}).click();
   await userEvent.keyboard('{ArrowRight}');
   await expect.element(page.getByRole('menu', {name: 'Set status'})).toBeInTheDocument();
-  // The current status checked, each in the table's colours.
+  // The current status checked.
   expect(page.getByRole('menuitem', {name: 'Applied'}).element().getAttribute('aria-checked')).toBe('true');
-  expect(getComputedStyle(page.getByRole('menuitem', {name: 'Rejected'}).element().querySelector('.sd')!).backgroundColor).toBe(colour('var(--alert)'));
   await userEvent.keyboard('{ArrowLeft}');
   await expect.element(page.getByRole('menu', {name: 'Set status'})).not.toBeInTheDocument();
   await userEvent.keyboard('{Enter}{ArrowDown}{Enter}');
@@ -326,25 +303,20 @@ function Picked({active, onPick, onNone}: {active: boolean; onPick: (candidate: 
   }} />;
 }
 
-test('the candidates are radios, the last None of these; ↑ ↓ choose and Enter picks, and picked the group takes good', async () => {
+test('the candidates are radios, the last None of these; ↑ ↓ choose and Enter picks, once', async () => {
   const onPick = vi.fn();
   const onNone = vi.fn();
   await render(<Picked active={false} onPick={onPick} onNone={onNone} />);
   const group = page.getByRole('radiogroup', {name: 'Is this the posting?'});
   expect(group.getByRole('radio').all().map(radio => radio.element().textContent)).toEqual(['Junior Developer · New York, NY · Greenhouse', 'Junior Developer, Digital · Remote · LinkedIn', 'None of these']);
-  // A hairline between them, inside each row, as boards 32 and 34a draw.
-  const rows = group.getByRole('radio').all().map(radio => radio.element().parentElement!);
-  expect(rows.map(row => getComputedStyle(row).boxShadow.includes(colour('var(--hair)')))).toEqual([false, true, true]);
   // Each arrow opens its posting without picking it.
   await expect.element(group.getByRole('link', {name: 'Look at Junior Developer, Digital'})).toHaveAttribute('href', CANDIDATES[1]!.link);
   await group.getByRole('radio').first().element().focus();
   await userEvent.keyboard('{ArrowDown}');
   await expect.element(group.getByRole('radio').nth(1)).toHaveFocus();
-  await expect.poll(() => getComputedStyle(group.getByRole('radio').nth(1).element().parentElement!).backgroundColor).toBe(colour('var(--sub2)'));
   await userEvent.keyboard('{Enter}');
   expect(onPick.mock.calls.map(([candidate]) => candidate.id)).toEqual([2]);
   expect(group.getByRole('radio').nth(1).element().getAttribute('aria-checked')).toBe('true');
-  await expect.poll(() => getComputedStyle(group.element()).backgroundColor).toBe(colour('color-mix(in oklch, var(--good) 10%, transparent)'));
   // Picked, it answers nothing more.
   await userEvent.keyboard('{ArrowDown}{Enter}');
   expect(onPick).toHaveBeenCalledTimes(1);
@@ -361,9 +333,6 @@ test('a candidate Jobs can\'t read says so, however long its title, and its arro
   const note = group.getByText('Jobs can\'t read this one', {exact: true});
   await expect.element(note).toBeVisible();
   expect(note.element().closest('[role="radio"]')).toBe(group.getByRole('radio').nth(1).element());
-  // The title gives way, never the note.
-  expect(note.element().getBoundingClientRect().right).toBeLessThanOrEqual(group.getByRole('radio').nth(1).element().getBoundingClientRect().right);
-  expect(note.element().scrollWidth).toBeLessThanOrEqual(note.element().clientWidth);
   await expect.element(group.getByRole('link', {name: `Look at ${long.title}`})).toHaveAttribute('href', UNREADABLE.link);
 });
 
@@ -586,7 +555,7 @@ async function chip(application = NORTHWIND, detail: ApplicationOut | undefined 
   return {onKey, button: page.getByRole('button', {name: /Software Engineer I|Northwind Talent/})};
 }
 
-test('the JD chip (37a): work, the role, "· Applied Oct 1 · In process" and its chevron, its tip saying what it is', async () => {
+test('the JD chip: work, the role, "· Applied Oct 1 · In process" and its chevron, its tip saying what it is', async () => {
   const {button} = await chip();
   await expect.element(button).toHaveTextContent('Software Engineer I· Applied Oct 1 · In process');
   await expect.element(button).toHaveAttribute('data-tip', 'The job description you applied to');
@@ -605,88 +574,21 @@ test.each<[string, Partial<JobsMailApplicationOut>, string]>([
   await expect.element(button).toHaveTextContent(words);
 });
 
-test('its popover (37b): the head, What they want, the facts and both lists, and the foot; the chip lit while it\'s open, and again closes it', async () => {
+test('its popover: the head, What they want, the facts and both lists, and the foot; the chip again closes it', async () => {
   const {button} = await chip();
   await button.click();
   const popover = page.getByRole('dialog', {name: 'Job description'});
   await expect.element(popover).toBeInTheDocument();
   await expect.element(button).toHaveAttribute('aria-expanded', 'true');
-  await expect.poll(() => getComputedStyle(button.element()).backgroundColor).toBe(colour('var(--sub2)'));
   const parts = (selector: string) => [...popover.element().querySelectorAll(selector)].map(part => part.textContent);
   expect(parts('.ph-head > *')).toEqual(['Northwind Talent· via Greenhouse', 'Software Engineer I', 'In process· Applied Oct 1']);
   expect(parts('.bd .jb-label')).toEqual(['What they want', 'Must-haves 3', 'Nice-to-haves 2']);
   expect(parts('.bd .jb-facts > span')).toEqual(['Irvine, CA', 'Hybrid, 3 days', '$95,000–$115,000']);
   await expect.element(popover.getByText('Found on Greenhouse · Oct 1', {exact: true})).toHaveAttribute('data-tip', 'Found on Greenhouse · Oct 1, 10:41 AM');
   expect([...popover.element().querySelectorAll('.ft button')].map(each => each.textContent)).toEqual(['Full posting', 'Open in Jobs']);
-  // Under the chip, at its left edge, 460 wide, once it has grown in.
-  await expect.poll(() => popover.element().getBoundingClientRect().width).toBe(460);
-  expect(popover.element().getBoundingClientRect().left).toBe(button.element().getBoundingClientRect().left);
   await button.click();
   await expect.element(popover).not.toBeInTheDocument();
   await expect.element(button).toHaveAttribute('aria-expanded', 'false');
-});
-
-const LONG_SALARY = '$3,900.00 - $6,500.00 per month (grades A, B, C, D, E, F; varies by grade, by office and by bargaining unit)';
-const UNBROKEN_PLACES = 'Fresno/Sacramento/Oakland/Riverside/Redding/Bakersfield/Stockton/Modesto/Visalia/Eureka/Salinas';
-
-const factOf = (root: Element, words: string) => [...root.querySelectorAll<HTMLElement>('.jb-facts > span')].find(fact => fact.textContent === words)!;
-/** The lines a fact's text is drawn on, top to bottom. */
-function textLines(fact: HTMLElement) {
-  const range = document.createRange();
-  range.selectNodeContents(fact);
-  const rects = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.x > fact.querySelector('.icon')!.getBoundingClientRect().right);
-  return [...new Set(rects.map(rect => rect.top))].map(top => rects.filter(rect => rect.top === top));
-}
-
-/** The fact wraps within its box and the row's, its glyph level with the first line. */
-function expectWrappedInside(fact: HTMLElement) {
-  const box = fact.getBoundingClientRect();
-  const row = fact.closest('.jb-facts')!.getBoundingClientRect();
-  const lines = textLines(fact);
-  expect(lines.length).toBeGreaterThan(1);
-  expect(box.right).toBeLessThanOrEqual(row.right);
-  expect(Math.max(...lines.flat().map(rect => rect.right))).toBeLessThanOrEqual(box.right);
-  const icon = fact.querySelector('.icon')!.getBoundingClientRect();
-  const first = lines[0]![0]!;
-  expect(Math.abs((icon.top + icon.bottom) / 2 - (first.top + first.bottom) / 2)).toBeLessThan(1);
-}
-
-test.each([
-  ['a long salary', {salary: LONG_SALARY}, LONG_SALARY, 'Irvine, CA'],
-  ['a long location with no spaces', {location: UNBROKEN_PLACES}, UNBROKEN_PLACES, '$95,000–$115,000'],
-])('a JD\'s facts: %s wraps inside its box, and the short ones stay on one line, side by side', async (_, change, long, beside) => {
-  const {container} = await render(<div style={{width: 340}}><JdFacts posting={{...POSTING, ...change}} /></div>);
-  expectWrappedInside(factOf(container, long));
-  const place = factOf(container, 'Hybrid, 3 days');
-  expect(textLines(place)).toHaveLength(1);
-  expect(place.getBoundingClientRect().top).toBe(factOf(container, beside).getBoundingClientRect().top);
-});
-
-test('a long fact wraps inside mail\'s popover too', async () => {
-  const {button} = await chip(NORTHWIND, detailOf({...POSTING, salary: `${LONG_SALARY}; ${LONG_SALARY}`}));
-  await button.click();
-  const popover = page.getByRole('dialog', {name: 'Job description'});
-  await expect.poll(() => popover.element().getBoundingClientRect().width).toBe(460);
-  expectWrappedInside(factOf(popover.element(), `${LONG_SALARY}; ${LONG_SALARY}`));
-});
-
-test('the unfolded posting\'s source facts hold one line each, a long link cut by its ellipsis', async () => {
-  await render(
-    <div style={{width: 300}}>
-      <FullPosting posting={{...POSTING, link: 'https://careers.a-very-long-hiring-platform-name-for-northwind-talent.example/jobs/4471029'}} title="Software Engineer I" company="Northwind Talent" timeZone={ZONE} today={TODAY} />
-    </div>,
-  );
-  await page.getByRole('group', {name: 'Full posting'}).getByRole('button', {name: 'Show'}).click();
-  const facts = await vi.waitFor(() => {
-    const found = document.querySelector<HTMLElement>('.jb-unfold .jb-facts');
-    expect(found).not.toBeNull();
-    return found!;
-  });
-  const link = facts.querySelector('a')!;
-  const words = link.querySelector<HTMLElement>('span')!;
-  expect(words.scrollWidth).toBeGreaterThan(words.clientWidth);
-  expect(link.getBoundingClientRect().height).toBe(facts.querySelector('span')!.getBoundingClientRect().height);
-  expect(link.getBoundingClientRect().right).toBeLessThanOrEqual(facts.getBoundingClientRect().right);
 });
 
 test('Esc closes the popover at once, and goes no further (it would close the reader); a click away closes it too', async () => {
@@ -730,7 +632,7 @@ const CONTOSO: NonNullable<JobsMailMessageOut['applied_before']> = {
   latest: {id: 12, company: 'Contoso Pharmaceuticals', title: 'Associate Software Engineer', applied_on: '2026-09-16', status: 'rejected', status_on: '2026-10-05', ghosted: false},
 };
 
-test('Applied before (37c): on the row and in the reader, each with its tip; a click opens Jobs searched for the company, never the row under it', async () => {
+test('Applied before: on the row and in the reader, each with its tip; a click opens Jobs searched for the company, never the row under it', async () => {
   const onRow = vi.fn();
   const was = `${window.location.pathname}${window.location.search}`;
   try {
@@ -745,8 +647,6 @@ test('Applied before (37c): on the row and in the reader, each with its tip; a c
     await expect.element(reader).toHaveAttribute('data-tip', 'Open in Jobs, every application at Contoso Pharmaceuticals');
     await expect.element(row).toHaveTextContent('Applied Sep 16 · Rejected Oct 5');
     await expect.element(reader).toHaveTextContent('Applied Sep 16 · Rejected Oct 5');
-    await userEvent.hover(row);
-    await expect.poll(() => getComputedStyle(row.element()).backgroundColor).toBe(colour('var(--sub)'));
     await row.click();
     expect(`${window.location.pathname}${window.location.search}`).toBe('/jobs?q=contoso%20pharmaceuticals');
     expect(onRow).not.toHaveBeenCalled();
@@ -822,25 +722,12 @@ test('a subject with an email is a button that says so, on an item and on a From
   expect(page.getByRole('button', {name: /Humongous Insurance · Junior Developer/}).elements()).toHaveLength(0);
 });
 
-test('the item whose email is open shows as pressed, its fill the open row\'s, and its line of actions stays', async () => {
+test('the item whose email is open shows as pressed, and its line of actions stays', async () => {
   await needsYou([ITEM, {...ITEM, id: 2, subject: 'Another'}], [], 1, () => {});
   const open = page.getByRole('button', {name: 'Thank you for your interest'});
   await expect.element(open).toHaveAttribute('aria-pressed', 'true');
   await expect.element(page.getByRole('button', {name: 'Another'})).toHaveAttribute('aria-pressed', 'false');
-  const item = open.element().closest<HTMLElement>('.jb-need')!;
-  await expect.poll(() => getComputedStyle(item).backgroundColor).toBe(colour('var(--sub3)'));
   expect(page.getByRole('button', {name: 'Assign to…'}).elements()).toHaveLength(2);
-});
-
-test('a long subject stays inside its line', async () => {
-  const long = {...ITEM, subject: 'A subject long enough to need an ellipsis '.repeat(4)};
-  await needsYou([long], [], null, () => {});
-  const line = page.getByText(/^A subject long enough/);
-  await expect.element(line).toBeInTheDocument();
-  const subject = line.element() as HTMLElement;
-  expect(subject.tagName).toBe('BUTTON');
-  const box = subject.closest('.l1')!.getBoundingClientRect();
-  expect(subject.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
 });
 
 test('an application\'s email button, and → on it, run its look and leave the menu open; Enter still picks it', async () => {

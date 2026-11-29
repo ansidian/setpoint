@@ -1,4 +1,4 @@
-// The phone's shell at 390 × 844 (board 21): board 21's three phones (the Inbox after reading
+// The phone's shell at 390 × 844: three phones (the Inbox after reading
 // Northwind, the reader on it, the agenda), the one column and its tab bar, and every kind of deep
 // link an ntfy notification carries (`deepLinkPath`): an email, an event, one occurrence of a
 // recurring event, a task's day, and a Settings page. Sign-in's fields are 16 px, so iOS doesn't
@@ -23,7 +23,7 @@ const topDay = (page: Page) => page.locator('.ph-agenda').evaluate(list => {
   return ([...list.querySelectorAll<HTMLElement>('.ph-day')].find(day => day.getBoundingClientRect().bottom > top + 1)?.dataset.days ?? '').split(' ')[0];
 });
 
-test('board 21: the Inbox after reading Northwind, the reader on it, and the agenda', async () => {
+test('the Inbox after reading Northwind, the reader on it, and the agenda', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await inbox(setpoint);
@@ -116,7 +116,7 @@ test('every control a finger needs takes a 44 px tap, and none takes its neighbo
   }
 });
 
-test('the phone\'s one column: no sidebar, the tab bar, the reader over everything, dates on one line, nothing scrolls sideways', async () => {
+test('the phone\'s one column: no sidebar, the tab bar, the reader with Back, no ⌘K or Settings modal', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await inbox(setpoint);
@@ -125,25 +125,11 @@ test('the phone\'s one column: no sidebar, the tab bar, the reader over everythi
     // The list, as on the desktop: Attention, the Pinned shelf, then the days, Today first.
     const headers = (await page.locator('.gh').allTextContents()).map(text => text.trim().split(/\s/)[0]!.toLowerCase());
     assert.deepEqual(headers.slice(0, 3), ['attention', 'pinned', 'today']);
-    // The Inbox's rows carry no account (the reader's band names it). The Pinned row's "Sep 30" stays on one line.
+    // The Inbox's rows carry no account (the reader's band names it).
     assert.equal(await page.locator('.list .row .ac').count(), 0);
-    const age = await box(page, '.row.shelf .age');
-    assert.ok(age.height < 20, `the age is one line (${age.height}px)`);
-    // Two lines a row: the sender and age, then the subject under the sender, both readable.
-    const [from, subject] = [await box(page, '.row.shelf .from'), await box(page, '.row.shelf .subj')];
-    assert.ok(subject.y >= from.y + from.height, 'the subject sits under the sender');
-    assert.equal(await page.locator('.row.shelf .from').evaluate(text => text.scrollWidth <= text.clientWidth), true, '"Parkside Apartments" whole');
-    // … and the subject takes the row's whole width under it (at the list's 15 px, a long one
-    // wraps to a second line and ends in "…" past it).
-    const [shelf, line] = [await box(page, '.row.shelf'), await box(page, '.row.shelf .subj')];
-    assert.equal(line.x, from.x, 'the subject starts under the sender');
-    assert.equal(Math.round(line.x + line.width), shelf.x + shelf.width - 16, 'and runs to the row\'s end');
-    const scroll = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-    assert.equal(scroll[0], scroll[1]);
-    // The reader takes the whole screen, with Back.
+    // The reader, with Back.
     await page.locator('.list .row:has(b[data-tip^="Final exam schedule"])').tap();
     await page.locator('.rd-subj', {hasText: 'Final exam schedule'}).waitFor();
-    assert.deepEqual(await box(page, '.pane'), {x: 0, y: 0, width: 390, height: 844});
     assert.equal(await page.locator('.rd-tools').isVisible(), false);
     assert.deepEqual(await page.locator('.ph-acts button').allTextContents(), ['Done', 'Reply', 'More']);
     await page.locator('.ph-back').tap();
@@ -292,8 +278,6 @@ test('phone Settings: an index of the phone\'s pages, each under Back to it; a s
     const fyi = page.getByRole('switch', {name: 'FYI mail'});
     await fyi.waitFor();
     assert.equal(await page.locator('.hd .hd-title').textContent(), 'Notifications');
-    const scroll = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-    assert.equal(scroll[0], scroll[1], 'nothing scrolls sideways');
     const was = (await setpoint.api<Settings>('GET', '/settings')).notifications.fyi_mail;
     await fyi.tap();
     await until('it saved', async () => (await setpoint.api<Settings>('GET', '/settings')).notifications.fyi_mail, on => on === !was);

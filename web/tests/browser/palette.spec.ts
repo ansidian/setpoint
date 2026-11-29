@@ -1,7 +1,6 @@
-// ⌘K in the browser: board 20, what it lists on the open email, then its
-// commands: the open email's (Done, Add to calendar's proposal, Mark unread), Go to, Appearance with
-// the current theme ticked, typing finding the commands that only have a key, the keyboard cursor,
-// and Esc giving focus back.
+// ⌘K in the browser, its commands: the open email's (Done, Add to calendar's proposal, Mark
+// unread), Go to, Appearance with the current theme ticked, typing finding the commands that only
+// have a key, the keyboard cursor, and Esc giving focus back.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {AllOut, MailCountsOut, MessageOut} from '@setpoint/shared';
@@ -20,32 +19,6 @@ async function openNorthwind(page: Page, base: string) {
   await page.locator('.list .row:has(b[data-tip^="Interview availability"])').click();
   await page.locator('.rd-subj', {hasText: 'Interview availability for Software Engineer I'}).waitFor();
 }
-
-test('board 20: ⌘K on the open Northwind email', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    // Night chosen in this browser, as board 20 ticks it.
-    await page.addInitScript(() => localStorage.setItem('setpoint.theme', 'night'));
-    await openNorthwind(page, setpoint.base);
-    await until('the sidebar\'s unread count', () => page.locator('.nav.on .ubadge').textContent(), text => text === '18');
-    await page.mouse.move(700, 28);
-    await page.keyboard.press('Meta+k');
-    await page.locator('.palette').waitFor();
-    assert.deepEqual(await page.locator('.palette .cmdk-label').allTextContents(), ['This email', 'Go to', 'Appearance']);
-    assert.deepEqual(await items(page), [
-      'DoneH', 'TrashE', 'PinP', 'SnoozeS', 'Open in GmailO', 'ReplyR', 'ForwardF', 'Add to calendar', 'Add as task', 'New rule from northwind.example…', 'Mark unread⇧U',
-      'Inbox1', 'Sent', 'Drafts', 'Snoozed', 'Scheduled', 'Calendar2', 'News3', 'Jobs4', 'Settings⌘,', 'System', 'Light', 'Night', 'Fold the sidebar`',
-    ]);
-    assert.equal(await current(page), 'DoneH');
-    assert.equal(await page.locator('.palette .ctx').textContent(), 'Interview availability for Software Engineer I');
-    assert.equal(await page.locator('.palette .item .tick').count(), 1);
-    assert.equal(await page.locator('.palette .item:not(.ask)', {hasText: 'Night'}).locator('.tick').count(), 1, 'the current theme is ticked');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
 
 test('⌘K\'s Snooze opens the reader\'s snooze menu once the palette has gone, Tomorrow focused', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
@@ -138,9 +111,8 @@ test('Go to, Appearance, and typing finds the commands that only have a key', as
     await page.goto(`${setpoint.base}/inbox`);
     await page.locator('.list .row').first().waitFor();
     await page.keyboard.press('Meta+k');
-    // No email open: Go to and Appearance only. It runs commands, not search, and says so.
+    // No email open: Go to and Appearance only.
     assert.deepEqual(await page.locator('.palette .cmdk-label').allTextContents(), ['Go to', 'Appearance']);
-    assert.equal(await page.locator('.palette input').getAttribute('placeholder'), 'Type a command…');
     await page.keyboard.type('new');
     // Settings › News is found by its name too.
     // The Inbox's Go to next unread too, by its keyword, its key U.

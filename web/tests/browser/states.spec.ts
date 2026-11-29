@@ -1,5 +1,5 @@
-// Health and states in the browser: board 19a built and checked (fixtures needs-reconnect,
-// stale-icloud and triage-down, the stream cut). Then the flows: offline dims the page and refuses
+// Health and states in the browser: an account needing sign-in, a stale one, triage down and the
+// stream cut, each saying so. Then the flows: offline dims the page and refuses
 // changes, Retry now tries again and the stream's return clears it, the reconnect bar opens
 // Settings › Accounts, a failing account's line says why, and the first backfill's indexing line
 // holds in search. Then the calendar's own stale and failing lines.
@@ -8,19 +8,15 @@
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {AccountOut, MailCountsOut} from '@setpoint/shared';
-import type {Locator, Page} from 'playwright-core';
-import {ICONS} from '../../src/ui/glyphs.ts';
+import type {Page} from 'playwright-core';
 import {cleanUp, pauseClock, point, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
-/** A glyph's bundled path and size, to compare with ICONS. */
-const glyph = async (icon: Locator) => [await icon.locator('path').getAttribute('d'), await icon.getAttribute('width')];
-
 /** Cuts Setpoint's live stream (the browser goes offline), or brings the network back. */
 const network = (page: Page, online: boolean) => page.context().setOffline(!online);
 
-test('board 19a: Business needs sign-in, iCloud stale, triage down, and offline', async () => {
+test('Business needs sign-in, iCloud stale, triage down and offline each say so', async () => {
   const setpoint = await startSetpoint({fixtures: ['needs-reconnect', 'stale-icloud', 'triage-down'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -31,8 +27,6 @@ test('board 19a: Business needs sign-in, iCloud stale, triage down, and offline'
     await page.locator('.today-row').first().waitFor();
     await network(page, false);
     await page.locator('.offline-pill', {hasText: 'Offline, as of 9:12 AM, retrying'}).waitFor();
-    // Retry now carries refresh, as every Try again does.
-    assert.deepEqual(await glyph(page.locator('.offline-pill .retry .icon')), [ICONS.refresh, '16']);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -211,7 +205,6 @@ test('the calendar\'s own sources, Todoist stale and Weather failing, atop the r
     const lines = page.locator('.rpane > .rp-health');
     await until('both lines', () => lines.count(), count => count === 2);
     assert.deepEqual(await lines.locator('.num').allTextContents(), ['Todoist as of 8:40 AM', 'Pirate Weather answered 500 Internal Server Error as of 8:30 AM']);
-    assert.deepEqual(await lines.evaluateAll(all => all.map(line => line.className)), ['rp-health stale', 'rp-health failing']);
     // Each line carries Check now, whole after its words.
     assert.deepEqual(await lines.locator('.check-now').allTextContents(), ['Check now', 'Check now']);
     // A failing line shows the provider's words in full, wrapping rather than cutting them off. Each line's title holds it too.

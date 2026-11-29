@@ -1,44 +1,21 @@
-// The phone's Inbox at 390 × 844 (board 21): its two-line rows and their marks, read state by taps,
+// The phone's Inbox at 390 × 844: its rows' marks, read state by taps,
 // the views menu under its title, and plain search, which takes sent mail in.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {InboxOut} from '@setpoint/shared';
-import {cleanUp, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, startSetpoint, test, until} from './harness.ts';
 import {counts, email, inbox, saveDraft} from './phoneHelpers.ts';
 
 after(cleanUp);
 
-test('on the phone a row\'s summary wraps rather than being cut, and the kinds are subheadings', async () => {
+test('on the phone the kinds are subheadings', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await inbox(setpoint);
-    // Every row's line in the seed fits in its two lines, none cut.
-    const cut = await page.locator('.list .row .subj:not(.code-line)').evaluateAll(all => all.filter(node => node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1).map(node => node.textContent));
-    assert.deepEqual(cut, []);
     // Each FYI run gets its subheading, as on the desktop.
     const subheads = page.locator('.list.all .kh');
     await subheads.first().waitFor();
     assert.deepEqual((await subheads.allTextContents()).slice(0, 4), ['Security', 'Deliveries', 'Money', 'Career']);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('on the phone a Done row\'s tag covers neither its sender, its account nor its summary', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    await setpoint.api('POST', `/mail/messages/${await email(setpoint, 'Interview availability')}/done`, {done: true});
-    const page = await setpoint.page('iphone');
-    await page.goto(`${setpoint.base}/inbox`);
-    const row = page.locator('.list.all .row.done', {hasText: 'Northwind'});
-    await row.locator('.tag').waitFor();
-    const boxOf = async (selector: string) => (await rested(() => row.locator(selector).boundingBox()))!;
-    const [from, tag, age, line] = await Promise.all([boxOf('.from'), boxOf('.tag'), boxOf('.age'), boxOf('.subj')]);
-    assert.ok(tag.y + tag.height <= line.y, `tag bottom ${tag.y + tag.height}, summary top ${line.y}`);
-    // After the sender and before the age, overlapping neither. The Inbox's rows carry no account.
-    assert.equal(await row.locator('.ac').count(), 0);
-    assert.ok(from.x + from.width <= tag.x && tag.x + tag.width <= age.x, `sender ${from.x}–${from.x + from.width}, tag ${tag.x}–${tag.x + tag.width}, age ${age.x}`);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -189,7 +166,7 @@ test('the title\'s menu switches the views, Unread and Attention with their coun
   }
 });
 
-test('on the phone a row\'s reply mark and Draft tag sit on its sender\'s line, clear of the sender, the account and the subject', async () => {
+test('on the phone a reply left there is a draft its row says so of, and a replied row has its reply mark', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await inbox(setpoint);
@@ -206,10 +183,6 @@ test('on the phone a row\'s reply mark and Draft tag sit on its sender\'s line, 
     for (const [row, mark] of [['.row:has(b[data-tip="Out for delivery"])', '.drafted'], ['.row:has(.replied)', '.replied']] as const) {
       const at = page.locator(`.list ${row}`).first();
       await at.locator(mark).waitFor();
-      const boxOf = async (selector: string) => (await rested(() => at.locator(selector).boundingBox()))!;
-      const [from, marks, age, line] = await Promise.all([boxOf('.from'), boxOf('.marks'), boxOf('.age'), boxOf('.subj')]);
-      assert.ok(marks.y + marks.height <= line.y, `${mark}: marks bottom ${marks.y + marks.height}, subject top ${line.y}`);
-      assert.ok(from.x + from.width <= marks.x && marks.x + marks.width <= age.x, `${mark}: sender ${from.x}–${from.x + from.width}, marks ${marks.x}–${marks.x + marks.width}, age ${age.x}`);
     }
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {

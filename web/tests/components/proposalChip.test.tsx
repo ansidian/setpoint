@@ -84,13 +84,12 @@ test('a proposal from the user\'s words says what, when and where, not from an e
   await expect.element(page.getByRole('region', {name: 'Proposal: add to calendar'})).not.toBeInTheDocument();
 });
 
-test('a change leads with what it becomes, what it was struck under it, and which events; Save sends only the changes', async () => {
+test('a change leads with what it becomes, what it was under it, and which events; Save sends only the changes', async () => {
   await show(CHANGE);
   const chip = page.getByRole('region', {name: 'Proposal: change event'});
   await expect.element(chip.getByText('Thu, Oct 8 · 7:00 – 8:00 AM')).toBeVisible();
   const was = chip.getByText('Fri, Oct 9 · 7:00 – 8:00 AM');
   await expect.element(was).toBeVisible();
-  expect(getComputedStyle(was.element()).textDecorationLine).toBe('line-through');
   await expect.element(chip.getByText('This event only')).toBeVisible();
   expect(sent).toEqual([]);
   await chip.getByRole('button', {name: 'Save'}).click();
@@ -138,14 +137,13 @@ test('what Alfred set shows on one line under the place, and in the full card ma
   ]);
 });
 
-test('a change of reminders says them as they become, and struck under it, as they were', async () => {
+test('a change of reminders says them as they become, and under it as they were', async () => {
   const change: ProposalOut = {...CHANGE, item: {...CHANGE.item, reminders: [60]}, change: {item: {...gym, reminders: [10]}, changes: {reminders: [60]}, scope: 'this'}};
   await show(change);
   const chip = page.getByRole('region', {name: 'Proposal: change event'});
   await expect.element(chip.getByText('1 hour before')).toBeVisible();
   const was = chip.getByText('10 min before');
   await expect.element(was).toBeVisible();
-  expect(getComputedStyle(was.element()).textDecorationLine).toBe('line-through');
 });
 
 test('a later answer\'s proposal replaces one not acted on; one created stays made, and the next stands beside its line', async () => {

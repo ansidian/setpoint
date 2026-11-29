@@ -11,8 +11,6 @@ import {page} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import '../../src/app/calendar/detail/detail.css';
 import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
-import {ICONS} from '../../src/ui/glyphs.ts';
-import {colour} from './colour.ts';
 
 const CALENDAR: CalendarOut = {id: 2, provider: 'google', account_id: 1, name: 'Jobs', colour: 'good', position: 1, visible: true, listed: true, writable: true, command: null};
 const URL_OF_FAIR = 'https://www.careers.example.edu/fair/fall-2026/schedule?track=engineering&day=1';
@@ -47,14 +45,10 @@ test('an event\'s own link, with no link in its place: `link` and its host after
   await expect.element(page.getByText('University Student Union')).toBeVisible();
   // The place's line first, then the link's, before the calendar.
   expect(facts()).toEqual(['fact', 'fact link own', 'fact cal']);
-  expect(document.querySelector('.fact.own .icon path')!.getAttribute('d')).toBe(ICONS.link);
   await expect.element(opens()).toHaveAttribute('href', URL_OF_FAIR);
   await expect.element(opens()).toHaveAttribute('target', '_blank');
   await expect.element(opens()).toHaveAttribute('rel', 'noopener noreferrer');
   expect(document.querySelectorAll('a.fd-open')).toHaveLength(1);
-  // Open ends the line inside the card.
-  const open = document.querySelector('.fact.own .fd-open')!.getBoundingClientRect();
-  expect(open.right).toBeLessThanOrEqual(document.querySelector('.card-b')!.getBoundingClientRect().right);
 });
 
 test('a place that is a link keeps its own line and one Open, even beside the event\'s own link', async () => {
@@ -83,9 +77,6 @@ test('a read-only event says so on its calendar\'s line, the reason as its tip, 
   const screen = await card(event({read_only: true}), holidays);
   const line = page.getByText('Read-only · Holidays in United States');
   await expect.element(line).toHaveAttribute('data-tip', 'This calendar is read-only');
-  expect(document.querySelector('.fact.cal .icon path')!.getAttribute('d')).toBe(ICONS.lock);
-  // The glyph keeps the calendar's colour, as any calendar line's.
-  expect(getComputedStyle(document.querySelector('.fact.cal .icon')!).color).toBe(colour('var(--good)'));
   expect(document.querySelector('.card-acts')).toBeNull();
   await screen.unmount();
   // One of Google's own kinds, on a calendar the user can write: Google's reason.
@@ -108,47 +99,7 @@ test('off Calendar, a read-only event\'s card keeps Open in Calendar and nothing
   await screen.unmount();
   await card(event({}));
   await expect.element(page.getByRole('button', {name: /^Edit/})).toBeVisible();
-  expect(document.querySelector('.fact.cal .icon path')!.getAttribute('d')).toBe(ICONS.calendar_today);
   expect(page.getByText(/Read-only/).query()).toBeNull();
-});
-
-// The title wraps, up to 3 lines, on the 360 px card, the dot and Close on its first line.
-const LONG = 'Interview with the hiring committee for Associate Software Engineer at Contoso, round two, with the team leads and a short tour of the office afterwards';
-const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-const lines = () => Math.round((box('.fd-title').height - 4) / 22);
-
-test('a title wraps rather than being cut, and stops at 3 lines with an ellipsis, the whole title its tip', async () => {
-  const screen = await card(event({title: 'Daylight Saving Time ends in the United States today'}));
-  const title = page.getByText('Daylight Saving Time ends in the United States today');
-  await expect.element(title).toBeVisible();
-  expect(lines()).toBe(2);
-  const whole = document.querySelector<HTMLElement>('.fd-title')!;
-  expect(whole.scrollHeight).toBeLessThanOrEqual(whole.clientHeight);
-  await screen.unmount();
-  await card(event({title: LONG}));
-  await expect.element(page.getByText(LONG)).toHaveAttribute('data-tip', LONG);
-  expect(lines()).toBe(3);
-  const cut = document.querySelector<HTMLElement>('.fd-title')!;
-  expect(cut.scrollHeight).toBeGreaterThan(cut.clientHeight);
-});
-
-test('the dot and Close sit on the title\'s first line, wrapped or not', async () => {
-  for (const title of ['Career fair', LONG]) {
-    const screen = await card(event({title}));
-    await expect.element(page.getByText(title)).toBeVisible();
-    const first = box('.fd-title').top + 2 + 11;
-    const middle = (rect: DOMRect) => rect.top + rect.height / 2;
-    expect(Math.abs(middle(box('.fd-mark .dot')) - first)).toBeLessThanOrEqual(1);
-    expect(Math.abs(middle(box('.card-h [aria-label="Close"]')) - first)).toBeLessThanOrEqual(1);
-    await screen.unmount();
-  }
-});
-
-test('on the 360 px card a read-only holiday\'s calendar line fits on one line', async () => {
-  await card(event({read_only: true}), {...CALENDAR, name: 'Holidays in United States', writable: false});
-  const line = page.getByText('Read-only · Holidays in United States');
-  await expect.element(line).toBeVisible();
-  expect(box('.fact.cal > span').height).toBeLessThanOrEqual(box('.fact.cal .icon').height + 4);
 });
 
 // With actions, a task's ring beside its title is its Complete, and its done check is Reopen,

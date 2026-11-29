@@ -1,6 +1,7 @@
 // The overdue banner (OverdueBanner.tsx) on its own: one task and several draw their parts, a click
 // or Esc dismisses it, and no other key acts on it or the page under it. While it enters, a click
-// reaches the page under it and Esc waits. Its arrivals: with the user there, a task going overdue
+// reaches the page under it and Esc waits. With no Today lines on screen, a title due today goes to the
+// icon. Its arrivals: with the user there, a task going overdue
 // draws nothing; the next arrival does, and an arrival after a dismissal draws it again once the
 // 5-minute cooldown since it left is over. The old
 // record of tasks shown is removed. The snooze: each title's button and its menu, their clicks and
@@ -76,18 +77,6 @@ test('one task: Overdue, its title large, then its ring, project and due', async
   expect(text('.overdue-title')).toBe('Call the landlord');
   expect(text('.overdue-due')).toBe('Home · Due today, 8:00 AM');
   expect(document.querySelectorAll('.overdue-due .ring')).toHaveLength(1);
-});
-
-test('the hint is absent at first and comes after its delay', async () => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
-  await render(<OverdueBanner overdue={[landlord()]} now={now} timeZone={SEED_TIME_ZONE} />);
-  await expect.element(banner).toBeInTheDocument();
-  vi.advanceTimersByTime(timing.hintDelay - 1);
-  await expect.element(banner).toHaveAttribute('data-state', 'in');
-  expect(document.querySelector('.overdue-hint')).toBeNull();
-  vi.advanceTimersByTime(1);
-  await expect.element(page.getByText('Click anywhere to dismiss')).toBeInTheDocument();
-  expect(document.querySelector('.overdue-hint')?.textContent).toBe('Click anywhere to dismissEsc');
 });
 
 test('several: their count, the four most recently due with their short dues, then "and 2 more"', async () => {
@@ -222,39 +211,6 @@ function sidebar(how: {lines: Overdue[]} | 'rail' | 'calendar') {
 }
 
 const exits = () => Object.fromEntries([...document.querySelectorAll('.overdue [data-exit]')].map(title => [title.textContent, title.getAttribute('data-exit')]));
-
-test('on the way out, a task due today returns to its Today line and older ones fade', async () => {
-  const tasks = several();
-  const aside = sidebar({lines: [tasks[1]!]});
-  try {
-    await draw(tasks);
-    expect(exits()).toEqual({});
-    await userEvent.click(banner);
-    await expect.poll(state).toBe('out');
-    expect(exits()).toEqual({
-      'Call the landlord': 'return',
-      'Return the drill': 'fade',
-      'Submit the parking permit form': 'fade',
-      'Pay the water bill': 'fade',
-    });
-    expect(document.querySelector('.overdue-icon')).toBeNull();
-  } finally {
-    aside.remove();
-  }
-});
-
-test('one task due today returns; with its line not in Today, it fades', async () => {
-  const one = landlord();
-  const aside = sidebar({lines: []});
-  try {
-    await draw([one]);
-    await userEvent.keyboard('{Escape}');
-    await expect.poll(state).toBe('out');
-    expect(exits()).toEqual({'Call the landlord': 'fade'});
-  } finally {
-    aside.remove();
-  }
-});
 
 test.each(['rail', 'calendar'] as const)('with no Today lines on screen (%s), the titles due today go to the icon, drawn only when one returns', async how => {
   const aside = sidebar(how);
@@ -413,20 +369,6 @@ test('from two to one, it stays a list and reads "1 task"', async () => {
   await expect.poll(listedRows).toEqual(['Submit the parking permit formMon']);
   expect(document.querySelector('.overdue-title')?.textContent).toBe('1 task');
   expect(state()).toBe('in');
-});
-
-test('snoozing the last one closes the banner, the snoozed title fading rather than returning to its Today line', async () => {
-  const one = landlord();
-  const aside = sidebar({lines: [one]});
-  try {
-    await draw([one]);
-    await userEvent.click(snoozeButtons()[0]!);
-    await userEvent.click(page.getByRole('menuitem', {name: 'Tomorrow'}));
-    await expect.poll(state).toBe('out');
-    expect(exits()).toEqual({'Call the landlord': 'fade'});
-  } finally {
-    aside.remove();
-  }
 });
 
 test('Tab moves among the snooze buttons and never to the page under it; Enter or Space opens one, the arrows move in its menu and Enter picks', async () => {

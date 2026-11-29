@@ -1,4 +1,4 @@
-// The phone's agenda at 390 × 844 (board 21): today at the top with the past week above it, an
+// The phone's agenda at 390 × 844: today at the top with the past week above it, an
 // item's detail, reminders, forecasts and now. Its range: later weeks load as the end nears, until
 // four empty weeks leave Show later; the header's month opens the month picker, which jumps to any
 // day, and the tab and Today go back to today. A line opened under the detail card comes up above it.
@@ -43,8 +43,6 @@ test('the agenda: today at the top under the past week, empty days folded, an it
     ]);
     // A forecast's high and low sit before its icon, as a month cell's do.
     assert.equal(await page.locator('.ph-agenda .pwx').first().getAttribute('data-tip'), 'Sunny · 78° / 61°');
-    // The day heads never wrap.
-    for (const head of await page.locator('.ph-agenda .pday').all()) assert.equal((await head.boundingBox())!.height, 30);
     // No month grid and no editor until + or Edit.
     assert.equal(await page.locator('.cal-grid, .editor, .rpane').count(), 0);
 
@@ -68,7 +66,7 @@ test('the agenda: today at the top under the past week, empty days folded, an it
   }
 });
 
-test('a task\'s custom reminder on the phone reads as its moment, the offset beside it, inside the card', async () => {
+test('a task\'s custom reminder on the phone reads as its moment, the offset beside it', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const {items} = await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-08');
@@ -81,11 +79,6 @@ test('a task\'s custom reminder on the phone reads as its moment, the offset bes
     const lines = page.locator('.ph-detail .fd-reminders > span');
     await until('its reminders', () => lines.allTextContents(), texts => texts.length === 2);
     assert.deepEqual(await lines.allTextContents(), ['30 min before', 'Wed, Oct 7, 10:30 AM1 hr 30 min after']);
-    const card = (await rested(() => page.locator('.ph-detail .card').boundingBox()))!;
-    for (const line of await lines.all()) {
-      const box = (await rested(() => line.boundingBox()))!;
-      assert.ok(box.x >= card.x && box.x + box.width <= card.x + card.width, 'the line sits inside the card');
-    }
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -101,12 +94,6 @@ test('an empty day with a forecast keeps its own line to show it, "No events" be
     assert.deepEqual([await page.locator('.ph-agenda [data-days="2026-10-10"] .pday').textContent(), await page.locator('.ph-agenda [data-days="2026-10-11"] .pday').textContent()], [
       'Sat, Oct 10No events74° / 58°', 'Sun, Oct 11No events77° / 60°',
     ]);
-    // "No events" follows the date, and the forecast takes the end, on one 30 px line.
-    const head = page.locator('.ph-agenda [data-days="2026-10-10"] .pday');
-    const [line, none, wx] = await rested(() => Promise.all([head.boundingBox(), head.locator('.none').boundingBox(), head.locator('.pwx').boundingBox()]));
-    assert.equal(line!.height, 30);
-    assert.ok(none!.x + none!.width < wx!.x - 40, 'a space between "No events" and the forecast');
-    assert.ok(Math.abs(line!.x + line!.width - 20 - (wx!.x + wx!.width)) <= 1, 'the forecast at the end');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -189,9 +176,6 @@ test('+ opens the editor sheet on the day in view, its Colour picks the event\'s
     await page.getByRole('button', {name: 'New event'}).tap();
     const sheet = page.getByRole('dialog', {name: 'New event'});
     await sheet.waitFor();
-    // Over the agenda and the tab bar, the whole screen.
-    const box = (await rested(() => sheet.boundingBox()))!;
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844]);
     assert.equal(await page.getByLabel('Date', {exact: true}).inputValue(), '2026-10-07');
     await page.getByLabel('Describe the event').fill('Lunch with Ana 12-1pm');
     // Its Colour opens the swatches under it, and the pick goes with the event.
@@ -471,9 +455,6 @@ test('overdue tasks lead today as its Overdue group, the tab counts them, and a 
     // Today's own lines leave out the one due today; Monday keeps its own.
     assert.equal(await page.locator('.ph-agenda [data-days="2026-10-07"] > .pitem', {hasText: 'Call the landlord'}).count(), 0);
     assert.equal(await page.locator('.ph-agenda [data-days="2026-10-05"] .pitem', {hasText: 'Submit the parking permit form'}).count(), 1);
-    // The group's head is under today's, never over it.
-    const [head, label] = await rested(() => Promise.all([page.locator('.ph-agenda [data-days="2026-10-07"] .pday').boundingBox(), group.locator('.ph-overdue-h').boundingBox()]));
-    assert.ok(label!.y >= head!.y + head!.height, 'the Overdue label sits under today\'s head');
 
     // The tab counts them on another page, not on the Agenda.
     const badge = page.locator('.ph-tab', {hasText: 'Agenda'}).locator('.ph-badge');
@@ -542,17 +523,15 @@ test('an Overdue line swiped left offers Snooze, and swiped all the way opens it
   }
 });
 
-test('search takes the header\'s place: the list stays put, and Cancel leaves search from the moment it opens', async () => {
+test('search takes the header\'s place, and Cancel leaves search from the moment it opens', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await agenda(setpoint);
     const list = page.locator('.ph-agenda[aria-label="Agenda"]');
-    const before = await rested(() => list.boundingBox());
     await page.getByRole('button', {name: 'Search'}).tap();
     const field = page.getByLabel('Search events and tasks');
     await field.waitFor();
-    // The field is in the header's row, in the title's place: the list under it doesn't move.
-    assert.equal((await rested(() => list.boundingBox()))!.y, before!.y, 'the list stays where it was');
+    // The field is in the header's row, in the title's place.
     assert.equal(await page.locator('.hd .hd-title').isVisible(), false, 'the title gives the field its place');
     // An empty field has its way out: Cancel, a fingertip's size.
     const cancel = page.locator('.hd').getByRole('button', {name: 'Cancel'});

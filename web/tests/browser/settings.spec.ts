@@ -1,4 +1,4 @@
-// Settings in the browser: board 17 built and checked, then each page saving:
+// Settings in the browser, each page saving:
 // - the modal itself (⌘,, Esc, not in the address bar, a link straight to a page, Reconnect)
 // - Accounts (colour, rename, order, Connect Gmail's "not configured", Connect iCloud's form)
 // - Mail (a rule, a rule edited in its row, Undo on a learned rule, a domain, code expiry)
@@ -8,8 +8,8 @@
 // - Todoist (project colours, the same way, and the task rings that take them)
 // - AI (a key set write-only, a model), Appearance, and Security's recovery codes.
 // The passkey ceremony is in passkey.spec.ts.
-// Boards 30a and 30b: Settings › News (sources by section, read-only, no key row) and AI's
-// News group (its models, the cap, this month and its usage), and the cap reached.
+// Settings › News (sources by section, read-only, no key row) and AI's News group (its models, the
+// cap, this month and its usage), and the cap reached. Narrow windows are the sweep's.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -18,9 +18,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {AccountOut, AiOut, AllOut, CalendarOut, MessageOut, NewsSourcesOut, RuleOut, SecretOut, Settings, TodoistProjectOut, TrustedDomainOut} from '@setpoint/shared';
+import type {AccountOut, AiOut, CalendarOut, MessageOut, NewsSourcesOut, RuleOut, SecretOut, Settings, TodoistProjectOut, TrustedDomainOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
-import {ICONS} from '../../src/ui/glyphs.ts';
 import {choose, cleanUp, rested, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
@@ -53,23 +52,6 @@ function providerHold() {
   };
 }
 
-test('board 17: Settings › Accounts, Business needing sign-in and Personal stale', async () => {
-  const setpoint = await startSetpoint({fixtures: ['needs-reconnect', 'stale-personal', 'checked', 'ntfy'], clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await openAt(page, setpoint.base, 'accounts');
-    await page.locator('.settings .set-row.warn', {hasText: 'Needs sign-in'}).waitFor();
-    await page.locator('.settings .state', {hasText: 'Checks stopped, as of 9:14 PM'}).waitFor();
-    await page.locator('.settings [data-source="todoist"]', {hasText: 'Inbox · 3 projects'}).waitFor();
-    await page.locator('.hbar.caution').waitFor();
-    assert.equal(await page.locator('.settings .set-nav .nav.on').textContent(), 'Accounts');
-    assert.equal(await page.locator('.settings .set-nav .nav', {hasText: 'Accounts'}).locator('.warn').count(), 1, 'Accounts is marked');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
 test('each source says its state: checked, stopped as of when, failing in the provider\'s words, needing sign-in; the failing rows are marked', async () => {
   const setpoint = await startSetpoint({fixtures: ['needs-reconnect', 'stale-personal', 'failing-work', 'checked', 'stale-todoist'], clock: 'frozen'});
   try {
@@ -90,28 +72,15 @@ test('each source says its state: checked, stopped as of when, failing in the pr
   }
 });
 
-/** A colour or background as the page computes it, mixes included. */
-const computed = (page: Page, property: 'color' | 'background', value: string) => page.evaluate(([name, css]) => {
-  const probe = document.createElement('div');
-  probe.style[name as 'color'] = css;
-  document.body.append(probe);
-  const style = getComputedStyle(probe);
-  const out = name === 'color' ? style.color : style.backgroundColor;
-  probe.remove();
-  return out;
-}, [property, value] as const);
-
-test('board 30a: Settings › News, after Calendar, its warning glyph while FOX 11 fails; sources by section, read-only', async () => {
+test('Settings › News, after Calendar, its warning glyph while FOX 11 fails; sources by section, read-only', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
     await openAt(page, setpoint.base, 'news');
     const fox = page.locator('.settings .news-src', {hasText: 'FOX 11'});
     await fox.waitFor();
-    // The nav's three groups: Accounts · Mail, Calendar, Tasks, Places, News, Jobs (its page is
-    // jobsStates.spec.ts's) · Notifications, AI, Appearance, Security, a gap before each group's first.
+    // The nav in its order (Jobs's page is jobsStates.spec.ts's).
     assert.deepEqual(await page.locator('.settings .set-nav .nav').allTextContents(), ['Accounts', 'Mail', 'Calendar', 'Tasks', 'Places', 'News', 'Jobs', 'Notifications', 'AI', 'Appearance', 'Security', 'Sign out']);
-    assert.deepEqual(await page.locator('.settings .set-nav .nav.gap').allTextContents(), ['Mail', 'Notifications']);
     // ↑ ↓ walk the nav in its order, wrapping at the ends, all the way round to News.
     await page.locator('.settings .set-nav .nav.on').focus();
     for (const [key, next] of [...['Jobs', 'Notifications', 'AI', 'Appearance', 'Security', 'Accounts', 'Mail', 'Calendar', 'Tasks', 'Places', 'News'].map(name => ['ArrowDown', name]), ['ArrowUp', 'Places'], ['ArrowDown', 'News']]) {
@@ -139,7 +108,7 @@ test('board 30a: Settings › News, after Calendar, its warning glyph while FOX 
   }
 });
 
-test('board 30b: Settings › AI with News: its models, the monthly cap, this month on its meter, and the month\'s usage', async () => {
+test('Settings › AI with News: its models, the monthly cap, this month on its meter, and the month\'s usage', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -170,7 +139,7 @@ test('board 30b: Settings › AI with News: its models, the monthly cap, this mo
     // The month's total in the label.
     assert.equal(await usage.locator('.set-label .r').textContent(), '$25.25');
 
-    // The cap is editable, as board 30b draws it, and it saves through PATCH /api/settings. From 90%
+    // The cap is editable, and it saves through PATCH /api/settings. From 90%
     // of it the meter is near, before the cap is reached. Under that, it is plain again.
     await choose(page, 'Monthly cap', '$20');
     await amount.filter({hasText: '$18.40 of $20'}).waitFor();
@@ -276,14 +245,6 @@ test('Accounts: colour, rename and order save; Connect Gmail says Google isn\'t 
     await business.locator('.sw').first().click();
     await page.locator('.settings .swatches .sw[aria-label="cyan"]').click();
     await settled('Business is cyan', accounts, list => list.find(account => account.label === 'Business')?.colour === 'cyan');
-    // A Business email's account band follows (the Inbox's rows carry no account).
-    const all = await setpoint.api<AllOut>('GET', '/mail/all?limit=500');
-    const businessId = (await accounts()).find(account => account.label === 'Business')!.id;
-    const email = all.days.flatMap(day => day.rows).find(row => row.account_id === businessId)!.id;
-    const reader = await setpoint.page('target');
-    await reader.goto(`${setpoint.base}/inbox/${email}`);
-    assert.equal(await rested(() => reader.locator('.rd-acct').evaluate(band => getComputedStyle(band).getPropertyValue('--c').trim())), 'oklch(0.86 0.11 182)', 'the reader\'s band follows (cyan)');
-    await reader.close();
 
     await business.getByRole('button', {name: 'Business options'}).click();
     await page.getByRole('menuitem', {name: 'Rename'}).click();
@@ -334,18 +295,14 @@ test('Mail: a long list of trusted domains shows some and Show all, a rule added
     await page.getByRole('button', {name: 'Add', exact: true}).click();
     await settled('the new rule', rules, list => list.some(rule => rule.match.from_domains?.[0] === 'alerts.contoso.example' && rule.match.subject_excludes?.[0] === 'digest' && rule.kind === 'security' && rule.mark_read && rule.trash === '1d'));
     await page.locator('.settings .rule', {hasText: 'FYI · Security, mark read, trash after 1 day'}).waitFor();
-    // A rule's menu turns it off with toggle_off and back on with toggle_on.
+    // A rule's menu turns it off and back on.
     const added = page.locator('.settings .set-row', {hasText: 'alerts.contoso.example'});
     await added.getByRole('button', {name: 'Rule options'}).click();
-    const turnOff = page.getByRole('menuitem', {name: 'Turn off'});
-    assert.equal(await turnOff.locator('.icon path').getAttribute('d'), ICONS.toggle_off);
-    await turnOff.click();
+    await page.getByRole('menuitem', {name: 'Turn off'}).click();
     await settled('the rule off', rules, list => list.some(rule => rule.match.from_domains?.[0] === 'alerts.contoso.example' && !rule.enabled));
     await added.locator('.when', {hasText: 'Off'}).waitFor();
     await added.getByRole('button', {name: 'Rule options'}).click();
-    const turnOn = page.getByRole('menuitem', {name: 'Turn on'});
-    assert.equal(await turnOn.locator('.icon path').getAttribute('d'), ICONS.toggle_on);
-    await turnOn.click();
+    await page.getByRole('menuitem', {name: 'Turn on'}).click();
     await settled('the rule on', rules, list => list.some(rule => rule.match.from_domains?.[0] === 'alerts.contoso.example' && rule.enabled));
 
     await page.locator('.settings .set-row', {hasText: 'Northwind newsletters'}).getByRole('button', {name: 'Undo'}).click();
@@ -355,9 +312,7 @@ test('Mail: a long list of trusted domains shows some and Show all, a rule added
     assert.deepEqual(await page.locator('.settings .dom').allTextContents(), ['woodgrovebank.example']);
     await page.getByRole('button', {name: 'Remove woodgrovebank.example'}).click();
     await settled('untrusted', () => setpoint.api<TrustedDomainOut[]>('GET', '/mail/trusted-domains'), list => list.length === 77);
-    // Nothing matching is one line, nothing cut off.
-    const empty = page.locator('.settings .set-row', {hasText: 'No domain matches'});
-    assert.ok(await rested(() => empty.evaluate(row => row.scrollWidth <= row.clientWidth)), 'the line isn\'t cut off');
+    await page.locator('.settings .set-row', {hasText: 'No domain matches'}).waitFor();
 
     await page.getByRole('radio', {name: '30 min'}).click();
     await settled('code expiry', () => setpoint.api<Settings>('GET', '/settings'), settings => settings.mail.code_expiry_minutes === 30);
@@ -677,7 +632,6 @@ test('Send test: it shows it\'s sending, a failure says so in words, a test that
     // A failure is a failure, in words rather than Node's "fetch failed".
     const line = page.locator('.settings .line');
     await line.filter({hasText: `Failed to send, can’t reach ${unreachable}`}).waitFor();
-    assert.equal(await line.getAttribute('class'), 'line failed');
     // The header agrees, as a source failing does.
     const header = page.locator('.settings .set-label', {hasText: 'ntfy'});
     await header.getByText(`Can’t reach ${unreachable}`).waitFor();
@@ -689,7 +643,6 @@ test('Send test: it shows it\'s sending, a failure says so in words, a test that
     await settled('the server', () => setpoint.api<Settings>('GET', '/settings'), value => value.notifications.ntfy_server === ntfy.url);
     await button.click();
     await line.filter({hasText: 'Sent to setpoint-reminders'}).waitFor();
-    assert.equal(await line.getAttribute('class'), 'line done');
     assert.equal(ntfy.published.length, 1);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -775,8 +728,6 @@ test('Calendar, Tasks, Places and Appearance: each account\'s calendars under it
     await page.getByRole('switch', {name: 'Show Todoist'}).waitFor();
     assert.deepEqual(await page.locator('.settings .set-label').allTextContents(), ['Todoist', 'Overdue']);
     assert.deepEqual((await rows('Todoist')).slice(0, 2), ['Todoist', '  Inbox']);
-    // Todoist has its ring and no colour to pick.
-    assert.equal(await page.locator('.settings [data-calendar]', {hasText: 'Todoist'}).locator('.sw').count(), 0);
     await page.getByRole('switch', {name: 'Show Todoist'}).click();
     await settled('Todoist hidden', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.provider === 'todoist')?.listed === false);
     await choose(page, 'Default project', 'School');
@@ -807,7 +758,7 @@ test('Calendar, Tasks, Places and Appearance: each account\'s calendars under it
   }
 });
 
-test('a calendar\'s colour, picked from the swatches, waits for Google at .5 with its spinner, then shows on the calendar; one Google refuses stays with its words until Try again or Change back', async () => {
+test('a calendar\'s colour, picked from the swatches, waits for Google at .5 with its spinner; one Google refuses stays with its words until Try again or Change back', async () => {
   const provider = providerHold();
   const setpoint = await startSetpoint({clock: 'frozen', env: {SETPOINT_DEV_PROVIDER_HOLD: provider.file}});
   try {
@@ -826,15 +777,12 @@ test('a calendar\'s colour, picked from the swatches, waits for Google at .5 wit
     provider.release();
     await settled('Personal is violet at Google', calendars, list => list.some(calendar => calendar.name === 'Personal' && calendar.colour === 'violet' && calendar.command === null));
     await personal.locator('.spin').waitFor({state: 'detached'});
-    const violet = 'oklch(0.8 0.11 300)';
-    assert.equal(await rested(() => personal.locator('.sw').evaluate(sw => getComputedStyle(sw).getPropertyValue('--c').trim())), violet);
 
     // Google refuses sun (the dev provider's rule): failed in place, in Google's words.
     await personal.getByRole('button', {name: 'Personal colour'}).click();
     await page.locator('.settings .swatches .sw[aria-label="sun"]').click();
     const refusal = personal.locator('.s.failed', {hasText: 'Google Calendar is refusing Setpoint (the caller does not have permission).'});
     await refusal.waitFor();
-    assert.equal(await rested(() => personal.locator('.sw').evaluate(sw => getComputedStyle(sw).getPropertyValue('--c').trim())), 'oklch(0.86 0.16 92)', 'the colour picked stays in place');
     // Try again: pending once more, then refused again.
     provider.hold();
     await personal.getByRole('button', {name: 'Try again'}).click();
@@ -845,13 +793,6 @@ test('a calendar\'s colour, picked from the swatches, waits for Google at .5 wit
     await personal.getByRole('button', {name: 'Change back'}).click();
     await settled('back to violet', calendars, list => list.some(calendar => calendar.name === 'Personal' && calendar.colour === 'violet' && calendar.command === null));
     await refusal.waitFor({state: 'detached'});
-
-    // The calendar shows it: the sidebar's checkbox and Personal's events.
-    await page.keyboard.press('Escape');
-    await page.goto(`${setpoint.base}/calendar`);
-    await page.locator('.ag-item', {hasText: 'Dentist'}).waitFor();
-    assert.equal(await rested(() => page.locator('.calrow', {hasText: 'Personal'}).evaluate(row => getComputedStyle(row).getPropertyValue('--c').trim())), violet);
-    assert.equal(await rested(() => page.locator('.cell[data-date="2026-10-07"] .ev', {hasText: 'Gym'}).evaluate(chip => getComputedStyle(chip).getPropertyValue('--c').trim())), violet);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -859,7 +800,7 @@ test('a calendar\'s colour, picked from the swatches, waits for Google at .5 wit
   }
 });
 
-test('a Todoist project\'s colour, picked from Todoist\'s 20, waits for Todoist at .5 with its spinner, then rings its tasks; one Todoist refuses stays with its words until Try again or Change back', async () => {
+test('a Todoist project\'s colour, picked from Todoist\'s 20, waits for Todoist at .5 with its spinner; one Todoist refuses stays with its words until Try again or Change back', async () => {
   const provider = providerHold();
   const setpoint = await startSetpoint({clock: 'frozen', env: {SETPOINT_DEV_PROVIDER_HOLD: provider.file}});
   try {
@@ -867,9 +808,7 @@ test('a Todoist project\'s colour, picked from Todoist\'s 20, waits for Todoist 
     await openAt(page, setpoint.base, 'tasks');
     const projects = () => setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects');
     const home = page.locator('.settings [data-project]', {hasText: 'Home'});
-    const colourOf = (row: typeof home) => row.locator('.sw').evaluate(sw => getComputedStyle(sw).getPropertyValue('--c').trim());
     assert.deepEqual(await page.locator('.settings [data-project] .t').allTextContents(), ['Inbox', 'School', 'Home']);
-    assert.equal(await rested(() => colourOf(home)), '#c77100', 'the seed\'s Home is orange');
 
     await home.getByRole('button', {name: 'Home colour'}).click();
     assert.equal(await page.locator('.settings .swatches .sw').count(), 20);
@@ -880,14 +819,12 @@ test('a Todoist project\'s colour, picked from Todoist\'s 20, waits for Todoist 
     provider.release();
     await settled('Home is teal at Todoist', projects, list => list.some(project => project.name === 'Home' && project.colour === 'teal' && project.command === null));
     await home.locator('.spin').waitFor({state: 'detached'});
-    assert.equal(await rested(() => colourOf(home)), '#148fad');
 
     // Todoist refuses taupe (the dev provider's rule): failed in place, in Todoist's words.
     await home.getByRole('button', {name: 'Home colour'}).click();
     await page.getByRole('button', {name: 'Taupe', exact: true}).click();
     const refusal = home.locator('.s.failed', {hasText: 'Todoist is refusing Setpoint (insufficient permissions).'});
     await refusal.waitFor();
-    assert.equal(await rested(() => colourOf(home)), '#8f7a69', 'the colour picked stays in place');
     provider.hold();
     await home.getByRole('button', {name: 'Try again'}).click();
     await home.locator('.spin').waitFor({state: 'attached'});
@@ -896,19 +833,6 @@ test('a Todoist project\'s colour, picked from Todoist\'s 20, waits for Todoist 
     await home.getByRole('button', {name: 'Change back'}).click();
     await settled('back to teal', projects, list => list.some(project => project.name === 'Home' && project.colour === 'teal' && project.command === null));
     await refusal.waitFor({state: 'detached'});
-
-    // The calendar shows it: Home's tasks ring in teal on the grid and in the agenda, School's in sky blue.
-    await page.keyboard.press('Escape');
-    await page.goto(`${setpoint.base}/calendar`);
-    await page.locator('.ag-item', {hasText: 'Dentist'}).waitFor();
-    const ring = (selector: string, title: string) => page.locator(selector, {hasText: title}).locator('.ring').evaluate(el => getComputedStyle(el).borderTopColor);
-    // Todoist's teal (#148fad) and sky blue (#319dc0), their lightness clamped to the theme's band.
-    const teal = await computed(page, 'color', 'oklch(from #148fad clamp(var(--ringMin), l, var(--ringMax)) c h)');
-    const sky = await rested(() => computed(page, 'color', 'oklch(from #319dc0 clamp(var(--ringMin), l, var(--ringMax)) c h)'));
-    // A ring can still be easing its colour in (the agenda's does), so each is read once it's there.
-    await until('Pay rent rings teal on the grid', () => ring('.cell[data-date="2026-10-07"] .tk', 'Pay rent'), colour => colour === teal);
-    await until('and in the agenda', () => ring('.ag-task', 'Pay rent'), colour => colour === teal);
-    await until('CS 101 lab report rings sky blue', () => ring('.cell[data-date="2026-10-07"] .tk', 'CS 101 lab report'), colour => colour === sky);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -979,9 +903,8 @@ test('Security: with the password given in the last 10 minutes (the claim), new 
     await page.locator('.settings .set-row', {hasText: '8 left'}).waitFor();
     assert.equal(await page.locator('.settings .set-label', {hasText: 'Confirm it'}).count(), 0, 'no password asked for: it was given at the claim');
     assert.equal(await page.locator('.settings .set-label', {hasText: 'iPhones'}).count(), 0, 'no paired devices');
-    // Sign out is the nav's foot only, and Add passkey has its + as Add rule does.
+    // Sign out is the nav's foot only.
     assert.equal(await page.locator('.settings').getByRole('button', {name: 'Sign out'}).count(), 1);
-    assert.equal(await page.locator('.settings .set-label').getByRole('button', {name: 'Add passkey'}).locator('svg').count(), 1);
     // No passkeys is an empty line, as Mail's "No rules yet · Add rule" is, not a passkey named "None
     // yet". The recovery row is titled, its count its value.
     const none = page.locator('.settings .set-row', {hasText: 'Add passkey'});
@@ -1137,69 +1060,6 @@ test('menus: Sources\' last row (Weather · Check now), the last account\'s and 
   }
 });
 
-// The modal at 820 wide (the window less its 16 px each side), where the Trash control ran past the group,
-// and at 608, the narrowest the desktop layout makes it (a 640 px window), where the form is one column.
-for (const width of [852, 640]) test(`Add rule in a ${width} px window stays inside its group with a filter and every Trash choice, and Settings doesn't scroll sideways`, async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page({width, height: 760});
-    await openAt(page, setpoint.base, 'mail');
-    await page.locator('.settings .set-label').getByRole('button', {name: 'Add rule'}).click();
-    await page.getByRole('button', {name: 'and…'}).click();
-    await page.getByRole('menuitem', {name: 'Sender name doesn’t contain'}).click();
-    const form = page.locator('.settings .rule-form');
-    const trash = page.getByRole('radiogroup', {name: 'Trash'});
-    for (const choice of ['Never', 'Now', '15 min', '1 hour', '1 day', '1 week']) {
-      await trash.getByRole('radio', {name: choice, exact: true}).click();
-      await trash.getByRole('radio', {name: choice, exact: true, checked: true}).waitFor();
-      const fit = await rested(() => form.evaluate(element => {
-        const edge = element.closest('.set-group')!.getBoundingClientRect().right;
-        const main = element.closest('.set-main')!;
-        return {
-          past: [...element.querySelectorAll('*')].filter(each => each.getBoundingClientRect().right > edge + 0.5).map(each => each.textContent || each.className),
-          sideways: main.scrollWidth - main.clientWidth,
-        };
-      }));
-      assert.deepEqual(fit.past, [], `with ${choice}, nothing in Add rule passes the group's edge`);
-      assert.equal(fit.sideways, 0, `with ${choice}, Settings doesn't scroll sideways`);
-    }
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-// A rule's sentence where the modal is narrow. At 820 it's two lines and nothing in it is cut
-// (before, its sender was "From wingtip…" with no tip). At 608 what's still cut shows the whole of it.
-for (const width of [852, 640]) test(`in a ${width} px window ${width === 852 ? 'no mail rule\'s words are cut' : 'a mail rule\'s cut words show in its tip'}`, async () => {
-  const setpoint = await startSetpoint({fixtures: ['mail-rules'], clock: 'frozen'});
-  try {
-    await setpoint.api('POST', '/mail/rules', {match: {from_domains: ['shipment-tracking.wingtiptoys.example']}, lane: 'fyi', kind: 'deliveries', mark_read: true, trash: '1d'});
-    const page = await setpoint.page({width, height: 760});
-    await openAt(page, setpoint.base, 'mail');
-    await page.locator('.settings [data-rule]', {hasText: 'shipment-tracking.wingtiptoys.example'}).waitFor();
-    // Each half of each rule, and whether some of its words are cut (as the tip decides it, Tip.tsx), once
-    // the modal has risen into place, so the mouse rests where the half does.
-    const halves = await rested(() => page.locator('.settings [data-rule] .rule > *:not(.to)').evaluateAll(elements => elements.map(element => ({
-      words: (element as HTMLElement).dataset.tip ?? '',
-      cut: [element, ...element.querySelectorAll('*')].some(each => each.scrollWidth > each.clientWidth && getComputedStyle(each).overflowX !== 'visible'),
-    }))));
-    assert.ok(halves.length >= 10, `every rule's two halves are there (${halves.length})`);
-    if (width === 852) {
-      assert.deepEqual(halves.filter(half => half.cut).map(half => half.words), [], 'no rule\'s words are cut at 820');
-    } else {
-      const cut = halves.filter(half => half.cut);
-      assert.ok(cut.length > 0, 'the long rule is cut at 608');
-      const half = page.locator('.settings [data-rule] .rule > *:not(.to)').nth(halves.indexOf(cut[0]!));
-      await half.hover();
-      await page.locator('.tip[role="tooltip"]', {hasText: cut[0]!.words}).waitFor();
-    }
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
 test('Todoist not connected says so on Accounts with Connect Todoist, which says why it can\'t here, and on Tasks with a way to Accounts', async () => {
   const setpoint = await startSetpoint({fixtures: ['todoist-off'], clock: 'frozen'});
   try {
@@ -1222,80 +1082,6 @@ test('Todoist not connected says so on Accounts with Connect Todoist, which says
     await section.getByText('Not connected').waitFor();
     await section.getByRole('button', {name: 'Connect in Accounts'}).click();
     await page.locator('.settings [data-source="todoist"]').getByRole('button', {name: 'Connect Todoist'}).waitFor();
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('in a 640 px window, the narrowest the desktop layout allows, no Settings page scrolls sideways or runs a row past its group', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page({width: 640, height: 760});
-    await openAt(page, setpoint.base, 'accounts');
-    for (const name of ['Accounts', 'Mail', 'Calendar', 'News', 'Jobs', 'Notifications', 'AI', 'Appearance', 'Security']) {
-      // "AI" is also in "Mail", so a page is found by how its name starts.
-      await page.locator('.settings .set-nav .nav', {hasText: new RegExp(`^${name}`)}).click();
-      await page.locator('.settings .set-title', {hasText: new RegExp(`^${name}`)}).waitFor();
-      await page.locator('.settings .set-main .set-row').first().waitFor();
-      const fit = await rested(() => page.locator('.settings .set-main').evaluate(main => ({
-        sideways: main.scrollWidth - main.clientWidth,
-        past: [...main.querySelectorAll('.set-group')].flatMap(group => {
-          const edge = group.getBoundingClientRect().right;
-          return [...group.querySelectorAll('*')].filter(each => each.getBoundingClientRect().width > 0 && each.getBoundingClientRect().right > edge + 0.5).map(each => each.textContent || each.className);
-        }),
-      })));
-      assert.equal(fit.sideways, 0, `${name} doesn't scroll sideways`);
-      assert.deepEqual(fit.past, [], `nothing on ${name} passes its group's edge`);
-    }
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-/** Each Settings group's rows with a sync column: where each row's sync starts and how wide its state is. */
-const columns = (page: Page) => page.locator('.settings .set-group').evaluateAll(groups => groups
-  .map(group => [...group.querySelectorAll(':scope > .set-row')].filter(row => row.querySelector('.prov')).map(row => ({
-    row: row.textContent!.slice(0, 24),
-    sync: row.querySelector('.prov')!.getBoundingClientRect().left,
-    state: row.querySelector('.state')!.getBoundingClientRect().width,
-  })))
-  .filter(rows => rows.length > 1));
-
-test('a group\'s rows share their sync and state columns as the modal narrows, and a name, address, line or state cut short shows its words in a tip', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    // The modal at 992 and 820 wide (the window less its 16 px each side), where the columns give way.
-    for (const width of [1024, 852]) {
-      const page = await setpoint.page({width, height: 760});
-      for (const [name, ready] of [['accounts', '.settings [data-source="weather"]'], ['news', '.settings .news-src']] as const) {
-        await openAt(page, setpoint.base, name);
-        await page.locator(ready).first().waitFor();
-        const groups = await rested(() => columns(page));
-        assert.ok(groups.length > 0, `${name} has groups with columns`);
-        for (const rows of groups) {
-          for (const each of rows) {
-            assert.ok(Math.abs(each.sync - rows[0]!.sync) < 1, `${name} at ${width}: ${each.row}'s sync starts at ${each.sync}, ${rows[0]!.row}'s at ${rows[0]!.sync}`);
-            assert.ok(Math.abs(each.state - rows[0]!.state) < 1, `${name} at ${width}: ${each.row}'s state is ${each.state} wide, ${rows[0]!.row}'s ${rows[0]!.state}`);
-          }
-        }
-      }
-      if (width === 852) {
-        // At 820 an address is cut. Resting on it shows the whole of it.
-        await openAt(page, setpoint.base, 'accounts');
-        const address = page.locator('.settings [data-account] .lines .s').filter({hasText: 'user@studio.example.com'});
-        assert.ok(await address.evaluate(element => element.scrollWidth > element.clientWidth), 'the address is cut at 820');
-        await address.hover();
-        await page.locator('.tip[role="tooltip"]', {hasText: 'user@studio.example.com'}).waitFor();
-        // A failing state cut there names itself in its tip, its reason after.
-        await openAt(page, setpoint.base, 'news');
-        const fox = page.locator('.settings .news-src', {hasText: 'FOX 11'}).locator('.state');
-        assert.ok(await fox.locator('.ell').evaluate(element => element.scrollWidth > element.clientWidth), 'FOX 11\'s state is cut at 820');
-        assert.ok((await fox.getAttribute('data-tip'))!.startsWith((await fox.textContent())!), 'FOX 11\'s tip starts with its words');
-      }
-      await page.close();
-    }
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

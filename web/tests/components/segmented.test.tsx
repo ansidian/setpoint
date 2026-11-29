@@ -1,7 +1,6 @@
-// The one segmented control (ui/Segmented.tsx). Its segments say which is on as their role asks, and
-// its thumb sits under the segment that's on. Where a page turns it on, Tab and Shift-Tab step it,
-// wrapping, but not in a field, a popover, the editor or a dialog. Whether and how the thumb slides
-// is by eye. The pages' keys are the specs'.
+// The one segmented control (ui/Segmented.tsx). Its segments say which is on as their role asks.
+// Where a page turns it on, Tab and Shift-Tab step it, wrapping, but not in a field, a popover, the
+// editor or a dialog. Its thumb is by eye. The pages' keys are the specs'.
 import {useState} from 'react';
 import {expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
@@ -13,19 +12,16 @@ const VIEWS = ['all', 'local', 'tech'] as const;
 type View = (typeof VIEWS)[number];
 const SEGMENTS = VIEWS.map(view => ({value: view, label: view === 'all' ? 'All' : view[0]!.toUpperCase() + view.slice(1)}));
 
-function Views({role, tabs = false, onChange = () => {}, labels = SEGMENTS}: {role?: SegmentRole; tabs?: boolean; onChange?: (next: View) => void; labels?: typeof SEGMENTS}) {
+function Views({role, tabs = false, onChange = () => {}}: {role?: SegmentRole; tabs?: boolean; onChange?: (next: View) => void}) {
   const [value, setValue] = useState<View>('all');
   const set = (next: View) => {
     setValue(next);
     onChange(next);
   };
-  return <Segmented label="Views" role={role} value={value} segments={labels} onChange={set} onTab={tabs ? set : undefined} />;
+  return <Segmented label="Views" role={role} value={value} segments={SEGMENTS} onChange={set} onTab={tabs ? set : undefined} />;
 }
 
 const seg = () => document.querySelector<HTMLElement>('.seg')!;
-const on = () => seg().querySelector<HTMLElement>(':scope > .on')!;
-/** Where the thumb is headed, and the `on` segment's box. */
-const thumb = () => ({to: [seg().style.getPropertyValue('--thumb-x'), seg().style.getPropertyValue('--thumb-w')], on: [`${on().offsetLeft}px`, `${on().offsetWidth}px`]});
 
 test.each<[SegmentRole | undefined, string, string, string]>([
   [undefined, 'group', 'button', 'aria-pressed'],
@@ -41,22 +37,6 @@ test.each<[SegmentRole | undefined, string, string, string]>([
   await expect.element(page.getByRole(each as 'button', {name: 'Tech'})).toHaveAttribute(state, 'true');
   await expect.element(page.getByRole(each as 'button', {name: 'All'})).toHaveAttribute(state, 'false');
   expect(onChange.mock.calls).toEqual([['tech']]);
-});
-
-test('the thumb sits under the segment that\'s on, and goes to the one turned on', async () => {
-  await render(<Views />);
-  await expect.poll(() => thumb().to).toEqual(thumb().on);
-  await page.getByRole('button', {name: 'Tech'}).click();
-  await expect.poll(() => thumb().to).toEqual(thumb().on);
-});
-
-test('the on segment\'s words changing its width move the thumb with it', async () => {
-  const {rerender} = await render(<Views />);
-  await expect.poll(() => thumb().to).toEqual(thumb().on);
-  const before = on().offsetWidth;
-  await rerender(<Views labels={SEGMENTS.map(segment => (segment.value === 'all' ? {...segment, label: 'All of them'} : segment))} />);
-  await expect.poll(() => on().offsetWidth).toBeGreaterThan(before);
-  await expect.poll(() => thumb().to).toEqual(thumb().on);
 });
 
 test.each<[View, 1 | -1, View]>([

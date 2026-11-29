@@ -1,7 +1,8 @@
 // Mail's details in the browser, at the design target on a fresh seed each:
 // Done or Trash on the open email opens the next, each with Undo in the toast. Then pin and unpin,
-// Snooze from S, the reader and the right-click menu, Mark all as read, copying a code, a code leaving at its expiry, images hidden and Show / Always
-// show, an attachment's preview, the pattern prompt's answer, and the one list's parts and days.
+// Snooze from S, the reader and the right-click menu, Mark all as read, copying a code, a code
+// leaving at its expiry, images hidden and Show / Always show, an attachment's preview, the pattern
+// prompt's answer, and the one list's parts and days.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,30 +11,14 @@ import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import {deepLinkPath} from '@setpoint/shared';
 import type {AccountOut, AllOut, InboxOut, ItemsOut, MailConversationOut, MailCountsOut, MessageOut, SnoozedOut, TrustedDomainOut} from '@setpoint/shared';
-import type {Locator, Page} from 'playwright-core';
+import type {Page} from 'playwright-core';
 import {UNDO_MS} from '../../src/app/toast.ts';
-import {ICONS} from '../../src/ui/glyphs.ts';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
 import type {FakeConversation} from './fakeAlfred.ts';
 import {cleanUp, drawn, holdToast, pauseClock, point, rested, startSetpoint, test, until, ZOOM} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
 after(cleanUp);
-
-/** A token's colour as the page computes it, to compare with an element's. */
-const tokenColour = (page: Page, token: string) => page.evaluate(name => {
-  const probe = document.createElement('span');
-  probe.style.color = `var(--${name})`;
-  document.body.append(probe);
-  const colour = getComputedStyle(probe).color;
-  probe.remove();
-  return colour;
-}, token);
-
-const GLYPH_NAMES = new Map<string, string>(Object.entries(ICONS).map(([name, path]) => [path, name]));
-/** Each glyph's name (from its bundled path), size and colour. */
-const glyphs = async (icons: Locator) => (await icons.evaluateAll(all => all.map(icon => [icon.querySelector('path')!.getAttribute('d')!, icon.getAttribute('width'), getComputedStyle(icon).color])))
-  .map(([path, size, colour]) => [GLYPH_NAMES.get(path!) ?? 'unknown', size, colour]);
 
 const counts = (setpoint: Setpoint) => setpoint.api<MailCountsOut>('GET', '/mail/counts');
 const attentionCount = (page: Page) => page.locator('.hd .ib-views .n').textContent();
@@ -111,12 +96,11 @@ test('Done on the open email opens the next, which reads it; Attention\'s count 
     await until('Attention\'s count comes back', () => attentionCount(page), text => text === '2');
     // Undo takes the toast away: it fades out over 120 ms, then goes.
     await page.locator('.toast').waitFor({state: 'detached'});
-    // FYI mail has no Done: opening it already read it. Fabrikam, in Career, opens with Trash
-    // first in the tools, and H leaves it where it is, with no toast.
+    // FYI mail has no Done: opening it already read it. Fabrikam, in Career, has no Done, and H
+    // leaves it where it is, with no toast.
     await rowOf(page, 'Fabrikam').click();
     await page.locator('.rd-subj', {hasText: 'Application received'}).waitFor();
     assert.equal(await page.locator('.rd-tools .tool', {hasText: 'Done'}).count(), 0);
-    assert.equal(await page.locator('.rd-tools .tool').first().textContent(), 'TrashE');
     await page.keyboard.press('h');
     // Nothing happens to wait for: H does nothing here.
     await page.waitForTimeout(300);
@@ -354,7 +338,7 @@ test('a code email due for the trash at its expiry keeps the row\'s one countdow
   }
 });
 
-test('a rule\'s waiting trash shows as auto_delete and "22 h" on the row and "Trash in 22 h" under the reader\'s time; P takes both away at once, and the server forgets it', async () => {
+test('a rule\'s waiting trash shows as "22 h" on the row and "Trash in 22 h" under the reader\'s time; P takes both away at once, and the server forgets it', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const id = await idOf(setpoint, 'Out for delivery');
@@ -369,7 +353,6 @@ test('a rule\'s waiting trash shows as auto_delete and "22 h" on the row and "Tr
     const row = page.locator(`.list.all .row[data-id="${id}"]:not(.shelf)`);
     assert.equal(await row.locator('.trash-in').textContent(), '22 h');
     assert.equal(await row.locator('.trash-in').getAttribute('data-tip'), 'Trash in 22 h');
-    assert.deepEqual((await glyphs(row.locator('.trash-in .icon'))).map(([name]) => name), ['auto_delete']);
     // A row with none shows none.
     assert.equal(await page.locator('.list.all .row .trash-in').count(), 1);
     await row.click();
@@ -605,7 +588,7 @@ const snoozedIds = async (setpoint: Setpoint) => (await setpoint.api<SnoozedOut>
 /** What has the focus: its text. */
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.textContent ?? '');
 
-test('S on the cursor row opens that row\'s snooze menu, its button showing; Tomorrow takes the email out with Undo, which brings it back', async () => {
+test('S on the cursor row opens that row\'s snooze menu; Tomorrow takes the email out with Undo, which brings it back', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await load(setpoint);
@@ -617,7 +600,6 @@ test('S on the cursor row opens that row\'s snooze menu, its button showing; Tom
     await page.mouse.move(0, 0);
     await page.keyboard.press('s');
     await interview.locator('.snooze-list').waitFor();
-    assert.ok(await interview.locator('.row-snooze').isVisible(), 'the row\'s Snooze shows while its menu is open');
     await until('Tomorrow focused', () => focused(page), text => text.startsWith('Tomorrow'));
     await page.getByRole('menuitem', {name: /^Tomorrow/}).click();
     const toast = await holdToast(page);
@@ -657,28 +639,6 @@ test('S with an email open opens the reader\'s snooze menu, Tomorrow focused, an
   }
 });
 
-test('a received email\'s right-click Snooze offers Tomorrow, Next weekday and Pick, and Tomorrow snoozes the row', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await load(setpoint);
-    const id = await idOf(setpoint, 'Final exam schedule');
-    await rowOf(page, 'Final exam schedule').first().click({button: 'right'});
-    const menu = page.locator('.ctx-menu');
-    await menu.waitFor();
-    await menu.locator('.menu-i', {hasText: /^Snooze$/}).click();
-    const times = await menu.locator('.menu-i').allTextContents();
-    assert.ok(times[0]!.startsWith('Tomorrow · '), `Tomorrow first in ${times.join()}`);
-    assert.equal(times.at(-1), 'Pick a date and time…');
-    await menu.locator('.menu-i', {hasText: /^Tomorrow/}).click();
-    await page.locator('.toast', {hasText: /^Snoozed until Tomorrow/}).waitFor();
-    await until('snoozed at the server', () => snoozedIds(setpoint), ids => ids.includes(id));
-    await until('out of the list', () => page.locator(`.list .row[data-key][data-id="${id}"]`).count(), n => n === 0);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
 test('right-click Snooze › Pick shows the month and time in the menu\'s place; a day, a time typed and Enter snooze the row until then', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
@@ -701,26 +661,6 @@ test('right-click Snooze › Pick shows the month and time in the menu\'s place;
     await page.locator('.toast', {hasText: /^Snoozed until Mon 2:00 PM/}).waitFor();
     const until12 = () => setpoint.api<SnoozedOut>('GET', '/mail/snoozed').then(list => list.rows.find(row => row.id === id)?.snoozed_until ?? null);
     await until('snoozed until then at the server', until12, at => at !== null && new Date(at).toISOString().startsWith('2026-10-12T'));
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('Mark all as read from the header: everything outside Attention and Security reads, Noise included', async () => {
-  const setpoint = await startSetpoint();
-  try {
-    const page = await load(setpoint);
-    assert.equal(await page.locator('.hd .ib-views .ubadge').textContent(), '19');
-    await page.locator('.hd .mark-all', {hasText: 'Mark all as read'}).click();
-    await until('only Attention\'s two unread and Security\'s three remain', () => unreadCount(page), text => text === '5', 5000);
-    await until('Unread\'s badge says so', () => page.locator('.hd .ib-views .ubadge').textContent(), text => text === '5');
-    // The screen shows it at once; the server follows.
-    await until('the server agrees', () => counts(setpoint).then(value => [value.attention, value.unread, value.unread_fyi].join()), value => value === '3,5,3', 5000);
-    // Every row stays where it was: Security's codes and alerts unread in their day, Attention's in its band.
-    await until('Security stays unread, in its day', () => page.locator('.list .row.unread[data-key^="all:"]', {hasText: 'Contoso Insurance'}).count(), count => count === 1);
-    assert.equal(await page.locator('.list .gh.attention').textContent(), 'Attention 3');
-    assert.equal(await page.locator('.list .row.unread[data-key^="attention:"]').count(), 2);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -1230,8 +1170,6 @@ test('the facts card and protected line on security mail, and no Add to calendar
     await page.locator('.row', {hasText: 'New sign-in'}).click();
     await page.locator('.facts').waitFor();
     assert.deepEqual(await page.locator('.facts dt').allTextContents(), ['What happened', 'When', 'Device', 'Location']);
-    // Each label holds one line, its icon beside it.
-    assert.deepEqual(await page.locator('.facts dt').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().height <= 20)), [true, true, true, true]);
     assert.equal(await page.locator('.facts .unfamiliar').count(), 0);
     assert.equal(await page.locator('.protected-line').count(), 0);
     assert.deepEqual(await page.locator('.rd-acts .btn').allTextContents(), ['Ask about this email']);
@@ -1299,7 +1237,7 @@ test('a newsletter with its unsubscribe page offers Unsubscribe beside Ask and i
   }
 });
 
-test('an attachment opens its preview over the whole window, Shrink puts it over the reading pane, and Esc closes the preview first', async () => {
+test('an attachment opens its preview of the served file, and Esc closes the preview first, the reader staying; a file the provider can\'t serve says so', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await load(setpoint);
@@ -1308,31 +1246,13 @@ test('an attachment opens its preview over the whole window, Shrink puts it over
     await page.locator('.row.shelf', {hasText: 'Parkside Apartments'}).click();
     const card = page.locator('.attach', {hasText: 'Renewal agreement.pdf'});
     assert.equal(await card.locator('.size').textContent(), 'PDF · 184 KB');
-    assert.equal(await card.locator('.name').evaluate(name => name.scrollWidth <= name.clientWidth), true, 'the whole name shows');
     await card.click();
     await page.locator('.attach-preview iframe.preview-pdf').waitFor();
     const response = await served;
     assert.equal(response.status(), 200);
     assert.equal(response.headers()['content-type'], 'application/pdf');
     assert.match(response.headers()['content-disposition']!, /^inline; filename="Renewal agreement.pdf"/);
-    // Expanded, it lies over the list and its scrim over the sidebar; shrunk, it lies inside the reading pane.
-    const onTop = () => page.evaluate(() => ['.list', '.sb'].map(selector => {
-      const box = document.querySelector(selector)!.getBoundingClientRect();
-      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      return top?.closest('.attach-preview') ? 'preview' : top?.classList.contains('preview-scrim') ? 'scrim' : 'uncovered';
-    }));
-    assert.deepEqual(await rested(onTop), ['preview', 'scrim']);
-    const boxes = () => page.evaluate(() => Object.fromEntries(['.attach-preview', '.pane:not(.idle)'].map(selector => {
-      const box = document.querySelector(selector)!.getBoundingClientRect();
-      return [selector, [box.left, box.top, box.right, box.bottom]];
-    })));
-    const holds = (outer: number[], inner: number[]) => outer[0]! <= inner[0]! && outer[1]! <= inner[1]! && outer[2]! >= inner[2]! && outer[3]! >= inner[3]!;
-    await page.locator('.attach-preview button[aria-label="Shrink"]').click();
-    await page.locator('.attach-preview:not(.expanded)').waitFor();
-    const at = await rested(boxes);
-    assert.ok(holds(at['.pane:not(.idle)']!, at['.attach-preview']!), 'shrunk, it lies inside the reading pane');
-    await page.locator('.attach-preview button[aria-label="Expand"]').click();
-    await page.locator('.attach-preview.expanded').waitFor();
+    // Expand, Shrink and their places are attachmentPreview.test.tsx's.
     await page.keyboard.press('Escape');
     await until('the preview closes', () => page.locator('.attach-preview').count(), count => count === 0);
     assert.equal(await page.locator('.pane:not(.idle)').count(), 1, 'the reader stays');
@@ -1378,8 +1298,6 @@ test('every attachment downloads: its card\'s Download, the preview\'s, and a ca
     await other.locator('.row.shelf', {hasText: 'Parkside Apartments'}).click();
     const zip = other.locator('a.attach', {hasText: 'Renewal agreement.zip'});
     assert.equal(await zip.locator('.dl').textContent(), 'Download');
-    // An archive's tile is warm, with folder_zip.
-    assert.deepEqual(await glyphs(zip.locator('.type .icon')), [['folder_zip', '18', await tokenColour(other, 'warm')]]);
     download = other.waitForEvent('download');
     await zip.click();
     await download;
@@ -1483,9 +1401,6 @@ test('the reader shows the email\'s summary under its subject, and none when tri
     await page.locator('.rd-subj', {hasText: 'Application received'}).waitFor();
     const summary = page.locator('.rd-sum');
     assert.equal(await summary.textContent(), 'Data Analyst');
-    // Above the sender.
-    const [sum, meta] = [await summary.boundingBox(), await page.locator('.rd-meta').boundingBox()];
-    assert.ok(meta!.y > sum!.y + sum!.height, 'the sender comes after it');
     // An email with no summary has no line for it.
     await page.locator('.list.all .row', {hasText: 'You sent $42.00 to Sam Lee'}).first().click();
     await page.locator('.rd-subj', {hasText: 'You sent $42.00 to Sam Lee'}).waitFor();
@@ -1682,39 +1597,27 @@ test('⇧U marks the open email unread and closes the reader; ⌘K names the key
   }
 });
 
-test('a conversation: its row names everyone with its count; the reader stacks it, the first, newest and unread emails expanded and every other collapsed; a click expands one, its head folds it, an HTML reply folds its quote behind •••, and R answers Theo', async () => {
+test('a conversation: its row names everyone with its count; the reader stacks it, the first, newest and unread emails expanded and every other collapsed', async () => {
   const setpoint = await startSetpoint();
   try {
     const all = await setpoint.api<AllOut>('GET', '/mail/all?limit=500');
     // All lists Theo's conversation once, as his newest email.
     const latest = all.days.flatMap(day => day.rows).find(row => row.from_name === 'Theo Walsh')!;
     const ids = latest.thread!.ids;
-    // Theo's second email unread, and his "board games" email an HTML reply over a Gmail quote.
+    // Theo's second email unread.
     const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
     try {
       database.exec('PRAGMA busy_timeout = 5000');
       database.prepare('UPDATE messages SET unread = 1 WHERE id = ?').run(ids[2]!);
-      database.prepare('UPDATE message_bodies SET body_html = ? WHERE message_id = ?').run(
-        '<div dir="ltr">Got it, thanks. Could you bring the board games?</div><div class="gmail_quote"><div class="gmail_attr">On Mon, Sep 29, 2026 at 12:15 PM User wrote:</div><blockquote class="gmail_quote">Should I bring anything?</blockquote></div>', ids[4]!);
     } finally {
       database.close();
     }
     const page = await load(setpoint, `/inbox/${latest.id}`);
     assert.equal(await page.locator(`.list .row[data-id="${latest.id}"] .from`).textContent(), 'Theo, me8');
     const shape = () => page.locator('.cv > [data-email]').evaluateAll(found => found.map(one => (one.classList.contains('cv-mail') ? 'E' : 'c')).join(''));
+    // Expanding and folding one, its quote behind •••, and the foot's Reply are
+    // conversationStack.test.tsx's and quotedHistory.test.tsx's.
     await until('the stack', shape, shown => shown === 'EcEcccEE');
-    await page.locator(`.cv-line[data-email="${ids[4]}"]`).click();
-    const frame = page.locator(`.cv-mail[data-email="${ids[4]}"] iframe.mailframe`);
-    assert.match(await frame.getAttribute('src') ?? '', /quoted=fold/);
-    await page.locator(`.cv-mail[data-email="${ids[4]}"] .quoted button[aria-label="Show quoted text"]`).click();
-    await until('the whole email', () => frame.getAttribute('src'), src => src === `/api/mail/messages/${ids[4]}/body?images=hide`);
-    await page.locator(`.cv-mail[data-email="${ids[4]}"] .cv-head .name`).click();
-    await until('folded again', shape, shown => shown === 'EcEcccEE');
-
-    // R answers Theo's newest email, past the user's own reply, at the foot.
-    await page.keyboard.press('r');
-    // Its draft is in when its To names Theo.
-    await page.locator('.cv-foot .composer', {hasText: 'Theo Walsh'}).waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

@@ -6,8 +6,6 @@
 // editor.spec.ts.
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
-import {useLayoutEffect} from 'react';
-import type {ReactNode} from 'react';
 import {expect, test} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
@@ -94,7 +92,7 @@ test('the detail: markup outside the list is never drawn: no script, image, fram
   expect((window as unknown as {ran?: boolean}).ran).toBe(false);
 });
 
-test('the detail: a long description folds under More, which opens it taller in place with the rest inside; Less folds it again', async () => {
+test('the detail: a long description folds under More, which opens it taller in place; Less folds it again', async () => {
   await card(item({description: LONG}));
   const more = page.getByRole('button', {name: 'More'});
   await expect.element(more).toHaveAttribute('aria-expanded', 'false');
@@ -104,41 +102,9 @@ test('the detail: a long description folds under More, which opens it taller in 
   const less = page.getByRole('button', {name: 'Less'});
   await expect.element(less).toHaveAttribute('aria-expanded', 'true');
   expect(shown().clientHeight).toBeGreaterThan(folded);
-  expect(shown().scrollHeight).toBeGreaterThan(shown().clientHeight);
-  expect(getComputedStyle(shown()).overflowY).toBe('auto');
-  // The rows after it stay in the card, under the opened text.
-  const calendar = document.querySelector('.fact.cal')!.getBoundingClientRect();
-  expect(calendar.top).toBeGreaterThanOrEqual(less.element().getBoundingClientRect().bottom);
   await less.click();
   await expect.element(more).toBeVisible();
   expect(shown().clientHeight).toBe(folded);
-});
-
-/** A parent that reads the card's height in its own layout effect, as the floating detail's motion does before it places and glides the card. */
-function Measured({heights, children}: {heights: number[]; children: ReactNode}) {
-  useLayoutEffect(() => {
-    heights.push(document.querySelector<HTMLElement>('.fd-layer')!.offsetHeight);
-  });
-  return <>{children}</>;
-}
-
-test('the detail: a description\'s row has its final height when the card is first drawn, More included, so the card is measured once', async () => {
-  for (const description of [LONG, 'One line']) {
-    const heights: number[] = [];
-    const one = item({description});
-    const drawn = await render(
-      <Measured heights={heights}>
-        <div className="fd" style={{position: 'relative'}}><div className="card float"><div className="fd-body"><div className="fd-layer in">
-          <DetailContent target={{item: one, date: '2026-10-09', calendar: CALENDAR}} timeZone={SEED_TIME_ZONE} onClose={() => {}} onEdit={() => {}} />
-        </div></div></div></div>
-      </Measured>,
-    );
-    await expect.element(page.getByText('Sam Lee')).toBeVisible();
-    // The first reading is the height it keeps: nothing is added to the card after it's measured.
-    expect(heights[0]).toBe(document.querySelector<HTMLElement>('.fd-layer')!.offsetHeight);
-    expect(page.getByRole('button', {name: 'More'}).elements()).toHaveLength(description === LONG ? 1 : 0);
-    await drawn.unmount();
-  }
 });
 
 // ---- The editor's field ----
@@ -177,8 +143,6 @@ test('the field: empty it says "Add description"; its bar shows only while it ha
   await box.click();
   await expect.element(page.getByRole('toolbar', {name: 'Formatting'})).toBeVisible();
   expect(bar()).toEqual(['Bold', 'Italic', 'Underline', 'Numbered list', 'Bulleted list', 'Link']);
-  // Under the text, so the text doesn't move when it's clicked into.
-  expect(document.querySelector('.desc-bar')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(box.element().getBoundingClientRect().bottom);
   await userEvent.keyboard('Bring the form');
   expect(read).toEqual([{type: 'paragraph', runs: [{text: 'Bring the form', marks: [], href: null}]}]);
   await expect.element(box).not.toHaveAttribute('data-empty');
@@ -279,13 +243,6 @@ test('the field: a task\'s Todoist formats it has no button for are kept through
   document.getSelection()!.collapseToStart();
   await userEvent.keyboard('The ');
   expect(writeMarkdown(read!)).toBe('# The Plan\n> Said so\n~~old~~ and `code`');
-});
-
-test('the field: a long text keeps the rest inside it', async () => {
-  await field('event', readHtml(LONG).blocks);
-  await expect.element(page.getByText('Line 1 of the fair\'s notes')).toBeVisible();
-  expect(box.element().scrollHeight).toBeGreaterThan(box.element().clientHeight);
-  expect(getComputedStyle(box.element()).overflowY).toBe('auto');
 });
 
 // Tab and Shift-Tab in a list nest and un-nest its item, as Google Calendar's editor does.

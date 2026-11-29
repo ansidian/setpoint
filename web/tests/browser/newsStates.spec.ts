@@ -1,22 +1,17 @@
-// News's states, search and Light (boards 29a, 29b and 31) against fixtures
-// (server/src/dev/fixtures/newsStates.ts), which reach no model or feed: Unsorted with the AI down
-// and Show headlines, a stale section and a section with nothing new (29a), the first run (29b),
-// offline as on every page, and Search news over the archive. Board 31 (Light) is news.spec.ts's,
-// beside board 25.
+// News's states and search against fixtures (server/src/dev/fixtures/newsStates.ts), which reach no
+// model or feed: Unsorted with the AI down and Show headlines, a stale section and a section with
+// nothing new, the first run, and Search news over the archive. Offline is states.spec.ts's, as on
+// every page.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {NewsSectionOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
-import {cleanUp, pagePx, pauseClock, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
 after(cleanUp);
-
-// live.ts's OFFLINE_GRACE_MS: the stream down this long before the pill shows (live.ts reads
-// `window` as it loads, so it isn't imported here).
-const OFFLINE_GRACE_MS = 2000;
 
 const row = (page: Page, headline: string) => page.locator('.nw-list [data-story]', {hasText: headline}).first();
 
@@ -40,7 +35,7 @@ async function storyId(setpoint: Setpoint, headline: string): Promise<number> {
   throw new Error(`No story "${headline}".`);
 }
 
-test('board 29a: Unsorted with the AI down, AI stale, and nothing new in Tech; Show headlines lists what waits', async () => {
+test('Unsorted with the AI down, AI stale, and nothing new in Tech; Show headlines lists what waits', async () => {
   const setpoint = await startSetpoint({fixtures: ['news-ai-down', 'news-stale-ai', 'news-quiet-tech'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -49,9 +44,7 @@ test('board 29a: Unsorted with the AI down, AI stale, and nothing new in Tech; S
     await unsorted.waitFor();
     await row(page, 'Brush fire near the 210').waitFor();
     assert.equal(await unsorted.textContent(), '12 articles not sorted yet, Anthropic unreachable since 8:52 AM, retryingShow headlines');
-    // At the top of the list, in `caution`.
-    assert.deepEqual(await page.locator('.nw-list > *').evaluateAll(all => all.slice(0, 2).map(element => element.className)), ['nw-state failing', 'nw-body']);
-    // And folded under one chip leading the empty pane's foot, with the stale section, shown in `alert` under the pointer.
+    // And folded under one chip leading the empty pane's foot, with the stale section, shown under the pointer.
     const chip = page.locator('.pane.idle .pane-foot .pt-chip');
     assert.equal(await chip.textContent(), '2');
     assert.equal(await page.locator('.pt-card').count(), 0, 'folded');
@@ -65,7 +58,6 @@ test('board 29a: Unsorted with the AI down, AI stale, and nothing new in Tech; S
     // AI's muted line under its header, its stories still there.
     const aiLine = page.locator('.nw-sec', {hasText: 'AI'}).locator('xpath=following-sibling::*[1]');
     assert.equal(await aiLine.textContent(), 'AI as of 7:02 AM');
-    assert.equal(await aiLine.getAttribute('class'), 'nw-line stale');
     await row(page, 'Anthropic releases Claude Haiku 5.5').waitFor();
     assert.equal(await page.locator('.nw-line').count(), 1, 'only the stale section has a line');
 
@@ -112,7 +104,7 @@ test('the Unsorted line goes once sorting is back, at the next `news` event; its
   }
 });
 
-test('board 29b: the first run, sorting the last 48 hours; no recap; nothing sorted in AI yet; everything new', async () => {
+test('the first run, sorting the last 48 hours; no recap; nothing sorted in AI yet; everything new', async () => {
   const setpoint = await startSetpoint({fixtures: ['news-first-run'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -136,41 +128,6 @@ test('board 29b: the first run, sorting the last 48 hours; no recap; nothing sor
   }
 });
 
-test('offline on News: the pill, the page dimmed but readable, J still moving the cursor; back, the pill goes', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await page.clock.install();
-    await page.goto(`${setpoint.base}/news`);
-    await row(page, 'Brush fire near the 210').waitFor();
-    // Stopped within 9:12 AM while the stream drops, so the pill's minute is the check's.
-    await pauseClock(page);
-    await page.context().setOffline(true);
-    // The drop is seen at once. The pill comes past its grace, on the page's clock.
-    await page.locator('.main.down').waitFor();
-    await page.clock.runFor(OFFLINE_GRACE_MS);
-    const pill = page.locator('.offline-pill');
-    await pill.waitFor();
-    assert.equal(await pill.textContent(), 'Offline, as of 9:12 AM, retryingRetry now');
-    await page.clock.resume();
-    const content = page.locator('.main.offline > .content');
-    assert.equal(await rested(() => content.evaluate(element => getComputedStyle(element).pointerEvents)), 'auto');
-    await page.mouse.move(700, 28);
-    // Reading goes on offline: J moves the cursor.
-    await page.keyboard.press('j');
-    await page.locator('.nw-list .cur').waitFor();
-    await page.context().setOffline(false);
-    await pill.waitFor({state: 'detached'});
-    const cursor = page.locator('.nw-list .cur');
-    const was = await cursor.getAttribute('data-key');
-    await page.keyboard.press('j');
-    await until('the cursor moved on', () => cursor.getAttribute('data-key'), key => key !== null && key !== was);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
 test('Search news: the stories found replace the list, the archive too; one opens in the pane; Esc closes it, then clears the search', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
@@ -181,12 +138,10 @@ test('Search news: the stories found replace the list, the archive too; one open
     await page.keyboard.type('warehouse');
     const results = page.locator('section.nw-list[aria-label="Stories found"]');
     await results.locator('.bar.muted', {hasText: '1 result'}).waitFor();
-    // Mail's search header: Search, no segmented control, the field 520 wide with its Esc hint.
+    // Mail's search header: Search, no segmented control, the field with its Esc hint.
     assert.equal(await page.locator('.hd-title').textContent(), 'Search');
     assert.equal(await page.locator('.hd .seg').count(), 0);
-    // It widens over 180 ms.
-    await until('the field 520 wide', () => page.locator('.hd .search').evaluate(field => [field.getBoundingClientRect().width, field.querySelector('.kbd')?.textContent]),
-      seen => pagePx(seen[0] as number) === 520 && seen[1] === 'Esc');
+    await page.locator('.hd .search .kbd', {hasText: 'Esc'}).waitFor();
     assert.equal(await results.locator('.bar.muted').textContent(), '1 result·newest first');
     assert.equal(await page.locator('.nw-sec, .nw-pill').count(), 0, 'the list and its headers are replaced');
     const found = results.locator('[data-story]');

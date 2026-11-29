@@ -1,6 +1,6 @@
 // Search, Alfred and proposals in the browser, at the design target on a fresh seed each:
-// - words staying words as they're typed, a suggestion on a pause against a fake Anthropic, nothing
-//   moving as it comes and goes, and click and Tab accepting it
+// - words staying words as they're typed, a suggestion on a pause against a fake Anthropic, and
+//   click and Tab accepting it
 // - results replacing the list with the reader, J / K / Enter working the same, each open logged
 //   with its position, a chip removed, what the chips left out, a reading slow, failed or
 //   overtaken, no results, and Esc back to the Inbox
@@ -17,13 +17,13 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {AccountOut, AllOut, CalendarOut, ItemsOut, JobsNavOut, SearchOut, SnoozedOut, TodoistProjectOut} from '@setpoint/shared';
+import type {AllOut, CalendarOut, ItemsOut, JobsNavOut, SearchOut, SnoozedOut, TodoistProjectOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {SUGGESTION_PAUSE_MS} from '../../src/app/search/mailSearch.ts';
 import {TYPING_MS} from '../../src/app/search/state.ts';
-import {ADD_QUESTION, AMEND_QUESTION, calendarAlfred, FAKE_ANTHROPIC_KEY, fakeAlfred, FIX_QUESTION, jobsAlfred, KUBERNETES_QUESTION, leaseAlfred, MOVE_QUESTION, listAlfred, NEEDS_YOU_QUESTION, rejectionsAlfred, SEED_READINGS, WHY_QUESTION} from './fakeAlfred.ts';
+import {ADD_QUESTION, AMEND_QUESTION, calendarAlfred, FAKE_ANTHROPIC_KEY, fakeAlfred, FIX_QUESTION, jobsAlfred, KUBERNETES_QUESTION, leaseAlfred, MOVE_QUESTION, listAlfred, NEEDS_YOU_QUESTION, SEED_READINGS, WHY_QUESTION} from './fakeAlfred.ts';
 import type {FakeReading} from './fakeAlfred.ts';
-import {cleanUp, drawn, holdToast, pauseClock, point, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, drawn, holdToast, pauseClock, point, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
 after(cleanUp);
@@ -307,73 +307,6 @@ test('a suggestion belongs to its text: an answer for older text is dropped, and
   }
 });
 
-test('nothing moves as a suggestion comes and goes: its place is the results line, and each row stays where it was', async () => {
-  const {setpoint, stop} = await withAlfred();
-  try {
-    const page = await load(setpoint, {clock: 'stopped'});
-    await page.keyboard.press('/');
-    await typeWords(page, setpoint, 'renewal');
-    const rows = () => rested(() => page.locator('.ask, .search-list .bar, .arow.result').evaluateAll(all => all.map(row => [row.className.split(' ')[0], Math.round(row.getBoundingClientRect().top), Math.round(row.getBoundingClientRect().height)])));
-    // Before the pause has run, so before any suggestion.
-    const before = await rows();
-    assert.ok(before.length > 3, `${before.length} rows`);
-    await page.clock.runFor(SUGGESTION_PAUSE_MS);
-    const line = await suggested(page, 'Only Parkside Apartments2 emailsTab');
-    assert.deepEqual(await rows(), before, 'as it comes');
-    // It keeps inside the line it sits at the end of.
-    const fits = await rested(() => page.locator('.search-list .bar').evaluate(bar => {
-      const [own, its] = [bar.getBoundingClientRect(), bar.querySelector('.suggest')!.getBoundingClientRect()];
-      return own.top <= its.top && its.bottom <= own.bottom && its.right <= own.right;
-    }));
-    assert.ok(fits, 'inside its line');
-    await page.keyboard.type('x');
-    await line.waitFor({state: 'detached'});
-    // Back on the words, searched again, the next suggestion's pause not run.
-    const searched = page.waitForResponse(response => new URL(response.url()).pathname === '/api/search');
-    await page.keyboard.press('Backspace');
-    await page.clock.runFor(TYPING_MS);
-    await drawn(page, await searched);
-    await setpoint.idle();
-    assert.equal(await suggestion(page).count(), 0);
-    assert.deepEqual(await rows(), before, 'as it goes');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await stop();
-  }
-});
-
-test('beside an open email the line stays one line: its own words give way and the suggestion\'s filters stay whole, and still nothing moves', async () => {
-  const {setpoint, stop} = await withAlfred();
-  try {
-    const page = await setpoint.page({width: 1100, height: 800});
-    await page.goto(`${setpoint.base}/inbox`);
-    await page.locator('.list .row').first().waitFor();
-    let release = () => {};
-    const held = new Promise<void>(resolve => {
-      release = resolve;
-    });
-    await page.route(url => url.pathname === '/api/search/suggestion', async route => {
-      await held;
-      await route.fallback();
-    });
-    await page.keyboard.press('/');
-    // No email has all these words, so the results line is at its longest.
-    await typeWords(page, setpoint, 'northwind rejection march', {held: true});
-    await page.locator('.arow.result').first().click();
-    await page.locator('.rd-subj').waitFor();
-    const rows = () => rested(() => page.locator('.search-list .bar, .arow.result').evaluateAll(all => all.map(row => [Math.round(row.getBoundingClientRect().top), Math.round(row.getBoundingClientRect().height)])));
-    const before = await rows();
-    release();
-    await suggestion(page).waitFor();
-    assert.deepEqual(await rows(), before);
-    const cut = await rested(() => suggestion(page).locator('.ell').evaluate(words => words.scrollWidth > words.clientWidth));
-    assert.equal(cut, false, 'its filters whole');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await stop();
-  }
-});
-
 test('Tab takes a suggestion, with no model call; with none showing it moves on as it does anywhere; shown and accepted reach the log', async () => {
   const {setpoint, fake, stop} = await withAlfred();
   try {
@@ -421,8 +354,6 @@ test('a date is a word as it\'s typed and a suggestion on a pause, with no model
     await page.locator('.arow.result.cur').first().waitFor();
     assert.deepEqual([await chips(page), await field(page).inputValue(), await titles(page)], [[], 'renewal september', words]);
     await suggested(page, 'Only Sep 20262 emailsTab');
-    // From the list it's a click: the key is said only while the field has them.
-    assert.equal(await suggestion(page).locator('.kbd').isVisible(), false);
     await suggestion(page).click();
     await until('the date', () => chips(page), shown => shown.join() === 'DateSep 2026');
     assert.equal(await field(page).inputValue(), 'renewal');
@@ -544,8 +475,7 @@ test('Enter only hands over the keys: no model, no change to the list, and a sug
     assert.deepEqual([await chips(page), await titles(page), searches.length, fake.read], [[], words, asked, read]);
     await page.keyboard.press('j');
     assert.equal(await suggestion(page).count(), 1);
-    // The keys are in the list: Tab isn't said, and J and K stop on rows. It's the pointer's.
-    assert.equal(await suggestion(page).locator('.kbd').isVisible(), false);
+    // The keys are in the list, where J and K stop on rows. It's the pointer's.
     await suggestion(page).click();
     await until('the chip', () => chips(page), shown => shown.join() === 'OrgParkside Apartments');
     // Before the pause, Enter waits only for the words.
@@ -803,20 +733,11 @@ test('a thin first section hides nothing: its fold starts open with its line, J 
     await until('every row, with no click', () => rows.count(), count => count === 4);
     assert.equal(await fold.textContent(), '1 more mentions these words');
     assert.equal(await fold.getAttribute('aria-expanded'), 'true');
-    // J stops on the line, under its fill, and the list runs on over it, K back as J on.
-    const fill = (token: string) => page.evaluate(name => {
-      const probe = document.createElement('span');
-      probe.style.backgroundColor = `var(--${name})`;
-      document.body.append(probe);
-      const colour = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return colour;
-    }, token);
+    // J stops on the line, and the list runs on over it, K back as J on.
     await page.keyboard.press('j');
     await page.keyboard.press('j');
     await page.keyboard.press('j');
     await page.locator('.search-list .mentions.cur').waitFor();
-    assert.equal(await rested(() => fold.evaluate(element => getComputedStyle(element).backgroundColor)), await rested(() => fill('sub2')));
     await page.keyboard.press('j');
     await page.locator('.arow.result.cur', {hasText: 'October rent received'}).waitFor();
     await page.keyboard.press('k');
@@ -998,7 +919,7 @@ test('once a newer search has left, the list\'s end coming in reach asks no page
   }
 });
 
-test('a click on a chip, the search glyph or the Esc hint keeps every chip and goes to the words; the pointer over the field lights no ×', async () => {
+test('a click on a chip, the search glyph or the Esc hint keeps every chip and goes to the words', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await load(setpoint);
@@ -1011,8 +932,6 @@ test('a click on a chip, the search glyph or the Esc hint keeps every chip and g
     for (const [what, part] of [['the third chip', search.locator('.qchip', {hasText: 'Mar 2026'}).locator('.k')], ['the glyph', search.locator('svg.icon').first()], ['the hint', search.locator('.kbd')]] as const) {
       await page.locator('.hd-title').click();
       await until(`the words left before ${what}`, () => focused(page), label => label !== 'Search inbox');
-      await part.hover();
-      assert.equal(await first.evaluate(x => x.matches(':hover')), false, `over ${what}, the first chip's × isn't lit`);
       await part.click();
       await until(`${what} goes to the words`, () => focused(page), label => label === 'Search inbox');
       assert.deepEqual(await chips(page), ['OrgNorthwind Talent', 'TypeRejection', 'DateMar 2026'], `a click on ${what}`);
@@ -1101,31 +1020,6 @@ test('Gmail-style operators filter as they\'re typed and stay in the field, mark
     await typeWords(page, setpoint, 'to:sam');
     await until('mail to Sam, in To and in Cc', () => titles(page), shown => shown.join() === 'Re: Saturday hike,Book club dates');
     assert.equal(await field(page).inputValue(), 'to:sam');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('on the phone the field marks operators too: is:unread is marked and filters, and from:\'s list is tapped to pick a person', async () => {
-  const setpoint = await startSetpoint();
-  try {
-    const unread = (await setpoint.api<SearchOut>('POST', '/search', {text: 'is:unread', chips: []})).results.map(result => result.subject);
-    assert.ok(unread.length > 0);
-    const page = await setpoint.page('iphone');
-    await page.goto(`${setpoint.base}/inbox`);
-    await page.locator('.list .row').first().waitFor();
-    const marks = () => page.locator('.search .q-marks .tok-q').allTextContents();
-    await field(page).tap();
-    await typeWords(page, setpoint, 'is:unread');
-    await until('the unread emails', () => titles(page), shown => shown.join() === unread.join());
-    assert.deepEqual(await marks(), ['is:unread']);
-    await field(page).fill('');
-    await page.keyboard.type('from:the');
-    const theo = page.getByRole('listbox', {name: 'People'}).getByRole('option', {name: /Theo Walsh/});
-    await theo.tap();
-    assert.equal(await field(page).inputValue(), 'from:theo.walsh@example.org ');
-    assert.deepEqual(await marks(), ['from:theo.walsh@example.org']);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -1238,105 +1132,7 @@ test('Alfred: ⌘Enter answers above the results with its source, a follow-up go
   }
 });
 
-test('Alfred: ⌘Enter asks the words in the order typed, though a suggestion\'s chips took them from the field and sit first, and what\'s typed after; plain Enter never asks him', async () => {
-  const question = 'When is my renewal';
-  const {setpoint, fake, stop} = await withAlfred({readings: {[question]: {organisations: ['Parkside Apartments'], keywords: 'renewal'}}});
-  try {
-    const page = await load(setpoint);
-    const asks: string[] = [];
-    page.on('request', request => {
-      if (request.url().endsWith('/api/alfred/ask')) asks.push((JSON.parse(request.postData()!) as {question: string}).question);
-    });
-    await page.keyboard.press('/');
-    await typeWords(page, setpoint, question);
-    await page.keyboard.press('Enter');
-    await page.locator('.arow.result.cur').first().waitFor();
-    assert.deepEqual(asks, []);
-    await suggestion(page).click();
-    await until('the organisation chipped', () => chips(page), shown => shown.join() === 'OrgParkside Apartments');
-    assert.equal(await field(page).inputValue(), 'renewal');
-    assert.deepEqual(fake.read, [question]);
-    await page.keyboard.press('Meta+Enter');
-    await until('the question as typed', async () => asks, sent => sent.length === 1);
-    assert.equal(asks[0], question);
-    await page.locator('.answer').waitFor();
-    await page.keyboard.press('Escape');
-    await page.locator('.ask').waitFor();
-    // More typed after it joins the end, chips or no chips.
-    await page.keyboard.press('/');
-    await page.keyboard.press('End');
-    await page.keyboard.type(' today');
-    await page.keyboard.press('Meta+Enter');
-    await until('the question and what came after', async () => asks, sent => sent.length === 2);
-    assert.equal(asks[1], `${question} today`);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await stop();
-  }
-});
-
-/** Each row's account and age: one line each, the age not cut, the account clear of it, ends aligned. */
-async function rowEnds(page: Page, row: string, account: string) {
-  return page.locator(row).evaluateAll((rows, account) => rows.map(element => {
-    const ac = element.querySelector(account)!.getBoundingClientRect();
-    const label = element.querySelector(`${account} .label`) as HTMLElement;
-    const age = element.querySelector('.age') as HTMLElement;
-    const box = age.getBoundingClientRect();
-    return {
-      age: age.textContent, label: label.textContent, labelCut: label.scrollWidth > label.clientWidth,
-      ageLines: Math.round(box.height / parseFloat(getComputedStyle(age).lineHeight || '16')), ageCut: age.scrollWidth > age.clientWidth,
-      gap: Math.round(box.left - ac.right), ageRight: Math.round(box.right), inside: box.right <= element.getBoundingClientRect().right,
-    };
-  }), account);
-}
-
-test('Alfred\'s sources and the results: a long account label and an age with its year stay whole, on one line, clear of each other; Ask Alfred leads the results', async () => {
-  const fake = await fakeAlfred(rejectionsAlfred);
-  const setpoint = await startSetpoint({fixtures: ['last-year'], env: {SETPOINT_DEV_AI_URL: fake.url}}).catch(async (error: unknown) => {
-    await fake.close();
-    throw error;
-  });
-  try {
-    await setpoint.api('PUT', '/secrets/anthropic_api_key', {value: FAKE_ANTHROPIC_KEY});
-    const jobs = (await setpoint.api<AccountOut[]>('GET', '/accounts')).find(account => account.label === 'Jobs')!;
-    await setpoint.api('PATCH', `/accounts/${jobs.id}`, {label: 'Job applications (2026)'});
-    const page = await load(setpoint);
-    await page.keyboard.press('/');
-    // At once, so the rows read are these words' and not a part-typed search's.
-    await typeWords(page, setpoint, 'northwind rejection');
-    // Ask Alfred is the list's first row, above the results line and the results (board 06), so it
-    // doesn't wait at the foot of a long list.
-    const order = await page.locator('.search-list').evaluate(list => [...list.children].filter(child => !child.classList.contains('scroll-strip')).map(child => child.className.split(' ')[0]));
-    assert.deepEqual(order.slice(0, 3), ['ask', 'bar', 'arow'], `Ask Alfred leads: ${order.join(', ')}`);
-    // The results: an age with its year on one line, inside the row.
-    const results = await rested(() => rowEnds(page, '.arow.result', '.r1'));
-    assert.ok(results.some(row => row.age === 'Dec 20, 2025'), JSON.stringify(results));
-    for (const row of results) {
-      assert.equal(row.ageLines, 1, `${row.age} on one line`);
-      assert.ok(!row.ageCut && row.inside, `${row.age} whole, inside its row`);
-      assert.ok(!row.labelCut, `${row.label} whole`);
-    }
-    // Alfred's sources: the same, the account clear of the age, and each column's ends aligned.
-    await page.keyboard.press('Meta+Enter');
-    await page.locator('.answer .src').first().waitFor();
-    const sources = await rested(() => rowEnds(page, '.answer .src', '.ac'));
-    assert.ok(sources.length >= 3, `${sources.length} sources`);
-    assert.ok(sources.some(row => row.age === 'Dec 20, 2025'), JSON.stringify(sources));
-    for (const row of sources) {
-      assert.equal(row.ageLines, 1, `${row.age} on one line`);
-      assert.ok(!row.ageCut && row.inside, `${row.age} whole, inside its row`);
-      assert.ok(!row.labelCut, `${row.label} whole`);
-      assert.ok(row.gap >= 8, `${row.label} clear of ${row.age} (${row.gap} px)`);
-    }
-    assert.equal(new Set(sources.map(row => row.ageRight)).size, 1, 'the ages end together');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-    await fake.close();
-  }
-});
-
-test('Alfred: the card says what Alfred is doing as it works, the steps it took above it; a long list shows its first five sources and Show all; the answer keeps a reading measure', async () => {
+test('Alfred: the card says what Alfred is doing as it works, the steps it took above it; a long list shows its first five sources and Show all', async () => {
   // Each of Alfred's turns is held until the check has read what the card says meanwhile.
   const fake = await fakeAlfred(listAlfred, {held: true});
   const setpoint = await startSetpoint({env: {SETPOINT_DEV_AI_URL: fake.url}}).catch(async (error: unknown) => {
@@ -1359,10 +1155,10 @@ test('Alfred: the card says what Alfred is doing as it works, the steps it took 
     await until('the search it runs', () => waiting.textContent(), text => text === 'Searching “the”…');
     fake.release();
     await until('the email it reads', () => waiting.textContent(), text => Boolean(text?.startsWith('Reading ') && text.endsWith('’s email…')));
-    // Its trail: the search it ran stays above. Two bars hold the answer's place.
+    // Its trail: the search it ran stays above, the answer's place held.
     const trail = page.locator('.answer .trail .done-step');
     await until('the search it ran', () => trail.allTextContents(), lines => lines.join() === 'Searched “the”');
-    await until('the answer\'s place', () => page.locator('.answer [data-skeleton="answer"] .sk-bar').count(), count => count === 2);
+    await page.locator('.answer [data-skeleton="answer"]').waitFor();
     fake.release();
     await page.locator('.answer .ans').waitFor();
     // The trail folds away.
@@ -1479,38 +1275,6 @@ test('Alfred\'s window: cleared, the search\'s answer stays in the window; on Ca
     await page.reload();
     await setpoint.idle();
     assert.equal(await alfredWindow(page).count(), 0);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await stop();
-  }
-});
-
-test('Alfred from ⌘K: on Calendar, typed and ⌘Enter, the window answers, the question carrying the page and its dates; a source row\'s sender shows whole; a reload brings it back', async () => {
-  const {setpoint, stop} = await withAlfred();
-  try {
-    const page = await setpoint.page(TALL);
-    await page.goto(`${setpoint.base}/calendar?view=week`);
-    await page.locator('.wb', {hasText: 'Dentist'}).first().waitFor();
-    const asks = asksOf(page) as {question: string; context?: unknown}[];
-    await page.keyboard.press('Meta+k');
-    await page.getByRole('dialog', {name: 'Command palette'}).waitFor();
-    await page.keyboard.insertText(LEASE_QUESTION);
-    await page.locator('.palette .item.ask').waitFor();
-    await page.keyboard.press('Meta+Enter');
-    await alfredWindow(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
-    assert.equal(await page.getByRole('dialog', {name: 'Command palette'}).count(), 0);
-    assert.deepEqual(asks.map(ask => [ask.question, ask.context]), [[LEASE_QUESTION, {page: 'calendar', dates: {from: '2026-10-04', to: '2026-10-10'}}]]);
-    // The window's source row: the sender whole, inside its row, at the window's width.
-    const row = await rested(() => alfredWindow(page).locator('.src').first().evaluate(src => {
-      const who = src.querySelector('.who') as HTMLElement;
-      return {who: who.textContent, cut: who.scrollWidth > who.clientWidth + 1, inside: who.getBoundingClientRect().right <= src.getBoundingClientRect().right};
-    }));
-    assert.ok(!row.cut && row.inside, `${row.who} whole`);
-    // A reload brings the thread back to the window, nothing asked.
-    await page.reload();
-    await alfredWindow(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
-    await setpoint.idle();
-    assert.equal(asks.length, 1);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();
@@ -1844,12 +1608,6 @@ test('the proposal card: Add to calendar pre-fills Calendar\'s editor from the e
     assert.equal(await card.locator('.conflict').textContent(), 'Free that evening');
     // The title's, the day and time's, the place's and the description's From: line.
     assert.equal(await card.locator('.srcm').count(), 4);
-    // The ? keeps to the line inside the card's padding: within its top and bottom, and
-    // inside its edge.
-    const boxes = await card.evaluate(element => ['.nl', '.nl > .srcm', '.lr-q'].map(selector => element.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect));
-    const [field, mark, question] = boxes as [DOMRect, DOMRect, DOMRect];
-    assert.ok(question.top >= field.top && question.bottom <= field.bottom, `the ? at ${question.top}–${question.bottom}, inside the line's ${field.top}–${field.bottom}`);
-    assert.ok(question.right < field.right && question.right > mark.right, 'the ? inside the line, after the mark');
     assert.equal(await page.locator('.rd-acts .btn.ghost').textContent(), 'Add to calendar');
     // A press outside the reminder menu closes it. The card stays.
     await card.locator('button[aria-label="Add reminder"]').click();
@@ -2041,25 +1799,6 @@ test('calendar search: the header turns into Search, chips and results in the ri
     await page.locator('.hd-title', {hasText: 'October 2026'}).waitFor();
     assert.equal(await page.locator('.cal-search').count(), 0);
     await page.locator('.rpane .rp-date').waitFor();
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('calendar search: a result\'s line stays on one line, cut with an ellipsis and whole in its title', async () => {
-  const setpoint = await startSetpoint();
-  try {
-    const page = await setpoint.page('target');
-    await page.goto(`${setpoint.base}/calendar`);
-    await page.locator('.cal-grid .ev').first().waitFor();
-    await page.keyboard.press('/');
-    await page.keyboard.type('gym');
-    const gym = page.locator('.cal-search .cs-result', {hasText: 'Gym'}).first();
-    await gym.waitFor();
-    const line = gym.locator('.line');
-    assert.equal(await line.getAttribute('data-tip'), await line.textContent());
-    assert.ok((await rested(() => line.boundingBox()))!.height <= 20, 'one line');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

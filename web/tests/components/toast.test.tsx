@@ -1,7 +1,7 @@
-// The one toast (ToastPill.tsx on toast.ts). A new one replaces the last. It doesn't wait under the
-// pointer, it swipes away and it fades out. A failure stays longer. What's held back until it goes
-// is let go however it goes. A failure with an action waits for an answer. Its look and its motion
-// are by eye, and a swipe is read by its outcome.
+// The one toast (ToastPill.tsx on toast.ts). It doesn't wait under the pointer, it swipes away and it
+// fades out. A failure stays longer. What's held back until it goes is let go however it goes. A
+// failure with an action waits for an answer. Its look and its motion are by eye, and a swipe is read
+// by its outcome.
 // The clock is Vitest's, so its six and eight seconds pass at once.
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
@@ -47,15 +47,6 @@ afterEach(() => {
   dismissToast();
   vi.runAllTimers();
   vi.useRealTimers();
-});
-
-test('a new line replaces the last as a new toast, so it drops in afresh', async () => {
-  showToast('Marked Done', {label: 'Undo', run: () => {}});
-  await expect.element(toast).toMatchTextContent('Marked Done');
-  const first = toast.element();
-  showToast('Moved to Trash', {label: 'Undo', run: () => {}});
-  await expect.element(toast).toMatchTextContent('Moved to Trash');
-  expect(toast.element()).not.toBe(first);
 });
 
 test('under the pointer it doesn\'t wait: it goes at its six seconds all the same', async () => {

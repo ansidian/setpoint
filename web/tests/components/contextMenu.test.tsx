@@ -27,7 +27,7 @@ async function opened(actions: MenuAction[]) {
 
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.ctx-menu .menu-i')];
 
-test('a disabled item is drawn in ink3 without its key hint, beside an enabled one that keeps its hint', async () => {
+test('a disabled item is disabled and without its key hint, beside an enabled one that keeps its hint', async () => {
   const screen = await opened([
     {id: 'edit', label: 'Edit', icon: 'edit', hint: 'E', run: () => {}},
     {id: 'delete', label: 'Delete', icon: 'delete', hint: 'Del', danger: true, disabled: true, run: () => {}},

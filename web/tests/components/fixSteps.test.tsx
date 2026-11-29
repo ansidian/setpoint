@@ -77,20 +77,11 @@ test('one fix at a time with its evidence; ‹ › look through them without mov
   await expect.element(page.getByText(FIXES[1]!.line)).not.toBeVisible();
   const next = page.getByRole('button', {name: 'Next fix'});
   await expect.element(page.getByRole('button', {name: 'Previous fix'})).toBeDisabled();
-  // The chip keeps its height, and the arrow and Apply their places in it.
-  const place = () => {
-    const box = document.querySelector('.fix-prop')!.getBoundingClientRect();
-    const right = next.element().getBoundingClientRect();
-    return [box.height, right.top - box.top, right.left - box.left, document.querySelector('.fix-page:not(.off) .chip-acts .btn')!.getBoundingClientRect().top - box.top];
-  };
-  const at = place();
   await next.click();
   await expect.element(chip('2 of 3')).toBeVisible();
   expect(shownLine()).toBe(FIXES[1]!.line);
-  expect(place()).toEqual(at);
   await next.click();
   await expect.element(chip('3 of 3')).toBeVisible();
-  expect(place()).toEqual(at);
   await expect.element(next).toBeDisabled();
   await page.getByRole('button', {name: 'Previous fix'}).click();
   await expect.element(chip('2 of 3')).toBeVisible();

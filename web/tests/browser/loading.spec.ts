@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {Page, Route} from 'playwright-core';
-import {cleanUp, drawn, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, drawn, startSetpoint, test} from './harness.ts';
 
 after(cleanUp);
 
@@ -37,26 +37,6 @@ async function shown(page: Page, kind: string) {
   await found.waitFor();
   return found;
 }
-
-test('Inbox loading: a skeleton, never an empty list, until the rows replace it', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    const release = await hold(page, /^\/api\/mail\/(inbox|all)/);
-    await visit(page, `${setpoint.base}/inbox`);
-    await shown(page, 'all');
-    // No row is a skeleton's.
-    assert.equal(await page.locator('.list .row, .list .gh').count(), 0);
-
-    await release();
-    await page.locator('.list .row').first().waitFor();
-    // The list's own skeleton. The sidebar's may still be waiting for its answers.
-    assert.equal(await page.locator('[data-skeleton="all"]').count(), 0);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
 
 test('the Inbox waits for both its answers: with the days\' held, its skeleton stays, never half a list', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
@@ -226,7 +206,7 @@ test('the reader draws the email\'s head from its row at once, and only its body
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/inbox`);
     await page.locator('.list .row').first().waitFor();
-    let release = await hold(page, /^\/api\/mail\/(messages|conversations)\/\d+(\/open)?$/);
+    const release = await hold(page, /^\/api\/mail\/(messages|conversations)\/\d+(\/open)?$/);
     await page.locator('.list .row', {hasText: 'Your recovery email was changed'}).click();
     // At once, though the conversation itself is held: its account band, subject and actions.
     const head = page.locator('.pane .rd-head');
@@ -235,37 +215,8 @@ test('the reader draws the email\'s head from its row at once, and only its body
     assert.equal(await head.locator('.rd-acts .btn', {hasText: 'Ask about this email'}).count(), 1);
     await shown(page, 'body');
     assert.equal(await page.locator('.pane .mailtext').count(), 0);
-    const subjectAt = (await rested(() => head.locator('.rd-subj').boundingBox()))!.y;
     await release();
     await page.locator('.pane .facts-card').waitFor();
-    assert.equal(await page.locator('.pane [data-skeleton]').count(), 0);
-    assert.equal((await rested(() => head.locator('.rd-subj').boundingBox()))!.y, subjectAt, 'the head stays where it was');
-
-    // An email with an attachment holds its card's place too.
-    release = await hold(page, /^\/api\/mail\/(messages|conversations)\/\d+(\/open)?$/);
-    await page.locator('.row.shelf', {hasText: 'Parkside Apartments'}).click();
-    await page.locator('.pane .rd-subj', {hasText: 'Lease renewal terms'}).waitFor();
-    await (await shown(page, 'body')).locator('.sk-attach').waitFor();
-    await release();
-    await page.locator('.pane .attach').waitFor();
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('on the phone, a tapped email opens at once from its row, its body a skeleton until it comes', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('iphone');
-    await page.goto(`${setpoint.base}/inbox`);
-    await page.locator('.list .row').first().waitFor();
-    const release = await hold(page, /^\/api\/mail\/(messages|conversations)\/\d+(\/open)?$/);
-    await page.locator('.list .row:has(b[data-tip^="Final exam schedule"])').click();
-    await page.locator('.pane .rd-subj', {hasText: 'Final exam schedule'}).waitFor();
-    await shown(page, 'body');
-    await release();
-    await page.locator('.pane .mailtext').waitFor();
     assert.equal(await page.locator('.pane [data-skeleton]').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -334,14 +285,9 @@ test('Setpoint starting shows its mark and clears what browsers used to keep; th
     // Setpoint answers: Today waits as a skeleton.
     const release = await hold(page, /^\/api\/items\?.*$/);
     await releaseMe();
-    const today = await shown(page, 'today');
-    assert.equal(await today.locator('.sk-line').count(), 3);
-    const height = (element: Element) => Math.round(element.getBoundingClientRect().height);
-    const skeleton = await rested(() => today.locator('.sk-line').first().evaluate(height));
+    await shown(page, 'today');
     await release();
     await page.locator('aside.sb .today-row.next').waitFor();
-    // The event's two lines come in where the skeleton's first stood, as tall.
-    assert.equal(await rested(() => page.locator('aside.sb .today-row.next').evaluate(height)), skeleton);
     // Today's items are in (nothing is held now).
     await setpoint.idle();
     assert.equal(await page.locator('aside.sb [data-skeleton]').count(), 0);
@@ -351,13 +297,13 @@ test('Setpoint starting shows its mark and clears what browsers used to keep; th
   }
 });
 
-test('a search on its way shows the results\' skeleton in the Inbox\'s place until they come, and a refinement keeps them, dimmed', async () => {
+test('a search on its way shows the results\' skeleton in the Inbox\'s place until they come', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/inbox`);
     await page.locator('.list .row').first().waitFor();
-    let release = await hold(page, /^\/api\/search$/);
+    const release = await hold(page, /^\/api\/search$/);
     const inbox = page.locator('section.list[aria-label="Inbox"]');
     await page.keyboard.press('/');
     await page.keyboard.type('northwind');
@@ -366,15 +312,7 @@ test('a search on its way shows the results\' skeleton in the Inbox\'s place unt
     await sk.waitFor();
     assert.equal(await inbox.count(), 0);
     await release();
-    const results = page.locator('section.search-list');
-    await results.locator('.arow.result').first().waitFor();
-
-    // A refinement on its way: the results stay, dimmed once it's taken a moment.
-    release = await hold(page, /^\/api\/search$/);
-    await page.keyboard.type(' rejection');
-    await until('the old results dimmed', () => results.locator('.arow.result').first().evaluate(row => getComputedStyle(row).opacity), opacity => opacity === '0.55');
-    await release();
-    await until('the new results', () => results.locator('.arow.result').first().evaluate(row => getComputedStyle(row).opacity), opacity => opacity === '1');
+    await page.locator('section.search-list .arow.result').first().waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

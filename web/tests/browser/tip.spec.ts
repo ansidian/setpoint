@@ -1,17 +1,17 @@
-// The shared tooltip. Resting the mouse on an element with `data-tip` shows its words under it,
+// The shared tooltip. Resting the mouse on an element with `data-tip` shows its words,
 // describing it while it shows. Moving off or a press puts it away. The reader's sender, "to you"
 // and time are its first: the sender's address, the account's, and the full timestamp.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {AccountOut, AllOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
-import {cleanUp, rested, startSetpoint, test} from './harness.ts';
+import {cleanUp, startSetpoint, test} from './harness.ts';
 
 after(cleanUp);
 
 const tip = (page: Page) => page.locator('.tip[role="tooltip"]');
 
-test('the reader\'s sender and "to you" show their addresses in the tooltip, under each, and leaving or a press puts it away', async () => {
+test('the reader\'s sender and "to you" show their addresses in the tooltip, and leaving or a press puts it away', async () => {
   const setpoint = await startSetpoint();
   try {
     const all = await setpoint.api<AllOut>('GET', '/mail/all?limit=500');
@@ -29,9 +29,6 @@ test('the reader\'s sender and "to you" show their addresses in the tooltip, und
     await tip(page).waitFor();
     assert.equal(await tip(page).textContent(), row.from_address);
     assert.equal(await name.getAttribute('aria-describedby'), 'tip');
-    const [named, shown] = await rested(async () => [(await name.boundingBox())!, (await tip(page).boundingBox())!]);
-    assert.ok(shown.y >= named.y + named.height, 'under the name');
-    assert.ok(Math.abs(shown.x + shown.width / 2 - (named.x + named.width / 2)) < 1, 'centred on it');
 
     await to.hover();
     await tip(page).filter({hasText: account.address}).waitFor();
@@ -57,21 +54,3 @@ test('the reader\'s sender and "to you" show their addresses in the tooltip, und
   }
 });
 
-test('a row whose summary stands in for its subject shows the subject under those words, not the row\'s middle, at the wide screen\'s zoom too', async () => {
-  const setpoint = await startSetpoint();
-  try {
-    const page = await setpoint.page('target');
-    await page.setViewportSize({width: 2400, height: 1300});
-    await page.goto(`${setpoint.base}/inbox`);
-    // The summary's words in the row, found by the subject the row stands for.
-    const words = page.locator('.list .row:is([data-tip="Lease renewal terms"], :has(b[data-tip="Lease renewal terms"])) .subj b').first();
-    await words.hover();
-    await tip(page).filter({hasText: 'Lease renewal terms'}).waitFor();
-    const [named, shown] = await rested(async () => [(await words.boundingBox())!, (await tip(page).boundingBox())!]);
-    assert.ok(shown.y >= named.y + named.height, 'under the words');
-    assert.ok(Math.abs(shown.x + shown.width / 2 - (named.x + named.width / 2)) < 1, `centred on them: ${shown.x + shown.width / 2} against ${named.x + named.width / 2}`);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});

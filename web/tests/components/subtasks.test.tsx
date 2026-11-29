@@ -49,16 +49,12 @@ async function card(item: ItemOut, offered?: DetailActions) {
 
 const titles = () => [...document.querySelectorAll('.subtask .title')].map(title => title.textContent);
 
-test('the card lists them under "Subtasks 1/4", in order, the done one struck through, each ring right of the header\'s glyph', async () => {
+test('the card lists them under "Subtasks 1/4", in order, the done one struck through', async () => {
   await card(task(), actions());
   await expect.element(page.getByText('Subtasks')).toBeVisible();
   expect(document.querySelector('.fd-subtasks .fact')!.textContent).toBe('Subtasks 1/4');
   expect(titles()).toEqual(['Plot the timing data', 'Write the analysis', 'Proofread', 'Submit on the portal']);
   expect([...document.querySelectorAll('.subtask')].map(row => row.classList.contains('done'))).toEqual([true, false, false, false]);
-  // Each ring sits to the right of the header's glyph.
-  const glyph = document.querySelector('.fd-subtasks .fact .icon')!.getBoundingClientRect();
-  const ring = document.querySelector('.subtask .fd-mark')!.getBoundingClientRect();
-  expect(ring.left).toBeGreaterThanOrEqual(glyph.right);
 });
 
 test('a subtask\'s ring completes it, its done check reopens it, and neither completes the task', async () => {

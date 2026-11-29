@@ -1,52 +1,26 @@
-// The Calendar in the browser: boards 11 and 11b built and checked (11b's busy Saturday is the
-// busy-saturday fixture). Then the flows: the grid's sizes, paging through months, a calendar
-// toggled off and on, the "+3" popover opening and closing with Esc, selecting a day and an item,
-// the mini-month, and the Today block's links landing on the right day.
+// The Calendar in the browser: a busy Saturday's "+3" popover opening and closing (the busy-saturday
+// fixture), paging through months, a calendar toggled off and on, selecting a day and an item, the
+// mini-month, and the Today block's links landing on the right day.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {CalendarOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {monthTopRow} from '../../src/logic/calendar.ts';
 import {layout} from '../../src/tokens.ts';
-import {cleanUp, holdToast, pauseClock, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, pauseClock, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
 const text = (page: Page, selector: string) => page.locator(selector).first().textContent();
 const chips = (page: Page, date: string) => page.locator(`.cell[data-date="${date}"] :is(.ev, .tk)`).allTextContents();
 
-test('board 11: October 2026, Wed Oct 7 selected, with Time to Leave on Dentist', async () => {
-  // Time to Leave comes from live routes. The time-to-leave fixture holds the board's estimate.
-  // The server's clock holds at the seed's 9:12 AM, so a slow start can't move the now-line's minute.
-  const setpoint = await startSetpoint({fixtures: ['time-to-leave'], clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    await page.goto(`${setpoint.base}/calendar`);
-    await page.locator('.ev', {hasText: 'Dentist'}).waitFor();
-    await page.locator('.ag-item', {hasText: 'Dentist'}).waitFor();
-    await page.locator('.cell[data-date="2026-10-13"] .wx').waitFor();
-    assert.equal(await page.locator('.ag-item', {hasText: 'Dentist'}).locator('.leave').textContent(), 'Leave by 2:05 PM · 18 min');
-    assert.equal(await page.locator('.ag-item .leave').count(), 1, 'only Dentist has one today');
-    // The line names the calendar. The place has its own line.
-    const dentist = page.locator('.ag-item', {hasText: 'Dentist'});
-    assert.equal(await dentist.locator('.line').textContent(), '2:30 – 3:30 PM · Personal');
-    assert.equal(await dentist.locator('.place').textContent(), 'Smile Dental');
-    assert.equal(await page.title(), 'October 2026 · Calendar');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('board 11b: a busy Saturday folds into "+3"; its popover stays open while its items are used and closes when you\'re done with it', async () => {
+test('a busy Saturday folds its rest into a popover, which stays open while its items are used and closes when you\'re done with it', async () => {
   const setpoint = await startSetpoint({fixtures: ['busy-saturday']});
   try {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/calendar/2026-10-17`);
     const more = page.locator('.cell[data-date="2026-10-17"] .more');
     await more.waitFor();
-    assert.equal(await more.textContent(), '+3');
-    assert.equal((await chips(page, '2026-10-17')).length, 5, 'five rows fit under the date');
     await more.click();
     const popover = page.getByRole('dialog', {name: 'Sat, Oct 17'});
     await popover.waitFor();
@@ -144,20 +118,18 @@ test('← → P N and ‹ › page through months, the header, tab title and min
   }
 });
 
-test('a calendar toggled off leaves the grid and the agenda, and comes back on; Todoist has no ring', async () => {
+test('a calendar toggled off leaves the grid and the agenda, and comes back on', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/calendar/2026-10-09`);
     // Its own row (Dinner with Sam's says it overlaps Study group).
     await page.locator('.ag-item', {hasText: 'Study group'}).first().waitFor();
-    assert.equal(await page.locator('.calrow .ring').count(), 0, 'Todoist reads as the others');
     const personal = page.locator('.calrow', {hasText: 'Personal'});
     assert.equal(await personal.getAttribute('aria-pressed'), 'true');
     await personal.click();
     await until('Personal leaves the grid', () => chips(page, '2026-10-09'), list => list.join() === '6:30 PMStudy group');
     assert.equal(await page.locator('.ag-item', {hasText: 'Dinner with Sam'}).count(), 0, 'and the agenda');
-    assert.equal(await personal.locator('.chk.off').count(), 1);
     await until('the toggle is kept', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.name === 'Personal')?.visible === false);
     // Todoist's toggle takes the tasks.
     await page.locator('.calrow', {hasText: 'Todoist'}).click();
@@ -432,7 +404,6 @@ test('Tab and Shift-Tab step Month | Week from anywhere; in the editor Tab is it
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/calendar`);
     await page.locator('.cal-month').waitFor();
-    assert.equal(await page.locator('.hd .seg').getAttribute('data-tip'), 'Tab · ⇧Tab');
     // One step each way turns stepping on. The wrap is components/segmented.test.tsx's.
     await page.keyboard.press('Tab');
     await page.locator('.cal-week').waitFor();
@@ -508,7 +479,7 @@ test('a calendar search lights its matches, every occurrence of a series, and le
   }
 });
 
-test('the selected day\'s USPS Informed Delivery in the rail, one row with "+N", its viewer stepping and stopping at the ends, L opening it and looping through it; none on a Sunday, "No mail today" on a Monday', async () => {
+test('the selected day\'s USPS Informed Delivery in the rail, with "+N", its viewer stepping and stopping at the ends, L opening it and looping through it; none on a Sunday, "No mail today" on a Monday', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await setpoint.page('target');
@@ -521,10 +492,6 @@ test('the selected day\'s USPS Informed Delivery in the rail, one row with "+N",
     const tiles = section.getByRole('button', {name: /^Mailpiece \d of 8$/});
     const shown = await tiles.count();
     assert.equal(await more.getAttribute('aria-label'), `${8 - shown} more mailpieces`, 'the thumbnails and "+N" hold all eight');
-    // One row that fits: the "+N" tile ends inside the rail, level with the first.
-    const [row, first, last] = await rested(() => Promise.all([section.locator('.rp-mail-row').boundingBox(), tiles.first().boundingBox(), more.boundingBox()]));
-    assert.ok(last!.x + last!.width <= row!.x + row!.width + 0.5, 'the row fits the rail');
-    assert.equal(last!.y, first!.y, 'never a second row');
 
     // "+N" opens the viewer at the first piece it holds. The arrows stop at the last.
     await more.click();

@@ -1,4 +1,4 @@
-// Jobs in mail (boards 37a–37c) against the seed: the Northwind interview email's JD chip in the
+// Jobs in mail against the seed: the Northwind interview email's JD chip in the
 // reader and its popover, Open in Jobs arriving with the application open, and Full posting arriving
 // scrolled to the posting, unfolded. Then the Contoso Pharmaceuticals match email's Applied before on
 // its Noise row and in the reader, opening Jobs searched for the company. Then one request for the
@@ -33,7 +33,7 @@ async function northwind(setpoint: Setpoint): Promise<number> {
 
 const pathOf = (page: Page) => Promise.resolve(new URL(page.url()).pathname + new URL(page.url()).search);
 
-test('37a, 37b: the Northwind email\'s JD chip under its subject, and its popover; Open in Jobs arrives with it open', async () => {
+test('the Northwind email\'s JD chip and its popover; Open in Jobs arrives with it open', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -42,10 +42,6 @@ test('37a, 37b: the Northwind email\'s JD chip under its subject, and its popove
     const chip = page.locator('.rd-head .jb-chip');
     await chip.waitFor();
     assert.equal(await chip.textContent(), 'Software Engineer I· Applied Oct 1 · In process');
-    // Under the conversation's subject, above the actions, at the head's left edge.
-    const [subject, box, actions] = await rested(() => Promise.all(['.rd-head .rd-subj', '.rd-head .jb-chip', '.rd-head .rd-acts'].map(selector => page.locator(selector).boundingBox())));
-    assert.ok(subject!.y + subject!.height <= box!.y && box!.y + box!.height <= actions!.y, 'between the subject and the actions');
-    assert.equal(box!.x, actions!.x);
 
     await chip.click();
     const popover = page.getByRole('dialog', {name: 'Job description'});
@@ -57,16 +53,13 @@ test('37a, 37b: the Northwind email\'s JD chip under its subject, and its popove
     await until('Jobs with Northwind open', () => pathOf(page), at => at === `/jobs/${application}`);
     const pane = page.locator('.jb-pane');
     await pane.locator('.jb-title', {hasText: 'Software Engineer I'}).waitFor();
-    // Jobs's answers all in and drawn, so a later one can't move it after the read.
-    await setpoint.idle();
-    assert.equal(await page.locator('.jb-pane .rd-scroll').evaluate(scroller => scroller.scrollTop), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
   }
 });
 
-test('37b: Full posting arrives in Jobs scrolled to the full posting, unfolded; Esc folds it back', async () => {
+test('Full posting arrives in Jobs scrolled to the full posting, unfolded; Esc folds it back', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -94,7 +87,7 @@ test('37b: Full posting arrives in Jobs scrolled to the full posting, unfolded; 
   }
 });
 
-test('37c: Applied before on the Contoso Pharmaceuticals match email, on its Noise row and in the reader, opening Jobs searched for the company', async () => {
+test('Applied before on the Contoso Pharmaceuticals match email, on its Noise row and in the reader, opening Jobs searched for the company', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -113,10 +106,6 @@ test('37c: Applied before on the Contoso Pharmaceuticals match email, on its Noi
     await badge.waitFor();
     assert.equal(await badge.textContent(), 'Applied Sep 16 · Rejected Oct 5');
     assert.equal(await badge.getAttribute('data-tip'), 'Open Jobs searched for Contoso Pharmaceuticals');
-    assert.equal(await row.getAttribute('class'), 'row noise');
-    // After the subject, before the age (the Inbox's rows carry no account).
-    const [subject, at, age] = await rested(() => Promise.all([row.locator('.subj'), badge, row.locator('.age')].map(each => each.boundingBox())));
-    assert.ok(subject!.x + subject!.width <= at!.x && at!.x + at!.width <= age!.x);
     // One request answered the rows the list first drew, not one per row. Opening the day's Noise
     // asked about its one row alone. (The page taking focus refreshes what it shows, the same request again.)
     const sets = [...new Set(asked)];

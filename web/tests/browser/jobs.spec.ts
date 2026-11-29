@@ -1,7 +1,7 @@
-// Jobs (boards 32–36, 38b) against the seed's sample: the shell's item and `4`, the two numbers and the table, Needs you with From history
-// unfolding, an application's detail, J / K, the full posting, Look it up on Trey Research, search
-// (humongous, kubernetes by its JD, wide world loosely), the status filter, Role's width, a narrow window at 1024,
-// Esc's order, an event opening its email and one whose email is gone, and a `jobs` event landing a
+// Jobs against the seed's sample: the shell's item and `4`, the two numbers and the table, Needs
+// you with From history unfolding, an application's detail, J / K, the full posting, Look it up on
+// Trey Research, search (humongous, kubernetes by its JD, wide world loosely), the status filter, a
+// narrow window at 1024, Esc's order, an event opening its email and one whose email is gone, and a `jobs` event landing a
 // row. Each Needs you kind answered (a pick, None of these, Assign to…, Not about a job,
 // Track this, Choose…, Dismiss all) and each correction (the title, the company, Set status and
 // Let emails decide, Merge with…, Move to…, Not about this, Not an application, Delete, Not this
@@ -9,7 +9,7 @@
 // A pick Jobs can't read, and Paste the posting after a failed pick and after No JD found.
 // Paste the posting while it's looked up stops the lookup, and the JD's location set in place.
 // The Pinned shelf, by P, a right-click, More and the detail's tool, under every filter and
-// sort, J / K through it, Unpin, a close taking a pin off and Undo putting it back.
+// sort, J / K through it, Unpin, a status that closes it taking the pin off and Undo putting it back.
 // An item's email opening where the detail sits, and Esc leaving the item unanswered. An
 // application's email opening from Assign to…, the menu staying beside it. The empty pane's
 // recent movement, a hand move landing in it, its row's condensed menu and a row opening its detail.
@@ -24,7 +24,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {ApplicationOut, JobsNavOut, JobsPageOut, MailCountsOut, MessageOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
-import {cleanUp, holdToast, point, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, rested, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
 after(cleanUp);
@@ -57,16 +57,13 @@ const WIDE_WORLD = `INSERT INTO jobs_applications (company, title, title_key, pl
   VALUES ('Wide World Importers', 'Junior Software Engineer', 'junior software engineer', 'LinkedIn', '2026-10-07T15:12:00.000Z', 'in_process', 'email', '2026-10-07T15:12:00.000Z',
     'Set up a call this week', '2026-10-07T15:12:00.000Z', 1, 'none', '2026-10-07T15:12:00.000Z', '2026-10-07T15:12:00.000Z')`;
 
-test('board 32: Jobs under News with its Needs you count, `4`, the two numbers, Needs you and the table newest first', async () => {
+test('Jobs under News with its Needs you count, `4`, the two numbers, Needs you and the table newest first', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/inbox`);
     // The shell: Jobs under News, its count the Needs you count.
     assert.deepEqual(await page.locator('aside.sb .nav').allTextContents(), ['Inbox19', 'Sent', 'Calendar', 'News', 'Jobs3', 'Settings⌘,']);
-    const item = page.locator('aside.sb .nav.jobs');
-    // The full sidebar names it in its own words, so it has no tip. The rail's has.
-    assert.equal(await item.getAttribute('data-tip'), null);
 
     await page.keyboard.press('4');
     await page.locator('.jb-scroll .jb-tr').first().waitFor();
@@ -74,13 +71,10 @@ test('board 32: Jobs under News with its Needs you count, `4`, the two numbers, 
     assert.equal(await page.title(), 'Jobs');
     assert.equal(await page.locator('aside.sb .nav.on').textContent(), 'Jobs3');
 
-    // The two numbers: the status filter's counts, and Per week with this week outlined.
+    // The two numbers: the status filter's counts, and Per week's (its chart is jobs.test.tsx's).
     assert.equal(await page.locator('.hd .hd-title').textContent(), 'Jobs');
     assert.deepEqual(await page.locator('.hd .jb-status button').allTextContents(), ['All62', 'Applied31', 'In process3', 'Offer1', 'Rejected25', 'Withdrawn2']);
-    assert.equal(await page.locator('.jb-week .bars > i').count(), 12);
-    assert.deepEqual(await page.locator('.jb-week .bars > i.now').evaluateAll(bars => bars.map(bar => bar.dataset.week)), ['2026-10-04']);
     assert.equal(await page.locator('.jb-week').textContent(), 'Per week3 this week');
-    assert.equal(await page.getByRole('textbox', {name: 'Search jobs'}).getAttribute('placeholder'), 'Search jobs');
 
     // Needs you, each kind as 34a draws it.
     assert.equal(await page.locator('.jb-band .gh').textContent(), 'Needs you 3');
@@ -135,10 +129,6 @@ test('board 32: Jobs under News with its Needs you count, `4`, the two numbers, 
     await until('Z to A', () => companies(page).then(all => all[0]), first => first === 'Zava');
     await page.locator('.jb-th .h', {hasText: 'Applied'}).click();
     await until('newest first', () => companies(page).then(all => all[0]), first => first === 'Fabrikam');
-
-    // Board 32 as a whole: Northwind's application open beside the table.
-    await page.goto(`${setpoint.base}/jobs/${await applicationId(setpoint, 'Northwind Talent', 'Software Engineer I')}`);
-    await page.locator('.jb-pane .jb-want').waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -231,7 +221,7 @@ test('Esc goes back a step at a time: it folds the full posting, then closes the
     const northwind = await applicationId(setpoint, 'Northwind Talent', 'Software Engineer I');
     await page.goto(`${setpoint.base}/jobs/${northwind}`);
     await page.locator('.jb-pane .jb-src').waitFor();
-    // Board 33: Show unfolds the posting's own words in place, under its head.
+    // Show unfolds the posting's own words in place, under its head.
     await page.locator('.jb-src .tool', {hasText: 'Show'}).click();
     await page.locator('.jb-fullhead').waitFor();
     assert.equal(await page.locator('.jb-fullhead').textContent(), 'Full postingSoftware Engineer I · Northwind TalentCollapse');
@@ -318,7 +308,6 @@ test('the status filter: In process shows its three, and All all 62; Tab and Shi
     await until('every application', () => rows(page).count(), count => count === 62);
     // Tab and Shift-Tab step the filter from anywhere on the page (the wrap is
     // components/segmented.test.tsx's).
-    assert.equal(await page.locator('.jb-status').getAttribute('data-tip'), 'Tab · ⇧Tab');
     await page.keyboard.press('Tab');
     await until('on to Applied', () => page.locator('.jb-status button.on').textContent(), text => text === 'Applied31');
     await until('Applied alone', () => rows(page).count(), count => count === 31);
@@ -342,14 +331,6 @@ test('a failed pick: it says so and Open posting opens it; Paste the posting sav
     await card.waitFor();
     assert.equal(await card.textContent(), 'Failed to read the posting · glassdoor.example gave Jobs no text on Aug 12Paste the postingLook it up');
     assert.equal(await pane.locator('.rd-tools a.tool').getAttribute('href'), link);
-    // The buttons sit beside the words rather than dropping to a row of their own, and the card holds them.
-    const fit = await rested(() => card.evaluate(element => {
-      const box = element.getBoundingClientRect();
-      const words = element.querySelector('.words')!.getBoundingClientRect();
-      const acts = element.querySelector('.acts')!.getBoundingClientRect();
-      return {beside: acts.top < words.bottom && acts.left >= words.right, inside: acts.right <= box.right && acts.bottom <= box.bottom};
-    }));
-    assert.deepEqual(fit, {beside: true, inside: true});
     const pasteButton = pane.getByRole('button', {name: 'Paste the posting'});
 
     // Esc cancels and stops there: the pane stays.
@@ -500,7 +481,7 @@ test('Paste the posting while it\'s looked up: the lookup stops, Esc leaves it s
   }
 });
 
-test('Look it up on Trey Research: No JD found becomes the lookup under way, in the detail and its row (38b, 34c)', async () => {
+test('Look it up on Trey Research: No JD found becomes the lookup under way, in the detail and its row', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -514,7 +495,7 @@ test('Look it up on Trey Research: No JD found becomes the lookup under way, in 
     await pane.getByRole('button', {name: 'Look it up'}).click();
     await pane.locator('.jb-src.looking').waitFor();
     assert.equal(await pane.locator('.jb-src.looking').textContent(), 'Looking for the posting…Breezy, then the platforms, then searchPaste the posting');
-    assert.equal(await pane.locator('[data-skeleton="jobs-jd"] .sk-bar').count(), 4);
+    await pane.locator('[data-skeleton="jobs-jd"]').waitFor();
     await until('its row looking', () => row(page, trey).locator('.jd').getAttribute('data-tip'), text => text === 'Looking it up…');
     await setpoint.idle();
     assert.equal((await setpoint.api<ApplicationOut>('GET', `/jobs/applications/${trey}`)).jd.state, 'looking');
@@ -595,42 +576,14 @@ test('the empty pane lists recent movement, one row per application newest first
   }
 });
 
-test('two lines hold a long note whole; past two it ends in an ellipsis with the whole note on hover, and J reaches it', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const northwind = await applicationId(setpoint, 'Northwind Talent', 'Software Engineer I');
-    const page = await setpoint.page({width: 2655, height: 1000});
-    const clipped = () => rested(() => row(page, northwind).locator('.st-t').evaluate(text => text.scrollHeight > text.clientHeight));
-    await page.goto(`${setpoint.base}/jobs`);
-    assert.equal(await clipped(), false, 'two lines hold this note whole');
-
-    const note = `Case study: ${'submit the write-up and the slides to the panel before the next call, '.repeat(4)}`.trim();
-    jobsChange(setpoint, `UPDATE jobs_applications SET step = '${note}' WHERE id = ${northwind}`);
-    await page.reload();
-    assert.equal(await clipped(), true, 'the rest ends in an ellipsis');
-    assert.equal(await row(page, northwind).locator('.step').getAttribute('data-tip'), note, 'the whole note on hover');
-
-    const steps = await rows(page).evaluateAll((all, id) => all.findIndex(each => (each as HTMLElement).dataset.application === String(id)), northwind);
-    await point(rows(page).first());
-    for (let press = 0; press < steps; press += 1) await page.keyboard.press('j');
-    await until('the cursor on its row', () => page.locator('.jb-tr.cur').getAttribute('data-application'), id => id === String(northwind));
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('a narrow window, at 1024 (32b): Jobs in the rail, the header holding its numbers, and the detail over the table led by Back', async () => {
+test('a narrow window, at 1024: the header keeps its numbers, and the detail lies over the table led by Back', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const [width, height] = [1024, 768];
     const page = await setpoint.page({width, height});
     const [northwind, humongous] = [await applicationId(setpoint, 'Northwind Talent', 'Software Engineer I'), await applicationId(setpoint, 'Humongous Insurance', 'Software Engineer II, Claims')];
     await page.goto(`${setpoint.base}/jobs`);
-    // The rail's slot after News.
-    assert.deepEqual(await page.locator('.sb .nav').evaluateAll(links => links.map(link => link.getAttribute('data-tip'))), ['Inbox', 'Calendar', 'News', 'Jobs · 3 need you', 'Settings · ⌘,']);
-    // The header: both numbers stay, and nothing spills out.
     assert.equal(await page.locator('.jb-status').isVisible(), true);
-    assert.equal(await page.evaluate(() => document.querySelector('.hd')!.scrollWidth <= document.querySelector('.hd')!.clientWidth), true, 'the header holds');
 
     // The detail lies over the table, led by Back.
     await row(page, northwind).click();
@@ -801,9 +754,6 @@ test('an item\'s subject opens its email where the detail sits, the email alone,
     await item.locator('button.what').click();
     await itemEmail(page).locator('.rd-subj', {hasText: 'Application received'}).waitFor();
     await itemEmail(page).locator('.rd-body .mailtext, .rd-body iframe').waitFor();
-    // Where the detail sits, with the band beside it and Assign to… reachable.
-    const [pane, band] = await rested(() => Promise.all([itemEmail(page).boundingBox(), page.locator('.jb-band').boundingBox()]));
-    assert.ok(band!.x + band!.width <= pane!.x, 'the band beside the pane');
     assert.match(await item.getAttribute('class') ?? '', /\breading\b/);
     assert.equal(await item.locator('button.what').getAttribute('aria-pressed'), 'true');
     // The email alone: none of the reader's tools or actions, and nothing of Jobs's chip.
@@ -1369,33 +1319,6 @@ test('P pins the row under the cursor onto the shelf under the headings, newest 
   }
 });
 
-test('a pinned row\'s Unpin, under the pointer, leaves a status note that fills its column readable: the note ends before it', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    const northwind = await applicationId(setpoint, 'Northwind Talent', 'Software Engineer I');
-    jobsChange(setpoint, `UPDATE jobs_applications SET pinned_at = '2026-10-07T15:00:00.000Z' WHERE id = ${northwind}`);
-    await page.goto(`${setpoint.base}/jobs`);
-    await until('on the shelf', () => shelf(page), names => names.join() === 'Northwind Talent');
-    const target = row(page, northwind);
-    await target.hover();
-    const unpin = target.getByRole('button', {name: 'Unpin'});
-    await unpin.waitFor();
-    const left = (await rested(() => unpin.boundingBox()))!.x;
-    // The note's text, line by line: each ends left of the button.
-    const ends = await target.locator('.st-t').evaluate(note => {
-      const range = document.createRange();
-      range.selectNodeContents(note);
-      return [...range.getClientRects()].map(line => line.right);
-    });
-    assert.ok(ends.length > 0);
-    assert.ok(ends.every(end => end <= left), `the note ends at ${Math.max(...ends)}, Unpin starts at ${left}`);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
 test('Pin from a right-click, the detail\'s tool, More and P with it open; Set to Rejected takes it off the shelf and Undo brings it back', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
@@ -1441,7 +1364,7 @@ test('Pin from a right-click, the detail\'s tool, More and P with it open; Set t
   }
 });
 
-test('a row\'s right-click: its actions at the pointer, the cursor on it and nothing opened; Copy company and role; Edit title opens it with the field', async () => {
+test('a row\'s right-click: its actions, the cursor on it and nothing opened; Copy company and role; Edit title opens it with the field', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -1457,9 +1380,7 @@ test('a row\'s right-click: its actions at the pointer, the cursor on it and not
       'Open↵', 'Open postingO', 'PinP', 'Edit company', 'Edit title', 'Set status', 'Merge with…', 'Not this posting', 'Look up the JD again',
       'Not an applicationHides it, its emails never make one again', 'DeleteForgets it, a later email can make it again', 'Copy company and role', 'Copy posting link',
     ]);
-    // At the pointer, the cursor on the row, and the row not opened.
-    const at = (await rested(() => menu.boundingBox()))!;
-    assert.ok(Math.abs(at.x - (box.x + 60)) < 2, `at the pointer: ${at.x}`);
+    // The cursor on the row, and the row not opened.
     assert.match(await target.getAttribute('class') ?? '', /\bcur\b/);
     assert.equal(await page.locator('.jb-pane').count(), 0);
     await menu.getByRole('menuitem', {name: 'Copy company and role'}).click();

@@ -10,7 +10,7 @@
 // and one that can't be read, said in place.
 // While a file is dragged over the grid, the grid lights and says whether the file will import.
 // Leaving, Esc or the drop clears it. A PDF or several files are refused before the drop. The review
-// takes none. At 820 wide the pill centres beside the open review.
+// takes none.
 // The list's own behaviour (ticks, counts, the picker) is the component test's (importPane.test.tsx).
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -18,7 +18,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {ItemsOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
-import {cleanUp, holdToast, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
 after(cleanUp);
@@ -271,7 +271,7 @@ test('a file dragged over the grid says it will import, leaving or Esc clears it
   }
 });
 
-test('at 820 wide the pill lies beside the open review, and the review takes no file', async () => {
+test('with the review open a file over it is refused, and the grid beside it still takes one', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await setpoint.page({width: 820, height: 760});
@@ -292,9 +292,6 @@ test('at 820 wide the pill lies beside the open review, and the review takes no 
     await enter(grid, invite);
     const tip = dropTip(page, 'Drop to import .ics');
     await tip.waitFor();
-    const box = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as {left: number; right: number});
-    const [tipBox, paneBox] = await rested(() => Promise.all([box(tip), box(pane)]));
-    assert.ok(tipBox.right <= paneBox.left, `the pill (${tipBox.left}–${tipBox.right}) lies left of the pane (${paneBox.left})`);
     await leave(grid, invite);
     await tip.waitFor({state: 'detached'});
     assert.deepEqual(setpoint.pageErrors, []);

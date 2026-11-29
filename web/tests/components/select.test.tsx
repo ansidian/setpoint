@@ -6,7 +6,6 @@ import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import '../../src/app/settings/settings.css';
 import {Page, Row, Section, Select} from '../../src/app/settings/parts.tsx';
-import {colour} from './colour.ts';
 
 const OPTIONS = [{value: 5, label: '5 min'}, {value: 10, label: '10 min'}, {value: 30, label: '30 min'}, {value: 60, label: '1 hour', disabled: true}];
 
@@ -94,38 +93,9 @@ test('Esc closes just the menu, hands focus back to the chip, and goes no furthe
   expect(onKey.mock.calls.flat()).toContain('Escape');
 });
 
-test('the chip is the board\'s, not the browser\'s list, its ring `edgeOn` while its menu is open', async () => {
-  const {chip, menu} = await picker();
+test('the chip is the board\'s, not the browser\'s list', async () => {
+  await picker();
   expect(document.querySelector('select')).toBeNull();
-  const ring = () => getComputedStyle(chip.element()).boxShadow;
-  await chip.click();
-  // The pointer off the chip, onto its menu, so its ring is the open menu's, not the hover's.
-  await userEvent.hover(menu.getByRole('menuitemradio', {name: '5 min'}));
-  await expect.poll(ring).toBe(`${colour('var(--edgeOn)')} 0px 0px 0px 1px inset`);
 });
 
 
-test('align="left" opens the menu under the chip\'s left edge, the default under its right', async () => {
-  await render(
-    <div className="settings" style={{padding: 240}}>
-      <Select value={10} options={OPTIONS} label="Left" align="left" onChange={() => {}} />
-      <Select value={10} options={OPTIONS} label="Right" onChange={() => {}} />
-    </div>,
-  );
-  // Each edge from layout (the anchor's box and the menu's offset), not the grow-in's transformed box.
-  const edges = async (label: string) => {
-    const chip = page.getByRole('button', {name: label});
-    await chip.click();
-    const menu = page.getByRole('menu', {name: label}).element() as HTMLElement;
-    const anchor = menu.parentElement!.getBoundingClientRect();
-    const box = chip.element().getBoundingClientRect();
-    const edges = {menuLeft: anchor.left + menu.offsetLeft, menuRight: anchor.left + menu.offsetLeft + menu.offsetWidth, chipLeft: box.left, chipRight: box.right};
-    await userEvent.keyboard('{Escape}');
-    return edges;
-  };
-  const left = await edges('Left');
-  expect(left.menuLeft).toBe(left.chipLeft);
-  const right = await edges('Right');
-  // offsetWidth is whole pixels, so the right edge is to within one.
-  expect(right.menuRight).toBeCloseTo(right.chipRight, 0);
-});

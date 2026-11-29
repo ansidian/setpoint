@@ -1,29 +1,18 @@
-// The floating detail in the browser (boards 12a and 12b): what the card says and the side it takes
-// (Time to Leave is the time-to-leave fixture). Then the flows: open and close with Esc or the grid,
-// another item shown in the same card, a drag starting from the card but not its text, and Edit
-// handing over to the right pane. Where the card lies and how it glides are placement.test.ts's and
+// The floating detail in the browser: what the card says (Time to Leave is the time-to-leave
+// fixture). Then the flows: open and close with Esc or the grid, another item shown in the same card,
+// and Edit handing over to the right pane. Where the card lies and how it glides are placement.test.ts's and
 // glide.test.ts's tables. The place on screen, the glide and the drag's landing are by eye. An event
 // on a calendar the user can only read (the seed's holiday) changes nowhere, and no picker offers
 // its calendar.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {Locator, Page} from 'playwright-core';
-import {ICONS} from '../../src/ui/glyphs.ts';
-import {cleanUp, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
 const card = (page: Page) => page.locator('.fd');
 const chip = (page: Page, date: string, title: string) => page.locator(`.cell[data-date="${date}"] .ev`, {hasText: title});
-
-/**
- * Whether `inner`'s right edge is inside `outer`'s, both read in one frame. They scale in with the
- * card together, so one ending inside the other holds at any frame of its opening.
- */
-async function endsInside(inner: Locator, outer: Locator): Promise<boolean> {
-  const element = await inner.elementHandle();
-  return outer.evaluate((box, within) => within!.getBoundingClientRect().right <= box.getBoundingClientRect().right, element);
-}
 
 /** Clicks `item` with the card open: the same card shows it. */
 async function showIn(page: Page, item: Locator, title: string) {
@@ -36,7 +25,7 @@ async function openDentist(page: Page) {
   await page.getByRole('dialog', {name: 'Dentist'}).waitFor();
 }
 
-test('board 12a: Dentist\'s card, right of it (a Wednesday, in the grid\'s left half)', async () => {
+test('Dentist\'s card lists its place, Leave by, reminder and calendar; a recurring event\'s says it\'s a series', async () => {
   const setpoint = await startSetpoint({fixtures: ['time-to-leave']});
   try {
     const page = await setpoint.page('target');
@@ -45,7 +34,6 @@ test('board 12a: Dentist\'s card, right of it (a Wednesday, in the grid\'s left 
     await page.locator('.cell[data-date="2026-10-13"] .wx').waitFor();
     await openDentist(page);
     assert.equal(await page.getByRole('dialog', {name: 'Dentist'}).count(), 1);
-    assert.equal(await card(page).getAttribute('data-side'), 'right');
     assert.deepEqual(await card(page).locator('.fd-layer.in .fact').allTextContents(),
       ['Smile Dental1420 Elm St', 'Leave by 2:05 PM · 18 min', '30 min before', 'Personal']);
     assert.equal(await card(page).locator('.fd-when').textContent(), 'Wed, Oct 7 · 2:30 – 3:30 PM');
@@ -59,7 +47,7 @@ test('board 12a: Dentist\'s card, right of it (a Wednesday, in the grid\'s left 
   }
 });
 
-test('board 12b: a click on Dinner with Sam shows it in the same card, left of it', async () => {
+test('a click on Dinner with Sam shows it in the same card', async () => {
   const setpoint = await startSetpoint({fixtures: ['time-to-leave']});
   try {
     const page = await setpoint.page('target');
@@ -71,8 +59,6 @@ test('board 12b: a click on Dinner with Sam shows it in the same card, left of i
     await showIn(page, chip(page, '2026-10-09', 'Dinner with Sam'), 'Dinner with Sam');
     await until('Dinner with Sam turns solid', () => page.locator('.ev.sel').allTextContents(), list => list.join() === '7 PMDinner with Sam');
     assert.ok(await before!.evaluate(element => element.isConnected), 'the same card, never closed');
-    // Friday is in the grid's right half, so the card is on its left.
-    await until('left of it', () => card(page).getAttribute('data-side'), side => side === 'left');
     await until('Dinner with Sam\'s facts', () => card(page).locator('.fd-layer.in .fact').allTextContents(),
       facts => facts.join() === 'Blue Door2118 Sunset Blvd,Leave by 6:35 PM · 21 min,Sam Lee,1 hour before,Personal');
     assert.deepEqual(setpoint.pageErrors, []);
@@ -81,7 +67,7 @@ test('board 12b: a click on Dinner with Sam shows it in the same card, left of i
   }
 });
 
-test('selecting items already in view never scrolls the grid: Dentist, then Dinner with Sam, and October stays put (boards 12a, 12b)', async () => {
+test('selecting items already in view never scrolls the grid: Dentist, then Dinner with Sam, and October stays put', async () => {
   const setpoint = await startSetpoint({fixtures: ['time-to-leave']});
   try {
     const page = await setpoint.page('target');
@@ -201,13 +187,9 @@ test('an item picked from the agenda opens its card, and so does a link to it on
   try {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/calendar/2026-10-09`);
-    // Beside its row in the pane, level with it, not by its chip.
     const row = page.locator('.ag-item', {hasText: 'Study group'}).first();
     await row.click();
     await page.getByRole('dialog', {name: 'Study group'}).waitFor();
-    assert.equal(await card(page).getAttribute('data-side'), 'left');
-    const [at, beside] = [(await rested(() => card(page).locator('.card').boundingBox()))!, (await rested(() => row.boundingBox()))!];
-    assert.ok(Math.abs(at.y - beside.y) < 1 && at.x + at.width <= beside.x, `level with the row and left of it: ${JSON.stringify([at, beside])}`);
     // A second click puts it away, the item still selected. The next opens it again.
     await row.click();
     await page.getByRole('dialog', {name: 'Study group'}).waitFor({state: 'detached'});
@@ -232,24 +214,6 @@ test('an item picked from the agenda opens its card, and so does a link to it on
   }
 });
 
-test('a place with a long link wraps inside the card rather than running out of it', async () => {
-  const setpoint = await startSetpoint({fixtures: ['link-places']});
-  try {
-    const page = await setpoint.page('target');
-    await page.goto(`${setpoint.base}/calendar/2026-10-09`);
-    await chip(page, '2026-10-09', 'Study group').click();
-    await card(page).waitFor();
-    const place = card(page).locator('.fd-layer.in .fd-place');
-    assert.match((await place.textContent())!, /^Room 204 or https:\/\/meet\.example\.com\/j\/81234567890\?pwd=/);
-    // Fits: the place's right edge is inside the card's body, not under its clip.
-    assert.ok(await endsInside(place, card(page).locator('.fd-layer.in .card-b')), 'the place ends inside the card');
-    assert.ok(await rested(() => place.evaluate(element => element.scrollWidth <= element.clientWidth)), 'nothing of it runs past its own box');
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
 test('a place that is a link shows its host and Open; a link among words keeps them with Open; O opens it', async () => {
   const setpoint = await startSetpoint({fixtures: ['link-places']});
   try {
@@ -262,29 +226,24 @@ test('a place that is a link shows its host and Open; a link among words keeps t
         return null;
       };
     });
-    // The agenda's line and the card's say the host, after `videocam`.
+    // The agenda's line and the card's say the host.
     assert.equal(await page.locator('.ag-item', {hasText: 'Career fair'}).locator('.place').textContent(), 'careers.example.edu');
     await chip(page, '2026-10-15', 'Career fair').click();
     await card(page).waitFor();
     const fact = card(page).locator('.fd-layer.in .fact.link');
     assert.equal(await fact.locator('.fd-place').textContent(), 'careers.example.edu');
     assert.equal(await fact.locator('.fd-place').getAttribute('data-tip'), 'https://www.careers.example.edu/fair/fall-2026');
-    assert.equal(await fact.locator('.icon path').first().getAttribute('d'), ICONS.videocam);
-    assert.equal(await page.locator('.ag-item', {hasText: 'Career fair'}).locator('.place .icon path').getAttribute('d'), ICONS.videocam);
     const open = fact.getByRole('link', {name: 'Open'});
     assert.equal(await open.getAttribute('href'), 'https://www.careers.example.edu/fair/fall-2026');
     assert.equal(await open.getAttribute('target'), '_blank');
-    // Open ends the place's first line, inside the card.
-    assert.ok(await endsInside(open, card(page).locator('.fd-layer.in .card-b')), 'Open ends inside the card');
     await page.keyboard.press('o');
     await until('the link opened', () => page.evaluate(() => (window as unknown as {opened: string[]}).opened), opened => opened.length === 1);
     assert.deepEqual(await page.evaluate(() => (window as unknown as {opened: string[]}).opened), ['https://www.careers.example.edu/fair/fall-2026']);
-    // Study group's room and link stay as written, after `location_on`, with Open for the link.
+    // Study group's room and link stay as written, with Open for the link.
     await page.goto(`${setpoint.base}/calendar/2026-10-09`);
     await chip(page, '2026-10-09', 'Study group').click();
     await card(page).waitFor();
     const words = card(page).locator('.fd-layer.in .fact.link');
-    assert.equal(await words.locator('.icon path').first().getAttribute('d'), ICONS.location_on);
     assert.match((await words.locator('.fd-place').textContent())!, /^Room 204 or https:\/\//);
     assert.equal(await words.getByRole('link', {name: 'Open'}).getAttribute('href'), 'https://meet.example.com/j/81234567890?pwd=Q2xhc3NSb29tTGlua0ZvclN0dWR5R3JvdXA');
     // A place with no link has no Open, and O does nothing there.

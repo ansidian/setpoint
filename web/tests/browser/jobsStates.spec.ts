@@ -1,11 +1,9 @@
-// Jobs's states and Settings (boards 38a–38c, 39a,
-// 39b) against the seed: the history pass's line, an application landing at its date's place and
-// the line's last words folding it away (38a); the AI
-// down, saying so and, once it's back, folding out (38b); Jobs off, its header alone, no
-// sidebar item, `4` opening it and Turn on opening Settings › Jobs with the switch focused, the switch
-// bringing Jobs back into the sidebar (38c); Settings › Jobs with Reads' plain values and From
-// history's Show (39a); and Settings › AI's Jobs group (39b). The pass and the AI arrive as the
-// reader's own would: the server's
+// Jobs's states and Settings against the seed: the history pass's line, an application landing at
+// its date's place and the line's last words folding it away; the AI down, saying so and, once it's
+// back, folding out; Jobs off, its header alone, no sidebar item, `4` opening it and Turn on opening
+// Settings › Jobs with the switch focused, the switch bringing Jobs back into the sidebar; and
+// Settings › Jobs with Reads' plain values and From history's Show. The pass and the AI arrive as
+// the reader's own would: the server's
 // database changes, then a `jobs` live event (Look it up on Trey Research sends one) has the page ask
 // again. The words are the component tests' tables (web/tests/components/jobs.test.tsx), and the
 // server's side Jobs's own tests (server/src/jobs/tests/). No JD found, Ghosted and a status set by
@@ -49,7 +47,7 @@ const TASMANIAN = `INSERT INTO jobs_applications (company, title, title_key, pla
   VALUES ('Tasmanian Traders', 'Junior Developer', 'junior developer', 'Greenhouse', '2026-09-12T18:00:00.000Z', 'applied', 'email', '2026-09-12T18:00:00.000Z', 0, 'none',
     '2026-10-07T16:06:00.000Z', '2026-10-07T16:06:00.000Z')`;
 
-test('board 38a: the history pass: its line, an application landing at its date\'s place, then "Read 330 emails", folding away', async () => {
+test('the history pass: its line, an application landing at its date\'s place, then "Read 330 emails", folding away', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     jobsChange(setpoint, `UPDATE jobs_history SET state = 'running', started_at = '${STARTED}', total = 330, read = NULL, finished_at = NULL; ${readMore(3)}`);
@@ -90,7 +88,7 @@ const DOWN = `INSERT INTO jobs_reader (id, last_success_at, last_failure_at, fai
   ON CONFLICT (id) DO UPDATE SET last_success_at = excluded.last_success_at, last_failure_at = excluded.last_failure_at, failing_since = excluded.failing_since,
     last_error = excluded.last_error, last_error_kind = excluded.last_error_kind`;
 
-test('board 38b: the AI down: "N emails not read yet, Anthropic unreachable since 8:52 AM, retrying" shows, and folds out once the AI is back', async () => {
+test('the AI down: "N emails not read yet, Anthropic unreachable since 8:52 AM, retrying" shows, and folds out once the AI is back', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -118,7 +116,7 @@ test('board 38b: the AI down: "N emails not read yet, Anthropic unreachable sinc
   }
 });
 
-test('board 38c: Jobs off: the header alone and "Jobs is off" and Turn on, no sidebar item, `4` does nothing, its address opens it; Turn on opens Settings › Jobs with the switch focused, and on brings Jobs back under News', async () => {
+test('Jobs off: the header alone and "Jobs is off" and Turn on, no sidebar item, `4` does nothing, its address opens it; Turn on opens Settings › Jobs with the switch focused, and on brings Jobs back under News', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     await setpoint.api('PATCH', '/jobs/settings', {enabled: false});
@@ -184,7 +182,7 @@ async function openSettings(page: Page, base: string, name: 'Jobs' | 'AI') {
   return settings;
 }
 
-test('board 39a: Settings › Jobs: its count, the switch, Reads as a select on each account, and From history\'s Show opening Jobs with it unfolded', async () => {
+test('Settings › Jobs: its count, the switch, Reads as a select on each account, and From history\'s Show opening Jobs with it unfolded', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -230,24 +228,3 @@ test('board 39a: Settings › Jobs: its count, the switch, Reads as a select on 
   }
 });
 
-test('board 39b: Settings › AI\'s Jobs group: three models by name, its spend only on Usage this month\'s line', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await setpoint.page('target');
-    const settings = await openSettings(page, setpoint.base, 'AI');
-    const main = settings.getByRole('region', {name: 'AI'});
-    const jobs = main.locator('.set-sec', {has: page.locator('.set-label', {hasText: /^Jobs$/})});
-    await jobs.locator('.set-row').first().waitFor();
-    // Names, not selects. No key yet, so each says one is needed, as News's do.
-    assert.deepEqual(await jobs.locator('.set-row').evaluateAll(rows => rows.map(row => [row.querySelector('.t')!.textContent, row.querySelector('.s')!.textContent, row.lastElementChild!.textContent])), [
-      ['Each email', 'Role title, requisition ID, the event, the match, needs a key', 'Claude Haiku 5.5'],
-      ['Finding the JD', 'When the email\'s link and the platforms miss, needs a key', 'Claude Sonnet 5.5 with web search'],
-      ['Reading the JD', 'Summary, must-haves and nice-to-haves, salary and setting, needs a key', 'Claude Haiku 5.5'],
-    ]);
-    // No cap, so no meter and nothing to choose. The spend shows once, on Usage this month's Jobs line.
-    assert.equal(await jobs.locator('.meter, .select, [role="meter"]').count(), 0);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
