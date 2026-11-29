@@ -29,7 +29,7 @@ import {emailBodyPath} from '../api/mail.ts';
 import {keepBody, keptBodyUrl} from '../api/offline.ts';
 import {Icon} from '../ui/Icon.tsx';
 import {findWords} from '../logic/find.ts';
-import {registerFrame, revealInPane, useFind} from './search/find.ts';
+import {registerFrame, revealedInFrame, revealInPane, useFind} from './search/find.ts';
 import {usePhone} from './Phone.tsx';
 
 /** No email is taller than this. A height past it is a fault, not an email. */
@@ -173,6 +173,7 @@ export function MailFrame({messageId, show, title, fold = false, counting = fals
           const place = frame.current.getBoundingClientRect();
           const scale = frame.current.offsetHeight ? place.height / frame.current.offsetHeight : 1;
           revealInPane(frame.current.closest('.rd-scroll'), place.top + found.top * scale, place.top + found.bottom * scale);
+          revealedInFrame();
         }
       }
       // A key pressed in the email comes to the page's own keys as if the frame itself held it.

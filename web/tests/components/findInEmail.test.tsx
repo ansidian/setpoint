@@ -5,7 +5,8 @@
 // quoted history opens it, and Esc folds back only what find opened. A newer email's folded quote,
 // which repeats the emails above it, isn't searched until the user opens it. An HTML email's frame
 // brings its match into view once its page answers, even when it was told to before its page had
-// loaded. The app around it (the keys, the dim, the real frame, the phone) is findInEmail.spec.ts's.
+// loaded, and new words' match is brought into view even when a frame still counting the last
+// words' was current first. The app around it (the keys, the dim, the real frame, the phone) is findInEmail.spec.ts's.
 import type {ConversationMessageOut, MailConversationOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {useRef} from 'react';
@@ -228,6 +229,61 @@ test('while an HTML email\'s history opens to its whole page, find holds the cou
     // Its match stays the current one, asked of the loading page, and the count holds.
     await expect.poll(() => asked(frame('iframe.mailframe'))).toEqual({words: 'hammock', current: 0});
     expect(count()).toBe('1 of 1');
+  } finally {
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', own);
+  }
+});
+
+test('new words bring their match into view even when a frame still holding the last words\' count was current first', async () => {
+  // The test plays every frame's page: what each is asked, and what it answers.
+  const pages = new Map<HTMLIFrameElement, {port: MessagePort; asks: {words: string; current: number}[]}>();
+  const own = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow')!;
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {configurable: true, get(this: HTMLIFrameElement) {
+    let one = pages.get(this);
+    if (!one) {
+      const {port1: port} = new MessageChannel();
+      const asks: {words: string; current: number}[] = [];
+      port.postMessage = (message: {setpointFind: {words: string; current: number}}) => {
+        asks.push(message.setpointFind);
+      };
+      one = {port, asks};
+      pages.set(this, one);
+    }
+    return one.port;
+  }});
+  try {
+    await render(<Reader><MailFrame messageId={7} show={false} title={SUBJECT} /><div style={{height: 1200}} /><MailFrame messageId={8} show={false} title={SUBJECT} /></Reader>);
+    const [first, second] = [...document.querySelectorAll<HTMLIFrameElement>('iframe.mailframe')] as [HTMLIFrameElement, HTMLIFrameElement];
+    const asked = (element: HTMLIFrameElement) => pages.get(element)?.asks.at(-1) ?? null;
+    const says = (element: HTMLIFrameElement, data: unknown) => window.dispatchEvent(new MessageEvent('message', {data, source: element.contentWindow}));
+    const found = (element: HTMLIFrameElement, words: string, current: number, count: number, top: number | null = null) =>
+      says(element, {setpointFound: {words, current, count, top, bottom: top === null ? null : top + 20}});
+    says(first, {setpointMailHeight: 300});
+    says(second, {setpointMailHeight: 300});
+    const scroller = document.querySelector<HTMLElement>('.rd-scroll')!;
+
+    selectSearch('email');
+    await userEvent.keyboard('cooler');
+    await expect.poll(() => asked(first)).toEqual({words: 'cooler', current: -1});
+    found(first, 'cooler', -1, 1);
+    found(second, 'cooler', -1, 0);
+    await expect.poll(() => asked(first)).toEqual({words: 'cooler', current: 0});
+    found(first, 'cooler', 0, 1, 10);
+    await expect.poll(count).toBe('1 of 1');
+
+    // New words: the first frame still counts the last words' match, so it's current until it answers.
+    await userEvent.keyboard('{Backspace>6/}hammock');
+    await expect.poll(() => asked(first)).toEqual({words: 'hammock', current: 0});
+    found(first, 'hammock', 0, 0);
+    found(second, 'hammock', -1, 1);
+    // The second frame holds the match: it's brought into view once its page says where it sits.
+    await expect.poll(() => asked(second)).toEqual({words: 'hammock', current: 0});
+    found(second, 'hammock', 0, 1, 100);
+    await expect.poll(() => {
+      const top = second.getBoundingClientRect().top + 100;
+      const pane = scroller.getBoundingClientRect();
+      return top >= pane.top && top + 20 <= pane.bottom;
+    }).toBe(true);
   } finally {
     Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', own);
   }

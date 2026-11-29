@@ -126,6 +126,11 @@ export function useFindTarget(target: FindTarget | null) {
 // whether to bring it into view.
 type FrameStep = (words: string, current: number, reveal: boolean) => void;
 const frames = new Map<Element, FrameStep>();
+// A frame that brought its current match into view: find's search or step is then shown.
+let frameRevealed = () => {};
+
+/** A frame brought the current match into view (MailFrame.tsx), as it was asked. */
+export const revealedInFrame = () => frameRevealed();
 
 export function registerFrame(element: Element, step: FrameStep) {
   frames.set(element, step);
@@ -247,9 +252,9 @@ export function useFindIn(root: RefObject<HTMLElement | null>) {
           unfolded.add(key);
           fold.unfold();
         }
-        if (key || !reveal) return;
-        // A frame brings its own match into view once its page answers (MailFrame.tsx).
-        revealed = seek;
+        // A frame brings its own match into view once its page answers (MailFrame.tsx), and says so.
+        // Until then each pass asks again: a frame still counting the last words' match may be
+        // current until it answers, and the match it hands over to is brought into view instead.
         return;
       }
       if (!reveal) return;
@@ -260,6 +265,9 @@ export function useFindIn(root: RefObject<HTMLElement | null>) {
     const later = () => {
       if (!queued) queued = requestAnimationFrame(run);
     };
+    frameRevealed = () => {
+      revealed = state.seek;
+    };
     later();
     const observer = new MutationObserver(later);
     observer.observe(pane, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-find-count']});
@@ -268,6 +276,7 @@ export function useFindIn(root: RefObject<HTMLElement | null>) {
       if (queued) cancelAnimationFrame(queued);
       observer.disconnect();
       unsubscribe();
+      frameRevealed = () => {};
       paint([], null);
     };
   }, [root]);
