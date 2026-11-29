@@ -10,13 +10,12 @@ import * as t from '../src/db/schema.ts';
 import {Notifier} from '../src/notify/index.ts';
 import {ICloudAdapter, icloudConnector} from '../src/providers/icloud/index.ts';
 import {sourceList} from '../src/queries/sources.ts';
-import {updateSettings} from '../src/settings.ts';
 import {readBackfill} from '../src/sync/cursors.ts';
 import {SyncEngine} from '../src/sync/engine.ts';
 import {Adapters} from '../src/sync/registry.ts';
 import {fakeImap} from './fakeImap.ts';
 import type {FakeImap} from './fakeImap.ts';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import {client, liveEvents, signedIn, world} from './helpers.ts';
 import type {World} from './helpers.ts';
 import {rawEmail} from './rawEmail.ts';
@@ -48,8 +47,8 @@ async function setup() {
   const w = world();
   const imap = await fakeImap();
   imap.addUser(ADDRESS, PASSWORD);
-  const ntfy = await fakeNtfy();
-  updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
+  const push = await pushedDevice(w.store);
+  
   const adapter = new ICloudAdapter({endpoint: {host: imap.host, port: imap.port, secure: false}, backfillChunk: 3, connectTimeoutMs: 2000});
   const engine = new SyncEngine({store: w.store, adapters: new Adapters({icloud: adapter}), notifier: new Notifier(w.store, {publicUrl: 'https://setpoint.example.com'}), timeoutMs: 3000});
   const api = await signedIn(w, {engine, connectors: {icloud: icloudConnector(w.store, adapter)}});
@@ -66,7 +65,7 @@ async function setup() {
     w.advance(2 * MINUTE);
     await drain();
   };
-  return {w, imap, ntfy, adapter, engine, api, drain, poll};
+  return {w, imap, push, adapter, engine, api, drain, poll};
 }
 
 const bySubject = (w: World, subject: string) => w.store.db.select().from(t.messages).where(eq(t.messages.subject, subject)).get()!;
@@ -195,14 +194,14 @@ describe('iCloud: a mailbox through backfill, new mail, read state, Mark all as 
     await poll();
     expect(bySubject(w, 'Bill 2').archivedAt).not.toBeNull();
 
-    // Revoked app password: needs reconnect, one ntfy, no more polls.
+    // Revoked app password: needs reconnect, one push, no more polls.
     expect(env.adapter.pooled(source.id)).toBe(true);
     imap.revoke(ADDRESS);
     // The pooled session sees iCloud close it well before the next poll.
     await vi.waitFor(() => expect(env.adapter.pooled(source.id)).toBe(false));
     await poll();
     expect(sourceList(w.store).find(row => row.id === source.id)!.health).toMatchObject({state: 'needs_reconnect', reason: 'iCloud refused the app password: Authentication failed.'});
-    expect(env.ntfy.published.map(message => message.body.title)).toEqual(['iCloud needs sign-in']);
+    expect(env.push.shown().map(shown => shown.title)).toEqual(['iCloud needs sign-in']);
     const commands = imap.commands.length;
     await poll();
     expect(imap.commands.length).toBe(commands);

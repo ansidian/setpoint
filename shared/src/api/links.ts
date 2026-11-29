@@ -1,4 +1,4 @@
-// The web app's deep links: an ntfy notification's click opens the exact email, item or Settings
+// The web app's deep links: a notification's tap opens the exact email, item or Settings
 // page. The server builds them and the web app routes them, from this one definition.
 export type DeepLink =
   | {to: 'message'; id: number}

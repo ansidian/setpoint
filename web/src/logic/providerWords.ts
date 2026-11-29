@@ -67,10 +67,14 @@ export function withCode(line: string, message: string | null | undefined): stri
   return code ? `${line} · ${code}` : line;
 }
 
+// Names a reason may start with, which keep their case: providers, and the devices push reaches
+// ("iPhone · Safari: …", as push's words name the device a message didn't reach).
+const NAMES = /^(Setpoint|Alfred|Anthropic|Gmail|iCloud|Google|Todoist|Weather|Pirate Weather|iPhone|iPad|Android|Mac|Windows|Chromebook|Linux|Browser)\b/;
+
 /** The message as a sentence without its last full stop or its code: "Todoist didn't answer in time". */
 const sentenceOf = (message: string) => {
   const words = unstopped(splitProviderMessage(message).words);
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+  return NAMES.test(words) ? words : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 };
 
 /**
@@ -93,8 +97,6 @@ export function refusalWords(provider: SourceProvider | null, message: string | 
   return /[!?]$/.test(line) ? line : `${line}.`;
 }
 
-// Names a reason may start with, which keep their capital.
-const NAMES = /^(Setpoint|Alfred|Anthropic|Gmail|iCloud|Google|Todoist|Weather|Pirate Weather|ntfy)\b/;
 
 /**
  * A failure line, "Failed to pin, can't reach Setpoint": what failed, then why, its last full stop

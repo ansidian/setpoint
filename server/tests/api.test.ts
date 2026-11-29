@@ -203,8 +203,9 @@ describe('reads', () => {
     const w = world();
     const c = await signedIn(w);
     expect((await c.send('GET', '/api/settings')).body).toEqual(DEFAULT_SETTINGS);
-    const patched = await c.send('PATCH', '/api/settings', {body: {mail: {code_expiry_minutes: 30}, notifications: {ntfy_server: 'https://ntfy.example.com'}}});
-    expect(patched.body).toMatchObject({mail: {code_expiry_minutes: 30}, notifications: {ntfy_server: 'https://ntfy.example.com', topics: {reminders: 'setpoint-reminders'}}});
+    const patched = await c.send('PATCH', '/api/settings', {body: {mail: {code_expiry_minutes: 30}, notifications: {fyi_mail: true}}});
+    expect(patched.body).toMatchObject({mail: {code_expiry_minutes: 30}, notifications: {fyi_mail: true, reminders: true}});
+    expect((await c.send('PATCH', '/api/settings', {body: {notifications: {ntfy_server: 'https://ntfy.example.com'}}})).status).toBe(400);
     expect((await c.send('PATCH', '/api/settings', {body: {mail: {code_expiry_minutes: 7}}})).status).toBe(400);
     expect((await c.send('GET', '/api/settings')).body.mail.code_expiry_minutes).toBe(30);
     // A reminder default set, then back to None.

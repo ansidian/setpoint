@@ -23,7 +23,7 @@
 //   DELETE /api/notify/push/subscriptions/:id    204
 import {z} from 'zod';
 import {COLOURS} from '../enums.ts';
-import type {AccountProvider, Colour, NotificationKind, NotifyTopic, SecretName, SourceProvider, SyncMode} from '../enums.ts';
+import type {AccountProvider, Colour, NotificationKind, SecretName, SourceProvider, SyncMode} from '../enums.ts';
 import {id} from './common.ts';
 import type {HealthOut} from './common.ts';
 
@@ -115,7 +115,6 @@ export const secretInput = z.strictObject({value: z.string().trim().min(1).max(8
 
 /** Settings › Notifications: "Connected · last sent 8:02 AM", and the devices push reaches. */
 export interface NotifyStatusOut {
-  configured: boolean;
   last_sent_at: string | null;
   last_error: string | null;
   devices: PushDeviceOut[];
@@ -142,7 +141,6 @@ export type PushSubscriptionInput = z.infer<typeof pushSubscriptionInput>;
 export interface NotificationOut {
   id: number;
   kind: NotificationKind;
-  topic: NotifyTopic;
   title: string;
   body: string;
   click: string | null;

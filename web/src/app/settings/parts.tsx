@@ -45,11 +45,11 @@ export function Section({label, right, style, children}: {label?: ReactNode; rig
 }
 
 /** A row with a title, an optional second line, and its control at the end. */
-export function Row({title, sub, mono, kind, children}: {title: ReactNode; sub?: ReactNode; mono?: boolean; kind?: 'ctl' | 'one'; children?: ReactNode}) {
+export function Row({title, sub, kind, children}: {title: ReactNode; sub?: ReactNode; kind?: 'ctl' | 'one'; children?: ReactNode}) {
   return (
     <div className={kind ? `set-row ${kind}` : 'set-row'}>
-      {sub === undefined ? <span className={mono ? 'topic grow' : 't grow'}>{title}</span> : (
-        <div className="lines grow"><span className={mono ? 'topic' : 't'}>{title}</span><span className="s">{sub}</span></div>
+      {sub === undefined ? <span className="t grow">{title}</span> : (
+        <div className="lines grow"><span className="t">{title}</span><span className="s">{sub}</span></div>
       )}
       {children}
     </div>

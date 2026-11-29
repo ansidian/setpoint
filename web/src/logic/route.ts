@@ -1,6 +1,6 @@
-// Setpoint's pages, kept in the address bar so a reload, a link or an ntfy notification lands in the
-// same place. The paths agree with `deepLinkPath` in @setpoint/shared (the server builds ntfy's
-// click links from it): /inbox/12 opens an email, /calendar/item/3 an item, /calendar/2026-10-07 a
+// Setpoint's pages, kept in the address bar so a reload, a link or a notification lands in the
+// same place. The paths agree with `deepLinkPath` in @setpoint/shared (the server builds
+// notifications' links from it): /inbox/12 opens an email, /calendar/item/3 an item, /calendar/2026-10-07 a
 // day, /settings/accounts a Settings page. An Inbox view other than All rides in the query
 // (?view=unread). The account filter's old ?account=2 is the plain Inbox.
 // Sent: /sent, /sent/12 with an email open, and its account in the query (/sent?account=2).

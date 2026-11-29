@@ -470,6 +470,13 @@
       "when": 1795969417095,
       "tag": "0066_after_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1795970528336,
+      "tag": "0067_drop_ntfy",
+      "breakpoints": true
     }
   ]
 }

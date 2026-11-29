@@ -12,7 +12,7 @@ import {busySaturday} from './busySaturday.ts';
 import {failedChange, noDinner} from './calendarChanges.ts';
 import {codeExpiring, coffeeHtml, gmailHtml, lastYear, ledgerAudit, newDigest, newsletterHtml, recoveryHtml, positionedHtml, stitchedHtml, summaryRewrite, summaryStates, viewportHtml} from './mailBoards.ts';
 import {newsAiDown, newsCapped, newsFirstRun, newsQuietTech, newsStaleAi} from './newsStates.ts';
-import {backfill, checked, failingWeather, failingWork, mailRules, needsReconnect, ntfy, staleIcloud, stalePersonal, staleTodoist, todoistOff, triageDown} from './states.ts';
+import {backfill, checked, failingWeather, failingWork, mailRules, needsReconnect, pushDevices, staleIcloud, stalePersonal, staleTodoist, todoistOff, triageDown} from './states.ts';
 import {freeReview} from './freeReview.ts';
 import {overdueTasks} from './overdueTasks.ts';
 import {linkPlaces} from './linkPlaces.ts';
@@ -64,7 +64,7 @@ export const FIXTURES: Record<string, {board: string; apply: (database: OpenData
   'triage-down': {board: '19a', apply: triageDown},
   'backfill': {board: 'search\'s indexing line', apply: backfill},
   'mail-rules': {board: '18a', apply: mailRules},
-  'ntfy': {board: '17, 18b', apply: ntfy},
+  'push-devices': {board: '17, 18b', apply: pushDevices},
   // Not a board: the phone agenda's empty weekend with its forecasts.
   'weekend-forecast': {board: 'phone checks', apply: weekendForecast},
   // newsStates.ts: News's states and Settings › AI's cap.

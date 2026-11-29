@@ -1,5 +1,5 @@
 // Reminders and Time to Leave: the timing rules as tables, then the scheduler over the seed, sending
-// through notify() to a fake ntfy, with routes from a fake Google Routes.
+// through notify() to a fake push, with routes from a fake Google Routes.
 import {itemUpdateInput} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
@@ -15,7 +15,7 @@ import {ReminderScheduler} from '../src/reminders/scheduler.ts';
 import {setSecret} from '../src/secrets/store.ts';
 import {updateSettings} from '../src/settings.ts';
 import {fakeGoogle} from './fakes/google.ts';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import {world} from './helpers.ts';
 
 const ZONE = 'America/Los_Angeles';
@@ -109,23 +109,23 @@ describe('Time to Leave\'s rules', () => {
 
 async function reminderWorld() {
   const w = world({seed: true});
-  const ntfy = await fakeNtfy();
+  const push = await pushedDevice(w.store);
   const google = await fakeGoogle();
-  updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
+  
   const notifier = new Notifier(w.store, {publicUrl: 'https://setpoint.example.com'});
   const scheduler = new ReminderScheduler({store: w.store, notifier, routes: {baseUrl: google.url}});
   const at = async (date: string, time: string, seconds = 0) => {
     w.at(new Date(Date.parse(zoned(date, time)) + seconds * 1000).toISOString());
     await scheduler.tick();
   };
-  const sent = () => ntfy.published.map(message => [message.body.title, message.body.message]);
+  const sent = () => push.shown().map(shown => [shown.title, shown.body]);
   const item = (title: string) => w.store.db.select().from(t.items).where(eq(t.items.title, title)).get()!;
-  return {w, ntfy, google, scheduler, at, sent, item};
+  return {w, push, google, scheduler, at, sent, item};
 }
 
-describe('reminders through notify() to ntfy', () => {
+describe('reminders through notify() to push', () => {
   test('Dentist 30 min before, once, opening the item; tasks at 9:00 AM on their day; a done one stays quiet', async () => {
-    const {ntfy, at, sent, item, w} = await reminderWorld();
+    const {push, at, sent, item, w} = await reminderWorld();
     // Starting at 9:12 AM: today's 9:00 AM tasks went before Setpoint's first pass, so they don't fire.
     await at('2026-10-07', '09:12');
     expect(sent()).toEqual([]);
@@ -134,17 +134,17 @@ describe('reminders through notify() to ntfy', () => {
     await at('2026-10-07', '14:00', 20);
     await at('2026-10-07', '14:01');
     expect(sent()).toEqual([['Dentist', '2:30 PM · Smile Dental']]);
-    expect(ntfy.published[0]!.body).toMatchObject({topic: 'setpoint-reminders', tags: ['calendar'], click: `https://setpoint.example.com/calendar/item/${item('Dentist').id}`});
+    expect(push.shown()[0]!.navigate).toBe(`https://setpoint.example.com/calendar/item/${item('Dentist').id}`);
     // Tomorrow 9:00 AM: the car registration (Home), not Gym (Thursday).
     completeItem(w.store, item('Pay rent').id, true);
     await at('2026-10-08', '06:00');
     await at('2026-10-08', '09:00', 30);
     expect(sent().slice(1)).toEqual([['Renew car registration', 'Due today · Home']]);
-    expect(ntfy.published[1]!.body.click).toBe('https://setpoint.example.com/calendar/2026-10-08');
+    expect(push.shown()[1]!.navigate).toBe('https://setpoint.example.com/calendar/2026-10-08');
     // Friday: Gym at 6:50 AM, an occurrence of a series, opening that occurrence.
     await at('2026-10-09', '06:50', 10);
     expect(sent().slice(2)).toEqual([['Gym', '7:00 AM']]);
-    expect(ntfy.published[2]!.body.click).toBe(`https://setpoint.example.com/calendar/item/${item('Gym').id}?at=${encodeURIComponent(zoned('2026-10-09', '07:00'))}`);
+    expect(push.shown()[2]!.navigate).toBe(`https://setpoint.example.com/calendar/item/${item('Gym').id}?at=${encodeURIComponent(zoned('2026-10-09', '07:00'))}`);
   });
 
   test('a moved event reminds at its new time; one moved into the past doesn\'t fire', async () => {
@@ -175,12 +175,12 @@ describe('reminders through notify() to ntfy', () => {
   });
 
   test('a send that failed is tried again on the next pass, then sent once', async () => {
-    const {ntfy, at, sent} = await reminderWorld();
+    const {push, at, sent} = await reminderWorld();
     await at('2026-10-07', '13:00');
-    ntfy.refuseWith(503, 'service unavailable');
+    push.refuseWith(503);
     await at('2026-10-07', '14:00', 20);
     expect(sent()).toEqual([]);
-    ntfy.accept();
+    push.accept();
     await at('2026-10-07', '14:01');
     await at('2026-10-07', '14:02');
     expect(sent()).toEqual([['Dentist', '2:30 PM · Smile Dental']]);
@@ -199,7 +199,7 @@ describe('Time to Leave', () => {
   }
 
   test('Dentist: a live route from Home, "Leave by 2:07 PM · 18 min", checked again before it goes', async () => {
-    const {w, at, sent, routeCalls, item, ntfy, google} = await leaveWorld();
+    const {w, at, sent, routeCalls, item, push, google} = await leaveWorld();
     await at('2026-10-07', '09:12');
     // Today's and tomorrow's events with a place: Dentist (and Dinner on Friday is beyond a day).
     expect(routeCalls().map(call => call.body.destination.address)).toEqual(['Smile Dental, 1420 Elm St']);
@@ -218,10 +218,10 @@ describe('Time to Leave', () => {
     google.setRoute('Smile Dental, 1420 Elm St', '1500s', 8_000);
     await at('2026-10-07', '13:55');
     await at('2026-10-07', '14:07');
-    const leave = ntfy.published.find(message => message.body.title === 'Time to leave for Dentist')!;
-    expect(leave.body).toMatchObject({message: 'Leave by 2:00 PM · 25 min · Smile Dental', tags: ['car'], priority: 4, click: `https://setpoint.example.com/calendar/item/${item('Dentist').id}`});
+    const leave = push.pushed.find(message => (message.payload as {notification: {title: string}}).notification.title === 'Time to leave for Dentist')!;
+    expect(leave).toMatchObject({urgency: 'high', payload: {notification: {body: 'Leave by 2:00 PM · 25 min · Smile Dental', navigate: `https://setpoint.example.com/calendar/item/${item('Dentist').id}`}}});
     // Home never appears in what's sent.
-    expect(JSON.stringify(ntfy.published)).not.toMatch(/100 Example St|34\.06|-118\.02/);
+    expect(JSON.stringify(push.pushed)).not.toMatch(/100 Example St|34\.06|-118\.02/);
     // Once.
     await at('2026-10-07', '14:10');
     expect(sent().filter(([title]) => title === 'Time to leave for Dentist')).toHaveLength(1);

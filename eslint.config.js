@@ -15,10 +15,10 @@ const providerSdks = {
   ],
   message: 'Provider SDKs belong in server/src/providers/.',
 };
-// ntfy is notify()'s delivery: nothing outside server/src/notify/ knows about it.
-const ntfy = {
-  group: ['**/ntfy', '**/ntfy.ts', '**/ntfy/**', 'ntfy*'],
-  message: 'Only server/src/notify/ knows about ntfy; send through notify().',
+// Web Push is notify()'s delivery: nothing outside server/src/notify/ sends notifications.
+const webPush = {
+  group: ['web-push', 'web-push/*'],
+  message: 'Only server/src/notify/ sends notifications (Web Push); send through notify().',
 };
 // Rules stay pure: no provider adapters in server/src/domain/.
 const providers = {
@@ -234,7 +234,7 @@ export default tseslint.config(
   {
     files: ['server/src/**/*.ts'],
     ignores: ['server/src/providers/**', 'server/src/notify/**', 'server/src/domain/**'],
-    rules: {'no-restricted-imports': ['error', {patterns: [providerSdks, ntfy]}]},
+    rules: {'no-restricted-imports': ['error', {patterns: [providerSdks, webPush]}]},
   },
   {
     files: ['server/src/notify/**/*.ts'],
@@ -243,7 +243,7 @@ export default tseslint.config(
   {
     files: ['server/src/domain/**/*.ts'],
     rules: {
-      'no-restricted-imports': ['error', {patterns: [providerSdks, ntfy, providers]}],
+      'no-restricted-imports': ['error', {patterns: [providerSdks, webPush, providers]}],
       'no-restricted-globals': ['error', ...network.map(({name}) => ({name, message: 'Domain rules are pure: no network.'}))],
     },
   },

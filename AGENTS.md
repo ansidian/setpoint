@@ -62,7 +62,7 @@ Todoist tasks.
   There is no known-failing list.
 - Pure rules are tested as tables. Persistence runs against an ephemeral SQLite database.
 - Providers are faked at the HTTP or IMAP boundary: no test, seed or dev run reaches a real
-  provider, ntfy, Home Assistant or a model. No mocks of internal modules.
+  provider, push service, Home Assistant or a model. No mocks of internal modules.
 - A widget's own behaviour goes to a component test (`web/tests/components/`); a browser check
   keeps what needs the app around it: the server, routing, layout across pages, journeys.
 - Assert what the screen does. A single value goes untested unless it's a relation that keeps
@@ -77,7 +77,7 @@ Todoist tasks.
 
 - `shared/` is the contract: enums, Zod schemas and API types, changed deliberately.
 - Only `web/src/api/` talks to the server. Only `server/src/providers/` imports provider SDKs, and
-  `server/src/domain/` stays pure. Only `server/src/notify/` knows about ntfy.
+  `server/src/domain/` stays pure. Only `server/src/notify/` sends notifications (Web Push).
 
 ## Public repository
 

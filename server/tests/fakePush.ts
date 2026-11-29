@@ -1,4 +1,4 @@
-// A fake push service on 127.0.0.1, beside fakeNtfy.ts: it holds a browser's side of each
+// A fake push service on 127.0.0.1: it holds a browser's side of each
 // subscription (its P-256 key and auth secret), checks each message's VAPID signature, decrypts its
 // aes128gcm body as the browser would (RFC 8291) and records it, or answers as a push service does
 // when told to (410 gone, 429, 500). No test reaches a real push service.
@@ -6,6 +6,8 @@ import {createECDH, createPublicKey, hkdfSync, randomBytes, verify, createDeciph
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {onTestFinished} from 'vitest';
+import {savePushSubscription} from '../src/notify/webPush.ts';
+import type {Store} from '../src/store.ts';
 
 export interface Pushed {
   path: string;
@@ -97,4 +99,20 @@ export async function fakePush() {
       refusals.clear();
     },
   };
+}
+
+/** What a device showed for one message: the Declarative Web Push notification. */
+export interface Shown {
+  title: string;
+  body: string;
+  navigate: string;
+  lang: string;
+  app_badge: number;
+}
+
+/** A fake push service with one device (an iPhone) subscribed in this store, and what it showed. */
+export async function pushedDevice(store: Store) {
+  const push = await fakePush();
+  savePushSubscription(store, push.subscription());
+  return {...push, shown: () => push.pushed.map(each => (each.payload as {notification: Shown}).notification)};
 }

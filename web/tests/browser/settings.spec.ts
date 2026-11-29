@@ -3,8 +3,8 @@
 // - Accounts (colour, rename, order, Connect Gmail's "not configured", Connect iCloud's form)
 // - Mail (a rule, a rule edited in its row, Undo on a learned rule, an after-sorting rule, a domain,
 //   code expiry)
-// - Notifications (Send test to a fake ntfy on 127.0.0.1, switches, defaults; Web Push devices, and a
-//   tapped notification routed in the open window)
+// - Notifications (switches waiting for a device, push's state, Send test, defaults; Web Push devices,
+//   and a tapped notification routed in the open window)
 // - Calendar (a calendar hidden, Home, weather, and calendar colours written to Google, waiting,
 //   refused, tried again and changed back)
 // - Todoist (project colours, the same way, and the task rings that take them)
@@ -14,8 +14,6 @@
 // cap, this month and its usage), and the cap reached. Narrow windows are the sweep's.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
-import type {AddressInfo} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -621,68 +619,42 @@ test('"No rules yet · Add rule" has Add rule as a button, reached by Tab, openi
   }
 });
 
-/** A fake ntfy on 127.0.0.1: it records each publish, with its Authorization header. */
-async function fakeNtfy() {
-  const published: {topic: string; title: string; authorization?: string}[] = [];
-  const server = http.createServer((request, response) => {
-    let text = '';
-    request.on('data', chunk => (text += chunk));
-    request.on('end', () => {
-      published.push({...JSON.parse(text), authorization: request.headers.authorization});
-      response.writeHead(200, {'content-type': 'application/json'}).end('{"id":"msg","event":"message"}');
-    });
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  return {url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, published, close: () => new Promise(resolve => server.close(resolve))};
-}
-
-test('Notifications: the server and its token, Send test reaching a fake ntfy, the switches and the defaults; Time to Leave is on Calendar', async () => {
-  const ntfy = await fakeNtfy();
+test('Notifications: with no device the switches wait, off and saying what\'s missing, and there\'s no Send test; Time to Leave is on Calendar', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
     await openAt(page, setpoint.base, 'notifications');
-    const settings = () => setpoint.api<Settings>('GET', '/settings');
-    await page.locator('.settings .set-label', {hasText: 'Not set up'}).waitFor();
-    // With no server and no device, the topics' switches can't work: off and disabled, saying
-    // what's missing, and no Send test. Time to Leave's group isn't here, because it's on Calendar.
-    for (const name of ['setpoint-reminders', 'setpoint-mail', 'FYI mail', 'Reconnect alerts']) {
+    const sent = page.locator('.settings .set-label', {hasText: 'Sent'});
+    await sent.getByText('Not set up').waitFor();
+    for (const name of ['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts']) {
       const toggle = page.getByRole('switch', {name});
       assert.deepEqual([await toggle.isDisabled(), await toggle.getAttribute('aria-checked')], [true, 'false'], name);
+      assert.equal(await page.locator('.settings .set-row', {has: toggle}).locator('.s').textContent(), 'Allow notifications on a device first', name);
     }
-    assert.equal(await page.locator('.settings .set-row', {hasText: 'setpoint-reminders'}).locator('.s').textContent(), 'Allow notifications or set a server first');
-    // FYI mail says so too. With a server it has no second line.
-    const fyi = page.locator('.settings .set-row', {has: page.getByRole('switch', {name: 'FYI mail'})});
-    assert.equal(await fyi.locator('.s').textContent(), 'Allow notifications or set a server first');
     assert.equal(await page.getByRole('button', {name: 'Send test'}).count(), 0);
-    assert.deepEqual(await page.locator('.settings .set-label').allTextContents().then(labels => labels.map(label => label.split(/Not set up/)[0])), ['This device', 'Devices', 'ntfy', 'Reminder defaults', 'Alerts']);
-    assert.equal(await page.getByRole('switch', {name: 'Time to Leave'}).count(), 0);
-    await page.locator('.settings input[aria-label="ntfy server"]').fill(ntfy.url);
-    await page.keyboard.press('Enter');
-    await settled('the server', settings, value => value.notifications.ntfy_server === ntfy.url);
-    await until('the switches work', () => page.getByRole('switch', {name: 'setpoint-reminders'}).isDisabled(), disabled => !disabled);
-    assert.equal(await fyi.locator('.s').count(), 0);
+    assert.deepEqual(await page.locator('.settings .set-label').allTextContents().then(labels => labels.map(label => label.split(/Not set up/)[0])), ['This device', 'Devices', 'Sent', 'Reminder defaults']);
+    assert.equal(await page.getByRole('switch', {name: 'Time to Leave', exact: true}).count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
 
-    // The token is write-only, like an AI key, and goes with each publish.
-    const token = page.locator('.settings [data-secret="ntfy_token"]');
-    await token.locator('.s', {hasText: 'If the server asks for one · Not set'}).waitFor();
-    await token.getByRole('button', {name: 'Set token'}).click();
-    await token.locator('input[aria-label="Token"]').fill('tk_fake-browser-check');
-    await page.keyboard.press('Enter');
-    await token.locator('.s', {hasText: 'If the server asks for one · Set'}).waitFor();
-    assert.equal(await page.locator('.settings').evaluate(modal => modal.textContent?.includes('tk_fake-browser-check')), false, 'the token never shows');
+test('Notifications: with devices, push\'s state heads what\'s sent, each switch saves, and so do the defaults', async () => {
+  const setpoint = await startSetpoint({fixtures: ['push-devices'], clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await openAt(page, setpoint.base, 'notifications');
+    const settings = () => setpoint.api<Settings>('GET', '/settings');
+    await page.locator('.settings .set-label', {hasText: 'Sent'}).getByText('On for 2 devices · last sent 8:02 AM').waitFor();
+    // Reminders and Reconnect alerts start on, the mail lanes off; only Reconnect alerts has a second line.
+    const states = await Promise.all(['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts'].map(name => page.getByRole('switch', {name}).getAttribute('aria-checked')));
+    assert.deepEqual(states, ['true', 'false', 'false', 'true']);
+    assert.equal(await page.locator('.settings .set-row', {has: page.getByRole('switch', {name: 'Reconnect alerts'})}).locator('.s').textContent(), 'Once per source');
+    assert.equal(await page.locator('.settings .set-row', {has: page.getByRole('switch', {name: 'FYI mail'})}).locator('.s').count(), 0);
 
-    await page.getByRole('button', {name: 'Send test'}).click();
-    await page.locator('.settings .line', {hasText: 'Sent to setpoint-reminders'}).waitFor();
-    assert.deepEqual(ntfy.published.map(message => [message.topic, message.title, message.authorization]), [['setpoint-reminders', 'Setpoint', 'Bearer tk_fake-browser-check']]);
-    await page.locator('.settings .set-label', {hasText: 'Connected · last sent 9:12 AM'}).waitFor();
-
-    await page.getByRole('switch', {name: 'setpoint-mail'}).click();
-    await page.getByRole('switch', {name: 'FYI mail'}).click();
-    await page.getByRole('switch', {name: 'setpoint-reminders'}).click();
-    await page.getByRole('switch', {name: 'Reconnect alerts'}).click();
+    for (const name of ['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts']) await page.getByRole('switch', {name}).click();
     await settled('switches', settings, value => value.notifications.attention_mail && value.notifications.fyi_mail && !value.notifications.reminders && !value.notifications.reconnect_alerts);
-    await page.locator('.settings .set-row', {hasText: 'setpoint-mail'}).locator('.s', {hasText: /^Attention mail$/}).waitFor();
 
     await choose(page, 'Event reminders', '30 min before');
     await choose(page, 'Task reminders', '8:00 AM on the due day');
@@ -694,28 +666,15 @@ test('Notifications: the server and its token, Send test reaching a fake ntfy, t
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
-    await ntfy.close();
   }
 });
 
-test('Send test: it shows it\'s sending, a failure says so in words, a test that went says so, and the Server field says it saved', async () => {
-  const ntfy = await fakeNtfy();
-  // A server nothing answers at: a port just closed.
-  const closed = http.createServer();
-  await new Promise<void>(resolve => closed.listen(0, '127.0.0.1', resolve));
-  const unreachable = `127.0.0.1:${(closed.address() as AddressInfo).port}`;
-  await new Promise(resolve => closed.close(resolve));
-  const setpoint = await startSetpoint({clock: 'frozen'});
+test('Send test: it shows it\'s sending, one that couldn\'t go says why in words, and one that went says where', async () => {
+  // These checks' Setpoint has no public URL, so push can't go, and says so.
+  const setpoint = await startSetpoint({fixtures: ['push-devices'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
     await openAt(page, setpoint.base, 'notifications');
-    const server = page.locator('.settings input[aria-label="ntfy server"]');
-    await server.fill(`http://${unreachable}`);
-    await page.keyboard.press('Enter');
-    // Saved.
-    const saved = page.locator('.settings .fld-at .saved');
-    await saved.waitFor();
-
     const button = page.getByRole('button', {name: 'Send test'});
     let release = () => {};
     const held = new Promise<void>(resolve => {
@@ -729,25 +688,19 @@ test('Send test: it shows it\'s sending, a failure says so in words, a test that
     // While it sends, the shared spinner stands where its glyph was.
     await button.locator('.spin').waitFor();
     release();
-    // A failure is a failure, in words rather than Node's "fetch failed".
     const line = page.locator('.settings .line');
-    await line.filter({hasText: `Failed to send, can’t reach ${unreachable}`}).waitFor();
-    // The header agrees, as a source failing does.
-    const header = page.locator('.settings .set-label', {hasText: 'ntfy'});
-    await header.getByText(`Can’t reach ${unreachable}`).waitFor();
+    await line.filter({hasText: 'Failed to send, push needs Setpoint\'s public URL (SETPOINT_PUBLIC_URL)'}).waitFor();
     await page.unroute('**/api/notifications/test');
 
-    // A server that answers: the test goes, and its line says so.
-    await server.fill(ntfy.url);
-    await page.keyboard.press('Enter');
-    await settled('the server', () => setpoint.api<Settings>('GET', '/settings'), value => value.notifications.ntfy_server === ntfy.url);
+    // The server's answer for a test that went, as these checks can't reach a push service.
+    await page.route('**/api/notifications/test', route => route.fulfill({json: {
+      id: 99, kind: 'test', title: 'Setpoint', body: 'Notifications from Setpoint arrive here.', click: null, state: 'sent', error: null, created_at: '2026-10-07T16:12:00.000Z',
+    }}));
     await button.click();
-    await line.filter({hasText: 'Sent to setpoint-reminders'}).waitFor();
-    assert.equal(ntfy.published.length, 1);
+    await line.filter({hasText: 'Sent to 2 devices'}).waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
-    await ntfy.close();
   }
 });
 
@@ -763,7 +716,7 @@ function subscribedBrowser(endpoint: string) {
   navigator.serviceWorker.getRegistration = async () => ({pushManager: {getSubscription: async () => subscription}}) as unknown as ServiceWorkerRegistration;
 }
 
-test('Devices: a launch sends this device\'s subscription again, it shows On and as This device, and Turn off removes it; another device makes the switches work without ntfy, and Remove takes it off', async () => {
+test('Devices: a launch sends this device\'s subscription again, it shows On and as This device, and Turn off removes it; another device makes the switches work, and Remove takes it off', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const devices = async () => (await setpoint.api<NotifyStatusOut>('GET', '/notifications/status')).devices;
@@ -776,14 +729,14 @@ test('Devices: a launch sends this device\'s subscription again, it shows On and
     await here.locator('.s', {hasText: /^On$/}).waitFor();
     const listed = page.locator('.settings .set-sec', {has: page.locator('.set-label', {hasText: 'Devices'})});
     await listed.locator('.set-row', {hasText: 'This device · Last seen'}).waitFor();
-    // A device is a way to send: the switches work without ntfy, and Send test is there.
-    assert.equal(await page.getByRole('switch', {name: 'setpoint-reminders'}).isDisabled(), false);
+    // A device is a way to send: the switches work, and Send test is there.
+    assert.equal(await page.getByRole('switch', {name: 'Reminders and Time to Leave'}).isDisabled(), false);
     await page.getByRole('button', {name: 'Send test'}).waitFor();
 
     await here.getByRole('button', {name: 'Turn off'}).click();
     await until('turned off', devices, list => list.length === 0);
     await listed.getByText('None yet · each device that allows notifications gets them').waitFor();
-    await until('the switches wait for a way to send', () => page.getByRole('switch', {name: 'setpoint-reminders'}).isDisabled(), disabled => disabled);
+    await until('the switches wait for a way to send', () => page.getByRole('switch', {name: 'Reminders and Time to Leave'}).isDisabled(), disabled => disabled);
     assert.equal(await page.getByRole('button', {name: 'Send test'}).count(), 0);
 
     // Another device, set up elsewhere: listed with its label, and Remove takes it off.
@@ -791,7 +744,7 @@ test('Devices: a launch sends this device\'s subscription again, it shows On and
     await page.goto(`${setpoint.base}/settings/notifications`);
     const phone = listed.locator('.set-row', {hasText: 'iPhone · Safari'});
     await phone.locator('.s', {hasText: /^Last seen /}).waitFor();
-    await until('the switches work', () => page.getByRole('switch', {name: 'setpoint-reminders'}).isDisabled(), disabled => !disabled);
+    await until('the switches work', () => page.getByRole('switch', {name: 'Reminders and Time to Leave'}).isDisabled(), disabled => !disabled);
     await phone.getByRole('button', {name: 'Remove'}).click();
     await listed.locator('.line', {hasText: 'Removed iPhone · Safari'}).waitFor();
     assert.deepEqual((await devices()).map(device => device.label), ['Mac · Chrome']);
@@ -843,25 +796,6 @@ test('Allow notifications asks, subscribes with Setpoint\'s key and sends the su
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
-  }
-});
-
-test('Send test that only ntfy took says why push didn\'t send', async () => {
-  const ntfy = await fakeNtfy();
-  // These checks' Setpoint has no public URL, so push to the device can't go.
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    await setpoint.api('PATCH', '/settings', {notifications: {ntfy_server: ntfy.url}});
-    await setpoint.api('POST', '/notify/push/subscriptions', {endpoint: 'https://push.invalid/phone', keys: {p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg'}, label: 'iPhone · Safari'});
-    const page = await setpoint.page('target');
-    await openAt(page, setpoint.base, 'notifications');
-    await page.getByRole('button', {name: 'Send test'}).click();
-    await page.locator('.settings .line', {hasText: 'Sent, but Push needs Setpoint\'s public URL (SETPOINT_PUBLIC_URL).'}).waitFor();
-    assert.equal(ntfy.published.length, 1);
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-    await ntfy.close();
   }
 });
 

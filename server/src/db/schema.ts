@@ -12,7 +12,7 @@ import {sql} from 'drizzle-orm';
 import {blob, check, index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
 import {
   ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
-  COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, NOTIFY_TOPICS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
+  COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
   DRAFT_KINDS, SEND_STATES, type AnswerApplicationOut, type AnswerItemOut, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
 } from '@setpoint/shared';
@@ -570,7 +570,7 @@ export const settings = sqliteTable('settings', {
   updatedAt: text('updated_at').notNull(),
 });
 
-/** Instance secrets (AI keys, the Places key, ntfy's token), encrypted, write-only through the API. */
+/** Instance secrets (AI keys, the Places key), encrypted, write-only through the API. */
 export const secrets = sqliteTable('secrets', {
   name: text('name', {enum: SECRET_NAMES}).primaryKey(),
   ciphertext: text('ciphertext').notNull(),
@@ -707,7 +707,6 @@ export const commands = sqliteTable('commands', {
 export const notifications = sqliteTable('notifications', {
   id: integer('id').primaryKey({autoIncrement: true}),
   kind: text('kind', {enum: NOTIFICATION_KINDS}).notNull(),
-  topic: text('topic', {enum: NOTIFY_TOPICS}).notNull(),
   title: text('title').notNull(),
   body: text('body').notNull(),
   click: text('click'),
@@ -717,7 +716,6 @@ export const notifications = sqliteTable('notifications', {
   createdAt: text('created_at').notNull(),
 }, table => [
   check('notifications_kind', sql`${table.kind} in (${quoted(NOTIFICATION_KINDS)})`),
-  check('notifications_topic', sql`${table.topic} in (${quoted(NOTIFY_TOPICS)})`),
   check('notifications_state', sql`${table.state} in ('sent', 'failed', 'skipped')`),
 ]);
 

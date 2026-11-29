@@ -1,6 +1,6 @@
 // Setpoint's settings, typed, each with its default.
 // API fields are snake_case, as everywhere in the API. The server keeps one row per section and
-// fills anything missing from these defaults, so a new setting needs no migration. Secrets (AI keys, the Places key, ntfy's token) aren't settings: they
+// fills anything missing from these defaults, so a new setting needs no migration. Secrets (AI keys, the Places key) aren't settings: they
 // are write-only (see SECRET_NAMES). Appearance is per browser, so it isn't here either.
 import {z} from 'zod';
 import {savedPlacesSchema} from './places.ts';
@@ -37,17 +37,11 @@ export const settingsSchema = z.strictObject({
     buffer_minutes: z.number().int().min(0).max(120),
   }),
   notifications: z.strictObject({
-    // The user's self-hosted ntfy. Null until it's set up. Its token, if any, is the `ntfy_token` secret.
-    ntfy_server: z.url({protocol: /^https?$/}).nullable(),
-    topics: z.strictObject({
-      reminders: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-      mail: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    }),
-    // The setpoint-reminders topic's switch (board 18b): reminders, Time to Leave and reconnect alerts.
+    // What Web Push sends, by kind. Reminders and Time to Leave.
     reminders: z.boolean(),
     // Attention mail stays quiet until what lands in Attention is trusted.
     attention_mail: z.boolean(),
-    // FYI mail on the same topic, off until turned on.
+    // FYI mail, off until turned on.
     fyi_mail: z.boolean(),
     // One notification per source that needs reconnecting.
     reconnect_alerts: z.boolean(),
@@ -93,8 +87,6 @@ export const DEFAULT_SETTINGS: Settings = {
   reminders: {event_minutes_before: null, task_time: null},
   time_to_leave: {enabled: true, buffer_minutes: 5},
   notifications: {
-    ntfy_server: null,
-    topics: {reminders: 'setpoint-reminders', mail: 'setpoint-mail'},
     reminders: true,
     attention_mail: false,
     fyi_mail: false,

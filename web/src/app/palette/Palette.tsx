@@ -37,14 +37,14 @@ import './palette.css';
 
 const THEME_ICONS = {system: 'contrast', light: 'light_mode', night: 'dark_mode'} as const;
 
-// Settings' sections in the nav's order, found by typing what they hold ("rules", "ntfy", "keys"), each with its nav's glyph.
+// Settings' sections in the nav's order, found by typing what they hold ("rules", "push", "keys"), each with its nav's glyph.
 const SETTINGS_SECTIONS: {page: SettingsPage; keywords: string}[] = [
   {page: 'accounts', keywords: 'gmail google icloud todoist reconnect connect'},
   {page: 'mail', keywords: 'rules domains trusted codes expiry triage'},
   {page: 'calendar', keywords: 'calendars home time to leave buffer todoist projects tasks weather forecast maps places'},
   {page: 'news', keywords: 'sources feeds airnow'},
   {page: 'jobs', keywords: 'applications history reads'},
-  {page: 'notifications', keywords: 'ntfy reminders alerts'},
+  {page: 'notifications', keywords: 'push devices reminders alerts'},
   {page: 'ai', keywords: 'keys models anthropic claude alfred usage cap'},
   {page: 'appearance', keywords: 'theme'},
   {page: 'security', keywords: 'password passkeys recovery codes'},

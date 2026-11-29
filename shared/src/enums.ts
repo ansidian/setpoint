@@ -128,10 +128,6 @@ export type AuthMode = (typeof AUTH_MODES)[number];
 export const SESSION_METHODS = ['password', 'passkey', 'password_plus_passkey', 'recovery', 'claim'] as const;
 export type SessionMethod = (typeof SESSION_METHODS)[number];
 
-/** ntfy topics by kind, so iOS groups them and each can be muted. */
-export const NOTIFY_TOPICS = ['reminders', 'mail'] as const;
-export type NotifyTopic = (typeof NOTIFY_TOPICS)[number];
-
 /** What a notification is for. */
 export const NOTIFICATION_KINDS = ['reminder', 'time_to_leave', 'reconnect', 'mail', 'test'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -153,12 +149,12 @@ export const SUMMARY_FAILURE_CAUSES = ['down', 'limited', 'refused', 'unreachabl
 export type SummaryFailureCause = (typeof SUMMARY_FAILURE_CAUSES)[number];
 
 /**
- * Instance secrets, write-only through the API (Settings › AI, Calendar, Notifications). AirNow's key
+ * Instance secrets, write-only through the API (Settings › AI and Calendar). AirNow's key
  * is no longer read: News's air quality comes from AirNow's keyless file. It
  * stays a name the secrets table allows, since dropping it would rebuild the table, and a stored one
  * does no harm.
  */
-export const SECRET_NAMES = ['anthropic_api_key', 'openai_api_key', 'places_api_key', 'ntfy_token', 'airnow_api_key'] as const;
+export const SECRET_NAMES = ['anthropic_api_key', 'openai_api_key', 'places_api_key', 'airnow_api_key'] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];
 
 /** Search chips: recognised words that filter exactly. */

@@ -12,13 +12,12 @@ import {Notifier} from '../src/notify/index.ts';
 import {boardRefusals, devProvider} from '../src/providers/dev/index.ts';
 import {sourceList} from '../src/queries/sources.ts';
 import {writeSourceCredentials} from '../src/secrets/store.ts';
-import {updateSettings} from '../src/settings.ts';
 import type {AdapterContext, SourceAdapter} from '../src/sync/adapter.ts';
 import {SyncEngine} from '../src/sync/engine.ts';
 import {ProviderError} from '../src/sync/errors.ts';
 import {Adapters} from '../src/sync/registry.ts';
 import {itemUpdateInput} from '@setpoint/shared';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import {liveEvents, world} from './helpers.ts';
 import type {World} from './helpers.ts';
 
@@ -71,8 +70,7 @@ const healthEvents = (w: World) => liveEvents(w).filter(event => event.type === 
 describe('a fake adapter through the four health states', () => {
   test('healthy, failing, stale, needs reconnect, and healthy again', async () => {
     const w = world();
-    const ntfy = await fakeNtfy();
-    updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
+    const push = await pushedDevice(w.store);
     const fake = fakeAdapter();
     const engine = new SyncEngine({store: w.store, adapters: new Adapters({icloud: fake.adapter}), notifier: new Notifier(w.store, {publicUrl: 'https://setpoint.example.com'})});
     const id = icloud(w);
@@ -129,7 +127,7 @@ describe('a fake adapter through the four health states', () => {
     await engine.tick();
     await engine.settled();
     expect(fake.calls).toHaveLength(4);
-    expect(ntfy.published.map(message => [message.body.title, message.body.click])).toEqual([['iCloud needs sign-in', 'https://setpoint.example.com/settings/accounts']]);
+    expect(push.shown().map(shown => [shown.title, shown.navigate])).toEqual([['iCloud needs sign-in', 'https://setpoint.example.com/settings/accounts']]);
 
     // Reconnected: new credentials clear it, and the next check is healthy.
     fake.succeed();
@@ -219,8 +217,7 @@ describe('one Google consent, one reconnect alert', () => {
 
   test('a revoked consent refused by Gmail and Calendar alike sends "Personal needs sign-in" once; a later revocation, once more', async () => {
     const w = world();
-    const ntfy = await fakeNtfy();
-    updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
+    const push = await pushedDevice(w.store);
     const [gmail, calendar] = [fakeAdapter(), fakeAdapter()];
     const engine = new SyncEngine({store: w.store, adapters: new Adapters({gmail: gmail.adapter, google_calendar: calendar.adapter}), notifier: new Notifier(w.store, {publicUrl: 'https://setpoint.example.com'})});
     const ids = google(w);
@@ -232,7 +229,7 @@ describe('one Google consent, one reconnect alert', () => {
     await engine.tick();
     await engine.settled();
     expect(ids.map(id => health(w, id).state)).toEqual(['needs_reconnect', 'needs_reconnect']);
-    expect(ntfy.published.map(message => message.body.title)).toEqual(['Personal needs sign-in']);
+    expect(push.shown().map(shown => shown.title)).toEqual(['Personal needs sign-in']);
 
     // Reconnected (both sources take the new consent), then revoked again: Calendar first, Gmail a minute later.
     gmail.succeed();
@@ -249,7 +246,7 @@ describe('one Google consent, one reconnect alert', () => {
     await engine.tick();
     await engine.settled();
     expect(ids.map(id => health(w, id).state)).toEqual(['needs_reconnect', 'needs_reconnect']);
-    expect(ntfy.published.map(message => message.body.title)).toEqual(['Personal needs sign-in', 'Personal needs sign-in']);
+    expect(push.shown().map(shown => shown.title)).toEqual(['Personal needs sign-in', 'Personal needs sign-in']);
   });
 });
 

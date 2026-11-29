@@ -163,7 +163,7 @@ account names). The UI says "Done", never "handled".
 ### Type
 
 Geist with `font-feature-settings: "ss01"`; tabular figures on times, counts, ages and codes; Geist
-Mono for codes, ntfy topics and identifiers. Bundled, never loaded from the network. Base **13 / 1.35**.
+Mono for codes and identifiers. Bundled, never loaded from the network. Base **13 / 1.35**.
 
 | Role | Size / weight / tracking |
 | --- | --- |
@@ -281,7 +281,7 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   a Settings page its nav's glyph wherever it's named.
 - **Tones**: `caution` and `alert` are close in hue, so a state's shape says how serious it is
   before its words do. **Caution**, something Setpoint depends on struggling (a source failing or
-  retrying, triage down, News's AI down, a feed failing, ntfy failing, a search that couldn't
+  retrying, triage down, News's AI down, a feed failing, push failing, a search that couldn't
   answer): `warning`, the outlined triangle, in `caution`. **Alert**, something of the user's that
   failed (a change, the failure toast, Alfred's failure, a Send test) or offline: `error`, the
   circle, in `alert`; offline keeps `cloud_off`. **Stale**, checks stopped: `history` in `ink3`.

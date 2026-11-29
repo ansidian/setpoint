@@ -286,7 +286,7 @@ export class SyncEngine {
   }
 
   /**
-   * "Business needs sign-in": one ntfy notification per reconnect.
+   * "Business needs sign-in": one notification per reconnect.
    * An account's sources share one sign-in (Gmail and Calendar, one Google consent), so only the
    * first of them to need reconnecting alerts. The one sign-in fixes them all.
    */
@@ -302,7 +302,7 @@ export class SyncEngine {
     const account = fresh.accountId === null ? null : this.store.db.select().from(t.accounts).where(eq(t.accounts.id, fresh.accountId)).get();
     const name = account?.label ?? PROVIDER_NAMES[fresh.provider];
     await this.notifier.notify({
-      kind: 'reconnect', topic: 'reminders', title: `${name} needs sign-in`, body: `Reconnect ${name} in Settings › Accounts.`,
+      kind: 'reconnect', title: `${name} needs sign-in`, body: `Reconnect ${name} in Settings › Accounts.`,
       link: {to: 'settings', page: 'accounts'}, dedupe: `reconnect:${fresh.id}:${fresh.needsReconnectAt}`,
     });
   }

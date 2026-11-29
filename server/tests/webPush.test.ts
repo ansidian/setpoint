@@ -1,6 +1,6 @@
-// Web Push, notify()'s delivery to devices beside ntfy, against a fake push service on 127.0.0.1:
+// Web Push, notify()'s delivery to devices, against a fake push service on 127.0.0.1:
 // the VAPID signature and the Declarative Web Push body it decrypts to, TTL, Urgency and Topic, the
-// app badge (the Unread count, a whole number from 0), a gone subscription removed, the outcomes with several devices and with ntfy, Settings' switches,
+// app badge (the Unread count, a whole number from 0), a gone subscription removed, the outcomes with several devices, Settings' switches,
 // and the API: the key, the devices, and sign-out forgetting the device signing out.
 import {describe, expect, test} from 'vitest';
 import * as t from '../src/db/schema.ts';
@@ -8,7 +8,6 @@ import {Notifier} from '../src/notify/index.ts';
 import {declarativePayload, PUSH_MAX_BYTES, pushTopic, savePushSubscription} from '../src/notify/webPush.ts';
 import {mailCounts} from '../src/queries/mail.ts';
 import {updateSettings} from '../src/settings.ts';
-import {fakeNtfy} from './fakeNtfy.ts';
 import {fakePush} from './fakePush.ts';
 import {signedIn, world} from './helpers.ts';
 
@@ -21,7 +20,7 @@ async function setUp({publicUrl = PUBLIC as string | null} = {}) {
   return {w, push, notifier: new Notifier(w.store, {publicUrl})};
 }
 
-const dentist = {kind: 'reminder' as const, topic: 'reminders' as const, title: 'Dentist', body: '2:30 PM · Smile Dental', link: {to: 'item' as const, id: 2, occurrence_start: '2026-10-07T21:30:00.000Z'}};
+const dentist = {kind: 'reminder' as const, title: 'Dentist', body: '2:30 PM · Smile Dental', link: {to: 'item' as const, id: 2, occurrence_start: '2026-10-07T21:30:00.000Z'}};
 
 describe('Web Push', () => {
   test('a reminder reaches each device, signed by Setpoint\'s VAPID key, as Declarative Web Push opening the item', async () => {
@@ -41,8 +40,8 @@ describe('Web Push', () => {
   test('TTL, Urgency and Topic follow the kind: an hour for reminders and Time to Leave, high for reconnect and Time to Leave', async () => {
     const {push, notifier} = await setUp();
     await notifier.notify({...dentist, dedupe: 'reminder:2@2026-10-07T21:30:00.000Z'});
-    await notifier.notify({kind: 'time_to_leave', topic: 'reminders', title: 'Leave by 2:05 PM', body: 'Smile Dental'});
-    await notifier.notify({kind: 'reconnect', topic: 'reminders', title: 'Business needs sign-in', body: 'Reconnect it.', dedupe: 'reconnect:1:x'});
+    await notifier.notify({kind: 'time_to_leave', title: 'Leave by 2:05 PM', body: 'Smile Dental'});
+    await notifier.notify({kind: 'reconnect', title: 'Business needs sign-in', body: 'Reconnect it.', dedupe: 'reconnect:1:x'});
     await notifier.sendTest();
     expect(push.pushed.map(message => [message.ttl, message.urgency, message.topic])).toEqual([
       ['3600', 'normal', pushTopic('reminder:2@2026-10-07T21:30:00.000Z')],
@@ -56,8 +55,8 @@ describe('Web Push', () => {
   test('without a link, a tap opens Setpoint; an email opens that email', async () => {
     const {w, push, notifier} = await setUp();
     updateSettings(w.store, {notifications: {attention_mail: true}});
-    await notifier.notify({kind: 'reconnect', topic: 'reminders', title: 'Business needs sign-in', body: 'Reconnect it.'});
-    await notifier.notify({kind: 'mail', topic: 'mail', title: 'Google', body: 'Your recovery email was changed', link: {to: 'message', id: 2}});
+    await notifier.notify({kind: 'reconnect', title: 'Business needs sign-in', body: 'Reconnect it.'});
+    await notifier.notify({kind: 'mail', title: 'Google', body: 'Your recovery email was changed', link: {to: 'message', id: 2}});
     expect(push.pushed.map(message => (message.payload as {notification: {navigate: string}}).notification.navigate)).toEqual([`${PUBLIC}/`, `${PUBLIC}/inbox/2`]);
   });
 
@@ -82,7 +81,7 @@ describe('Web Push', () => {
     push.refuseWith(500, 'mac');
     expect(await notifier.notify(dentist)).toMatchObject({state: 'sent'});
     push.refuseWith(429, 'iphone');
-    const alert = {kind: 'reconnect' as const, topic: 'reminders' as const, title: 'Business needs sign-in', body: 'Reconnect it.', dedupe: 'reconnect:1:x'};
+    const alert = {kind: 'reconnect' as const, title: 'Business needs sign-in', body: 'Reconnect it.', dedupe: 'reconnect:1:x'};
     const failed = await notifier.notify(alert);
     expect(failed.state).toBe('failed');
     expect(failed.error).toMatch(/^iPhone · Safari: 127\.0\.0\.1:\d+ answered 429, try again later; Mac · Chrome: 127\.0\.0\.1:\d+ answered 500, try again later$/);
@@ -92,33 +91,19 @@ describe('Web Push', () => {
     expect(await notifier.notify(alert)).toMatchObject({state: 'sent', error: null});
   });
 
-  test('ntfy keeps sending beside push; either one taking it is sent', async () => {
-    const {w, push, notifier} = await setUp();
-    const ntfy = await fakeNtfy();
-    updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
-    expect(await notifier.notify(dentist)).toMatchObject({state: 'sent', error: null});
-    expect([push.pushed.length, ntfy.published.length]).toEqual([1, 1]);
-    ntfy.refuseWith(403, 'forbidden');
-    expect(await notifier.notify(dentist)).toMatchObject({state: 'sent', error: 'ntfy answered 403, forbidden'});
-    expect(push.pushed).toHaveLength(2);
-  });
-
   test('Settings\' switches still keep push quiet, Send test aside', async () => {
     const {w, push, notifier} = await setUp();
     updateSettings(w.store, {notifications: {reminders: false}});
-    expect(await notifier.notify(dentist)).toMatchObject({state: 'skipped', error: 'setpoint-reminders is off.'});
-    expect(await notifier.notify({kind: 'mail', topic: 'mail', title: 'Google', body: 'Changed', link: {to: 'message', id: 2}})).toMatchObject({state: 'skipped', error: 'Attention mail notifications are off.'});
+    expect(await notifier.notify(dentist)).toMatchObject({state: 'skipped', error: 'Reminders and Time to Leave are off.'});
+    expect(await notifier.notify({kind: 'mail', title: 'Google', body: 'Changed', link: {to: 'message', id: 2}})).toMatchObject({state: 'skipped', error: 'Attention mail notifications are off.'});
     expect(await notifier.sendTest()).toMatchObject({state: 'sent'});
     expect(push.pushed.map(message => (message.payload as {notification: {title: string}}).notification.title)).toEqual(['Setpoint']);
   });
 
-  test('without a public URL, push is skipped and says so, even when ntfy alone sends', async () => {
-    const {w, push, notifier} = await setUp({publicUrl: null});
+  test('without a public URL, push is skipped and says so', async () => {
+    const {push, notifier} = await setUp({publicUrl: null});
     expect(await notifier.sendTest()).toMatchObject({state: 'skipped', error: 'Push needs Setpoint\'s public URL (SETPOINT_PUBLIC_URL).'});
-    const ntfy = await fakeNtfy();
-    updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
-    expect(await notifier.sendTest()).toMatchObject({state: 'sent', error: 'Push needs Setpoint\'s public URL (SETPOINT_PUBLIC_URL).'});
-    expect([push.pushed.length, ntfy.published.length]).toEqual([0, 1]);
+    expect(push.pushed).toEqual([]);
   });
 
   test('every push carries the Unread count as the app badge, at the top and in the notification, 0 once all is read', async () => {
