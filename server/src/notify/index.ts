@@ -7,6 +7,7 @@ import {deepLinkPath} from '@setpoint/shared';
 import type {DeepLink, Lane, NotificationKind, NotificationOut, NotifyStatusOut, NotifyTopic} from '@setpoint/shared';
 import {desc, eq} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
+import {mailCounts} from '../queries/mail.ts';
 import {readSecret} from '../secrets/store.ts';
 import {getSettings} from '../settings.ts';
 import {isoNow} from '../store.ts';
@@ -116,7 +117,7 @@ export class Notifier {
 
   /**
    * Web Push to every device, sent when one took it. A tap opens the notification's link, or
-   * Setpoint's root without one, so push needs the public URL.
+   * Setpoint's root without one, so push needs the public URL. Each carries the app badge.
    */
   private async push(notification: Notification): Promise<Outcome> {
     const {publicUrl} = this.options;
@@ -128,6 +129,8 @@ export class Notifier {
       ttl: SHORT_LIVED.includes(notification.kind) ? HOUR_S : 24 * HOUR_S,
       urgency: URGENT.includes(notification.kind) ? 'high' : 'normal',
       ...(notification.dedupe ? {topic: pushTopic(notification.dedupe)} : {}),
+      // The sidebar's Unread, counted as it's sent; 0 clears the icon's number.
+      badge: mailCounts(this.store).unread,
     });
     if (outcomes.some(outcome => outcome.result === 'sent')) return {result: 'sent'};
     const errors = outcomes.map(outcome => outcome.result === 'gone' ? `${outcome.device.label} is no longer subscribed` : `${outcome.device.label}: ${outcome.error}`);

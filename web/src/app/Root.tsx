@@ -3,19 +3,22 @@
 // fades in after the mark. A 401 later swaps the app for the card and keeps the address. If Setpoint
 // is unreachable at launch, it shows the mark and the offline pill. It asks again every few seconds,
 // and as soon as the network is back, until Setpoint answers. Signing in, the card stays over the
-// app for the 180 ms it takes to scale away while the app fades in.
+// app for the 180 ms it takes to scale away while the app fades in. The app icon's number follows
+// the Unread while signed in and clears on signing out (appBadge.ts).
 import {useEffect, useState} from 'react';
 import {checkSession, useAuth} from '../api/auth.ts';
 import {RECONNECT_MS, startLive, stopLive} from '../api/live.ts';
 import {motion, skeleton} from '../tokens.ts';
 import {AlfredInk} from '../ui/Icon.tsx';
 import {App} from './App.tsx';
+import {useAppBadge} from './appBadge.ts';
 import {SignIn} from './SignIn.tsx';
 import {Boot} from './states/Loading.tsx';
 import {Unreachable} from './states/States.tsx';
 
 export function Root() {
   const auth = useAuth();
+  useAppBadge(auth);
   // From the card into the app: the card leaves over the app rather than vanishing.
   const [was, setWas] = useState(auth);
   const [leaving, setLeaving] = useState(false);

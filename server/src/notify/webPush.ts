@@ -1,7 +1,7 @@
 // Web Push, notify()'s delivery to the user's devices beside ntfy: one Declarative Web Push message
-// per subscription, VAPID-signed and aes128gcm-encrypted by `web-push`, sent through notify()'s own
-// fetch (so tests reach a fake push service, never Apple's or Google's). The key pair is made on first
-// use and kept in the database; it isn't a secret the user sets.
+// per subscription, carrying the app badge, VAPID-signed and aes128gcm-encrypted by `web-push`,
+// sent through notify()'s own fetch (so tests reach a fake push service, never Apple's or Google's).
+// The key pair is made on first use and kept in the database; it isn't a secret the user sets.
 import {createHash} from 'node:crypto';
 import type {PushDeviceOut, PushSubscriptionInput} from '@setpoint/shared';
 import {asc, eq} from 'drizzle-orm';
@@ -29,6 +29,8 @@ export interface PushMessage {
   urgency: 'high' | 'normal';
   // Replaces an undelivered message with the same topic.
   topic?: string;
+  // The app icon's number: the Inbox's unread count when it's sent.
+  badge: number;
 }
 
 /** The VAPID pair, made and kept on first use. */
@@ -70,9 +72,16 @@ export function pushTopic(dedupe: string): string {
   return createHash('sha256').update(dedupe).digest('base64url').slice(0, 32);
 }
 
-/** The Declarative Web Push JSON, its body (then its title) trimmed to fit the payload limit. */
-export function declarativePayload(message: Pick<PushMessage, 'title' | 'body' | 'navigate'>): string {
-  const encode = (title: string, body: string) => JSON.stringify({web_push: 8030, notification: {title, body, navigate: message.navigate, lang: 'en'}});
+/** A badge the declarative parser takes: a whole number from 0, as it refuses the message otherwise. */
+const wholeBadge = (badge: number) => Number.isFinite(badge) ? Math.max(0, Math.floor(badge)) : 0;
+
+/**
+ * The Declarative Web Push JSON, its body (then its title) trimmed to fit the payload limit. The
+ * badge goes both at the top and in the notification, as sources differ on which iOS reads.
+ */
+export function declarativePayload(message: Pick<PushMessage, 'title' | 'body' | 'navigate' | 'badge'>): string {
+  const app_badge = wholeBadge(message.badge);
+  const encode = (title: string, body: string) => JSON.stringify({web_push: 8030, notification: {title, body, navigate: message.navigate, lang: 'en', app_badge}, app_badge});
   const over = (title: string, body: string) => Buffer.byteLength(encode(title, body)) - PUSH_MAX_BYTES;
   // Drops characters from the end until that many bytes (and the ellipsis's) are gone, and adds the
   // ellipsis. JSON's escapes can still leave it over, so it's checked again.

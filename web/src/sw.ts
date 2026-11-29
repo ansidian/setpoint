@@ -4,7 +4,8 @@
 // The server sends Declarative Web Push ({web_push: 8030, notification: {title, body, navigate}}).
 // iOS 18.4 and later shows those itself without waking this worker. `push` here is for browsers
 // that don't (Chrome, Firefox, older Safari): it shows the same notification. A tap opens its
-// `navigate` link in an open Setpoint window, or a new one.
+// `navigate` link in an open Setpoint window, or a new one. Each message carries `app_badge`, the
+// Inbox's unread count: iOS sets the icon's number from it, and `push` here sets it too.
 //
 // It's a classic script with no imports. The web's tsconfig has the DOM library, not WebWorker's
 // (the two conflict), so the worker's own types are declared here.
@@ -28,6 +29,7 @@ interface NotificationClickEventLike extends ExtendableEventLike {
 }
 interface WorkerScope {
   location: Location;
+  navigator: {setAppBadge?: (count: number) => Promise<void>; clearAppBadge?: () => Promise<void>};
   registration: ServiceWorkerRegistration;
   clients: {
     matchAll(options: {type: 'window'; includeUncontrolled: boolean}): Promise<WindowClientLike[]>;
@@ -49,6 +51,25 @@ function declarative(data: unknown): {title: string; body: string; navigate: str
   return {title, body: typeof body === 'string' ? body : '', navigate};
 }
 
+/** The message's app badge, at the top or in its notification, or null without one. */
+function appBadge(data: unknown): number | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const top = (data as {app_badge?: unknown}).app_badge;
+  const inside = ((data as {notification?: unknown}).notification as {app_badge?: unknown} | null | undefined)?.app_badge;
+  const badge = typeof top === 'number' ? top : inside;
+  return typeof badge === 'number' && Number.isInteger(badge) && badge >= 0 ? badge : null;
+}
+
+/** Sets the icon's number, or clears it at 0. A browser that refuses it still shows the notification. */
+async function setBadge(badge: number | null): Promise<void> {
+  if (badge === null) return;
+  try {
+    await (badge > 0 ? worker.navigator.setAppBadge?.(badge) : worker.navigator.clearAppBadge?.());
+  } catch {
+    // No number, and the notification shows all the same.
+  }
+}
+
 worker.addEventListener('push', event => {
   let data: unknown = null;
   try {
@@ -57,7 +78,10 @@ worker.addEventListener('push', event => {
     // Not JSON: shown as Setpoint's own, opening the app.
   }
   const message = declarative(data) ?? {title: 'Setpoint', body: '', navigate: '/'};
-  event.waitUntil(worker.registration.showNotification(message.title, {body: message.body, lang: 'en', data: {navigate: message.navigate}}));
+  event.waitUntil(Promise.all([
+    setBadge(appBadge(data)),
+    worker.registration.showNotification(message.title, {body: message.body, lang: 'en', data: {navigate: message.navigate}}),
+  ]));
 });
 
 worker.addEventListener('notificationclick', event => {
