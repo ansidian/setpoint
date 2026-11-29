@@ -1,26 +1,23 @@
-// The sidebar's section on Calendar: the mini-month and the Calendars toggles. The mini-month has
-// 26 px days, today a disc, the selected day `sub` or the week view's shown week, and ‹ › stepping.
-// Each toggle is a 14 px checkbox in its calendar's colour, Todoist's too with no mark of its own.
-// The toggles filter the grid and the agenda. A calendar's items fade out or in as it's toggled, and
-// its name is `ink3` while it's off. A name listed twice carries its account after it.
+// The sidebar's section on Calendar, over Today: the mini-month, with 26 px days, today a disc, the
+// selected day `sub` or the week view's shown week, and ‹ › stepping. Showing and hiding calendars
+// (setVisible, showHidden) is the header's Calendars menu's (CalendarFilter.tsx) and the day pane's.
 import type {CalendarOut, ItemsOut} from '@setpoint/shared';
 import {useMemo} from 'react';
 import type {CSSProperties} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {CALENDARS_PATH, monthItemsPath, setCalendarVisible} from '../../api/items.ts';
-import {addMonths, calendarLabel, dayMarks, itemsByDay, monthOf} from '../../logic/calendar.ts';
+import {addMonths, dayMarks, itemsByDay, monthOf} from '../../logic/calendar.ts';
 import {weekStart} from '../../logic/week.ts';
 import {localDate} from '../../logic/format.ts';
 import type {Route} from '../../logic/route.ts';
 import {motion} from '../../tokens.ts';
-import {colourVar, useAccounts} from '../accounts.ts';
+import {colourVar} from '../accounts.ts';
 import {useNow} from '../clock.ts';
 import {showToast, toastFailure} from '../toast.ts';
 import {navigate} from '../router.ts';
-import {CalendarsSkeleton} from '../states/Skeletons.tsx';
 import {useRingColour} from './Chip.tsx';
-import {CalendarName, MiniMonth} from './Pickers.tsx';
+import {MiniMonth} from './Pickers.tsx';
 import type {MiniMark} from './Pickers.tsx';
 import {fadeCalendar, revealDay, stepMini, useCalendarView} from './view.ts';
 
@@ -97,9 +94,6 @@ export function CalendarSidebar({route}: {route: Extract<Route, {page: 'calendar
   const today = localDate(now, timeZone());
   const view = useCalendarView();
   const {data: allCalendars} = useResource<CalendarOut[]>(CALENDARS_PATH);
-  // A calendar switched off in Settings › Calendar isn't listed here at all.
-  const calendars = allCalendars?.filter(calendar => calendar.listed);
-  const {list: accounts} = useAccounts();
   const month = view.mini ?? monthOf(route.date ?? today);
   const selected = view.selected ?? route.date ?? today;
   const marks = useMiniMarks(month, allCalendars);
@@ -110,23 +104,8 @@ export function CalendarSidebar({route}: {route: Extract<Route, {page: 'calendar
   };
 
   return (
-    <>
-      <div className="sb-sec">
-        <MiniMonth headClass="sb-label" month={month} today={today} value={selected} week={route.view === 'week' ? view.week ?? weekStart(selected) : null} marks={marks} onMonth={stepMini} onPick={pick} />
-      </div>
-
-      <div className="sb-sec">
-        <div className="sb-label">Calendars</div>
-        {!calendars && <CalendarsSkeleton />}
-        {calendars?.map(calendar => (
-          <button key={calendar.id} className="calrow" aria-pressed={calendar.visible}
-            style={{'--c': colourVar(calendar.colour ?? 'ink2')} as CSSProperties}
-            onClick={() => void setVisible(calendar, !calendar.visible)}>
-            <span className={calendar.visible ? 'chk' : 'chk off'} />
-            <span className="grow ell"><CalendarName label={calendarLabel(calendar, calendars, accounts)} /></span>
-          </button>
-        ))}
-      </div>
-    </>
+    <div className="sb-sec">
+      <MiniMonth headClass="sb-label" month={month} today={today} value={selected} week={route.view === 'week' ? view.week ?? weekStart(selected) : null} marks={marks} onMonth={stepMini} onPick={pick} />
+    </div>
   );
 }

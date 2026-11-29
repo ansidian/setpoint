@@ -13,6 +13,7 @@
 // J / K to it, selects it as a click on the grid does. ↓ or Enter in the field goes to the first. E
 // hands it to the editor, and the results come back after Create or Cancel. Esc closes the floating
 // detail, then the search. Emptying the query keeps the search open.
+// After Month | Week, the Calendars menu (CalendarFilter.tsx), lit while any calendar is hidden.
 // Month | Week, M and W, and the week view (WeekGrid), whose arrows page a week. A range dragged
 // there opens the editor on it. A move or resize is sent as a drop is, with the recurring scope
 // asked first. The view rides in the address (?view=week).
@@ -53,6 +54,7 @@ import {SearchField} from '../search/Search.tsx';
 import {useCalendarSearch} from '../search/state.ts';
 import {dismissToast, failureLine, showToast, toastFailure} from '../toast.ts';
 import {AnchoredCard} from './AnchoredCard.tsx';
+import {CalendarFilter} from './CalendarFilter.tsx';
 import {setVisible, showHidden} from './CalendarSidebar.tsx';
 import './calendar.css';
 import type {ChipLook} from './Chip.tsx';
@@ -178,8 +180,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   // The compact tier: the grid takes the width, and the right pane lies over it while it holds the
   // editor or search. The day's pane isn't drawn.
   const compact = useCompact();
-  // ⌘K shows or hides each calendar, as the sidebar's Calendars do, so the rail (which has none) keeps
-  // the filter.
+  // ⌘K shows or hides each calendar, as the header's Calendars menu does.
   // The file picker Import .ics… opens (the header's button and ⌘K).
   const icsInput = useRef<HTMLInputElement>(null);
   useCommands(() => ({commands: [
@@ -316,8 +317,6 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   const paneItems = useMemo(() => itemsByDay(present(dayMonth?.items ?? EMPTY_ITEMS), allCalendars, zone, playing).get(selectedDay) ?? EMPTY_ITEMS, [dayMonth, present, allCalendars, zone, selectedDay, playing]);
   // What the calendars toggled off hide on that day, so its pane doesn't call it free.
   const paneHidden = useMemo(() => hiddenOn(selectedDay, present(dayMonth?.items ?? EMPTY_ITEMS), calendars, zone), [dayMonth, present, calendars, zone, selectedDay]);
-  // Every calendar off: the header says the view is filtered, whatever the day.
-  const allHidden = !!calendars?.length && calendars.every(calendar => !calendar.visible);
 
   const continues = useMemo(() => (selectedKey ? continued.get(selectedKey) ?? null : null), [selectedKey, continued]);
   const solidKey = useSolidKey(selectedKey, continues);
@@ -1170,7 +1169,6 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
       <header data-theme="night" className="hd">
         <h1 className="hd-title cal-title num" key={titleKey} data-dir={titleMove.dir} data-view={mode}>
           {searching ? 'Search' : title}
-          {!searching && allHidden && <span className="cal-hidden ink3" role="img" aria-label="Every calendar is hidden" data-tip="Every calendar is hidden"><Icon name="visibility_off" size={16} /></span>}
         </h1>
         <span className="cal-step">
           <button className="ibtn sm" aria-label={`Previous ${mode}`} data-tip={`Previous ${mode} · ←`} onClick={() => page(-1)}><Icon name="chevron_left" /></button>
@@ -1182,6 +1180,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
           <Segmented style={{marginLeft: 8}} value={mode} onChange={switchMode} onTab={switchMode}
             segments={[{value: 'month', label: 'Month', tip: 'Month · M'}, {value: 'week', label: 'Week', tip: 'Week · W'}]} />
         )}
+        {!searching && <CalendarFilter calendars={allCalendars} />}
         <span className="grow" />
         {!searching && (
           <button className="ibtn cal-import-open" aria-label="Import .ics…" data-tip="Import .ics…" onClick={pickIcs}><Icon name="download" /></button>

@@ -139,15 +139,6 @@ export function AgendaSkeleton() {
 /** The day's line under its date (.rp-sub) while it loads. */
 export const DayLineSkeleton = () => <Sk kind="day-line" className="sk-rp-sub"><Bar w={110} /></Sk>;
 
-/** Calendar's sidebar list (.calrow) before the calendars are known. */
-export function CalendarsSkeleton() {
-  return (
-    <Sk kind="calendars" className="sk-calendars">
-      {[56, 64, 40, 52].map(width => <div className="sk-calrow" key={width}><span className="sk-box" /><Bar w={width} h={8} /></div>)}
-    </Sk>
-  );
-}
-
 /** A lead story (.nw-lead): its image, headline, summary and meta at the foot. */
 function Lead({index}: {index: number}) {
   return (

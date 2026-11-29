@@ -1,6 +1,6 @@
 // The Calendar in the browser: a busy Saturday's "+3" popover opening and closing (the busy-saturday
-// fixture), paging through months, a calendar toggled off and on, selecting a day and an item, the
-// mini-month, and the Today block's links landing on the right day.
+// fixture), paging through months, a calendar toggled off and on from the header's Calendars menu,
+// selecting a day and an item, the mini-month, and the Today block's links landing on the right day.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {CalendarOut} from '@setpoint/shared';
@@ -12,6 +12,12 @@ import {cleanUp, holdToast, pauseClock, startSetpoint, test, until} from './harn
 after(cleanUp);
 
 const text = (page: Page, selector: string) => page.locator(selector).first().textContent();
+/** A calendar's row in the header's Calendars menu, which a click on the button opens and its rows keep open. */
+const calendarRow = (page: Page, name: string) => page.getByRole('menu', {name: 'Calendars'}).getByRole('menuitemcheckbox', {name});
+async function toggle(page: Page, name: string) {
+  if (!(await page.getByRole('menu', {name: 'Calendars'}).isVisible())) await page.locator('.cal-filter > button').click();
+  await calendarRow(page, name).click();
+}
 const chips = (page: Page, date: string) => page.locator(`.cell[data-date="${date}"] :is(.ev, .tk)`).allTextContents();
 
 test('a busy Saturday folds its rest into a popover, which stays open while its items are used and closes when you\'re done with it', async () => {
@@ -125,22 +131,23 @@ test('a calendar toggled off leaves the grid and the agenda, and comes back on',
     await page.goto(`${setpoint.base}/calendar/2026-10-09`);
     // Its own row (Dinner with Sam's says it overlaps Study group).
     await page.locator('.ag-item', {hasText: 'Study group'}).first().waitFor();
-    const personal = page.locator('.calrow', {hasText: 'Personal'});
-    assert.equal(await personal.getAttribute('aria-pressed'), 'true');
+    await page.locator('.cal-filter > button').click();
+    const personal = calendarRow(page, 'Personal');
+    assert.equal(await personal.getAttribute('aria-checked'), 'true');
     await personal.click();
     await until('Personal leaves the grid', () => chips(page, '2026-10-09'), list => list.join() === '6:30 PMStudy group');
     assert.equal(await page.locator('.ag-item', {hasText: 'Dinner with Sam'}).count(), 0, 'and the agenda');
     await until('the toggle is kept', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.name === 'Personal')?.visible === false);
     // Todoist's toggle takes the tasks.
-    await page.locator('.calrow', {hasText: 'Todoist'}).click();
+    await toggle(page, 'Todoist');
     await until('tasks leave Wed Oct 7', () => chips(page, '2026-10-07'), list => list.length === 0);
     // A reload before the server has it would drop it.
     await until('Todoist\'s toggle is kept', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.name === 'Todoist')?.visible === false);
     await page.reload();
     await page.locator('.ag-item', {hasText: 'Study group'}).waitFor();
     assert.deepEqual(await chips(page, '2026-10-09'), ['6:30 PMStudy group'], 'still off after a reload');
-    await page.locator('.calrow', {hasText: 'Personal'}).click();
-    await page.locator('.calrow', {hasText: 'Todoist'}).click();
+    await toggle(page, 'Personal');
+    await toggle(page, 'Todoist');
     await until('back on', () => chips(page, '2026-10-09'), list => list.join() === '7 AMGym,6:30 PMStudy group,7 PMDinner with Sam');
     await until('Todoist\'s tasks back on Wed Oct 7', () => chips(page, '2026-10-07'), list => list.join() === '7 AMGym,2:30 PMDentist,CS 101 lab report1/4,Pay rent');
     assert.deepEqual(setpoint.pageErrors, []);
@@ -168,7 +175,8 @@ test('a calendar toggled off and straight back on stays on, on screen and at the
       }
       await route.continue();
     });
-    const personal = page.locator('.calrow', {hasText: 'Personal'});
+    await page.locator('.cal-filter > button').click();
+    const personal = calendarRow(page, 'Personal');
     await personal.click();
     await until('the off on its way', async () => holding, on => on);
     await personal.click();
@@ -177,7 +185,7 @@ test('a calendar toggled off and straight back on stays on, on screen and at the
     await setpoint.idle();
     await until('on at the server', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.name === 'Personal')?.visible === true);
     await setpoint.idle();
-    assert.equal(await personal.getAttribute('aria-pressed'), 'true', 'and on screen');
+    assert.equal(await personal.getAttribute('aria-checked'), 'true', 'and on screen');
     assert.deepEqual(await chips(page, '2026-10-09'), ['7 AMGym', '6:30 PMStudy group', '7 PMDinner with Sam']);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -222,25 +230,29 @@ test('Leave by is due 15 minutes before leaving, in the pane and the card, and g
   }
 });
 
-test('a day whose items are only hidden says how many and offers Show all, with Undo; every calendar off marks the header', async () => {
+test('a day whose items are only hidden says how many and offers Show all, with Undo; the header says how many are hidden, and the sidebar\'s Today keeps them', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/calendar`);
     await page.locator('.ag-item', {hasText: 'Dentist'}).waitFor();
     const empty = page.locator('.rpane .ag-empty');
-    const hiddenMark = page.locator('.hd .cal-hidden');
+    const pill = page.locator('.hd .cal-filter .cal-filtered');
     const names = (await setpoint.api<CalendarOut[]>('GET', '/calendars')).map(calendar => calendar.name);
     assert.deepEqual(names, ['Personal', 'Classes', 'Jobs', 'Holidays in United States', 'Todoist']);
-    // Some calendars off: the day still has what's shown, and the header is as it was.
-    await page.locator('.calrow', {hasText: 'Personal'}).click();
+    assert.equal(await pill.count(), 0);
+    // Some calendars off: the day still has what's shown, and the header says one is hidden.
+    await toggle(page, 'Personal');
     await until('Gym and Dentist leave the pane', () => page.locator('.rpane .ag-item').allTextContents(), rows => rows.length === 2);
     assert.equal(await empty.count(), 0);
-    assert.equal(await hiddenMark.count(), 0);
+    await until('the header says one is hidden', () => pill.textContent(), line => line === '1 hidden');
+    // The sidebar's Today is the whole day, whatever the grid hides.
+    await page.locator('.sb .today .today-row', {hasText: 'Dentist'}).waitFor();
     // Every calendar off: Wed Oct 7's Gym, Dentist and two tasks are hidden, not gone, and the header says the view is filtered.
-    for (const name of names.slice(1)) await page.locator('.calrow', {hasText: name}).click();
+    for (const name of names.slice(1)) await toggle(page, name);
+    await page.keyboard.press('Escape');
     await until('the pane says what\'s hidden', () => empty.textContent(), line => line === '4 hidden · Show all');
-    await hiddenMark.waitFor();
+    await until('the header says all are', () => pill.textContent(), line => line === 'All hidden');
     assert.equal(await page.locator('.hd-title').textContent(), 'October 2026');
     // The grid stays quiet: Wed Oct 7's cell has nothing in it.
     assert.deepEqual(await chips(page, '2026-10-07'), []);
@@ -248,7 +260,7 @@ test('a day whose items are only hidden says how many and offers Show all, with 
     // Show all turns every calendar back on, and Undo in the toast turns them off again.
     await empty.getByRole('button', {name: 'Show all'}).click();
     await until('Wed Oct 7 shows all four again', () => chips(page, '2026-10-07'), list => list.join() === '7 AMGym,2:30 PMDentist,CS 101 lab report1/4,Pay rent');
-    assert.equal(await hiddenMark.count(), 0);
+    await until('the header unfiltered', () => pill.count(), count => count === 0);
     const toast = page.locator('.toast');
     await until('the toast', () => toast.textContent(), line => line?.startsWith('Showed 5 calendars') ?? false);
     // Held, so its Undo waits while the check reads the server.
@@ -256,7 +268,7 @@ test('a day whose items are only hidden says how many and offers Show all, with 
     await until('kept', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.every(calendar => calendar.visible));
     await toast.getByRole('button', {name: 'Undo'}).click();
     await until('Undo hides them again', () => empty.textContent(), line => line === '4 hidden · Show all');
-    await hiddenMark.waitFor();
+    await until('and the header says so', () => pill.textContent(), line => line === 'All hidden');
     await until('kept hidden', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.every(calendar => !calendar.visible));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {

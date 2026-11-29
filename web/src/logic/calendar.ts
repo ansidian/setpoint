@@ -459,7 +459,7 @@ export const itemKey = (id: number, at: string | null) => (at ? `${id}@${at}` : 
 // ---------- Calendars by name ----------
 
 /**
- * A calendar's name as a list shows it (the sidebar's Calendars, Into, the editor's Calendar
+ * A calendar's name as a list shows it (the header's Calendars menu, Into, the editor's Calendar
  * menu). A name that appears more than once in `all` (one holiday calendar subscribed from two Google
  * accounts) carries its account's label, shown after it in `ink3`. A name that appears once doesn't.
  */

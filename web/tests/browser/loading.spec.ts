@@ -116,7 +116,7 @@ test('Settings opening loads every page\'s answers, so the next page shows at on
   }
 });
 
-test('Calendar loading: the right pane and Calendars draw skeletons, never "Nothing planned" or "No events", and the grid no fake chips', async () => {
+test('Calendar loading: the right pane draws skeletons, never "Nothing planned" or "No events", the grid no fake chips, and Calendars waits', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -125,7 +125,7 @@ test('Calendar loading: the right pane and Calendars draw skeletons, never "Noth
     await visit(page, `${setpoint.base}/calendar`);
     await page.locator('.rpane .rp-date', {hasText: 'Wed, Oct 7'}).waitFor();
     await shown(page, 'agenda');
-    await shown(page, 'calendars');
+    assert.equal(await page.locator('.cal-filter > button').isDisabled(), true, 'Calendars waits for the calendars');
     const pane = await page.locator('.rpane').innerText();
     for (const empty of ['Nothing planned', 'No events', 'hidden']) assert.ok(!pane.includes(empty), `the pane says "${empty}" while it loads`);
     assert.equal(await page.locator('.rpane .ag-item').count(), 0);
@@ -133,9 +133,9 @@ test('Calendar loading: the right pane and Calendars draw skeletons, never "Noth
 
     await release();
     await page.locator('.rpane .ag-item', {hasText: 'Dentist'}).waitFor();
-    await page.locator('.sb .calrow').first().waitFor();
-    // The two it held. The sidebar's others may still be waiting for their answers.
-    assert.equal(await page.locator('[data-skeleton="agenda"], [data-skeleton="calendars"]').count(), 0);
+    await page.locator('.cal-filter > button:enabled').waitFor();
+    // The one it held. The sidebar's others may still be waiting for their answers.
+    assert.equal(await page.locator('[data-skeleton="agenda"]').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

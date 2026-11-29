@@ -286,8 +286,13 @@ button.subtask.add:hover { color: var(--ink2); }
 .ag-ghost > .ring { width: 14px; height: 14px; margin: 0 0 0 1px; }
 @media (hover: hover) { .ag-ghost:hover { background: var(--sub); color: var(--ink); outline-color: var(--edgeHover); } }
 .ag-ghost:active { background: var(--sub3); color: var(--ink); transition-duration: var(--dur-press); }
-/* Every calendar off, a glyph after the header's title says the view is filtered. */
-.cal-hidden { display: inline-flex; vertical-align: -2px; margin-left: 6px; }
+/* The header's Calendars button and menu (CalendarFilter.tsx). */
+.cal-filter { margin-left: 4px; }
+/* While any calendar is hidden: a pill that says so, so a filtered view doesn't pass for the whole one. */
+.cal-filter > .cal-filtered { gap: 6px; padding: 0 10px 0 8px; }
+.cal-filter > .pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 220px; }
+.cal-filter > .pop[data-up] { top: auto; bottom: calc(100% + 4px); }
+.cal-filter > .pop[data-right] { left: auto; right: 0; }
 .rp-foot { margin-top: auto; padding: 12px 16px 16px 20px; border-top: 1px solid var(--hair); display: flex; gap: 8px; align-items: center; color: var(--ink3); flex: none; }
 /* On a desktop the day pane's keys sit on the frame under its card: the card is drawn short of them. */
 /* In the compact tier, where the pane lies over the grid, they're a strip of frame at its foot. */
