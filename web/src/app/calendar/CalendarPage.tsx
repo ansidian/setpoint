@@ -30,6 +30,7 @@ import {asRetried, copyOf, dayOf, deletes, dropChange, inverseOf, movedItem, pas
 import type {Creating} from '../../logic/manipulate.ts';
 import type {Deleting, HeldDone} from '../../logic/manipulate.ts';
 import {DONE_HELD_MS} from '../../logic/today.ts';
+import {useJustDone} from './done.ts';
 import {openLink} from '../../logic/place.ts';
 import {editedImport, eventDay, ICS_ACCEPT, ICS_MAX_BYTES, ICS_TOO_BIG, icsLanding, isIcsFile} from '../../logic/icsImport.ts';
 import {readIcsFile} from '../../api/icsImport.ts';
@@ -293,7 +294,9 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
     if (ask?.kind === 'move' || ask?.kind === 'resize') list.push({...movedItem(ask.item, ask.changes), id: -ask.item.id, key: `moving:${ask.item.key}`});
     return [...list, ...previews.items];
   }, [items, present, creating, ask, previews.items]);
-  const byDay = useMemo(() => itemsByDay(drawn, allCalendars, zone), [drawn, allCalendars, zone]);
+  // A task ticked off sinks below the day's open items once its done moment has played.
+  const playing = useJustDone(useMemo(() => drawn.filter(item => item.kind === 'task'), [drawn]));
+  const byDay = useMemo(() => itemsByDay(drawn, allCalendars, zone, playing), [drawn, allCalendars, zone, playing]);
   const looks = useMemo(() => {
     const map = new Map<string, ChipLook>(previews.items.map(item => [item.key, 'ghost']));
     if (ask?.kind === 'move' || ask?.kind === 'resize') map.set(ask.item.key, 'faded');
@@ -310,7 +313,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   // The day's items or the calendars couldn't load: the pane says so where its agenda would be.
   const dayFailed = useLoadFailed([dayMonthLoad, calendarsLoad]);
   const {data: dayWeather} = useResource<WeatherDayOut[]>(monthWeatherPath(monthOf(selectedDay)));
-  const paneItems = useMemo(() => itemsByDay(present(dayMonth?.items ?? EMPTY_ITEMS), allCalendars, zone).get(selectedDay) ?? EMPTY_ITEMS, [dayMonth, present, allCalendars, zone, selectedDay]);
+  const paneItems = useMemo(() => itemsByDay(present(dayMonth?.items ?? EMPTY_ITEMS), allCalendars, zone, playing).get(selectedDay) ?? EMPTY_ITEMS, [dayMonth, present, allCalendars, zone, selectedDay, playing]);
   // What the calendars toggled off hide on that day, so its pane doesn't call it free.
   const paneHidden = useMemo(() => hiddenOn(selectedDay, present(dayMonth?.items ?? EMPTY_ITEMS), calendars, zone), [dayMonth, present, calendars, zone, selectedDay]);
   // Every calendar off: the header says the view is filtered, whatever the day.

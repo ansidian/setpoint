@@ -205,23 +205,30 @@ export function itemDays(item: ItemOut, timeZone: string): string[] {
   return item.starts_at ? [localDate(item.starts_at, timeZone)] : [];
 }
 
+const NO_KEYS: ReadonlySet<string> = new Set();
+
 /**
  * Within a day: all-day events, then timed events and timed tasks together by time (an event first
- * at the same time), then untimed tasks.
+ * at the same time), then untimed tasks, then done tasks in that same order. A task still playing
+ * its done moment (`playing`) keeps its place until the moment ends.
  */
-function dayOrder(a: ItemOut, b: ItemOut): number {
+function dayOrder(a: ItemOut, b: ItemOut, playing: ReadonlySet<string> = NO_KEYS): number {
   const time = (item: ItemOut) => (item.kind === 'task' ? item.due_at : item.all_day ? null : item.starts_at);
+  const sunk = (item: ItemOut) => (item.kind === 'task' && item.done && !playing.has(item.key) ? 1 : 0);
   const rank = (item: ItemOut) => (item.kind !== 'task' && item.all_day ? 0 : time(item) ? 1 : 2);
   const at = (item: ItemOut) => Date.parse(time(item) ?? '') || 0;
   const taskLast = (item: ItemOut) => (item.kind === 'task' ? 1 : 0);
-  return rank(a) - rank(b) || at(a) - at(b) || taskLast(a) - taskLast(b) || a.title.localeCompare(b.title) || a.key.localeCompare(b.key);
+  return sunk(a) - sunk(b) || rank(a) - rank(b) || at(a) - at(b) || taskLast(a) - taskLast(b) || a.title.localeCompare(b.title) || a.key.localeCompare(b.key);
 }
 
 /** Whether Calendar draws a calendar's items: listed in Settings › Calendar and checked in the sidebar. */
 export const calendarShown = (calendar: Pick<CalendarOut, 'visible' | 'listed'>) => calendar.visible && calendar.listed;
 
-/** Items by local day, in the grid's order, leaving out the calendars toggled off or not listed. */
-export function itemsByDay(items: ItemOut[], calendars: CalendarOut[] | undefined, timeZone: string): Map<string, ItemOut[]> {
+/**
+ * Items by local day, in the grid's order, leaving out the calendars toggled off or not listed.
+ * The tasks in `playing` are still playing their done moment, so they don't sink yet.
+ */
+export function itemsByDay(items: ItemOut[], calendars: CalendarOut[] | undefined, timeZone: string, playing: ReadonlySet<string> = NO_KEYS): Map<string, ItemOut[]> {
   const hidden = new Set((calendars ?? []).filter(calendar => !calendarShown(calendar)).map(calendar => calendar.id));
   const days = new Map<string, ItemOut[]>();
   const seen = new Set<string>();
@@ -234,7 +241,7 @@ export function itemsByDay(items: ItemOut[], calendars: CalendarOut[] | undefine
       else days.set(date, [item]);
     }
   }
-  for (const list of days.values()) list.sort(dayOrder);
+  for (const list of days.values()) list.sort((a, b) => dayOrder(a, b, playing));
   return days;
 }
 
@@ -243,7 +250,7 @@ export const MINI_MARKS = 4;
 
 /**
  * A day's marks in the sidebar's mini month, from its items in the grid's order: its events first
- * (a birthday as a cake), then its tasks, done or not, for what's left of the four.
+ * (a birthday as a cake), then its tasks, open before done, for what's left of the four.
  */
 export function dayMarks(items: readonly ItemOut[]): {item: ItemOut; mark: 'event' | 'birthday' | 'task'}[] {
   const events = items.filter(item => item.kind !== 'task');
@@ -256,7 +263,7 @@ export function dayMarks(items: readonly ItemOut[]): {item: ItemOut; mark: 'even
  * the slot is `item` as it would be on that day, keyed `slot:`.
  */
 export function withSlot(items: ItemOut[], item: ItemOut): ItemOut[] {
-  return [...items.filter(one => one.key !== item.key), {...item, key: `slot:${item.key}`}].sort(dayOrder);
+  return [...items.filter(one => one.key !== item.key), {...item, key: `slot:${item.key}`}].sort((a, b) => dayOrder(a, b));
 }
 
 /**

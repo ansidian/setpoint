@@ -46,7 +46,7 @@ describe('the mini month\'s marks', () => {
   test.each([
     ['nothing', [], []],
     ['events, a birthday as a cake', [gym, birthday, holiday], ['Holiday event', 'Sam birthday', 'Gym event']],
-    ['tasks after the events, even one earlier in the day, done or not', [early, gym, done, rent], ['Gym event', 'Early task', 'Done task', 'Rent task']],
+    ['tasks after the events, even one earlier in the day, the done ones last', [early, gym, done, rent], ['Gym event', 'Early task', 'Rent task', 'Done task']],
     ['events take the four first', [early, rent, gym, lunch, dinner, holiday], ['Holiday event', 'Gym event', 'Lunch event', 'Dinner event']],
     ['what the events leave goes to tasks', [rent, done, early, gym, dinner, lunch], ['Gym event', 'Lunch event', 'Dinner event', 'Early task']],
   ])('%s', (_, items, marks) => {
@@ -206,6 +206,23 @@ describe('items on days', () => {
     ];
     expect(itemsByDay(items, calendars, zone).get('2026-10-07')!.map(one => one.title))
       .toEqual(['Fall break', 'Gym', 'Medicine at lunch', 'Dentist', 'Put rice on', 'Give medicine', 'Heat water']);
+  });
+
+  test.each<[string, Set<string>, string[]]>([
+    ['done tasks go last, in the same order among themselves', new Set(), ['Fall break', 'Gym', 'Dentist', 'Heat water', 'Medicine at lunch', 'Give medicine', 'Pay rent']],
+    ['one still playing its done moment keeps its place', new Set(['Give medicine']), ['Fall break', 'Gym', 'Dentist', 'Give medicine', 'Heat water', 'Medicine at lunch', 'Pay rent']],
+  ])('within a day, %s', (_name, playing, order) => {
+    const items = [
+      task('Give medicine', '2026-10-07', {due_at: at('2026-10-07', '20:00'), done: true}),
+      task('Heat water', '2026-10-07'),
+      task('Pay rent', '2026-10-07', {done: true}),
+      task('Medicine at lunch', '2026-10-07', {due_at: at('2026-10-07', '08:00'), done: true}),
+      event('Gym', '2026-10-07', '08:00', '09:00'),
+      event('Dentist', '2026-10-07', '14:30', '15:30'),
+      item({title: 'Fall break', all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'}),
+    ];
+    const keys = new Set(items.filter(one => playing.has(one.title)).map(one => one.key));
+    expect(itemsByDay(items, calendars, zone, keys).get('2026-10-07')!.map(one => one.title)).toEqual(order);
   });
 
   test('an item loaded twice (two months\' ranges) shows once', () => {

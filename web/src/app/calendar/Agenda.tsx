@@ -42,6 +42,7 @@ import {BottomSheet, SheetChoice} from '../phone/BottomSheet.tsx';
 import {openEditorSheet, removeItem} from '../phone/EditorSheet.tsx';
 import {toggleDone, usePhoneChanges} from '../phone/itemActions.ts';
 import {AgendaMonthPicker} from './AgendaMonthPicker.tsx';
+import {useJustDone} from './done.ts';
 import {AgendaSearch} from './AgendaSearch.tsx';
 import {onAgendaToday} from './agendaToday.ts';
 import {useOverdue, useSnoozeOverdue} from './overdueGroup.ts';
@@ -137,6 +138,8 @@ export function Agenda({route}: {route: CalendarRoute}) {
     seen.add(item.key);
     return ticking.has(item.key) ? [{...item, done: ticking.get(item.key)!}] : [item];
   });
+  // A task ticked off sinks below the day's open items once its done moment has played.
+  const playing = useJustDone((items ?? []).filter(item => item.kind === 'task'));
   const weekCounts = loadedChunks.slice(1, loadedCount).map(chunk => chunk!.items.length);
   const allLoaded = loadedCount === chunks.length;
   const more = allLoaded && !loadsOn(weekCounts);
@@ -160,7 +163,7 @@ export function Agenda({route}: {route: CalendarRoute}) {
 
   const forecast = new Map(weatherChunks.flatMap(chunk => chunk ?? []).map(day => [day.date, day]));
   const days = PAST_DAYS + (loadedCount - 1) * WEEK;
-  const sections = phoneAgenda(start, today, itemsByDay(items ?? [], calendars, zone), now, zone, new Set(forecast.keys()), {days, overdue: overdueKeys, opens: anchor});
+  const sections = phoneAgenda(start, today, itemsByDay(items ?? [], calendars, zone, playing), now, zone, new Set(forecast.keys()), {days, overdue: overdueKeys, opens: anchor});
   const colours = new Map((calendars ?? []).map(calendar => [calendar.id, calendar]));
 
   const selectedKey = route.item ? itemKey(route.item, route.at) : null;
