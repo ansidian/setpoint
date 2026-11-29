@@ -1,7 +1,7 @@
 // Mail: the Inbox, All, an email, and the changes the user makes.
 //
 //   GET  /api/mail/inbox?account_id=3          InboxOut (counts are always every account's)
-//   GET  /api/mail/counts                      MailCountsOut (the sidebar and the tab title)
+//   GET  /api/mail/counts                      MailCountsOut (the sidebar, the tab title and the app icon)
 //   GET  /api/mail/day                         MailDayOut (the Inbox's empty pane)
 //   GET  /api/mail/all?account_id=&before=&limit=   AllOut
 //   GET  /api/mail/sent?account_id=&before=&limit=  SentOut

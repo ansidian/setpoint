@@ -1,11 +1,12 @@
 // Web Push, notify()'s delivery to devices beside ntfy, against a fake push service on 127.0.0.1:
-// the VAPID signature and the Declarative Web Push body it decrypts to, TTL, Urgency and Topic, a
-// gone subscription removed, the outcomes with several devices and with ntfy, Settings' switches,
+// the VAPID signature and the Declarative Web Push body it decrypts to, TTL, Urgency and Topic, the
+// app badge (the Unread count, a whole number from 0), a gone subscription removed, the outcomes with several devices and with ntfy, Settings' switches,
 // and the API: the key, the devices, and sign-out forgetting the device signing out.
 import {describe, expect, test} from 'vitest';
 import * as t from '../src/db/schema.ts';
 import {Notifier} from '../src/notify/index.ts';
 import {declarativePayload, PUSH_MAX_BYTES, pushTopic, savePushSubscription} from '../src/notify/webPush.ts';
+import {mailCounts} from '../src/queries/mail.ts';
 import {updateSettings} from '../src/settings.ts';
 import {fakeNtfy} from './fakeNtfy.ts';
 import {fakePush} from './fakePush.ts';
@@ -61,10 +62,10 @@ describe('Web Push', () => {
   });
 
   test('a long body is trimmed first, so the message fits a push service\'s limit', () => {
-    const long = declarativePayload({title: 'Long', body: 'é'.repeat(4000), navigate: `${PUBLIC}/inbox/2`});
+    const long = declarativePayload({title: 'Long', body: 'é'.repeat(4000), navigate: `${PUBLIC}/inbox/2`, badge: 0});
     expect(Buffer.byteLength(long)).toBeLessThanOrEqual(PUSH_MAX_BYTES);
     expect(JSON.parse(long)).toMatchObject({notification: {title: 'Long', body: expect.stringMatching(/^é+…$/)}});
-    expect(JSON.parse(declarativePayload({title: 'Short', body: 'As it is', navigate: `${PUBLIC}/`}))).toMatchObject({notification: {title: 'Short', body: 'As it is'}});
+    expect(JSON.parse(declarativePayload({title: 'Short', body: 'As it is', navigate: `${PUBLIC}/`, badge: 0}))).toMatchObject({notification: {title: 'Short', body: 'As it is'}});
   });
 
   test('410 removes that device\'s subscription; with no device left, nothing is sent and the log says why', async () => {
@@ -118,6 +119,31 @@ describe('Web Push', () => {
     updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
     expect(await notifier.sendTest()).toMatchObject({state: 'sent', error: 'Push needs Setpoint\'s public URL (SETPOINT_PUBLIC_URL).'});
     expect([push.pushed.length, ntfy.published.length]).toEqual([0, 1]);
+  });
+
+  test('every push carries the Unread count as the app badge, at the top and in the notification, 0 once all is read', async () => {
+    const {w, push, notifier} = await setUp();
+    const unread = mailCounts(w.store).unread;
+    expect(unread).toBeGreaterThan(0);
+    await notifier.sendTest();
+    w.store.db.update(t.messages).set({unread: false}).run();
+    expect(mailCounts(w.store).unread).toBe(0);
+    await notifier.notify(dentist);
+    expect(push.pushed.map(message => message.payload)).toMatchObject([
+      {app_badge: unread, notification: {app_badge: unread}},
+      {app_badge: 0, notification: {app_badge: 0}},
+    ]);
+  });
+
+  test.each([
+    [12, 12],
+    [0, 0],
+    [-3, 0],
+    [2.7, 2],
+    [Number.NaN, 0],
+  ])('a badge of %s is sent as %s, as the declarative parser takes only a whole number from 0', (badge, sent) => {
+    const payload = JSON.parse(declarativePayload({title: 'Setpoint', body: '', navigate: `${PUBLIC}/`, badge})) as {app_badge: number; notification: {app_badge: number}};
+    expect([payload.app_badge, payload.notification.app_badge]).toEqual([sent, sent]);
   });
 
   test('an http public URL signs with a mailto subject, which push services accept', async () => {
