@@ -28,6 +28,7 @@ import {routePath} from '../../logic/route.ts';
 import {placeName} from '../../logic/place.ts';
 import {tabTitle} from '../../logic/title.ts';
 import {Icon, Mark, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
+import {Pushed} from './PushDot.tsx';
 import {colourVar} from '../accounts.ts';
 import {useRingColour} from './Chip.tsx';
 import {useNow} from '../clock.ts';
@@ -403,7 +404,7 @@ function AgendaLine({item, when, until = null, past, overdue = false, calendar, 
       {/* A range stacks its start over its end, so the longest still fits the column. */}
       <span className={until ? 'when range' : 'when'}>{until ? <><span>{when}</span><span className="until">{until}</span></> : when}</span>
       {!chip && <span className="mk">{item.done ? <TaskGlyph done size={13} /> : <span className="ring" style={ring(item.project)} />}</span>}
-      <span className="ell">{item.title}{placeName(item) && <span className="pl"> · {placeName(item)}</span>}</span>
+      <span className="ell"><Pushed item={item}>{item.title}{placeName(item) && <span className="pl"> · {placeName(item)}</span>}</Pushed></span>
       {!chip && waits(item) && <WaitingMark />}
     </a>
   );

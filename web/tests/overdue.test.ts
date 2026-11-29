@@ -11,7 +11,7 @@ function item(fields: Partial<ItemOut>): ItemOut {
   const id = nextId++;
   return {
     key: String(id), id, calendar_id: 1, kind: 'task', title: 'Task', time_zone: SEED_TIME_ZONE, recurring: false, recurrence: null, occurrence_start: null,
-    place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null, read_only: false, birthday: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null,
+    place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null, read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null,
     all_day: true, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: null, due_at: null, ...fields,
   };
 }

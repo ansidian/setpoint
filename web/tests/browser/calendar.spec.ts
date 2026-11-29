@@ -475,7 +475,8 @@ test('a calendar search lights its matches, every occurrence of a series, and le
     await page.keyboard.type('dentist');
     await page.locator('.cal-search .cs-result', {hasText: 'Dentist'}).first().waitFor();
     await until('Gym unmatched', () => gym.getAttribute('class'), classes => !!classes?.split(' ').includes('unmatched'));
-    assert.equal(await dentist.getAttribute('class'), 'ev');
+    // Matched, it stays as drawn: its reminder's push mark and nothing else.
+    assert.equal(await dentist.getAttribute('class'), 'ev pushing');
     // A series: every Gym matches.
     await page.keyboard.press('Meta+a');
     await page.keyboard.type('gym');

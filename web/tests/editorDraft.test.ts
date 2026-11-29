@@ -65,7 +65,7 @@ describe('fromChange: each field he changes is marked, and Save sends it', () =>
   const dinner = {
     key: '5', id: 5, kind: 'event', calendar_id: 2, title: 'Dinner with Sam', all_day: false, starts_at: '2026-10-10T02:00:00.000Z', ends_at: '2026-10-10T04:00:00.000Z', start_date: null, end_date: null,
     due_date: null, due_at: null, time_zone: zone, recurring: false, recurrence: null, occurrence_start: null, place: 'Blue Door', address: null, attendees: [], reminders: [10], leave_reminder: false,
-    project: null, colour: null, labels: [], repeat: null, description: null, done: false, done_at: null, can_reopen: false, command: null, read_only: false, birthday: false, due_string: null, time_to_leave: null,
+    project: null, colour: null, labels: [], repeat: null, description: null, done: false, done_at: null, can_reopen: false, command: null, read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null,
     link: null, transparency: 'opaque', subtasks: [], parent_id: null,
   } as ItemOut;
   test.each<[string, Record<string, unknown>, string[]]>([

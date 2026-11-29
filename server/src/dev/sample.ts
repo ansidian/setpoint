@@ -411,6 +411,8 @@ export const SAMPLE_ITEMS: SampleItem[] = [
   {calendar: 'todoist', kind: 'task', title: 'Submit on the portal', project: 'School', parent: 'CS 101 lab report'},
   // One of Google's birthdays, read-only, drawn with a cake. Last, so the items before keep their ids.
   {calendar: 'personal', kind: 'day', title: 'Priya\'s birthday', date: '2026-11-19', birthday: true},
+  // An event with no reminders and no Time to Leave, so nothing marks a push for it. Last, so the items before keep their ids.
+  {calendar: 'personal', kind: 'event', title: 'Coffee with Jo', date: '2026-10-08', start: '10:00', end: '10:45', place: 'Bean There'},
 ];
 
 /** Forecasts only on some days: sun on the 7th, clouds on the 8th, rain on the 13th. */

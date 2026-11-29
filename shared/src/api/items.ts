@@ -63,6 +63,9 @@ export interface ItemOut extends ItemWhen {
   // "Leave by 2:05 PM · 18 min": from Home by live routes, with Settings' buffer, when the event has
   // Time to Leave (`leave_reminder`) and there is one.
   time_to_leave: TimeToLeaveOut | null;
+  // The pushes Setpoint will send for it, by Settings as they stand: its reminders and Time to
+  // Leave. Null when none will come. It doesn't wait for a route estimate.
+  push: ItemPushOut | null;
   // An event's own colour (Google's event colour, as a swatch). Null takes its calendar's.
   colour: Colour | null;
   // A task's Todoist labels, by name. Events have none.
@@ -98,6 +101,12 @@ export interface SubtaskOut {
 }
 
 /** Time to Leave for one occurrence. */
+/** Each reminder that will go (minutes from the item's moment, and when), and whether Time to Leave will. */
+export interface ItemPushOut {
+  reminders: {at: string; minutes: number}[];
+  time_to_leave: boolean;
+}
+
 export interface TimeToLeaveOut {
   leave_at: string;
   travel_minutes: number;

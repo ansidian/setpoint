@@ -174,3 +174,9 @@
 @media (hover: hover) {
   .wb:not(.ghost, .lift):hover::after { opacity: 1; }
 }
+
+/* A block Setpoint will push for: its dot ends the title's line, the title giving way first. */
+.wb .wb-title.pushed, .wb.short .wb-title.pushed { display: flex; }
+.wb.two:not(.short) .wb-title.pushed { display: flex; max-height: 2lh; -webkit-line-clamp: unset; }
+.wb.two:not(.short) .wb-title.pushed > .pushed-tx { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.wb.two:not(.short) .wb-title.pushed > .push-dot { align-self: flex-start; margin-top: calc((1lh - 5px) / 2); }

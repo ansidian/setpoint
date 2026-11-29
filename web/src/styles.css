@@ -1231,3 +1231,11 @@ input { font: inherit; color: inherit; background: none; border: 0; padding: 0; 
 .list:has(> .card.answer) > :not(.card.answer) { opacity: var(--dim-list); }
 .pane { opacity: var(--dim-pane); }
 .pane > :is(.rd-tools, .rd-acct), .pane > .ph-acts { opacity: var(--dim-tools); }
+
+/* The push mark (PushDot.tsx): a 5 px dot in gold (`sunGlyph`) with a faint glow. On a chip the title
+   shortens first. Once it's down to a couple of letters the dot wraps to a second line that the
+   chip clips, so it's left out. A line's dot sits at its right end. */
+.push-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--sunGlyph); box-shadow: 0 0 4px color-mix(in oklch, var(--sunGlyph) 50%, transparent); }
+.pushed { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; column-gap: 5px; min-width: 0; max-height: 1lh; overflow: hidden; }
+.pushed > .pushed-tx { flex: 1 1 0; min-width: min(2.5em, 100%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.today-row > .push-dot { align-self: center; margin-left: 8px; }

@@ -7,7 +7,7 @@ import type {
 } from '@setpoint/shared';
 import {ACCOUNTS_PATH} from './mail.ts';
 import {withPatch} from '../logic/settings.ts';
-import {getCached, getJson, refreshIfShown, sendJson, setCached, updateCached} from './client.ts';
+import {cachedPaths, getCached, getJson, refreshIfShown, sendJson, setCached, updateCached} from './client.ts';
 import {SETTINGS_PATH} from './items.ts';
 
 export const SOURCES_PATH = '/sources';
@@ -33,7 +33,14 @@ export async function patchSettings(patch: SettingsPatch): Promise<Settings> {
   // The models in use, and News's cap (Settings › AI's News group).
   if (patch.ai || patch.news) refreshIfShown(AI_PATH);
   if (patch.notifications) refreshIfShown(NOTIFY_STATUS_PATH);
+  // Whether a push will come for an item (its mark) follows Reminders, Time to Leave, Home and the task time.
+  if (patch.notifications || patch.time_to_leave || patch.calendar || patch.reminders) refreshShownItems();
   return settings;
+}
+
+/** The items on screen, loaded again. */
+function refreshShownItems() {
+  for (const path of cachedPaths('/items')) refreshIfShown(path);
 }
 
 // ---- Accounts and sources ----
@@ -199,6 +206,8 @@ export async function setSecret(name: SecretName, value: string | null): Promise
   } finally {
     refreshIfShown(SECRETS_PATH);
     refreshIfShown(AI_PATH);
+    // Time to Leave needs the places key, so its mark follows it.
+    if (name === 'places_api_key') refreshShownItems();
   }
 }
 

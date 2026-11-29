@@ -79,7 +79,7 @@ account names). The UI says "Done", never "handled".
 | `violet` | `oklch(0.8 0.11 300)` | `oklch(0.54 0.14 300)` | Jobs (account and calendar) |
 | `cyan` | `oklch(0.86 0.11 182)` | `oklch(0.58 0.1 182)` | Classes |
 | `onAlert` | `#1a0806` | `#ffffff` | text on `alert` |
-| `sunGlyph` | `var(--sun)` | `oklch(0.58 0.14 78)` | the forecast's sun on the grids and the right pane, Jobs's Ghosted ring |
+| `sunGlyph` | `var(--sun)` | `oklch(0.58 0.14 78)` | the forecast's sun on the grids and the right pane, Jobs's Ghosted ring, the push mark and bell |
 | `switchOn` / `switchKnobOn` | `color-mix(in oklch, var(--good) 58%, var(--modal))` / `var(--ink)` | `var(--good)` / `var(--onInk)` | a switch that's on: its track / its knob |
 | `hl` | `color-mix(in oklch, var(--sun) 26%, transparent)` | `oklch(0.92 0.12 96)` | search's match highlight |
 | `edgeFocus` | `rgba(255,255,255,.2)` | `rgba(20,35,55,.3)` | a focused field's border |
@@ -279,7 +279,13 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   instead), an attachment of an unknown type `unknown_document`, snoozing (an overdue task, an email, the
   Snoozed row, a snoozed email's return time and a returned email's mark) `snooze`, a change made
   offline that waits to be sent (on its row or task, "Waiting to sync") `pending` in `ink3`,
-  a Settings page its nav's glyph wherever it's named.
+  a push Setpoint will send (a reminder or Time to Leave, a 16 px bell right after the detail's
+  date and time, its tip saying what will come) `notifications` in `sunGlyph` with a faint glow, a Settings page its
+  nav's glyph wherever it's named.
+- **Push mark:** a chip or line that Setpoint will send a push for ends in a 5 px dot in `sunGlyph`
+  with a faint glow of its colour. The title shortens with "…" before the dot does, and where
+  there's no room for both the dot is left out. It shows on the month and week grids, the day pane,
+  the Today block and the phone Agenda.
 - **Tones**: `caution` and `alert` are close in hue, so a state's shape says how serious it is
   before its words do. **Caution**, something Setpoint depends on struggling (a source failing or
   retrying, triage down, News's AI down, a feed failing, push failing, a search that couldn't

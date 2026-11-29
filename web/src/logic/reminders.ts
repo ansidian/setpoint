@@ -121,3 +121,31 @@ export function rowReminders(list: number[], picked: number[] | null, line: numb
   if (line.some(minutes => !list.includes(minutes))) return {reminders: list, byHand: true};
   return {reminders: list.filter(minutes => !line.includes(minutes) || (picked ?? []).includes(minutes)), byHand: false};
 }
+
+type Pushed = Pick<ItemOut, 'push' | 'kind' | 'all_day' | 'due_at' | 'start_date' | 'due_date'>;
+
+/**
+ * What the detail's bell says will come: "Reminder 30 min before · Time to Leave". A timed item's
+ * reminders read as the detail's Reminders row words them. An all-day event's or an untimed task's
+ * read as their moment ("Reminder at 9:00 AM", with the day when it isn't the item's). Null for none.
+ */
+export function pushLine(item: Pushed, timeZone: string): string | null {
+  const {push} = item;
+  if (!push) return null;
+  const parts: string[] = [];
+  if (push.reminders.length) {
+    const untimed = item.kind === 'task' ? !item.due_at : item.all_day;
+    const day = item.kind === 'task' ? item.due_date : item.start_date;
+    const first = push.reminders[0]!;
+    const words = untimed
+      ? [...push.reminders].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map(({at}) => {
+        const date = localDate(at, timeZone);
+        return date === day ? `at ${clockTime(at, timeZone)}` : `${dayTitle(date)}, ${clockTime(at, timeZone)}`;
+      })
+      : reminderLines(push.reminders.map(one => one.minutes), reminderMoment(Date.parse(first.at), -first.minutes), timeZone).map(line => line.text);
+    const said = words.join(', ');
+    parts.push(`${push.reminders.length > 1 ? 'Reminders' : 'Reminder'} ${said.startsWith('At ') ? `a${said.slice(1)}` : said}`);
+  }
+  if (push.time_to_leave) parts.push('Time to Leave');
+  return parts.join(' · ');
+}

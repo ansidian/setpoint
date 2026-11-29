@@ -47,7 +47,7 @@ function item(fields: Partial<ItemOut>): ItemOut {
     key: '2', id: 2, calendar_id: 1, kind: 'event', title: 'Dentist', time_zone: SEED_TIME_ZONE, recurring: false, recurrence: null, occurrence_start: null,
     place: 'Smile Dental', address: null, attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null,
     all_day: false, starts_at: '2026-10-07T21:30:00.000Z', ends_at: '2026-10-07T22:30:00.000Z', start_date: null, end_date: null, due_date: null, due_at: null,
-    read_only: false, birthday: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
+    read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
   };
 }
 

@@ -92,3 +92,8 @@
 .ctx-menu .menu-inline .swatch { width: 16px; height: 16px; flex: none; }
 .ctx-menu .menu-inline .swatch:disabled { opacity: .35; }
 .menu-inline { display: flex; flex-direction: column; gap: 2px; }
+
+/* When, then right after it the bell for what Setpoint will push, in gold with a faint glow (on
+   its wrapper, since a mask would clip a glow on the glyph itself). */
+.fd-when { display: flex; align-items: center; gap: 6px; }
+.fd-push { flex: none; display: inline-flex; color: var(--sunGlyph); filter: drop-shadow(0 0 3px color-mix(in oklch, var(--sunGlyph) 45%, transparent)); }

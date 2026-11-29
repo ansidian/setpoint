@@ -20,6 +20,7 @@ import {Icon, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {useJustDone} from './done.ts';
 import {colourVar} from '../accounts.ts';
 import {useLanding} from './landing.ts';
+import {Pushed} from './PushDot.tsx';
 import {Saving} from './Saving.tsx';
 import {subtaskCount} from './Subtasks.tsx';
 import {useCalendarFade, useSearchDim} from './view.ts';
@@ -101,7 +102,7 @@ export function Chip({item, calendar, selected, look, now, timeZone, onSelect, o
           </span>
         )}
         {taskShown && <span className="t">{taskShown}</span>}
-        <span className="title"><span className="done-tx">{item.title}</span></span>
+        <Pushed item={item} className="title"><span className="done-tx">{item.title}</span></Pushed>
         {waits(item) && <WaitingMark size={12} />}
         {counted && <span className="count num"><Icon name="subtask" size={12} />{subtaskCount(item)}</span>}
         {pending && <Saving command={item.command} timeZone={timeZone} size={14} />}
@@ -110,11 +111,11 @@ export function Chip({item, calendar, selected, look, now, timeZone, onSelect, o
   }
   const time = shownTime === undefined ? chipTime(item, timeZone) : shownTime;
   return (
-    <div ref={landing} className={`ev${selected && plain ? ' sel' : ''}${isPast(item, now, timeZone) && plain && !selected ? ' past' : ''}${state}${ghost}`} role="button" data-key={item.key} data-tip={item.title} aria-label={label}
+    <div ref={landing} className={`ev${item.push ? ' pushing' : ''}${selected && plain ? ' sel' : ''}${isPast(item, now, timeZone) && plain && !selected ? ' past' : ''}${state}${ghost}`} role="button" data-key={item.key} data-tip={item.title} aria-label={label}
       style={{'--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties} onClick={onClick} onPointerDown={onPointerDown}>
       {failed && <Icon name="error" size={14} />}
       {time && <span className="t">{time}</span>}
-      {item.title}
+      <Pushed item={item}>{item.title}</Pushed>
       {pending && <Saving command={item.command} timeZone={timeZone} size={14} />}
     </div>
   );

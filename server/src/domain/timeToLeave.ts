@@ -62,3 +62,11 @@ export function retryRouteCheck(now: string, departure: string | null, startsAt:
 
 /** How far ahead Time to Leave looks: events starting within this get a route. */
 export const TIME_TO_LEAVE_HORIZON_MS = 24 * HOUR;
+
+/**
+ * Whether the scheduler acts on an event's Time to Leave, whenever it is: the event has it, is timed
+ * and not read-only, and its place (joined with its address) is physical.
+ */
+export function leavesFor(item: {kind: 'event' | 'task'; leave_reminder: boolean; all_day: boolean; starts_at: string | null; read_only: boolean}, location: string): boolean {
+  return item.kind === 'event' && item.leave_reminder && !item.all_day && item.starts_at !== null && !item.read_only && isPhysicalLocation(location);
+}

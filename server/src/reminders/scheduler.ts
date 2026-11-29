@@ -12,7 +12,7 @@ import {and, eq, gte, like, lt} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {leaveText, REMINDER_GRACE_MS, reminderDue, reminderText, remindersOf} from '../domain/reminders.ts';
 import {addDays, localDay} from '../domain/time.ts';
-import {isPhysicalLocation, leaveAt, nextRouteCheck, plausibleRoute, retryRouteCheck, TIME_TO_LEAVE_HORIZON_MS, travelMinutes} from '../domain/timeToLeave.ts';
+import {leaveAt, leavesFor, nextRouteCheck, plausibleRoute, retryRouteCheck, TIME_TO_LEAVE_HORIZON_MS, travelMinutes} from '../domain/timeToLeave.ts';
 import type {Notifier} from '../notify/index.ts';
 import {computeRoute} from '../providers/routes/index.ts';
 import type {RoutesOptions} from '../providers/routes/index.ts';
@@ -110,9 +110,8 @@ export class ReminderScheduler {
     if (!key) return;
     const buffer = settings.time_to_leave.buffer_minutes;
     // Only the events the user gave Time to Leave.
-    const upcoming = items.filter(item => item.kind === 'event' && item.leave_reminder && !item.all_day && item.starts_at && !item.read_only
-      && Date.parse(item.starts_at) > nowMs && Date.parse(item.starts_at) - nowMs <= TIME_TO_LEAVE_HORIZON_MS
-      && isPhysicalLocation(joinLocation(item.place, item.address)));
+    const upcoming = items.filter(item => leavesFor(item, joinLocation(item.place, item.address))
+      && Date.parse(item.starts_at!) > nowMs && Date.parse(item.starts_at!) - nowMs <= TIME_TO_LEAVE_HORIZON_MS);
     let checks = 0;
     const touched: number[] = [];
     for (const item of upcoming) {

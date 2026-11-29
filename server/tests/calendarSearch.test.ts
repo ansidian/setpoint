@@ -210,7 +210,7 @@ describe('calendar search over the seed', () => {
   test('pages: 50 at a time, then the next page from `next_offset`', () => {
     const w = world({seed: true});
     const first = find(w, 'october', {limit: 4});
-    expect(first).toMatchObject({total: 10, next_offset: 4});
+    expect(first).toMatchObject({total: 11, next_offset: 4});
     const second = find(w, 'october', {limit: 4, offset: 4});
     expect(second.next_offset).toBe(8);
     expect(find(w, 'october', {limit: 4, offset: 8}).next_offset).toBeNull();
