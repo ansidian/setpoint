@@ -317,10 +317,10 @@ export function Agenda({route}: {route: CalendarRoute}) {
                       ))}
                     </div>
                   )}
-                  {section.kind === 'day' && section.lines.map(({item, when, past}, at) => (
+                  {section.kind === 'day' && section.lines.map(({item, when, until, past}, at) => (
                     <Fragment key={item.key}>
                       {section.nowAt === at && <NowLine now={now} timeZone={zone} />}
-                      <AgendaLine item={item} when={when} past={past} calendar={colours.get(item.calendar_id)} selected={item.key === selectedKey} ring={ring} />
+                      <AgendaLine item={item} when={when} until={until} past={past} calendar={colours.get(item.calendar_id)} selected={item.key === selectedKey} ring={ring} />
                     </Fragment>
                   ))}
                   {section.kind === 'day' && section.nowAt === section.lines.length && <NowLine now={now} timeZone={zone} />}
@@ -379,9 +379,10 @@ function openResult(result: CalendarSearchResultOut, setPicked: (item: ItemOut) 
 }
 
 /** One of the agenda's lines: its time (or how long it's overdue), an event's calendar chip or a task's ring, its title and place. */
-function AgendaLine({item, when, past, overdue = false, calendar, selected, ring}: {
+function AgendaLine({item, when, until = null, past, overdue = false, calendar, selected, ring}: {
   item: ItemOut;
   when: string;
+  until?: string | null;
   past: boolean;
   overdue?: boolean;
   calendar: CalendarOut | undefined;
@@ -399,7 +400,8 @@ function AgendaLine({item, when, past, overdue = false, calendar, selected, ring
         event.preventDefault();
         navigate(to);
       }}>
-      <span className="when">{when}</span>
+      {/* A range stacks its start over its end, so the longest still fits the column. */}
+      <span className={until ? 'when range' : 'when'}>{until ? <><span>{when}</span><span className="until">{until}</span></> : when}</span>
       {!chip && <span className="mk">{item.done ? <TaskGlyph done size={13} /> : <span className="ring" style={ring(item.project)} />}</span>}
       <span className="ell">{item.title}{placeName(item) && <span className="pl"> · {placeName(item)}</span>}</span>
       {!chip && waits(item) && <WaitingMark />}

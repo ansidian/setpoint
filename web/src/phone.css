@@ -290,6 +290,9 @@
   .ph-agenda .pitem { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 20px; flex: none; color: var(--ink); }
   .ph-agenda .pitem.sel { background: var(--sub2); }
   .ph-agenda .pitem .when { width: 96px; flex: none; white-space: nowrap; color: var(--ink2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  /* A range, its start over its end in `ink3`. */
+  .ph-agenda .pitem .when.range { display: flex; flex-direction: column; line-height: 15px; }
+  .ph-agenda .pitem .when .until { color: var(--ink3); }
   .ph-agenda .pitem .mk { width: 13px; flex: none; display: grid; place-items: center; }
   .ph-agenda .pitem .mk .ring { margin: 0; }
   /* An event is its calendar's chip, as on the month and week grids: the calendar's tint, its
