@@ -32,6 +32,7 @@ import {byTime, DONE_MOMENT_MS, nextUp, onListed, shownTomorrow, todayBlock, tod
 import type {TodayEvent, TodayTask, TomorrowEvent} from '../logic/today.ts';
 import {Burst} from '../ui/Burst.tsx';
 import {Icon, TaskGlyph, WaitingMark} from '../ui/Icon.tsx';
+import {PushDot} from './calendar/PushDot.tsx';
 import {dotStyle} from './accounts.ts';
 import {useRingColour} from './calendar/Chip.tsx';
 import {subtaskCount} from './calendar/Subtasks.tsx';
@@ -252,6 +253,7 @@ export function TodayBlock({rail = false}: {rail?: boolean}) {
         <span className="ell title" data-tip={title}>{title}</span>
         <span className="when">{when}</span>
       </span>
+      <PushDot item={item} />
     </a>
   );
 
@@ -280,6 +282,7 @@ export function TodayBlock({rail = false}: {rail?: boolean}) {
         {waits(item) && <WaitingMark />}
         {/* A task with subtasks ends in their count, done of all, as its chip does. */}
         {item.subtasks.length > 0 && <span className="count num"><Icon name="subtask" size={12} />{subtaskCount(item)}</span>}
+        <PushDot item={item} />
       </a>
     );
   };

@@ -669,6 +669,25 @@ test('Notifications: with devices, push\'s state heads what\'s sent, each switch
   }
 });
 
+test('Notifications: Reminders off takes the push marks off the items behind Settings, and on brings them back', async () => {
+  const setpoint = await startSetpoint({fixtures: ['push-devices'], clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await openAt(page, setpoint.base, 'notifications');
+    // Today's lines behind Settings: the Dentist's reminder marks it.
+    const dentist = page.locator('.sb .today-row', {hasText: 'Dentist'});
+    await dentist.locator('.push-dot').waitFor();
+    await page.getByRole('switch', {name: 'Reminders and Time to Leave'}).click();
+    await dentist.locator('.push-dot').waitFor({state: 'detached'});
+    assert.equal(await page.locator('.sb .today-row .push-dot').count(), 0);
+    await page.getByRole('switch', {name: 'Reminders and Time to Leave'}).click();
+    await dentist.locator('.push-dot').waitFor();
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
 test('Send test: it shows it\'s sending, one that couldn\'t go says why in words, and one that went says where', async () => {
   // These checks' Setpoint has no public URL, so push can't go, and says so.
   const setpoint = await startSetpoint({fixtures: ['push-devices'], clock: 'frozen'});

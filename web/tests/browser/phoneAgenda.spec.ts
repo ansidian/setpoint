@@ -107,7 +107,7 @@ test('the agenda puts now in today\'s order, at the seed\'s 9:12 AM between the 
     await page.goto(`${setpoint.base}/calendar`);
     await page.locator('.ph-agenda .pitem').first().waitFor();
     const today = page.locator('.ph-agenda [data-days="2026-10-07"]');
-    assert.deepEqual(await today.locator(':scope > :not(.pday)').evaluateAll(lines => lines.map(line => (line.classList.contains('ph-now') ? `now ${line.textContent}` : line.querySelector('.ell')!.firstChild!.textContent))),
+    assert.deepEqual(await today.locator(':scope > :not(.pday)').evaluateAll(lines => lines.map(line => (line.classList.contains('ph-now') ? `now ${line.textContent}` : (line.querySelector('.ell .pushed-tx') ?? line.querySelector('.ell')!).firstChild!.textContent))),
       ['Gym', 'now 9:12 AM', 'Dentist', 'CS 101 lab report', 'Pay rent']);
     assert.equal(await page.locator('.ph-now').count(), 1);
     assert.deepEqual(setpoint.pageErrors, []);

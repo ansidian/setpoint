@@ -21,7 +21,7 @@ import {SETTINGS_PATH} from '../../../api/items.ts';
 import {formatOf, readDescription} from '../../../logic/description.ts';
 import {attendeesLine, detailWhen, leaveBy, repeatLine} from '../../../logic/detail.ts';
 import {openLink, placeLines, placeLink} from '../../../logic/place.ts';
-import {reminderAnchor, reminderLines} from '../../../logic/reminders.ts';
+import {pushLine, reminderAnchor, reminderLines} from '../../../logic/reminders.ts';
 import {Icon, TaskGlyph} from '../../../ui/Icon.tsx';
 import type {IconName} from '../../../ui/glyphs.ts';
 import {colourVar} from '../../accounts.ts';
@@ -101,6 +101,8 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
   // A dated task without a time counts its reminders from Settings' task time, read only for one.
   const {data: settings} = useResource<Settings>(item.kind === 'task' && !item.due_at && item.reminders.length ? SETTINGS_PATH : null);
   const reminders = reminderLines(item.reminders, reminderAnchor(item, settings?.reminders.task_time ?? null, timeZone), timeZone);
+  // The bell at the end of when: what Setpoint will push for it.
+  const push = pushLine(item, timeZone);
   const place = placeLines(item.place, item.address);
   const link = item.kind === 'event' ? placeLink(item) : null;
   // With no link in its place, the event's own (Google's source.url) has a line of its own.
@@ -148,7 +150,10 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
         <button className="ibtn sm" aria-label="Close" data-tip="Close · Esc" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>
       <div className="card-b">
-        <div className="ink2 num fd-when">{detailWhen(item, timeZone)}</div>
+        <div className="ink2 num fd-when">
+          <span>{detailWhen(item, timeZone)}</span>
+          {push && <span className="fd-push" role="img" aria-label={push} data-tip={push}><Icon name="notifications" size={16} /></span>}
+        </div>
         {link?.only ? (
           <Fact icon="videocam" className="link">
             <span className="grow"><span className="v fd-place" data-tip={link.url} data-tip-quick>{link.host}</span></span>

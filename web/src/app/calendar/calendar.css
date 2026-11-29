@@ -578,3 +578,10 @@ button.subtask.add:hover { color: var(--ink2); }
 .mail-viewer-body { display: flex; align-items: center; gap: 8px; padding: 16px 8px; min-height: 0; flex: 1 1 auto; touch-action: pan-y; }
 .mail-scan { flex: 1 1 auto; min-width: 0; max-height: calc(100vh - 200px); object-fit: contain; border-radius: 6px; user-select: none; }
 .mail-step { flex: none; }
+
+/* An item Setpoint will push for ends in its dot (PushDot.tsx), the title giving way first. */
+.ev.pushing { display: flex; align-items: center; }
+.ev.pushing > .t, .ev.pushing > .icon { flex: none; }
+.ev.pushing > .pushed { flex: 1 1 auto; }
+.tk.lift > .pushed { display: inline-flex; max-width: 100%; vertical-align: top; }
+.ag-item > .push-dot { align-self: center; margin-left: 8px; }

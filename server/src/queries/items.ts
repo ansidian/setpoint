@@ -9,9 +9,14 @@ import * as t from '../db/schema.ts';
 import {calendarWritable} from '../domain/calendarAccess.ts';
 import {bySiblingOrder} from '../domain/orderKey.ts';
 import {occurrenceDates, parseRule} from '../domain/recurrence.ts';
+import {pushOf} from '../domain/push.ts';
+import type {PushSettings} from '../domain/push.ts';
 import {localDay, localTime, zonedInstant} from '../domain/time.ts';
 import {notFound} from '../errors.ts';
+import {joinLocation} from '../providers/gcal/normalize.ts';
 import {repeatOf} from '../providers/todoist/due.ts';
+import {readSecret} from '../secrets/store.ts';
+import {getSettings} from '../settings.ts';
 import type {Store} from '../store.ts';
 
 type ItemRow = typeof t.items.$inferSelect;
@@ -52,9 +57,9 @@ function subtasksByParent(rows: ItemRow[], commands: Map<number, CommandOut>): S
 
 const todoistTasks = (store: Store) => store.db.select().from(t.items).where(eq(t.items.kind, 'task')).all();
 
-function present(row: ItemRow, command: CommandOut | null, locked: Set<number>, reopenable: Set<number>, subtasks: SubtaskIndex, occurrence?: {start: string; end: string}, leave: Map<string, TimeToLeaveOut> = new Map()): ItemOut {
+function present(row: ItemRow, command: CommandOut | null, locked: Set<number>, reopenable: Set<number>, subtasks: SubtaskIndex, push: PushSettings, occurrence?: {start: string; end: string}, leave: Map<string, TimeToLeaveOut> = new Map()): ItemOut {
   const start = occurrence?.start ?? row.startsAt;
-  return {
+  const item: Omit<ItemOut, 'push'> = {
     key: occurrence ? `${row.id}@${occurrence.start}` : String(row.id),
     id: row.id, calendar_id: row.calendarId, kind: row.kind, title: row.title,
     all_day: row.allDay, starts_at: occurrence?.start ?? row.startsAt, ends_at: occurrence?.end ?? row.endsAt,
@@ -71,6 +76,17 @@ function present(row: ItemRow, command: CommandOut | null, locked: Set<number>, 
     description: row.description,
     subtasks: (row.kind === 'task' && row.recurringItemId === null && subtasks.byParent.get(row.providerId)) || [],
     parent_id: (row.parentProviderId !== null && subtasks.taskIds.get(row.parentProviderId)) || null,
+  };
+  return {...item, push: pushOf(item, joinLocation(row.place, row.address), push)};
+}
+
+/** What decides whether a push will come, read once for a whole read. */
+function pushSettings(store: Store): PushSettings {
+  const settings = getSettings(store);
+  return {
+    reminders: settings.notifications.reminders,
+    timeToLeave: settings.time_to_leave.enabled && settings.calendar.home !== null && readSecret(store, 'places_api_key') !== null,
+    taskTime: settings.reminders.task_time, timeZone: store.timeZone,
   };
 }
 
@@ -123,6 +139,7 @@ export function itemsInRange(store: Store, from: string, to: string): ItemsOut {
   }
   const items: ItemOut[] = [];
   const leave = leaveTimes(store);
+  const push = pushSettings(store);
   for (const row of rows) {
     if (row.cancelled) continue;
     const command = commands.get(row.id) ?? null;
@@ -131,16 +148,16 @@ export function itemsInRange(store: Store, from: string, to: string): ItemsOut {
       if (row.dueDate === null) continue;
       // A repeating task done on this day is its completed occurrence's row, not the task's.
       const doneHere = row.recurringItemId === null && replaced.get(row.id)?.has(row.dueDate!);
-      if (row.dueDate >= from && row.dueDate < to && !doneHere) items.push(present(row, command, locked, reopenable, subtasks));
+      if (row.dueDate >= from && row.dueDate < to && !doneHere) items.push(present(row, command, locked, reopenable, subtasks, push));
     } else if (row.expanded && row.recurringItemId === null) {
       // Google expands this series, so its occurrences are rows.
       continue;
     } else if (row.allDay) {
-      if (row.startDate! < to && row.endDate! > from) items.push(present(row, command, locked, reopenable, subtasks));
+      if (row.startDate! < to && row.endDate! > from) items.push(present(row, command, locked, reopenable, subtasks, push));
     } else if (row.recurrence && row.recurringItemId === null) {
-      for (const occurrence of occurrences(row, from, to, fromAt, toAt, replaced.get(row.id) ?? new Set(), store.timeZone)) items.push(present(row, command, locked, reopenable, subtasks, occurrence, leave));
+      for (const occurrence of occurrences(row, from, to, fromAt, toAt, replaced.get(row.id) ?? new Set(), store.timeZone)) items.push(present(row, command, locked, reopenable, subtasks, push, occurrence, leave));
     } else if (row.startsAt! < toAt && row.endsAt! > fromAt) {
-      items.push(present(row, command, locked, reopenable, subtasks, undefined, leave));
+      items.push(present(row, command, locked, reopenable, subtasks, push, undefined, leave));
     }
   }
   const when = (item: ItemOut) => item.starts_at ?? zonedInstant(item.start_date ?? item.due_date!, '00:00', store.timeZone);
@@ -156,14 +173,15 @@ export function itemPresenter(store: Store): (row: ItemRow, occurrence?: {start:
   const leave = leaveTimes(store);
   const reopenable = reopenableOccurrences(store);
   const subtasks = subtasksByParent(todoistTasks(store), commands);
-  return (row, occurrence) => present(row, commands.get(row.id) ?? null, locked, reopenable, subtasks, occurrence, leave);
+  const push = pushSettings(store);
+  return (row, occurrence) => present(row, commands.get(row.id) ?? null, locked, reopenable, subtasks, push, occurrence, leave);
 }
 
 export function itemDetail(store: Store, itemId: number): ItemOut {
   const row = store.db.select().from(t.items).where(eq(t.items.id, itemId)).get();
   if (!row || row.cancelled) throw notFound('No such item.');
   const commands = itemCommands(store);
-  return present(row, commands.get(row.id) ?? null, readOnlyCalendars(store), reopenableOccurrences(store), subtasksByParent(todoistTasks(store), commands));
+  return present(row, commands.get(row.id) ?? null, readOnlyCalendars(store), reopenableOccurrences(store), subtasksByParent(todoistTasks(store), commands), pushSettings(store));
 }
 
 export function calendarList(store: Store): CalendarOut[] {

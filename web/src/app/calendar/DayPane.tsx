@@ -15,6 +15,7 @@
 import type {CalendarOut, ItemOut, SourceOut, SubtaskOut, WeatherDayOut} from '@setpoint/shared';
 import {Fragment, useState} from 'react';
 import {MailStrip} from './MailStrip.tsx';
+import {PushDot} from './PushDot.tsx';
 import {Saving} from './Saving.tsx';
 import {subtaskCount, Subtasks} from './Subtasks.tsx';
 import type {CSSProperties, MouseEvent as ReactMouseEvent, ReactNode} from 'react';
@@ -161,6 +162,7 @@ export function DayPane({date, today, loading, failed, items, hidden, forecast, 
                 </button>
               )}
               {task.project && <span className="ink3 project">{task.project}</span>}
+              <PushDot item={task} />
             </a>
             {task.subtasks.length > 0 && open.has(task.key) && (
               <div className="ag-subtasks"><Subtasks task={task} ring={ring(task.project)} timeZone={timeZone} onComplete={task.read_only ? undefined : onCompleteSubtask} onSettle={onSettleSubtask}
@@ -263,6 +265,7 @@ function AgendaRow({event, index, nowAt, nowLine, colour, selected, now, timeZon
         {item.command?.state === 'pending' && <Saving command={item.command} timeZone={timeZone} size={16} />}
         {(event.left ?? event.startsIn) && <span className="ink3 num in">{event.left ?? event.startsIn}</span>}
         {item.recurring && <span className="repeat"><Icon name="repeat" size={16} /></span>}
+        <PushDot item={item} />
       </a>
     </>
   );

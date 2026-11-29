@@ -295,6 +295,10 @@
   .ph-agenda .pitem .when .until { color: var(--ink3); }
   .ph-agenda .pitem .mk { width: 13px; flex: none; display: grid; place-items: center; }
   .ph-agenda .pitem .mk .ring { margin: 0; }
+  /* A task Setpoint will push for ends its line in the dot, as a chip does. */
+  .ph-agenda .pitem > .ell:has(> .pushed) { flex: 1 1 auto; min-width: 0; }
+  /* Its dot sits as far in as an event's, inside its chip's 10 px. */
+  .ph-agenda .pitem:not(.chip) > .ell:has(> .pushed) { padding-right: 10px; }
   /* An event is its calendar's chip, as on the month and week grids: the calendar's tint, its
      3 px bar, its title level with the tasks' titles. A past one turns grey, as on the grids: its
      title `ink3`, its fill at half the tint and its bar at 45%. */

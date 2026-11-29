@@ -4,7 +4,7 @@
 import type {ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {customProblem, inOrder, lineOffsets, offsetAt, reminderAnchor, reminderLines, reminderMoment, reminderWords, relativeLine, rowReminders, withLine} from '../src/logic/reminders.ts';
+import {customProblem, inOrder, pushLine, lineOffsets, offsetAt, reminderAnchor, reminderLines, reminderMoment, reminderWords, relativeLine, rowReminders, withLine} from '../src/logic/reminders.ts';
 
 const zone = SEED_TIME_ZONE;
 const at = (date: string, time: string) => new Date(Date.parse(`${date}T${time}:00-07:00`)).toISOString();
@@ -101,4 +101,21 @@ describe('the line\'s reminders', () => {
     ['one the item had and the line says too stays the item\'s', [60, 1440], [60], [60], {reminders: [60, 1440], byHand: false}],
     ['one the line set taken out: the reminders are set by hand', [10], [10], [60], {reminders: [10], byHand: true}],
   ])('the row: %s', (_, list, picked, line, result) => expect(rowReminders(list, picked, line)).toEqual(result));
+});
+
+describe('what the detail\'s bell says will come', () => {
+  type Pushed = Parameters<typeof pushLine>[0] & When;
+  const dentist = at('2026-10-07', '14:30');
+  const reminder = (start: string, minutes: number) => ({at: new Date(Date.parse(start) - minutes * 60_000).toISOString(), minutes});
+  test.each<[string, Partial<Pushed>, string | null]>([
+    ['nothing', {push: null}, null],
+    ['a reminder', {push: {reminders: [reminder(dentist, 30)], time_to_leave: false}}, 'Reminder 30 min before'],
+    ['a reminder and Time to Leave', {push: {reminders: [reminder(dentist, 30)], time_to_leave: true}}, 'Reminder 30 min before · Time to Leave'],
+    ['Time to Leave alone', {push: {reminders: [], time_to_leave: true}}, 'Time to Leave'],
+    ['several, at the start among them', {push: {reminders: [reminder(dentist, 10), reminder(dentist, 0)], time_to_leave: false}}, 'Reminders at the start, 10 min before'],
+    ['a dated task: at its moment', {kind: 'task', starts_at: null, due_date: '2026-10-07', push: {reminders: [{at: at('2026-10-07', '09:00'), minutes: 0}], time_to_leave: false}}, 'Reminder at 9:00 AM'],
+    ['an all-day event\'s, the day before: its day too', {all_day: true, starts_at: null, start_date: '2026-10-12', push: {reminders: [{at: at('2026-10-11', '09:00'), minutes: 900}], time_to_leave: false}}, 'Reminder Sun, Oct 11, 9:00 AM'],
+  ])('%s', (_, fields, line) => {
+    expect(pushLine({...when({starts_at: dentist}), push: null, ...fields}, zone)).toBe(line);
+  });
 });

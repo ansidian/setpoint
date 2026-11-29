@@ -24,7 +24,7 @@ const gym: ItemOut = {
   key: `7@${GYM_START}`, id: 7, calendar_id: 2, kind: 'event', title: 'Gym', time_zone: SEED_TIME_ZONE, recurring: true, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR', occurrence_start: GYM_START,
   place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null,
   all_day: false, starts_at: GYM_START, ends_at: '2026-10-09T15:00:00.000Z', start_date: null, end_date: null, due_date: null, due_at: null,
-  read_only: false, birthday: false, due_string: null, time_to_leave: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null,
+  read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null,
 };
 const MOVED = {starts_at: '2026-10-08T14:00:00.000Z', ends_at: '2026-10-08T15:00:00.000Z'};
 const CHANGE: ProposalOut = {
