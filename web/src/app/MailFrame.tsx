@@ -11,7 +11,9 @@
 // Find in email (search/find.ts) reaches the page the same way: the frame sends it the words and
 // which of its matches is current, and the page marks them and answers with its count and where the
 // current one sits, so the reading pane can bring it into view. A page loaded again (Show, the
-// quoted history) is sent them again once it says its height. `counting` is a frame that isn't
+// quoted history) is sent them again once it says its height, still asking for its match to be
+// brought into view if find asked before the page had loaded: that lasts until the page answers
+// where the match sits. `counting` is a frame that isn't
 // shown, holding the email's whole page only to count what find matches in it: with no layout it
 // can't say a height, so it's sent them once its page has loaded.
 import {useEffect, useRef, useState} from 'react';
@@ -85,16 +87,18 @@ export function MailFrame({messageId, show, title, fold = false, counting = fals
     frame.current?.contentWindow?.postMessage({setpointFind: {words: next.words, current: next.current}}, '*');
   };
   useEffect(() => {
-    if (!words && !asked.current.words) return;
-    ask({words, current: -1, reveal: false});
+    const was = asked.current;
+    if (!words && !was.words) return;
+    // The same words go again as they were asked, to a page that has loaded since.
+    ask(words === was.words ? was : {words, current: -1, reveal: false});
   }, [words, ready]);
   useEffect(() => {
     const element = box.current;
     if (counting || !element) return;
-    return registerFrame(element, (current, reveal) => {
+    return registerFrame(element, (stepWords, current, reveal) => {
       const was = asked.current;
-      if (was.current === current && !reveal) return;
-      ask({words: was.words, current, reveal: reveal && current >= 0});
+      if (was.words === stepWords && was.current === current && !reveal) return;
+      ask({words: stepWords, current, reveal: reveal && current >= 0});
     });
   }, [counting]);
 
@@ -112,11 +116,11 @@ export function MailFrame({messageId, show, title, fold = false, counting = fals
           setReady(times => times + 1);
         }
       }
-      const found = data?.setpointFound as {words?: unknown; count?: unknown; top?: unknown; bottom?: unknown} | undefined;
+      const found = data?.setpointFound as {words?: unknown; current?: unknown; count?: unknown; top?: unknown; bottom?: unknown} | undefined;
       if (found && found.words === asked.current.words && typeof found.count === 'number') {
         setCount(found.count);
         counted.current?.(found.count);
-        if (asked.current.reveal && typeof found.top === 'number' && typeof found.bottom === 'number') {
+        if (asked.current.reveal && found.current === asked.current.current && typeof found.top === 'number' && typeof found.bottom === 'number') {
           asked.current = {...asked.current, reveal: false};
           const place = frame.current.getBoundingClientRect();
           const scale = frame.current.offsetHeight ? place.height / frame.current.offsetHeight : 1;

@@ -122,9 +122,9 @@ export function useFindTarget(target: FindTarget | null) {
   useEffect(() => () => setFindTarget(null), []);
 }
 
-// The frames in the reader, each told which of its matches is current (-1 for none) and whether
-// to bring it into view.
-type FrameStep = (current: number, reveal: boolean) => void;
+// The frames in the reader, each told the words, which of its matches is current (-1 for none) and
+// whether to bring it into view.
+type FrameStep = (words: string, current: number, reveal: boolean) => void;
 const frames = new Map<Element, FrameStep>();
 
 export function registerFrame(element: Element, step: FrameStep) {
@@ -220,7 +220,7 @@ export function useFindIn(root: RefObject<HTMLElement | null>) {
       const words = open ? findWords(text) : '';
       if (!words) {
         paint([], null);
-        frames.forEach(step => step(-1, false));
+        frames.forEach(step => step('', -1, false));
         if (state.total !== 0) set({total: 0});
         return;
       }
@@ -238,7 +238,7 @@ export function useFindIn(root: RefObject<HTMLElement | null>) {
       const chosen = at >= 0 ? entries[at]! : null;
       const reveal = seek !== revealed;
       paint(entries.flatMap(entry => ('range' in entry ? [entry.range] : [])), chosen && 'range' in chosen ? chosen.range : null);
-      frames.forEach((step, frame) => step(chosen && 'block' in chosen && chosen.block === frame ? chosen.index : -1, reveal));
+      frames.forEach((step, frame) => step(words, chosen && 'block' in chosen && chosen.block === frame ? chosen.index : -1, reveal));
       if (!chosen) return;
       if ('block' in chosen) {
         const key = chosen.block.getAttribute('data-find-hidden');

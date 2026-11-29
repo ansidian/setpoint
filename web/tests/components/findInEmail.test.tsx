@@ -3,8 +3,9 @@
 // wrapping; Backspace never leaves the scope; Esc gives the field back to the mail search with its
 // words. Over a conversation (ConversationStack.tsx), a match in a collapsed email or a folded
 // quoted history opens it, and Esc folds back only what find opened. A newer email's folded quote,
-// which repeats the emails above it, isn't searched until the user opens it. The app around it (the keys,
-// the dim, the frame, the phone) is findInEmail.spec.ts's.
+// which repeats the emails above it, isn't searched until the user opens it. An HTML email's frame
+// brings its match into view once its page answers, even when it was told to before its page had
+// loaded. The app around it (the keys, the dim, the real frame, the phone) is findInEmail.spec.ts's.
 import type {ConversationMessageOut, MailConversationOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {useRef} from 'react';
@@ -13,6 +14,7 @@ import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {ConversationStack} from '../../src/app/ConversationStack.tsx';
+import {MailFrame} from '../../src/app/MailFrame.tsx';
 import {closeFind, setFindFocused, setFindTarget, useFindIn} from '../../src/app/search/find.ts';
 import {SearchField, selectSearch} from '../../src/app/search/Search.tsx';
 
@@ -151,4 +153,38 @@ test('in a conversation find skips a newer email\'s folded quote, the oldest\'s 
   // The user opens email 3's quote, and its words are on screen to count.
   await userEvent.click(document.querySelector<HTMLButtonElement>('.cv-mail[data-email="3"] .quoted > button')!);
   await expect.poll(count).toMatch(/ of 4$/);
+});
+
+test('a frame told to bring its match into view before its page has loaded brings it once the page answers', async () => {
+  await render(<Reader><div style={{height: 2000}} /><MailFrame messageId={7} show={false} title={SUBJECT} /></Reader>);
+  // The test plays the email's page: what the frame asks it, and what it answers.
+  const frame = document.querySelector<HTMLIFrameElement>('iframe.mailframe')!;
+  const {port1: page} = new MessageChannel();
+  const asks: {words: string; current: number}[] = [];
+  page.postMessage = (message: {setpointFind: {words: string; current: number}}) => {
+    asks.push(message.setpointFind);
+  };
+  Object.defineProperty(frame, 'contentWindow', {get: () => page});
+  const says = (data: unknown) => window.dispatchEvent(new MessageEvent('message', {data, source: page}));
+  const asked = () => asks.at(-1) ?? null;
+  const scroller = document.querySelector<HTMLElement>('.rd-scroll')!;
+
+  selectSearch('email');
+  await userEvent.keyboard('hammock');
+  await expect.poll(asked).toEqual({words: 'hammock', current: -1});
+  says({setpointFound: {words: 'hammock', current: -1, count: 1, top: null, bottom: null}});
+  await expect.poll(count).toBe('1 of 1');
+  // Find has told the frame its match is current, to be brought into view.
+  await expect.poll(asked).toEqual({words: 'hammock', current: 0});
+  const before = asks.length;
+  // Only now does the page say its height, as one loading late does: the frame asks it again.
+  says({setpointMailHeight: 600});
+  await expect.poll(() => asks.length).toBeGreaterThan(before);
+  const {words, current} = asked()!;
+  says({setpointFound: {words, current, count: 1, ...(current >= 0 ? {top: 500, bottom: 520} : {top: null, bottom: null})}});
+  await expect.poll(() => {
+    const top = frame.getBoundingClientRect().top + 500;
+    const pane = scroller.getBoundingClientRect();
+    return top >= pane.top && top + 20 <= pane.bottom;
+  }).toBe(true);
 });
