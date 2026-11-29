@@ -6,16 +6,16 @@
 // Then learned rules (from pattern prompts), with Undo on the day they were learned and × after.
 // Then the trusted remote-content domains (their count and a filter once there are more than Show
 // all's 11), and Verification codes' expiry presets.
-import type {Kind, Lane, RuleOut, RuleTrash, RuleWaiting, Settings, TrustedDomainOut} from '@setpoint/shared';
+import type {AfterRuleLane, AfterRuleOut, AfterRuleUpdateInput, Kind, Lane, RuleOut, RuleTrash, RuleWaiting, Settings, TrustedDomainOut} from '@setpoint/shared';
 import {CODE_EXPIRY_PRESETS, KINDS, RULE_TRASH} from '@setpoint/shared';
 import {Fragment, useEffect, useRef, useState} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {SETTINGS_PATH} from '../../api/items.ts';
 import type {RuleFields} from '../../api/settings.ts';
-import {createRule, deleteRule, editRule, patchSettings, reorderRules, RULES_PATH, setRuleEnabled, TRUSTED_PATH, untrustDomain} from '../../api/settings.ts';
+import {AFTER_RULES_PATH, createAfterRule, createRule, deleteAfterRule, deleteRule, editAfterRule, editRule, patchSettings, reorderRules, RULES_PATH, setRuleEnabled, TRUSTED_PATH, untrustDomain} from '../../api/settings.ts';
 import {localDate} from '../../logic/format.ts';
-import {DOMAINS_SHOWN, domainTools, expiryLabel, fixedLines, laneTag, matchesThisMonth, moved, ruleActionWords, ruleDestination, ruleFormStart, ruleWords, RULE_PHRASES_MAX, RULE_SENDERS_MAX, sendersMatch, splitRules, TRASH_LABELS, waitingChoices, waitingTitle, wordsMatch} from '../../logic/settings.ts';
+import {AFTER_KINDS, afterActionWords, DOMAINS_SHOWN, domainTools, expiryLabel, fixedLines, laneTag, matchesThisMonth, moved, ruleActionWords, ruleDestination, ruleFormStart, ruleWords, RULE_PHRASES_MAX, RULE_SENDERS_MAX, sendersMatch, splitRules, TRASH_LABELS, waitingChoices, waitingTitle, wordsMatch} from '../../logic/settings.ts';
 import {placeMenu} from '../../ui/popover.ts';
 import {ScopePrompt} from '../calendar/ScopePrompt.tsx';
 import {Icon} from '../../ui/Icon.tsx';
@@ -45,6 +45,7 @@ const RULE_FILTERS: {key: RuleFilter; label: string}[] = [
 export function MailPage() {
   const rulesLoad = {path: RULES_PATH, ...useResource<RuleOut[]>(RULES_PATH)};
   const rules = rulesLoad.data;
+  const afterLoad = {path: AFTER_RULES_PATH, ...useResource<AfterRuleOut[]>(AFTER_RULES_PATH)};
   const domainsLoad = {path: TRUSTED_PATH, ...useResource<TrustedDomainOut[]>(TRUSTED_PATH)};
   const domains = domainsLoad.data;
   const settingsLoad = {path: SETTINGS_PATH, ...useResource<Settings>(SETTINGS_PATH)};
@@ -72,7 +73,7 @@ export function MailPage() {
   const order = useLiveOrder(written, 'text/x-setpoint-rule', ids => void reorderRules(ids).catch(toastFailure('Failed to reorder rules')));
 
   return (
-    <Page title="Mail" loads={[rulesLoad, domainsLoad, settingsLoad]}>
+    <Page title="Mail" loads={[rulesLoad, afterLoad, domainsLoad, settingsLoad]}>
       <Section label="Rules" right={<button className="btn quiet sm" type="button" onClick={() => (showForm ? closeForm() : openAdd())}><Icon name="add" size={17} />Add rule</button>}>
         {/* "No rules yet" only once the rules are known. */}
         {!rules && !showForm ? <SkeletonRows count={3} one /> : <div {...order.groupProps}>
@@ -87,6 +88,8 @@ export function MailPage() {
         </div>}
         <div className="note"><Icon name="shield" size={16} />Protected security mail always goes to Attention. It can’t be moved, marked read or trashed by any rule</div>
       </Section>
+
+      <AfterSorting rules={afterLoad.data} />
 
       {learned.length > 0 && (
         <Section label="Learned rules" style={{marginTop: 6}}>
@@ -110,6 +113,106 @@ export function MailPage() {
         <Line text={save.line?.text ?? null} tone={save.line?.tone} />
       </Section>
     </Page>
+  );
+}
+
+function AfterSorting({rules}: {rules: AfterRuleOut[] | undefined}) {
+  // One form at a time: Add, or one rule's Edit.
+  const [form, setForm] = useState<'add' | number | null>(null);
+  return (
+    <Section label="After sorting" right={<button className="btn quiet sm" type="button" aria-label="Add after-sorting rule" onClick={() => setForm(form === 'add' ? null : 'add')}><Icon name="add" size={17} />Add</button>}>
+      {!rules && form !== 'add' ? <SkeletonRows count={1} one /> : <div className="set-group">
+        {form === 'add' && <AfterRuleForm save={fields => createAfterRule({...fields, enabled: true})} onDone={() => setForm(null)} />}
+        {(rules ?? []).map(rule => (rule.id === form
+          ? <AfterRuleForm key={rule.id} rule={rule} save={fields => editAfterRule(rule.id, fields)} onDone={() => setForm(null)} />
+          : <AfterRuleRow key={rule.id} rule={rule} onEdit={() => setForm(rule.id)} />))}
+        {!rules?.length && form !== 'add' && <div className="set-row one"><span className="set-empty-icon"><Icon name="rule" size={20} /></span><span className="s set-empty">Mark read or trash mail once it lands in Noise or FYI · <button type="button" aria-label="Add after-sorting rule" onClick={() => setForm('add')}>Add</button></span></div>}
+      </div>}
+    </Section>
+  );
+}
+
+function AfterRuleRow({rule, onEdit}: {rule: AfterRuleOut; onEdit: () => void}) {
+  const words = afterActionWords(rule);
+  return (
+    <div className="set-row one" data-after-rule={rule.id}>
+      <div className={rule.enabled ? 'rule grow' : 'rule grow off'}>
+        <span className="send" data-tip={`${laneTag(rule.lane, rule.kind)} → ${words}`} data-tip-quick>
+          <span className="lane"><span className="tag">{laneTag(rule.lane, rule.kind)}</span></span>
+          <span className="to"><Icon name="arrow_forward" size={16} /></span>
+          <span className="ell">{words}</span>
+        </span>
+      </div>
+      <span className="when num">{rule.enabled ? matchesThisMonth(rule.matches_this_month) : 'Off'}</span>
+      <Menu label="Rule options" button={<button className="ibtn" type="button" aria-label="Rule options"><Icon name="more_horiz" /></button>}>
+        {close => (
+          <>
+            <button className="menu-i" type="button" role="menuitem" onClick={() => {
+              close();
+              onEdit();
+            }}><Icon name="edit" size={16} />Edit</button>
+            <button className="menu-i" type="button" role="menuitem" onClick={() => {
+              close();
+              void editAfterRule(rule.id, {enabled: !rule.enabled}).catch(toastFailure(rule.enabled ? 'Failed to turn the rule off' : 'Failed to turn the rule on'));
+            }}><Icon name={rule.enabled ? 'toggle_off' : 'toggle_on'} size={16} />{rule.enabled ? 'Turn off' : 'Turn on'}</button>
+            <button className="menu-i" type="button" role="menuitem" onClick={() => {
+              close();
+              void deleteAfterRule(rule.id).catch(toastFailure('Failed to delete the rule'));
+            }}><Icon name="delete" size={16} />Delete</button>
+          </>
+        )}
+      </Menu>
+    </div>
+  );
+}
+
+/** What the after-sorting form saves. */
+export type AfterRuleFields = Required<Pick<AfterRuleUpdateInput, 'lane' | 'kind' | 'mark_read' | 'trash'>>;
+
+/**
+ * The after-sorting form, read as a sentence: "When an email lands in" Noise or FYI, and for FYI
+ * "of" any kind or one, "then" mark read and trash. Add starts at Noise, marking read. Edit starts
+ * from the rule.
+ */
+export function AfterRuleForm({rule, save, onDone}: {rule?: AfterRuleOut; save: (fields: AfterRuleFields) => Promise<unknown>; onDone: () => void}) {
+  const [lane, setLane] = useState<AfterRuleLane>(rule?.lane ?? 'noise');
+  const [kind, setKind] = useState<Kind | 'any'>(rule?.kind ?? 'any');
+  const [markRead, setMarkRead] = useState(rule?.mark_read ?? true);
+  const [trash, setTrash] = useState<RuleTrash>(rule?.trash ?? 'never');
+  const send = useAttempt();
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => formRef.current?.querySelector<HTMLElement>('button')?.focus(), []);
+  return (
+    <form ref={formRef} className="set-row ctl form rule-form" data-editing={rule?.id} onKeyDown={escapeCancels(onDone)} onSubmit={event => {
+      event.preventDefault();
+      if (!markRead && trash === 'never') return void send.attempt(() => Promise.reject(new Error('Mark read, or pick when to trash.')));
+      const fields = {lane, kind: lane === 'fyi' && kind !== 'any' ? kind : null, mark_read: markRead, trash};
+      void send.attempt(() => save(fields)).then(saved => saved && onDone());
+    }}>
+      <span className="lead">When an email lands in</span>
+      <span className="rule-line">
+        <Select value={lane} options={[{value: 'noise', label: 'Noise'}, {value: 'fyi', label: 'FYI'}]} label="Lane" align="left" onChange={setLane} />
+        {lane === 'fyi' && <Select value={kind} options={AFTER_KINDS} label="Kind" align="left" onChange={setKind} />}
+      </span>
+      <span className="lead">then</span>
+      <span className="rule-line last">
+        <span className="pair">
+          <span className="s">Mark read</span>
+          <Switch on={markRead} label="Mark read" onChange={setMarkRead} />
+        </span>
+        <span className="pair">
+          <span className="s">Trash</span>
+          <Segmented role="radio" label="Trash" value={trash} segments={RULE_TRASH.map(value => ({value, label: TRASH_LABELS[value]}))} onChange={setTrash} />
+        </span>
+      </span>
+      <span className="rule-line add">
+        <span className="pair ends">
+          <button className="btn sm" type="submit" disabled={send.busy}>{rule ? 'Save' : 'Add'}</button>
+          <button className="btn quiet sm" type="button" onClick={onDone}>Cancel</button>
+        </span>
+      </span>
+      {send.line && <span className="s rule-line add" style={{color: 'var(--alert)'}} role="alert">{send.line.text}</span>}
+    </form>
   );
 }
 

@@ -1,7 +1,8 @@
 // Settings in the browser, each page saving:
 // - the modal itself (⌘,, Esc, not in the address bar, a link straight to a page, Reconnect)
 // - Accounts (colour, rename, order, Connect Gmail's "not configured", Connect iCloud's form)
-// - Mail (a rule, a rule edited in its row, Undo on a learned rule, a domain, code expiry)
+// - Mail (a rule, a rule edited in its row, Undo on a learned rule, an after-sorting rule, a domain,
+//   code expiry)
 // - Notifications (Send test to a fake ntfy on 127.0.0.1, switches, defaults)
 // - Calendar (a calendar hidden, Home, weather, and calendar colours written to Google, waiting,
 //   refused, tried again and changed back)
@@ -18,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {AccountOut, AiOut, CalendarOut, MessageOut, NewsSourcesOut, RuleOut, SecretOut, Settings, TodoistProjectOut, TrustedDomainOut} from '@setpoint/shared';
+import type {AccountOut, AfterRuleOut, AiOut, CalendarOut, MessageOut, NewsSourcesOut, RuleOut, SecretOut, Settings, TodoistProjectOut, TrustedDomainOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {choose, cleanUp, rested, startSetpoint, test, until} from './harness.ts';
 
@@ -316,6 +317,56 @@ test('Mail: a long list of trusted domains shows some and Show all, a rule added
 
     await page.getByRole('radio', {name: '30 min'}).click();
     await settled('code expiry', () => setpoint.api<Settings>('GET', '/settings'), settings => settings.mail.code_expiry_minutes === 30);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('Mail: After sorting sits between Rules and Learned rules; a rule added, a second for its lane refused, one edited in its row, turned off and deleted, each at the server', async () => {
+  const setpoint = await startSetpoint({fixtures: ['mail-rules'], clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await openAt(page, setpoint.base, 'mail');
+    const rules = () => setpoint.api<AfterRuleOut[]>('GET', '/mail/after-rules');
+    await page.locator('.settings .set-row', {hasText: 'Northwind newsletters'}).waitFor();
+    const labels = await page.locator('.settings .set-label').allTextContents();
+    assert.deepEqual(labels.filter(label => /^(Rules|After sorting|Learned rules)/.test(label)).map(label => label.replace(/Add.*$/, '')), ['Rules', 'After sorting', 'Learned rules']);
+    const section = page.locator('.settings .set-sec', {has: page.locator('.set-label', {hasText: 'After sorting'})});
+    await section.locator('.set-empty', {hasText: 'Mark read or trash mail once it lands in Noise or FYI'}).waitFor();
+
+    await section.getByRole('button', {name: 'Add after-sorting rule'}).first().click();
+    await section.locator('form').getByRole('button', {name: 'Add', exact: true}).click();
+    await settled('Noise → Mark read', rules, list => list.length === 1 && list[0]!.lane === 'noise' && list[0]!.mark_read && list[0]!.trash === 'never');
+    await section.locator('.rule', {hasText: 'Noise'}).filter({hasText: 'Mark read'}).waitFor();
+    await section.locator('.set-row', {hasText: 'None this month'}).waitFor();
+
+    // One rule per lane and kind: the form says so and stays open.
+    await section.getByRole('button', {name: 'Add after-sorting rule'}).first().click();
+    await section.locator('form').getByRole('button', {name: 'Add', exact: true}).click();
+    await section.getByRole('alert').filter({hasText: 'There’s already a rule for Noise.'}).waitFor();
+    await section.locator('form').getByRole('button', {name: 'Cancel'}).click();
+
+    // Edit turns the row into the form: FYI · Updates, trashed after a week.
+    const row = section.locator('[data-after-rule]');
+    await row.getByRole('button', {name: 'Rule options'}).click();
+    await page.getByRole('menuitem', {name: 'Edit'}).click();
+    await choose(page, 'Lane', 'FYI');
+    await choose(page, 'Kind', 'Updates');
+    await section.getByRole('switch', {name: 'Mark read'}).click();
+    await section.getByRole('radio', {name: '1 week'}).click();
+    await section.getByRole('button', {name: 'Save'}).click();
+    await settled('FYI · Updates → Trash after 1 week', rules, list => list.length === 1 && list[0]!.lane === 'fyi' && list[0]!.kind === 'updates' && !list[0]!.mark_read && list[0]!.trash === '1w');
+    await row.locator('.rule', {hasText: 'FYI · Updates'}).filter({hasText: 'Trash after 1 week'}).waitFor();
+
+    await row.getByRole('button', {name: 'Rule options'}).click();
+    await page.getByRole('menuitem', {name: 'Turn off'}).click();
+    await settled('the rule off', rules, list => list[0]?.enabled === false);
+    await row.locator('.when', {hasText: 'Off'}).waitFor();
+    await row.getByRole('button', {name: 'Rule options'}).click();
+    await page.getByRole('menuitem', {name: 'Delete'}).click();
+    await settled('the rule gone', rules, list => list.length === 0);
+    await section.locator('.set-empty').waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

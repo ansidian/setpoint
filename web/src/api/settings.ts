@@ -2,7 +2,7 @@
 // routes). Each change shows its answer at once and refreshes what else it touches. Secrets are
 // write-only, so only whether one is set ever comes back.
 import type {
-  AccountOut, AuthMode, GmailAuthorizeOut, PlaceOut, ICloudConnectInput, NotificationOut, PasskeyOut, RecoveryCodesOut, RuleInput, RuleMatch, RuleOut, RuleUpdateInput, RuleWaiting, SecretName,
+  AccountOut, AfterRuleInput, AfterRuleOut, AfterRuleUpdateInput, AuthMode, GmailAuthorizeOut, PlaceOut, ICloudConnectInput, NotificationOut, PasskeyOut, RecoveryCodesOut, RuleInput, RuleMatch, RuleOut, RuleUpdateInput, RuleWaiting, SecretName,
   SecurityOut, Settings, SettingsPatch, TodoistConnectOut, TrustedDomainOut,
 } from '@setpoint/shared';
 import {ACCOUNTS_PATH} from './mail.ts';
@@ -12,6 +12,7 @@ import {SETTINGS_PATH} from './items.ts';
 
 export const SOURCES_PATH = '/sources';
 export const RULES_PATH = '/mail/rules';
+export const AFTER_RULES_PATH = '/mail/after-rules';
 export const TRUSTED_PATH = '/mail/trusted-domains';
 export const NOTIFY_STATUS_PATH = '/notifications/status';
 export const AI_PATH = '/ai';
@@ -143,6 +144,32 @@ export async function reorderRules(ids: number[]): Promise<void> {
     await sendJson<RuleOut[]>('PUT', '/mail/rules/order', {rule_ids: ids});
   } finally {
     refreshIfShown(RULES_PATH);
+  }
+}
+
+/** A new after-sorting rule. A second for the same lane and kind is refused. */
+export async function createAfterRule(input: AfterRuleInput): Promise<AfterRuleOut> {
+  const rule = await sendJson<AfterRuleOut>('POST', AFTER_RULES_PATH, input);
+  refreshIfShown(AFTER_RULES_PATH);
+  return rule;
+}
+
+/** An after-sorting rule's Edit, or turning it on or off. Its line shows the change at once. */
+export async function editAfterRule(id: number, changes: AfterRuleUpdateInput): Promise<AfterRuleOut> {
+  updateCached<AfterRuleOut[]>(AFTER_RULES_PATH, list => list.map(rule => (rule.id === id ? {...rule, ...changes} : rule)));
+  try {
+    return await sendJson<AfterRuleOut>('PATCH', `${AFTER_RULES_PATH}/${id}`, changes);
+  } finally {
+    refreshIfShown(AFTER_RULES_PATH);
+  }
+}
+
+export async function deleteAfterRule(id: number): Promise<void> {
+  updateCached<AfterRuleOut[]>(AFTER_RULES_PATH, list => list.filter(rule => rule.id !== id));
+  try {
+    await sendJson<void>('DELETE', `${AFTER_RULES_PATH}/${id}`);
+  } finally {
+    refreshIfShown(AFTER_RULES_PATH);
   }
 }
 

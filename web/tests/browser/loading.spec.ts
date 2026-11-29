@@ -99,16 +99,17 @@ test('Settings opening loads every page\'s answers, so the next page shows at on
     await page.goto(`${setpoint.base}/inbox`);
     await page.locator('.list .row').first().waitFor();
     // The rules aren't among them: the Inbox has them already, for Add to rule.
-    const asked = ['/api/mail/trusted-domains', '/api/security', '/api/ai', '/api/news/sources']
+    const asked = ['/api/mail/trusted-domains', '/api/mail/after-rules', '/api/security', '/api/ai', '/api/news/sources']
       .map(path => page.waitForResponse(response => new URL(response.url()).pathname === path));
     await page.keyboard.press('Meta+,');
     await page.locator('.settings .set-title', {hasText: 'Accounts'}).waitFor();
     await Promise.all(asked);
     // Mail's answers held from now on: what Settings loaded as it opened shows at once, with no skeleton.
-    await hold(page, /^\/api\/mail\/(rules|trusted-domains)$/);
+    await hold(page, /^\/api\/mail\/(rules|after-rules|trusted-domains)$/);
     await page.locator('.settings .set-nav .nav', {hasText: 'Mail'}).click();
     await page.locator('.settings .rule').first().waitFor();
     await page.locator('.settings .dom').first().waitFor();
+    await page.locator('.settings .set-empty', {hasText: 'Mark read or trash mail once it lands'}).waitFor();
     assert.equal(await page.locator('.settings [data-skeleton]').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
