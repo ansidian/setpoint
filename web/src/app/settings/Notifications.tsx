@@ -1,13 +1,17 @@
-// Settings › Notifications (board 18b): ntfy's state with Send test, its Server and Token, the topics in
-// mono with their switches, the reminder defaults and Alerts (Reconnect alerts, once per source),
-// every group labelled. Time to Leave's group is on Calendar, under Home.
-import type {NotifyStatusOut, SecretOut, Settings} from '@setpoint/shared';
+// Settings › Notifications (board 18b): this device's push with Allow notifications, the devices push
+// reaches with Send test, ntfy's state with its Server and Token, the topics in mono with their
+// switches, the reminder defaults and Alerts (Reconnect alerts, once per source), every group
+// labelled. Time to Leave's group is on Calendar, under Home. The switches decide what's sent by
+// push and by ntfy alike.
+import type {NotifyStatusOut, PushDeviceOut, SecretOut, Settings} from '@setpoint/shared';
 import {useState} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
+import {allowPush, removeDevice, useThisDevice} from '../../api/push.ts';
 import {SETTINGS_PATH} from '../../api/items.ts';
 import {NOTIFY_STATUS_PATH, patchSettings, SECRETS_PATH, sendTestNotification} from '../../api/settings.ts';
-import {asOf, failingWords} from '../../logic/health.ts';
+import {asOf, failingWords, listOf} from '../../logic/health.ts';
+import {pushStateText} from '../../logic/push.ts';
 import {failureText} from '../../logic/providerWords.ts';
 import {EVENT_REMINDERS, minutesBefore, TASK_TIMES, taskTime} from '../../logic/settings.ts';
 import {motion} from '../../tokens.ts';
@@ -32,6 +36,9 @@ export function NotificationsPage() {
   const now = useNow();
   const save = useAttempt();
   const test = useAttempt();
+  const push = useAttempt();
+  const remove = useAttempt();
+  const here = useThisDevice();
   // A test that went: Send test's glyph is `check` in `good` for 2 s.
   const [sent, flashSent] = useFlash(SENT_MS);
   // The server saved: a `check` at the field's end, fading in, then out after 1.5 s.
@@ -40,7 +47,9 @@ export function NotificationsPage() {
   if (!settings || !secrets) {
     return (
       <Page title="Notifications" loads={[settingsLoad, statusLoad, secretsLoad]}>
-        <Section label="ntfy" style={{marginTop: 0}}><SkeletonRows count={4} /></Section>
+        <Section label="This device" style={{marginTop: 0}}><SkeletonRows count={1} /></Section>
+        <Section label="Devices"><SkeletonRows count={1} /></Section>
+        <Section label="ntfy"><SkeletonRows count={4} /></Section>
         <Section label="Reminder defaults"><SkeletonRows count={2} one /></Section>
         <Section label="Alerts"><SkeletonRows count={1} /></Section>
       </Page>
@@ -49,9 +58,12 @@ export function NotificationsPage() {
   const {notifications: ntfy, reminders} = settings;
   const change = (patch: Parameters<typeof patchSettings>[0]) => void save.attempt(() => patchSettings(patch));
 
-  // What the switches need before they can do anything: a server for ntfy's topics. Without it a
-  // switch shows off and can't be turned on, and says what's missing.
+  // What the switches need before they can do anything: a device or a server for ntfy's topics.
+  // Without either a switch shows off and can't be turned on, and says what's missing.
   const noServer = !ntfy.ntfy_server;
+  const devices = status?.devices ?? [];
+  const noWay = noServer && devices.length === 0;
+  const missing = 'Allow notifications or set a server first';
   // ntfy failing is a source struggling: `caution`, as every failing source is.
   const state = !status ? null : !status.configured ? {dot: 'okdot off', text: 'Not set up'}
     : status.last_error ? {dot: 'okdot warn', text: failingWords(status.last_error, null)}
@@ -60,23 +72,55 @@ export function NotificationsPage() {
   const sendTest = () => void test.attempt(sendTestNotification, out => {
     if (out.state !== 'sent') throw new Error(failureText('Failed to send', out.error ?? out.state));
     flashSent();
-    return {text: `Sent to ${ntfy.topics.reminders}`, tone: 'done'};
+    // Sent, but a channel didn't take it: which, and why, in `caution`.
+    if (out.error) return {text: `Sent, but ${out.error}`, tone: 'caution'};
+    const to = [...devices.length ? [devices.length === 1 ? '1 device' : `${devices.length} devices`] : [], ...noServer ? [] : [ntfy.topics.reminders]];
+    return {text: `Sent to ${listOf(to)}`, tone: 'done'};
   });
+  const allow = () => void push.attempt(allowPush);
 
   return (
     <Page title="Notifications" loads={[settingsLoad, statusLoad, secretsLoad]}>
-      <Section label="ntfy" right={(
-        <>
-          {state && <span className="ink2 num" style={{display: 'inline-flex', alignItems: 'center', gap: 7}}><span className={state.dot} />{state.text}</span>}
-          {!noServer && (
-            <button className="btn out sm send-test" type="button" disabled={test.busy} onClick={sendTest}>
-              {/* While it sends, the shared spinner takes the glyph's place, so the button keeps its width. */}
-              {test.busy ? <span className="spin"><Icon name="progress_activity" size={17} /></span> : <Icon name={sent ? 'check' : 'send'} size={17} className={sent ? 'sent' : undefined} />}
-              Send test
-            </button>
+      <Section label="This device" style={{marginTop: 0}}>
+        <div className="set-group">
+          <Row title={here.label} sub={pushStateText(here.state, navigator)}>
+            {here.state === 'allow' && <button className="btn sm" type="button" disabled={push.busy} onClick={allow}>Allow notifications</button>}
+            {here.state === 'on' && devices.some(each => each.endpoint === here.endpoint) && (
+              <button className="btn out sm" type="button" disabled={push.busy}
+                onClick={() => void push.attempt(() => removeDevice(devices.find(each => each.endpoint === here.endpoint)!))}>Turn off</button>
+            )}
+            {here.state === 'on' && !devices.some(each => each.endpoint === here.endpoint) && (
+              <button className="btn sm" type="button" disabled={push.busy} onClick={allow}>Allow notifications</button>
+            )}
+          </Row>
+        </div>
+        <Line text={push.line?.text ?? null} tone={push.line?.tone} />
+      </Section>
+
+      <Section label="Devices" right={!noWay && (
+        <button className="btn out sm send-test" type="button" disabled={test.busy} onClick={sendTest}>
+          {/* While it sends, the shared spinner takes the glyph's place, so the button keeps its width. */}
+          {test.busy ? <span className="spin"><Icon name="progress_activity" size={17} /></span> : <Icon name={sent ? 'check' : 'send'} size={17} className={sent ? 'sent' : undefined} />}
+          Send test
+        </button>
+      )}>
+        <div className="set-group">
+          {!status ? <SkeletonRows count={1} /> : devices.map(each => (
+            <DeviceRow key={each.id} device={each} here={each.endpoint === here.endpoint} now={now} busy={push.busy || remove.busy}
+              onRemove={() => void remove.attempt(() => removeDevice(each), () => `Removed ${each.label}`)} />
+          ))}
+          {status && devices.length === 0 && (
+            <div className="set-row one">
+              <span className="set-empty-icon"><Icon name="notifications" size={20} /></span>
+              <span className="s set-empty">None yet · each device that allows notifications gets them</span>
+            </div>
           )}
-        </>
-      )} style={{marginTop: 0}}>
+        </div>
+        <Line text={remove.line?.text ?? null} tone={remove.line?.tone} />
+        <Line text={test.line?.text ?? null} tone={test.line?.tone} />
+      </Section>
+
+      <Section label="ntfy" right={state && <span className="ink2 num" style={{display: 'inline-flex', alignItems: 'center', gap: 7}}><span className={state.dot} />{state.text}</span>}>
         <div className="set-group">
           <Row title="Server" kind="ctl">
             <span className="fld-at">
@@ -85,18 +129,17 @@ export function NotificationsPage() {
             </span>
           </Row>
           <SecretRow name="ntfy_token" title="Token" noun="token" sub="If the server asks for one" secrets={secrets} />
-          <Row title={ntfy.topics.reminders} sub={noServer ? 'Set a server first' : 'Reminders, Time to Leave, Reconnect alerts'} mono>
-            <Switch on={ntfy.reminders && !noServer} disabled={noServer} label={ntfy.topics.reminders} onChange={on => change({notifications: {reminders: on}})} />
+          <Row title={ntfy.topics.reminders} sub={noWay ? missing : 'Reminders, Time to Leave, Reconnect alerts'} mono>
+            <Switch on={ntfy.reminders && !noWay} disabled={noWay} label={ntfy.topics.reminders} onChange={on => change({notifications: {reminders: on}})} />
           </Row>
-          <Row title={ntfy.topics.mail} sub={noServer ? 'Set a server first' : ntfy.attention_mail ? 'Attention mail' : 'Attention mail, off for now'} mono>
-            <Switch on={ntfy.attention_mail && !noServer} disabled={noServer} label={ntfy.topics.mail} onChange={on => change({notifications: {attention_mail: on}})} />
+          <Row title={ntfy.topics.mail} sub={noWay ? missing : ntfy.attention_mail ? 'Attention mail' : 'Attention mail, off for now'} mono>
+            <Switch on={ntfy.attention_mail && !noWay} disabled={noWay} label={ntfy.topics.mail} onChange={on => change({notifications: {attention_mail: on}})} />
           </Row>
           {/* Like its siblings, it says what's missing without a server. With one, no second line. */}
-          <Row title="FYI mail" sub={noServer ? 'Set a server first' : undefined}>
-            <Switch on={ntfy.fyi_mail && !noServer} disabled={noServer} label="FYI mail" onChange={on => change({notifications: {fyi_mail: on}})} />
+          <Row title="FYI mail" sub={noWay ? missing : undefined}>
+            <Switch on={ntfy.fyi_mail && !noWay} disabled={noWay} label="FYI mail" onChange={on => change({notifications: {fyi_mail: on}})} />
           </Row>
         </div>
-        <Line text={test.line?.text ?? null} tone={test.line?.tone} />
       </Section>
 
       <Section label="Reminder defaults">
@@ -114,13 +157,22 @@ export function NotificationsPage() {
 
       <Section label="Alerts">
         <div className="set-group">
-          <Row title="Reconnect alerts" sub={noServer ? 'Set a server first' : 'Once per source'}>
-            <Switch on={ntfy.reconnect_alerts && !noServer} disabled={noServer} label="Reconnect alerts" onChange={on => change({notifications: {reconnect_alerts: on}})} />
+          <Row title="Reconnect alerts" sub={noWay ? missing : 'Once per source'}>
+            <Switch on={ntfy.reconnect_alerts && !noWay} disabled={noWay} label="Reconnect alerts" onChange={on => change({notifications: {reconnect_alerts: on}})} />
           </Row>
         </div>
         <Line text={save.line?.text ?? null} tone={save.line?.tone} />
       </Section>
     </Page>
+  );
+}
+
+/** A device push reaches: its label, this one marked, when it last opened Setpoint, and Remove. */
+function DeviceRow({device, here, now, busy, onRemove}: {device: PushDeviceOut; here: boolean; now: number; busy: boolean; onRemove: () => void}) {
+  return (
+    <Row title={device.label} sub={`${here ? 'This device · ' : ''}Last seen ${asOf(device.last_seen_at, now, timeZone())}`}>
+      <button className="btn quiet sm" type="button" disabled={busy} onClick={onRemove}>Remove</button>
+    </Row>
   );
 }
 

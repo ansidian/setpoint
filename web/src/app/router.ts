@@ -56,6 +56,14 @@ function withView(route: Route): Route {
   }
 }
 
+// A tapped notification opens its link in this window (sw.ts): routed here, without loading again.
+navigator.serviceWorker?.addEventListener('message', event => {
+  const {type, url} = (event.data ?? {}) as {type?: unknown; url?: unknown};
+  if (type !== 'navigate' || typeof url !== 'string' || !URL.canParse(url)) return;
+  const to = new URL(url);
+  if (to.origin === window.location.origin) navigate(parseRoute(to.pathname, to.search));
+});
+
 /**
  * `overList` marks the entry as one the app's Back leaves with the history's Back (logic/phone.ts's
  * readerStep): the list it was opened from is the entry under it. Arriving at another page drops the

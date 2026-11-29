@@ -95,11 +95,11 @@ describe('notify()', () => {
     expect(await new Notifier(w.store, {publicUrl: PUBLIC, fetch: timedOut}).sendTest()).toMatchObject({state: 'failed', error: 'ntfy.example.net didn’t answer in time'});
   });
 
-  test('without ntfy set up, nothing is sent and the log says why', async () => {
+  test('with neither ntfy nor a device set up, nothing is sent and the log says why', async () => {
     const w = world();
     const notifier = new Notifier(w.store, {publicUrl: null});
-    expect(await notifier.sendTest()).toMatchObject({state: 'skipped', error: 'ntfy isn\'t set up.'});
-    expect(notifier.status()).toEqual({configured: false, last_sent_at: null, last_error: null});
+    expect(await notifier.sendTest()).toMatchObject({state: 'skipped', error: 'No device is set up for push.'});
+    expect(notifier.status()).toEqual({configured: false, last_sent_at: null, last_error: null, devices: []});
   });
 });
 

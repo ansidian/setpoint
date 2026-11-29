@@ -265,9 +265,9 @@ export function useFlash(ms: number): [boolean, () => void] {
 
 /** A change's state for its line: runs `send`, keeping its refusal's words; `done` words what happened. */
 export function useAttempt() {
-  const [line, setLine] = useState<{text: string; tone?: 'failed' | 'done'} | null>(null);
+  const [line, setLine] = useState<{text: string; tone?: LineTone} | null>(null);
   const [busy, setBusy] = useState(false);
-  async function attempt<T>(send: () => Promise<T>, done?: (value: T) => string | {text: string; tone: 'done'} | null): Promise<T | undefined> {
+  async function attempt<T>(send: () => Promise<T>, done?: (value: T) => string | {text: string; tone: 'done' | 'caution'} | null): Promise<T | undefined> {
     setBusy(true);
     setLine(null);
     try {

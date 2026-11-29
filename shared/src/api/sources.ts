@@ -18,6 +18,9 @@
 //   PUT   /api/secrets/:name    {value}          204; DELETE removes it
 //   GET   /api/notifications/status              NotifyStatusOut
 //   POST  /api/notifications/test                NotificationOut (Send test)
+//   GET   /api/notify/push/key                   PushKeyOut (the VAPID public key)
+//   POST  /api/notify/push/subscriptions  PushSubscriptionInput  PushDeviceOut (upserts by endpoint)
+//   DELETE /api/notify/push/subscriptions/:id    204
 import {z} from 'zod';
 import {COLOURS} from '../enums.ts';
 import type {AccountProvider, Colour, NotificationKind, NotifyTopic, SecretName, SourceProvider, SyncMode} from '../enums.ts';
@@ -110,12 +113,32 @@ export interface SecretOut {
 }
 export const secretInput = z.strictObject({value: z.string().trim().min(1).max(8192)});
 
-/** Settings › Notifications: "Connected · last sent 8:02 AM". */
+/** Settings › Notifications: "Connected · last sent 8:02 AM", and the devices push reaches. */
 export interface NotifyStatusOut {
   configured: boolean;
   last_sent_at: string | null;
   last_error: string | null;
+  devices: PushDeviceOut[];
 }
+
+/** One browser that gets Web Push: "iPhone · Safari", last seen when it last opened Setpoint. */
+export interface PushDeviceOut {
+  id: number;
+  label: string;
+  endpoint: string;
+  created_at: string;
+  last_seen_at: string;
+}
+export interface PushKeyOut {
+  public_key: string;
+}
+// The browser's PushSubscription as toJSON() gives it, with the device's label.
+export const pushSubscriptionInput = z.strictObject({
+  endpoint: z.url({protocol: /^https$/}).max(2048),
+  keys: z.object({p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100)}),
+  label: z.string().trim().min(1).max(80),
+});
+export type PushSubscriptionInput = z.infer<typeof pushSubscriptionInput>;
 export interface NotificationOut {
   id: number;
   kind: NotificationKind;

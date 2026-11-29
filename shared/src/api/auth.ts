@@ -30,6 +30,8 @@ export interface RecoveryCodesOut {
 
 /** POST /api/auth/sign-in. In strict mode a correct password asks for the passkey next. */
 export const signInInput = z.strictObject({password});
+// Sign-out names the device's push endpoint, so that device stops getting notifications.
+export const signOutInput = z.strictObject({push_endpoint: z.string().max(2048).optional()});
 export interface SignInOut {
   signed_in: boolean;
   passkey_required: boolean;

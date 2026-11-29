@@ -2,7 +2,8 @@
 // - the modal itself (⌘,, Esc, not in the address bar, a link straight to a page, Reconnect)
 // - Accounts (colour, rename, order, Connect Gmail's "not configured", Connect iCloud's form)
 // - Mail (a rule, a rule edited in its row, Undo on a learned rule, a domain, code expiry)
-// - Notifications (Send test to a fake ntfy on 127.0.0.1, switches, defaults)
+// - Notifications (Send test to a fake ntfy on 127.0.0.1, switches, defaults; Web Push devices, and a
+//   tapped notification routed in the open window)
 // - Calendar (a calendar hidden, Home, weather, and calendar colours written to Google, waiting,
 //   refused, tried again and changed back)
 // - Todoist (project colours, the same way, and the task rings that take them)
@@ -18,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {AccountOut, AiOut, CalendarOut, MessageOut, NewsSourcesOut, RuleOut, SecretOut, Settings, TodoistProjectOut, TrustedDomainOut} from '@setpoint/shared';
+import type {AccountOut, AiOut, CalendarOut, MessageOut, NewsSourcesOut, NotifyStatusOut, RuleOut, SecretOut, Settings, TodoistProjectOut, TrustedDomainOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {choose, cleanUp, rested, startSetpoint, test, until} from './harness.ts';
 
@@ -544,18 +545,18 @@ test('Notifications: the server and its token, Send test reaching a fake ntfy, t
     await openAt(page, setpoint.base, 'notifications');
     const settings = () => setpoint.api<Settings>('GET', '/settings');
     await page.locator('.settings .set-label', {hasText: 'Not set up'}).waitFor();
-    // With no server, the topics' switches can't work: off and disabled, saying what's missing, and
-    // no Send test. Time to Leave's group isn't here, because it's on Calendar.
+    // With no server and no device, the topics' switches can't work: off and disabled, saying
+    // what's missing, and no Send test. Time to Leave's group isn't here, because it's on Calendar.
     for (const name of ['setpoint-reminders', 'setpoint-mail', 'FYI mail', 'Reconnect alerts']) {
       const toggle = page.getByRole('switch', {name});
       assert.deepEqual([await toggle.isDisabled(), await toggle.getAttribute('aria-checked')], [true, 'false'], name);
     }
-    assert.equal(await page.locator('.settings .set-row', {hasText: 'setpoint-reminders'}).locator('.s').textContent(), 'Set a server first');
+    assert.equal(await page.locator('.settings .set-row', {hasText: 'setpoint-reminders'}).locator('.s').textContent(), 'Allow notifications or set a server first');
     // FYI mail says so too. With a server it has no second line.
     const fyi = page.locator('.settings .set-row', {has: page.getByRole('switch', {name: 'FYI mail'})});
-    assert.equal(await fyi.locator('.s').textContent(), 'Set a server first');
+    assert.equal(await fyi.locator('.s').textContent(), 'Allow notifications or set a server first');
     assert.equal(await page.getByRole('button', {name: 'Send test'}).count(), 0);
-    assert.deepEqual(await page.locator('.settings .set-label').allTextContents().then(labels => labels.map(label => label.split(/Not set up/)[0])), ['ntfy', 'Reminder defaults', 'Alerts']);
+    assert.deepEqual(await page.locator('.settings .set-label').allTextContents().then(labels => labels.map(label => label.split(/Not set up/)[0])), ['This device', 'Devices', 'ntfy', 'Reminder defaults', 'Alerts']);
     assert.equal(await page.getByRole('switch', {name: 'Time to Leave'}).count(), 0);
     await page.locator('.settings input[aria-label="ntfy server"]').fill(ntfy.url);
     await page.keyboard.press('Enter');
@@ -648,6 +649,143 @@ test('Send test: it shows it\'s sending, a failure says so in words, a test that
   } finally {
     await setpoint.stop();
     await ntfy.close();
+  }
+});
+
+// The browser's push, as Chromium can't subscribe without its push service: this device is
+// allowed and subscribed at an endpoint on push.invalid, which nothing sends to in these checks.
+const SUBSCRIBED = 'https://push.invalid/browser-check';
+function subscribedBrowser(endpoint: string) {
+  const subscription = {
+    endpoint, unsubscribe: async () => true,
+    toJSON: () => ({endpoint, keys: {p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg'}}),
+  };
+  Object.defineProperty(Notification, 'permission', {get: () => 'granted'});
+  navigator.serviceWorker.getRegistration = async () => ({pushManager: {getSubscription: async () => subscription}}) as unknown as ServiceWorkerRegistration;
+}
+
+test('Devices: a launch sends this device\'s subscription again, it shows On and as This device, and Turn off removes it; another device makes the switches work without ntfy, and Remove takes it off', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const devices = async () => (await setpoint.api<NotifyStatusOut>('GET', '/notifications/status')).devices;
+    const page = await setpoint.page('target');
+    await page.addInitScript(subscribedBrowser, SUBSCRIBED);
+    await openAt(page, setpoint.base, 'notifications');
+    // Nothing was sent from the check: the launch sent the browser's subscription itself.
+    await until('the launch sent the subscription', devices, list => list.length === 1);
+    const here = page.locator('.settings .set-sec', {has: page.locator('.set-label', {hasText: 'This device'})});
+    await here.locator('.s', {hasText: /^On$/}).waitFor();
+    const listed = page.locator('.settings .set-sec', {has: page.locator('.set-label', {hasText: 'Devices'})});
+    await listed.locator('.set-row', {hasText: 'This device · Last seen'}).waitFor();
+    // A device is a way to send: the switches work without ntfy, and Send test is there.
+    assert.equal(await page.getByRole('switch', {name: 'setpoint-reminders'}).isDisabled(), false);
+    await page.getByRole('button', {name: 'Send test'}).waitFor();
+
+    await here.getByRole('button', {name: 'Turn off'}).click();
+    await until('turned off', devices, list => list.length === 0);
+    await listed.getByText('None yet · each device that allows notifications gets them').waitFor();
+    await until('the switches wait for a way to send', () => page.getByRole('switch', {name: 'setpoint-reminders'}).isDisabled(), disabled => disabled);
+    assert.equal(await page.getByRole('button', {name: 'Send test'}).count(), 0);
+
+    // Another device, set up elsewhere: listed with its label, and Remove takes it off.
+    await setpoint.api('POST', '/notify/push/subscriptions', {endpoint: 'https://push.invalid/phone', keys: {p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg'}, label: 'iPhone · Safari'});
+    await page.goto(`${setpoint.base}/settings/notifications`);
+    const phone = listed.locator('.set-row', {hasText: 'iPhone · Safari'});
+    await phone.locator('.s', {hasText: /^Last seen /}).waitFor();
+    await until('the switches work', () => page.getByRole('switch', {name: 'setpoint-reminders'}).isDisabled(), disabled => !disabled);
+    await phone.getByRole('button', {name: 'Remove'}).click();
+    await listed.locator('.line', {hasText: 'Removed iPhone · Safari'}).waitFor();
+    assert.deepEqual((await devices()).map(device => device.label), ['Mac · Chrome']);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+/**
+ * A browser not asked yet, as Chromium can't subscribe without its push service: Allow asks, then
+ * subscribes, the key it was given kept on `window.subscribedWith` (base64url) for the check.
+ */
+function askingBrowser(endpoint: string) {
+  let permission: NotificationPermission = 'default';
+  let subscription: unknown = null;
+  Object.defineProperty(Notification, 'permission', {get: () => permission});
+  Notification.requestPermission = async () => (permission = 'granted');
+  const pushManager = {
+    getSubscription: async () => subscription,
+    subscribe: async (options: PushSubscriptionOptionsInit) => {
+      const key = new Uint8Array(options.applicationServerKey as ArrayBuffer);
+      (window as {subscribedWith?: string}).subscribedWith = btoa(String.fromCharCode(...key)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      subscription = {
+        endpoint, unsubscribe: async () => true,
+        toJSON: () => ({endpoint, keys: {p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg'}}),
+      };
+      return subscription;
+    },
+  };
+  navigator.serviceWorker.getRegistration = async () => ({active: {}, pushManager}) as unknown as ServiceWorkerRegistration;
+}
+
+test('Allow notifications asks, subscribes with Setpoint\'s key and sends the subscription; the device then shows On', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await page.addInitScript(askingBrowser, SUBSCRIBED);
+    await openAt(page, setpoint.base, 'notifications');
+    const here = page.locator('.settings .set-sec', {has: page.locator('.set-label', {hasText: 'This device'})});
+    await here.locator('.s', {hasText: /^Off$/}).waitFor();
+    await here.getByRole('button', {name: 'Allow notifications'}).click();
+    await here.locator('.s', {hasText: /^On$/}).waitFor();
+    await here.getByRole('button', {name: 'Turn off'}).waitFor();
+    const {public_key: key} = await setpoint.api<{public_key: string}>('GET', '/notify/push/key');
+    assert.equal(await page.evaluate(() => (window as {subscribedWith?: string}).subscribedWith), key);
+    const {devices} = await setpoint.api<NotifyStatusOut>('GET', '/notifications/status');
+    assert.deepEqual(devices.map(device => device.endpoint), [SUBSCRIBED]);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('Send test that only ntfy took says why push didn\'t send', async () => {
+  const ntfy = await fakeNtfy();
+  // These checks' Setpoint has no public URL, so push to the device can't go.
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    await setpoint.api('PATCH', '/settings', {notifications: {ntfy_server: ntfy.url}});
+    await setpoint.api('POST', '/notify/push/subscriptions', {endpoint: 'https://push.invalid/phone', keys: {p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg'}, label: 'iPhone · Safari'});
+    const page = await setpoint.page('target');
+    await openAt(page, setpoint.base, 'notifications');
+    await page.getByRole('button', {name: 'Send test'}).click();
+    await page.locator('.settings .line', {hasText: 'Sent, but Push needs Setpoint\'s public URL (SETPOINT_PUBLIC_URL).'}).waitFor();
+    assert.equal(ntfy.published.length, 1);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+    await ntfy.close();
+  }
+});
+
+test('a tapped notification opens its email in the window already open, without loading again', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar`);
+    await page.locator('.today-row').first().waitFor();
+    const loaded = await page.evaluate(() => performance.timeOrigin);
+    // What sw.ts posts to the window it focuses.
+    await page.evaluate(base => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {data: {type: 'navigate', url: `${base}/inbox/2`}})), setpoint.base);
+    await page.waitForURL(/\/inbox\/2$/);
+    await page.locator('.rd-subj').waitFor();
+    assert.equal(await page.evaluate(() => performance.timeOrigin), loaded, 'the same page, not a new load');
+    // A link elsewhere isn't followed.
+    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {data: {type: 'navigate', url: 'https://elsewhere.example/inbox/3'}})));
+    // Nothing should happen: the page is idle, and the address hasn't moved.
+    await setpoint.idle();
+    assert.match(page.url(), /\/inbox\/2$/);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
   }
 });
 

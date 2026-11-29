@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {serveStatic} from '@hono/node-server/serve-static';
 import {
-  accountOrderInput, accountUpdateInput, gmailAuthorizeInput, icloudConnectInput, claimInput, commandListInput, credentialsInput, passkeyResponseInput, recoverInput, SECRET_NAMES, secretInput, settingsPatchInput, signInInput, ATTACHMENTS_MAX_BYTES,
+  accountOrderInput, accountUpdateInput, gmailAuthorizeInput, icloudConnectInput, claimInput, commandListInput, credentialsInput, passkeyResponseInput, recoverInput, SECRET_NAMES, secretInput, settingsPatchInput, signInInput, signOutInput, pushSubscriptionInput, ATTACHMENTS_MAX_BYTES,
 } from '@setpoint/shared';
 import type {
-  ApiError, AccountOut, AuthStatusOut, GmailAuthorizeOut, HaStatusOut, ICloudConnectInput, MeOut, ReadyOut, RecoveryCodesOut, SecretName, SignInOut,
+  ApiError, AccountOut, AuthStatusOut, GmailAuthorizeOut, HaStatusOut, ICloudConnectInput, MeOut, PushDeviceOut, PushKeyOut, ReadyOut, RecoveryCodesOut, SecretName, SignInOut,
 } from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {Hono} from 'hono';
@@ -36,6 +36,7 @@ import * as t from '../db/schema.ts';
 import {conflict, forbidden, invalid, parse, SetpointError, unauthorized} from '../errors.ts';
 import type {FeedEvent} from '../live/feed.ts';
 import type {Notifier} from '../notify/index.ts';
+import {pushKeys, removePushEndpoint, removePushSubscription, savePushSubscription} from '../notify/webPush.ts';
 import {CALENDAR_API} from '../providers/gcal/api.ts';
 import type {PlacesOptions} from '../providers/gcal/places.ts';
 import {admitPush} from '../providers/gcal/push.ts';
@@ -269,9 +270,20 @@ export function createApp({store, webDir = null, publicUrl = null, production = 
     return c.json({recovery_codes: codes} satisfies RecoveryCodesOut);
   });
 
-  app.post('/api/auth/sign-out', c => {
+  app.post('/api/auth/sign-out', async c => {
     ownPage(c);
+    // The body is optional: the device's push endpoint, when it has one.
+    const text = await c.req.text();
+    const input = text ? parse(signOutInput, (() => {
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        throw invalid('The body must be JSON.');
+      }
+    })()) : {};
     const secret = readCookie(c, cookies.session);
+    // Only a signed-in device's sign-out removes a subscription.
+    if (secret && input.push_endpoint && findSession(store, secret, false)) removePushEndpoint(store, input.push_endpoint);
     if (secret) endSession(store, secret);
     cancelPendingSignIn(store, readCookie(c, cookies.pending));
     clearCookie(c, cookies, 'session');
@@ -514,6 +526,12 @@ export function createApp({store, webDir = null, publicUrl = null, production = 
   app.post('/api/notifications/test', async c => {
     if (!notifier) throw new SetpointError('unavailable', 'Notifications are off in this Setpoint.', 503);
     return c.json(await notifier.sendTest());
+  });
+  app.get('/api/notify/push/key', c => c.json({public_key: pushKeys(store).publicKey} satisfies PushKeyOut));
+  app.post('/api/notify/push/subscriptions', async c => c.json(savePushSubscription(store, parse(pushSubscriptionInput, await body(c))) satisfies PushDeviceOut));
+  app.delete('/api/notify/push/subscriptions/:id', c => {
+    removePushSubscription(store, id(c.req.param('id')));
+    return c.body(null, 204);
   });
 
   // ---- The live stream ----

@@ -717,6 +717,28 @@ export const notifications = sqliteTable('notifications', {
   check('notifications_state', sql`${table.state} in ('sent', 'failed', 'skipped')`),
 ]);
 
+/**
+ * The devices Web Push reaches, one row per browser subscription. Settings › Notifications adds
+ * one, each launch bumps `last_seen_at`, and a push service's 404 or 410 removes it.
+ */
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  label: text('label').notNull(),
+  createdAt: text('created_at').notNull(),
+  lastSeenAt: text('last_seen_at').notNull(),
+});
+
+/** Web Push's VAPID key pair, made on first use. The private key is encrypted, as secrets are. */
+export const pushKeys = sqliteTable('push_keys', {
+  id: integer('id').primaryKey(),
+  publicKey: text('public_key').notNull(),
+  privateKey: text('private_key').notNull(),
+  createdAt: text('created_at').notNull(),
+}, table => [check('push_keys_singleton', sql`${table.id} = 1`)]);
+
 /** Each model call: what it was for, its tokens and cost (Settings › AI; triage, search and Alfred write it). */
 export const aiUsage = sqliteTable('ai_usage', {
   id: integer('id').primaryKey({autoIncrement: true}),

@@ -8,6 +8,7 @@
 import type {AuthStatusOut, MeOut, RecoveryCodesOut, SignInOut} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import {ApiFailure, clearCache, getJson, onUnauthorized, refreshAll, sendJson} from './client.ts';
+import {endPush, resyncPush} from './push.ts';
 
 export type AuthState = 'checking' | 'in' | 'out' | 'unreachable';
 
@@ -26,6 +27,8 @@ function set(next: AuthState) {
   if (state === next) return;
   state = next;
   changed();
+  // Each launch and sign-in tells the server this device's push subscription again.
+  if (next === 'in') void resyncPush().catch(() => {});
 }
 
 export const useAuth = () => useSyncExternalStore(subscribe, () => state);
@@ -128,7 +131,9 @@ export async function signInWithPasskey(): Promise<void> {
  * browser can take seconds over that answer, and the sign-in card shows meanwhile.
  */
 export async function signOut() {
-  await sendJson('POST', '/auth/sign-out');
+  // This device stops getting notifications with it.
+  const endpoint = await endPush();
+  await sendJson('POST', '/auth/sign-out', endpoint ? {push_endpoint: endpoint} : undefined);
   clearCache();
   set('out');
   void sendJson('POST', '/auth/clear-cache', undefined, {quiet401: true, keepalive: true}).catch(() => {});

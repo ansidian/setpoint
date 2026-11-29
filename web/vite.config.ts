@@ -9,9 +9,11 @@
 // SETPOINT_PAGE_ORIGIN. Vite's host check refuses unknown host names, so a rebound name can't pose
 // as the page.
 // Fonts and glyphs are bundled: nothing loads from the network at runtime.
+// The service worker (src/sw.ts) is /sw.js, unhashed and at the root so its scope is the whole app:
+// built as its own entry, and in development served by Vite from the source.
 import react from '@vitejs/plugin-react';
 import {defineConfig} from 'vite';
-import type {ProxyOptions} from 'vite';
+import type {Plugin, ProxyOptions} from 'vite';
 
 const pageOrigin = process.env.SETPOINT_PAGE_ORIGIN;
 const lan = process.env.SETPOINT_LAN === '1';
@@ -28,11 +30,33 @@ function asPage(origin: string): ProxyOptions['configure'] {
   });
 }
 
+/** /sw.js in development: src/sw.ts as Vite compiles it (it has no imports, so it runs as is). */
+function serviceWorker(): Plugin {
+  return {
+    name: 'setpoint-service-worker',
+    configureServer(server) {
+      server.middlewares.use('/sw.js', (_request, response, next) => {
+        server.transformRequest('/src/sw.ts').then(result => {
+          response.setHeader('Content-Type', 'text/javascript');
+          response.setHeader('Cache-Control', 'no-cache');
+          response.end(result?.code ?? '');
+        }, next);
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), serviceWorker()],
   server: {
     cors: false,
     proxy: {'/api': {target: `http://127.0.0.1:${process.env.SETPOINT_PORT ?? 7430}`, changeOrigin: false, ...(pageOrigin ? {configure: asPage(pageOrigin)} : {})}},
   },
-  build: {outDir: 'dist', emptyOutDir: true, target: 'es2022'},
+  build: {
+    outDir: 'dist', emptyOutDir: true, target: 'es2022',
+    rollupOptions: {
+      input: {index: 'index.html', sw: 'src/sw.ts'},
+      output: {entryFileNames: chunk => chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'},
+    },
+  },
 });
