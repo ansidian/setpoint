@@ -274,11 +274,12 @@ describe('the right pane', () => {
     expect(day.tasks.map(one => one.title)).toEqual(['CS 101 lab report', 'Pay rent']);
   });
 
-  // The Tasks section by time, the untimed last in the grid's order, a done one keeping its place.
-  test('the tasks in time order, the untimed last', () => {
+  // The Tasks section in the grid's order: by time, the untimed after, the done ones last.
+  test('the tasks in time order, the untimed after, the done ones last', () => {
     const timed = (title: string, time: string, fields: Partial<ItemOut> = {}) => task(title, '2026-10-07', {all_day: false, due_at: at('2026-10-07', time), ...fields});
-    const day = agenda('2026-10-07', [...tasks, timed('Submit timesheet', '17:00'), timed('Call the bank', '08:00', {done: true}), timed('Pick up prescription', '12:00')], calendars, now, zone);
-    expect(day.tasks.map(one => one.title)).toEqual(['Call the bank', 'Pick up prescription', 'Submit timesheet', 'CS 101 lab report', 'Pay rent']);
+    const items = [...tasks, timed('Submit timesheet', '17:00'), timed('Call the bank', '08:00', {done: true}), timed('Pick up prescription', '12:00')];
+    const day = agenda('2026-10-07', itemsByDay(items, calendars, zone).get('2026-10-07')!, calendars, now, zone);
+    expect(day.tasks.map(one => one.title)).toEqual(['Pick up prescription', 'Submit timesheet', 'CS 101 lab report', 'Pay rent', 'Call the bank']);
   });
 
   test('an event at a street address: its calendar in the line, its street on the place\'s', () => {
