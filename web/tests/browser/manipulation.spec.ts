@@ -368,8 +368,8 @@ test('a delete and a completion show at once, before the server has them', async
 
     // Complete Pay rent from the day pane: done at once.
     await page.locator('.cell[data-date="2026-10-07"]').click({position: {x: 70, y: 150}});
-    await page.getByRole('button', {name: 'Complete Pay rent'}).click();
-    await page.getByRole('button', {name: 'Reopen Pay rent'}).waitFor();
+    await page.locator('.rpane').getByRole('button', {name: 'Complete Pay rent'}).click();
+    await page.locator('.rpane').getByRole('button', {name: 'Reopen Pay rent'}).waitFor();
     assert.equal((await items(setpoint, '2026-10-07')).find(item => item.title === 'Pay rent')!.done, false, 'the server doesn\'t have it yet');
 
     release();

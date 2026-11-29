@@ -184,9 +184,9 @@ test('while it enters, a click reaches what is under it and leaves it up, and Es
 
 /**
  * A stand-in for the shell's sidebar: its nav, then Today's lines for `lines` (title by key), or
- * folded to the rail, or Calendar's sidebar with no Today block.
+ * folded to the rail.
  */
-function sidebar(how: {lines: Overdue[]} | 'rail' | 'calendar') {
+function sidebar(how: {lines: Overdue[]} | 'rail') {
   const aside = document.createElement('aside');
   aside.className = how === 'rail' ? 'sb rail' : 'sb';
   aside.style.cssText = 'position: fixed; top: 0; left: 0; bottom: 0; width: 248px; display: flex; flex-direction: column; font-size: 13px;';
@@ -203,8 +203,6 @@ function sidebar(how: {lines: Overdue[]} | 'rail' | 'calendar') {
       today.append(line);
     }
     aside.append(today);
-  } else if (how === 'calendar') {
-    aside.insertAdjacentHTML('beforeend', '<div class="sb-sec"><div class="sb-label">Calendars</div></div>');
   }
   document.body.append(aside);
   return aside;
@@ -212,8 +210,8 @@ function sidebar(how: {lines: Overdue[]} | 'rail' | 'calendar') {
 
 const exits = () => Object.fromEntries([...document.querySelectorAll('.overdue [data-exit]')].map(title => [title.textContent, title.getAttribute('data-exit')]));
 
-test.each(['rail', 'calendar'] as const)('with no Today lines on screen (%s), the titles due today go to the icon, drawn only when one returns', async how => {
-  const aside = sidebar(how);
+test('with no Today lines on screen (the rail), the titles due today go to the icon, drawn only when one returns', async () => {
+  const aside = sidebar('rail');
   try {
     const {unmount} = await draw([landlord()]);
     await userEvent.click(banner);

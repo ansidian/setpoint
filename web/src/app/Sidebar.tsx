@@ -3,13 +3,13 @@
 // its own header. Drafts sits under Sent, as small, only while a draft waits, with its count, and
 // Snoozed under it only while an email is snoozed, with its count, then Scheduled only while an email waits to send later,
 // with its count (Drafts counts the others). Then come Calendar, News with no count ever, and Jobs while it's on
-// (jobs/, a wiring point). Then the page's section: Today on mail pages and News, the mini-month and
-// Calendars on Calendar. Settings is pinned to the bottom.
+// (jobs/, a wiring point). Then the page's section: Today, under the mini-month on Calendar.
+// Settings is pinned to the bottom.
 //
 // Folded it's a 56 px rail: the mark, then Inbox, Calendar, News, Jobs and Settings as icons, each
 // named in its tooltip, with the unread badge on Inbox. Inbox is mail's one icon there, lit on Sent
 // too (and on Drafts, Snoozed and Scheduled), and Sent shows again when the sidebar opens or peeks. The page's section gives way to the next-up
-// slot (TodayBlock's). ⌘K still toggles calendars. It is always the rail from 640 to 1099 px (the
+// slot (TodayBlock's). It is always the rail from 640 to 1099 px (the
 // compact tier). From 1100 it starts as the rail below 1600 px, and `` ` `` or a click on its edge
 // opens and folds it, kept by this browser (sidebarRail.ts). The pointer resting on the rail brings
 // the whole sidebar out over the page until it leaves.
@@ -197,7 +197,7 @@ export function Sidebar({route}: {route: Route}) {
           <span className="grow">News</span>
         </Link>
         <JobsNavItem current={route.page === 'jobs'} />
-        {rail ? <TodayBlock rail /> : route.page === 'calendar' ? <CalendarSidebar route={route} /> : <TodayBlock />}
+        {rail ? <TodayBlock rail /> : <>{route.page === 'calendar' && <CalendarSidebar route={route} />}<TodayBlock /></>}
         <div className="sb-foot">
           {/* Settings opens over the page (settings/store.ts). Its address still works in a new tab. */}
           <a className="nav" aria-label={named('Settings')} data-tip={named('Settings · ⌘,')} href={routePath({page: 'settings', section: 'accounts'})} onClick={event => {
