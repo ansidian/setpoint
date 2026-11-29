@@ -126,8 +126,9 @@ describe('the agenda (board 21)', () => {
   });
 });
 
-// Today's now-line, the seed's 9:12 AM: before the first timed event not over, else after the last
-// timed one. All-day events and tasks never place it, and a day with no timed event has none.
+// Today's now-line, the seed's 9:12 AM: before the first open timed line still to come (an event not
+// over, a task due later), else after the last one. All-day events, untimed tasks and done tasks
+// never place it, and a day with no open timed line has none.
 test.each([
   ['the seed: after the past Gym, before the Dentist', [event('Gym', '2026-10-07', '07:00', '08:00'), event('Dentist', '2026-10-07', '14:30', '15:30'), task('Pay rent', '2026-10-07')], 1],
   ['an event under way: before it', [event('Standup', '2026-10-07', '09:00', '09:30'), task('Pay rent', '2026-10-07')], 0],
@@ -135,11 +136,15 @@ test.each([
   ['every event over: after the last, before the tasks', [event('Gym', '2026-10-07', '07:00', '08:00'), task('Pay rent', '2026-10-07')], 1],
   ['every event over, no tasks: at the end', [event('Gym', '2026-10-07', '07:00', '08:00')], 1],
   ['an all-day event leads: after it', [item({all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'}), event('Dentist', '2026-10-07', '14:30', '15:30')], 1],
-  ['only tasks: none', [task('Pay rent', '2026-10-07'), task('Call', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '08:00')})], null],
+  ['a task due before the next event: before the task', [event('Gym', '2026-10-07', '07:00', '08:00'), task('Call', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '10:00')}), event('Dentist', '2026-10-07', '14:30', '15:30')], 1],
+  ['an overdue timed task, the last timed line: after it', [event('Gym', '2026-10-07', '07:00', '08:00'), task('Call', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '08:30')})], 2],
+  ['a done timed task: it doesn\'t place it', [event('Gym', '2026-10-07', '07:00', '08:00'), task('Call', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '08:30'), done: true})], 1],
+  ['only timed tasks: before the first still to come', [task('Call', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '08:00')}), task('Pay rent', '2026-10-07'), task('Book', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '10:00')})], 1],
+  ['only untimed tasks: none', [task('Pay rent', '2026-10-07'), task('Call', '2026-10-07')], null],
   ['only an all-day event: none', [item({all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'})], null],
 ])('today\'s now-line: %s', (_name, list, expected) => {
   const [today] = phoneAgenda('2026-10-07', '2026-10-07', itemsByDay(list, undefined, zone), now, zone);
-  expect(today?.kind === 'day' ? [today.nowAt, agendaNowAt(today.lines)] : null).toEqual([expected, expected]);
+  expect(today?.kind === 'day' ? [today.nowAt, agendaNowAt(today.lines, now)] : null).toEqual([expected, expected]);
 });
 
 // The seed's now is 9:12 AM on Oct 7.
