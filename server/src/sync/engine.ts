@@ -8,6 +8,7 @@
 import type {HealthState} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import {confirmCommand, failCommand, getCommand, noteRetrying} from '../commands/index.ts';
+import {returnIfDue} from '../commands/mail.ts';
 import * as t from '../db/schema.ts';
 import {PROVIDER_NAMES} from '../domain/sources.ts';
 import type {Notifier} from '../notify/index.ts';
@@ -269,6 +270,8 @@ export class SyncEngine {
       await this.timed(found.adapter.execute(this.context(found.source), command));
       transaction(this.store, () => {
         confirmCommand(this.store, command.id);
+        // An email kept due by this change (a snooze sent late behind it) returns now, not on the next pass.
+        if (command.target === 'message') returnIfDue(this.store, command.targetId);
         finishJob(this.store, job.id);
       });
     } catch (caught) {

@@ -205,7 +205,7 @@ export function ruleTrashDue(store: Store, messageId: number): CommandRow {
  * time and clears the mark of an earlier return. As pinning does, it cancels a waiting trash (a
  * rule's or a code's), so the email the user set aside is never trashed before it returns. A time
  * already past (a snooze kept offline and sent once Setpoint was back) is due: the email returns at
- * once, as any return, or on the next pass when a change of its own is still waiting.
+ * once, as any return, or once a change of its own still waiting is confirmed.
  */
 export function snoozeMessage(store: Store, messageId: number, until: string): MessageRow {
   return transaction(store, () => {
@@ -215,9 +215,18 @@ export function snoozeMessage(store: Store, messageId: number, until: string): M
     const updated = store.db.update(t.messages).set({snoozedUntil: new Date(until).toISOString(), returnedAt: null, trashDueAt: null})
       .where(eq(t.messages.id, row.id)).returning().get()!;
     noteLive(store, {type: 'mail', messages: [row.id], accounts: [row.accountId], commands: []});
-    if (Date.parse(until) <= store.now().getTime() && returnFromSnooze(store, row.id)) return message(store, row.id);
-    return updated;
+    return returnIfDue(store, row.id) ? message(store, row.id) : updated;
   });
+}
+
+/**
+ * An email whose snooze has already ended returns now (a snooze sent late, or the change of its own
+ * that kept it due just settled), unless a change of its own still waits. True once it returned.
+ */
+export function returnIfDue(store: Store, messageId: number): boolean {
+  const row = store.db.select({snoozedUntil: t.messages.snoozedUntil}).from(t.messages).where(eq(t.messages.id, messageId)).get();
+  if (!row?.snoozedUntil || Date.parse(row.snoozedUntil) > store.now().getTime()) return false;
+  return returnFromSnooze(store, messageId);
 }
 
 /** Unsnooze ends the snooze now: the email is back as it was, with no return mark and no notification. */

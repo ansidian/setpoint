@@ -1,7 +1,8 @@
 // Snoozed mail's return, run the way a rule's delayed trash is: a pass every minute. Each pass:
 // 1. returns each email whose snooze has ended (src/commands/mail.ts returnFromSnooze). One with a
-//    change of its own waiting stays due for the next pass. A thread's new mail, or a snooze
-//    sent with its time already past, made it due at once or returned it already.
+//    change of its own waiting stays due, and returns once that change is confirmed
+//    (sync/engine.ts) or on a later pass. A thread's new mail, or a snooze sent with its time
+//    already past, made it due at once or returned it already.
 // 2. notifies each email returned in the last hour as its arrival would have: Attention and FYI
 //    under their switches, Noise and Unsorted silent, and not once it's been read, Done, trashed,
 //    archived or snoozed again. A conversation snoozed whole returns whole, so it notifies once, for

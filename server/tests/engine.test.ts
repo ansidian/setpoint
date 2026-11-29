@@ -4,7 +4,7 @@
 import {eq} from 'drizzle-orm';
 import {describe, expect, onTestFinished, test, vi} from 'vitest';
 import {commandPresenter} from '../src/commands/index.ts';
-import {openMessage} from '../src/commands/mail.ts';
+import {openMessage, snoozeMessage} from '../src/commands/mail.ts';
 import {updateItem} from '../src/commands/items.ts';
 import * as t from '../src/db/schema.ts';
 import {zoned} from '../src/dev/sample.ts';
@@ -264,6 +264,19 @@ describe('commands through the engine', () => {
       {type: 'mail', messages: [northwind.id], accounts: [northwind.accountId], commands: [command.id]},
       {type: 'mail', messages: [northwind.id], accounts: [northwind.accountId], commands: [command.id]},
     ]);
+  });
+
+  test('a snooze sent late behind its email\'s open (both kept offline) returns the email once the open is confirmed', async () => {
+    const w = world({seed: true});
+    const engine = new SyncEngine({store: w.store, adapters: new Adapters({}, devProvider())});
+    const northwind = w.store.db.select().from(t.messages).where(eq(t.messages.subject, 'Interview availability for Software Engineer I')).get()!;
+    openMessage(w.store, northwind.id);
+    snoozeMessage(w.store, northwind.id, new Date(w.store.now().getTime() - 60 * SECOND).toISOString());
+    // The open still waits for its provider, so the email stays due.
+    expect(w.store.db.select().from(t.messages).where(eq(t.messages.id, northwind.id)).get()!.snoozedUntil).not.toBeNull();
+    await engine.tick();
+    await engine.settled();
+    expect(w.store.db.select().from(t.messages).where(eq(t.messages.id, northwind.id)).get()).toMatchObject({snoozedUntil: null, returnedAt: w.store.now().toISOString()});
   });
 
   test('held, the dev provider keeps a change pending until it\'s let go, then confirms it', async () => {
