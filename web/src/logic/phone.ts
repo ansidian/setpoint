@@ -117,14 +117,18 @@ export type AgendaSection =
   | {kind: 'empty'; from: string; to: string; title: string; today: boolean};
 
 /**
- * Where today's now-line goes among its lines: before the first timed event not yet over,
- * else after the last timed event, before the tasks. All-day events lead the day and tasks end it,
- * so neither places it. A day without a timed event has none.
+ * Where today's now-line goes among its lines (in itemsByDay's order, timed events and timed tasks
+ * together by time): before the first open timed line still to come, an event not yet over or a
+ * task due after `now`, else after the last of them. All-day events lead the day, untimed tasks
+ * follow the timed lines and done tasks end it, so none places it. A day without an open timed
+ * line has none.
  */
-export function agendaNowAt(lines: AgendaLine[]): number | null {
-  const timed = lines.flatMap((line, index) => (line.item.kind === 'event' && !line.item.all_day && line.item.starts_at ? [index] : []));
-  if (!timed.length) return null;
-  return timed.find(index => !lines[index]!.past) ?? timed.at(-1)! + 1;
+export function agendaNowAt(lines: AgendaLine[], now: number): number | null {
+  const timed = (item: ItemOut) => (item.kind === 'task' ? !item.done && !!item.due_at : !item.all_day && !!item.starts_at);
+  const ahead = (line: AgendaLine) => (line.item.kind === 'task' ? Date.parse(line.item.due_at!) > now : !line.past);
+  const indexes = lines.flatMap((line, index) => (timed(line.item) ? [index] : []));
+  if (!indexes.length) return null;
+  return indexes.find(index => ahead(lines[index]!)) ?? indexes.at(-1)! + 1;
 }
 
 /**
@@ -143,7 +147,7 @@ export function phoneAgenda(start: string, today: string, byDay: Map<string, Ite
     const title = date === today ? `Today · ${dayTitle(date)}` : dayTitle(date);
     if (items.length) {
       const lines = items.map(item => ({item, ...when(item, timeZone), past: isPast(item, now, timeZone)}));
-      sections.push({kind: 'day', date, title, today: date === today, lines, nowAt: date === today ? agendaNowAt(lines) : null});
+      sections.push({kind: 'day', date, title, today: date === today, lines, nowAt: date === today ? agendaNowAt(lines, now) : null});
       continue;
     }
     const last = sections.at(-1);
