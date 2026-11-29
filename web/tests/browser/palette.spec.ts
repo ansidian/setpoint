@@ -194,13 +194,13 @@ test('⌘K goes to Drafts, and New message on Calendar opens a new message with 
   }
 });
 
-test('typing what a Settings section holds finds it: "rules" opens Mail, "ntfy" Notifications, "keys" AI, "projects" and "buffer" Calendar', async () => {
+test('typing what a Settings section holds finds it: "rules" opens Mail, "push" Notifications, "keys" AI, "projects" and "buffer" Calendar', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/inbox`);
     await page.locator('.list .row').first().waitFor();
-    for (const [typed, section] of [['rules', 'Mail'], ['ntfy', 'Notifications'], ['keys', 'AI'], ['passkeys', 'Security'], ['projects', 'Calendar'], ['buffer', 'Calendar']] as const) {
+    for (const [typed, section] of [['rules', 'Mail'], ['push', 'Notifications'], ['keys', 'AI'], ['passkeys', 'Security'], ['projects', 'Calendar'], ['buffer', 'Calendar']] as const) {
       await page.keyboard.press('Meta+k');
       await page.keyboard.type(typed);
       assert.deepEqual(await items(page), [`Settings › ${section}`], typed);

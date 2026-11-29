@@ -120,21 +120,19 @@ export function AiPage() {
 }
 
 /** "1.2M", "48k", "312". */
-/** An instance secret (an AI key, the Maps key, ntfy's token), write-only: whether it's set and when, Set or Replace, and Remove. */
-export function SecretRow({name, title, sub, noun, secrets}: {name: SecretName; title: string; sub: string; noun?: string; secrets: SecretOut[] | undefined}) {
+/** An instance secret (an AI key, the Maps key), write-only: whether it's set and when, Set or Replace, and Remove. */
+export function SecretRow({name, title, sub, secrets}: {name: SecretName; title: string; sub: string; secrets: SecretOut[] | undefined}) {
   const now = useNow();
   const secret = secrets?.find(one => one.name === name);
   const state = secret?.set ? `Set${secret.updated_at ? ` · ${readerTime(secret.updated_at, now, timeZone())}` : ''}` : 'Not set';
-  return <KeyRow id={name} title={title} sub={`${sub} · ${state}`} noun={noun} set={secret?.set ?? false} save={value => setSecret(name, value)} remove={() => setSecret(name, null)} />;
+  return <KeyRow id={name} title={title} sub={`${sub} · ${state}`} set={secret?.set ?? false} save={value => setSecret(name, value)} remove={() => setSecret(name, null)} />;
 }
 
 /** A write-only key's row: a field to set or replace it, and Remove where it can be. */
-export function KeyRow({id, title, sub, noun = 'key', set, disabled, save, remove}: {
+export function KeyRow({id, title, sub, set, disabled, save, remove}: {
   id: string;
   title: string;
   sub: string;
-  // What it holds, for its button and field: "Set key", or "Set token" for ntfy's.
-  noun?: string;
   set: boolean;
   disabled?: boolean;
   save: (value: string) => Promise<void>;
@@ -142,7 +140,7 @@ export function KeyRow({id, title, sub, noun = 'key', set, disabled, save, remov
 }) {
   const [editing, setEditing] = useState(false);
   const send = useAttempt();
-  const field = title.toLowerCase().endsWith(noun) ? title : `${title} ${noun}`;
+  const field = title.toLowerCase().endsWith('key') ? title : `${title} key`;
   return (
     <div className="set-row ctl" data-secret={id}>
       <div className="lines grow"><span className="t">{title}</span><span className="s">{send.line ? <span style={{color: send.line.tone ? 'var(--alert)' : undefined}}>{send.line.text}</span> : sub}</span></div>
@@ -168,7 +166,7 @@ export function KeyRow({id, title, sub, noun = 'key', set, disabled, save, remov
       ) : (
         <>
           {set && remove && <button className="btn quiet sm" type="button" onClick={() => void send.attempt(remove)}>Remove</button>}
-          <button className="btn out sm" type="button" disabled={disabled} onClick={() => setEditing(true)}>{set ? 'Replace' : `Set ${noun}`}</button>
+          <button className="btn out sm" type="button" disabled={disabled} onClick={() => setEditing(true)}>{set ? 'Replace' : 'Set key'}</button>
         </>
       )}
     </div>

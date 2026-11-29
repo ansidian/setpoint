@@ -1,4 +1,4 @@
-// Web Push, notify()'s delivery to the user's devices beside ntfy: one Declarative Web Push message
+// Web Push, notify()'s delivery to the user's devices: one Declarative Web Push message
 // per subscription, carrying the app badge, VAPID-signed and aes128gcm-encrypted by `web-push`,
 // sent through notify()'s own fetch (so tests reach a fake push service, never Apple's or Google's).
 // The key pair is made on first use and kept in the database; it isn't a secret the user sets.

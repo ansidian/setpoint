@@ -1,4 +1,4 @@
-// Reminders and Time to Leave, sent through notify() (never ntfy directly). Each pass:
+// Reminders and Time to Leave, sent through notify(). Each pass:
 // 1. Time to Leave: routes from Home are checked for the day's events with a place and Time to Leave,
 //    on its cadence (src/domain/timeToLeave.ts). Each answer is kept only if Home, the place and the
 //    start are still what was asked about. One due to go is checked once more first.
@@ -88,7 +88,7 @@ export class ReminderScheduler {
       for (const reminder of remindersOf(item, {taskTime: settings.reminders.task_time, timeZone: store.timeZone})) {
         if (!reminderDue(reminder.at, now, lastPass, retry.has(reminder.key))) continue;
         await this.notifier.notify({
-          kind: 'reminder', topic: 'reminders', ...reminderText(item, store.timeZone), dedupe: reminder.key,
+          kind: 'reminder', ...reminderText(item, store.timeZone), dedupe: reminder.key,
           link: item.kind === 'task' ? {to: 'day', date: item.due_date!} : {to: 'item', id: item.id, occurrence_start: item.occurrence_start},
         });
       }
@@ -132,7 +132,7 @@ export class ReminderScheduler {
       if (estimate?.inputs !== inputs || !estimate.leaveAt) continue;
       if (Date.parse(estimate.leaveAt) > nowMs) continue;
       await this.notifier.notify({
-        kind: 'time_to_leave', topic: 'reminders', ...leaveText(item, estimate.leaveAt, travelMinutes(estimate.durationSeconds!), store.timeZone),
+        kind: 'time_to_leave', ...leaveText(item, estimate.leaveAt, travelMinutes(estimate.durationSeconds!), store.timeZone),
         link: {to: 'item', id: item.id, occurrence_start: item.occurrence_start}, dedupe: `ttl:${item.id}@${start}`,
       });
     }

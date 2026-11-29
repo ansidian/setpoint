@@ -1,7 +1,7 @@
 // Triage as it runs: durable jobs on the engine, Unsorted while it's down and re-sorted once it
 // recovers, the health line, the ledger, backfilled history, once per email, and the learning loop
 // and its API (pattern prompts, Yes into a learned rule, No into quiet, rules, AI), and
-// new Attention and FYI mail sent by ntfy once sorted.
+// new Attention and FYI mail sent by push once sorted.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,7 +24,7 @@ import {upsertMessages} from '../src/sync/mailMirror.ts';
 import {rereadCodes} from '../src/triage/codes.ts';
 import {aiOverview, answerPrompt, createRule, currentPrompts, deleteRule, listRules, updateRule} from '../src/triage/learning.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import type {FakeAnswer} from './fakeModels.ts';
 import {signedIn} from './helpers.ts';
 import {triageWorld} from './triageWorld.ts';
@@ -665,35 +665,35 @@ describe('a code email a written rule also trashes later', () => {
   });
 });
 
-describe('new mail by ntfy', () => {
+describe('new mail by push', () => {
   async function notifying() {
     const fake = await fakeModels();
-    const ntfy = await fakeNtfy();
     const world = triageWorld(fake.endpoints, {notifier: store => new Notifier(store, {publicUrl: 'https://setpoint.example.com'})});
+    const push = await pushedDevice(world.store);
     setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
-    updateSettings(world.store, {notifications: {ntfy_server: ntfy.url, attention_mail: true, fyi_mail: true}});
+    updateSettings(world.store, {notifications: {attention_mail: true, fyi_mail: true}});
     const deliver = (changes: Parameters<typeof world.fetched>[0] = {}, backfill = false) =>
       upsertMessages(world.store, world.accountId('Jobs'), [world.fetched(changes)], {backfill}).inserted[0]!;
     const log = () => world.store.db.select().from(t.notifications).all();
-    return {fake, ntfy, world, deliver, log};
+    return {fake, push, world, deliver, log};
   }
 
-  test('FYI mail, once sorted, goes to setpoint-mail from its sender with its subject, opening it, once', async () => {
-    const {fake, ntfy, world, deliver} = await notifying();
+  test('FYI mail, once sorted, reaches the device from its sender with its subject, opening it, once', async () => {
+    const {fake, push, world, deliver} = await notifying();
     fake.answer(() => decision());
     const id = deliver({fromName: 'Northwind Engineering', subject: 'Northwind Engineering Digest · October'});
     await world.drain();
     expect(world.message(id).lane).toBe('fyi');
-    expect(ntfy.published.map(message => message.body)).toEqual([{
-      topic: 'setpoint-mail', title: 'Northwind Engineering', message: 'Northwind Engineering Digest · October', click: `https://setpoint.example.com/inbox/${id}`, tags: ['email'], priority: 3,
+    expect(push.shown().map(({title, body, navigate}) => ({title, body, navigate}))).toEqual([{
+      title: 'Northwind Engineering', body: 'Northwind Engineering Digest · October', navigate: `https://setpoint.example.com/inbox/${id}`,
     }]);
     world.worker.configurationChanged();
     await world.drain();
-    expect(ntfy.published).toHaveLength(1);
+    expect(push.pushed).toHaveLength(1);
   });
 
   test('each lane follows its own switch, and Noise never notifies', async () => {
-    const {fake, ntfy, world, deliver, log} = await notifying();
+    const {fake, push, world, deliver, log} = await notifying();
     updateSettings(world.store, {notifications: {fyi_mail: false}});
     const sorted = [];
     for (const lane of ['attention', 'fyi', 'noise'] as const) {
@@ -704,11 +704,11 @@ describe('new mail by ntfy', () => {
     }
     expect(sorted).toEqual(['attention', 'fyi', 'noise']);
     expect(log().map(row => [row.body, row.state, row.error])).toEqual([['attention', 'sent', null], ['fyi', 'skipped', 'FYI mail notifications are off.']]);
-    expect(ntfy.published.map(message => message.body.message)).toEqual(['attention']);
+    expect(push.shown().map(shown => shown.body)).toEqual(['attention']);
   });
 
   test('history, mail read before it was sorted, and mail that waited over an hour for triage stay quiet', async () => {
-    const {fake, ntfy, world, deliver, log} = await notifying();
+    const {fake, push, world, deliver, log} = await notifying();
     fake.answer(() => decision());
     deliver({subject: 'From the backfill'}, true);
     deliver({subject: 'Read in Gmail', unread: false});
@@ -716,7 +716,7 @@ describe('new mail by ntfy', () => {
     deliver({subject: 'Just in', receivedAt: world.store.now().toISOString()});
     await world.drain();
     expect(log().map(row => row.body)).toEqual(['Just in']);
-    expect(ntfy.published).toHaveLength(1);
+    expect(push.pushed).toHaveLength(1);
   });
 });
 

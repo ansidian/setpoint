@@ -2,7 +2,7 @@
 // pipeline with the models Settings › AI chooses. Each model call is written to the AI usage ledger
 // with its tokens and cost, and to triage's health. A refusal fails the job by the one retry policy
 // and the email waits in Unsorted. Every few minutes, and as soon as triage recovers or its keys or
-// models change, Unsorted mail is queued again. New Attention and FYI mail is sent by ntfy once
+// models change, Unsorted mail is queued again. New Attention and FYI mail is sent by push once
 // sorted, each lane as Settings › Notifications allows. Then its conversation's summary is written
 // when one is due (src/triage/conversation.ts).
 import type {AiModelChoiceOut, AiPurpose} from '@setpoint/shared';
@@ -207,7 +207,7 @@ export class TriageWorker implements JobWorker {
     if (!row.unread || row.doneAt || row.trashedAt || row.archivedAt) return;
     if (this.store.now().getTime() - Date.parse(row.receivedAt) > MAIL_NOTIFY_WITHIN_MS) return;
     await this.notifier.notify({
-      kind: 'mail', topic: 'mail', lane: row.lane, title: row.fromName || row.fromAddress, body: row.subject || row.snippet,
+      kind: 'mail', lane: row.lane, title: row.fromName || row.fromAddress, body: row.subject || row.snippet,
       link: {to: 'message', id: row.id}, dedupe: `mail:${row.id}`,
     });
   }

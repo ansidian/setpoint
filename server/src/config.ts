@@ -15,7 +15,7 @@ export interface Config {
   // Local days (All's headings, the calendar) are counted in this zone.
   timeZone: string;
   // Setpoint's own origin (SETPOINT_PUBLIC_URL). An https one makes the session cookie Secure. It's
-  // also the passkeys' relying party and the base of ntfy's click links.
+  // also the passkeys' relying party and the base of notifications' links.
   publicUrl: string | null;
   // SETPOINT_WEBHOOK_ORIGIN: the https origin Google Calendar's watch channels are told to post to,
   // when it isn't the public URL's (pages on a private name, webhooks on a public one). Null uses

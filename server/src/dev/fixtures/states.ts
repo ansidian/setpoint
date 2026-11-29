@@ -14,8 +14,8 @@
 //   backfill         search's indexing line: the first backfill 62% through
 //   mail-rules       18a: three written rules, two learned ones, an after-sorting rule (its longest
 //                    line) and 78 trusted domains
-//   ntfy             18b: ntfy set up at an `.example` server (never reached), last sent 8:02 AM,
-//                    and Home set for Time to Leave (17's Weather row names it too)
+//   push-devices     18b: two push devices on `.invalid` endpoints (never reached), last sent
+//                    8:02 AM, and Home set for Time to Leave (17's Weather row names it too)
 //
 // A stale source is one whose checks stopped: its next check, held far ahead, keeps the engine
 // from starting another, so no check finishes.
@@ -146,12 +146,16 @@ export function mailRules({db}: OpenDatabase) {
   db.insert(t.trustedDomains).values(all.map((domain, index) => ({domain, createdAt: new Date(newest - index * 86_400_000).toISOString()}))).run();
 }
 
-export function ntfy({db}: OpenDatabase) {
+export function pushDevices({db}: OpenDatabase) {
   const at = zoned('2026-10-07', '09:00');
-  const notifications: Partial<Settings['notifications']> = {ntfy_server: 'https://ntfy.example.net'};
   const calendar: Partial<Settings['calendar']> = {home: {label: 'Home', address: '100 Example Ave', lat: 34.09, lng: -118.33}};
-  db.insert(t.settings).values([{section: 'notifications', value: notifications, updatedAt: at}, {section: 'calendar', value: calendar, updatedAt: at}]).run();
+  db.insert(t.settings).values({section: 'calendar', value: calendar, updatedAt: at}).run();
+  // Endpoints on `.invalid`, which never resolves, so a Send test reaches no push service.
+  db.insert(t.pushSubscriptions).values([
+    {endpoint: 'https://push.example.invalid/iphone', p256dh: 'BFakeKeyForTheIphone', auth: 'fake-auth-1', label: 'iPhone · Safari', createdAt: zoned('2026-10-01', '09:00'), lastSeenAt: zoned('2026-10-07', '07:40')},
+    {endpoint: 'https://push.example.invalid/mac', p256dh: 'BFakeKeyForTheMac', auth: 'fake-auth-2', label: 'Mac · Safari', createdAt: zoned('2026-10-02', '09:00'), lastSeenAt: zoned('2026-10-06', '21:10')},
+  ]).run();
   db.insert(t.notifications).values({
-    kind: 'reminder', topic: 'reminders', title: 'Gym', body: 'In 10 min · 7:00 – 8:00 AM', click: null, state: 'sent', createdAt: zoned('2026-10-07', '08:02'),
+    kind: 'reminder', title: 'Gym', body: 'In 10 min · 7:00 – 8:00 AM', click: null, state: 'sent', createdAt: zoned('2026-10-07', '08:02'),
   }).run();
 }

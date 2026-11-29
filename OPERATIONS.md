@@ -33,7 +33,7 @@ All come from the environment. The image sets `NODE_ENV=production`, `SETPOINT_D
 | Variable | Meaning |
 | --- | --- |
 | `SETPOINT_KEY_FILE` or `SETPOINT_KEY` | The 256-bit key that seals credentials (64 hex characters or base64), as a file path or a value. Production refuses to start without one. |
-| `SETPOINT_PUBLIC_URL` | Setpoint's own https origin. It makes the session cookie Secure, it is the passkeys' relying party (its hostname), and it is the base of OAuth callbacks, Calendar watch channels and ntfy's links. |
+| `SETPOINT_PUBLIC_URL` | Setpoint's own https origin. It makes the session cookie Secure, it is the passkeys' relying party (its hostname), and it is the base of OAuth callbacks, Calendar watch channels and notifications' links. Web Push needs it, so without it no notification is sent. |
 | `SETPOINT_WEBHOOK_ORIGIN` | Optional: the public https origin Google Calendar's watch channels post to, when the pages live on a private name (for example `https://hooks.example.com:8443`). Unset, channels use `SETPOINT_PUBLIC_URL` when that's https. A change re-registers the channels within one Calendar sync. |
 | `SETPOINT_HOST` | The address to listen on. The default is `127.0.0.1`, which suits host networking. Use `0.0.0.0` when the host publishes the port, and publish it on the host's loopback only. |
 | `SETPOINT_PORT` | The port to listen on (7430). |
@@ -44,7 +44,7 @@ All come from the environment. The image sets `NODE_ENV=production`, `SETPOINT_D
 | `SETPOINT_WEB_DIR`, `SETPOINT_DATA_DIR` | Where the built web app and the data live (both set by the image). |
 
 `SETPOINT_CLOCK` and `SETPOINT_DEV_AI_URL` are for development only, and production refuses them.
-AI keys, the Maps key, ntfy and Home aren't environment settings: they are set in Settings.
+AI keys, the Maps key, notifications and Home aren't environment settings: they are set in Settings.
 
 Two ways to run it behind the host's reverse proxy:
 

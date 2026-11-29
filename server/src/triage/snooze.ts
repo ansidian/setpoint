@@ -72,7 +72,7 @@ export class SnoozeScheduler {
     const back = [...newest.values()].filter(row => row.unread && !row.doneAt && !row.trashedAt && !row.archivedAt && !row.snoozedUntil);
     for (const row of back) {
       await this.notifier.notify({
-        kind: 'mail', topic: 'mail', lane: row.lane as 'attention' | 'fyi', ...snoozeReturnText(row),
+        kind: 'mail', lane: row.lane as 'attention' | 'fyi', ...snoozeReturnText(row),
         link: {to: 'message', id: row.id}, dedupe: `snooze:${row.id}@${row.returnedAt}`,
       });
     }

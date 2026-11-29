@@ -1,23 +1,19 @@
-// The one notification outlet. Reminders, Time to Leave, a source that needs reconnecting and Send
-// test all go through notify(), which logs each one and delivers it by Web Push to every device
-// Settings › Notifications set up, and by ntfy. Nothing else knows about ntfy (the lint enforces
-// it). Topics come from Settings › Notifications (`setpoint-reminders`, `setpoint-mail`). Each
-// notification's click opens the exact email, item or Settings page on the web.
+// The one notification outlet. Reminders, Time to Leave, mail, a source that needs reconnecting and
+// Send test all go through notify(), which logs each one and delivers it by Web Push to every device
+// Settings › Notifications set up. Nothing else sends (the lint keeps `web-push` here). Each
+// notification's tap opens the exact email, item or Settings page on the web.
 import {deepLinkPath} from '@setpoint/shared';
-import type {DeepLink, Lane, NotificationKind, NotificationOut, NotifyStatusOut, NotifyTopic} from '@setpoint/shared';
+import type {DeepLink, Lane, NotificationKind, NotificationOut, NotifyStatusOut} from '@setpoint/shared';
 import {desc, eq} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {mailCounts} from '../queries/mail.ts';
-import {readSecret} from '../secrets/store.ts';
 import {getSettings} from '../settings.ts';
 import {isoNow} from '../store.ts';
 import type {Store} from '../store.ts';
-import {publishToNtfy} from './ntfy.ts';
 import {pushDevices, pushTopic, sendToDevices} from './webPush.ts';
 
 export interface Notification {
   kind: NotificationKind;
-  topic: NotifyTopic;
   title: string;
   body: string;
   link?: DeepLink;
@@ -30,24 +26,21 @@ export interface Notification {
 export interface NotifierOptions {
   // Setpoint's own origin, for click links. Without it, a notification has none.
   publicUrl: string | null;
-  // The network. Tests pass a fake ntfy's.
+  // The network. Tests pass a fake push service's.
   fetch?: typeof fetch;
 }
 
-const TAGS: Record<NotificationKind, string[]> = {
-  reminder: ['calendar'], time_to_leave: ['car'], reconnect: ['warning'], mail: ['email'], test: ['white_check_mark'],
-};
 // What's urgent and short-lived: a reminder or Time to Leave is no use an hour late.
 const URGENT: NotificationKind[] = ['reconnect', 'time_to_leave'];
 const SHORT_LIVED: NotificationKind[] = ['reminder', 'time_to_leave'];
 const HOUR_S = 3600;
 
-// One channel's outcome: delivered, tried and failed (with why), or not set up.
+// Push's outcome: delivered, tried and failed (with why), or no device (or why it couldn't send).
 type Outcome = {result: 'sent'} | {result: 'failed'; error: string} | {result: 'none'; why?: string};
 
 type Row = typeof t.notifications.$inferSelect;
 const present = (row: Row): NotificationOut => ({
-  id: row.id, kind: row.kind, topic: row.topic, title: row.title, body: row.body, click: row.click, state: row.state, error: row.error, created_at: row.createdAt,
+  id: row.id, kind: row.kind, title: row.title, body: row.body, click: row.click, state: row.state, error: row.error, created_at: row.createdAt,
 });
 
 export class Notifier {
@@ -63,10 +56,9 @@ export class Notifier {
 
   /**
    * Logs and sends one notification. A dedupe key already sent is not sent again. One that failed
-   * is tried again. It's skipped, and logged as skipped, when Settings turns that kind off (the
-   * reminders topic, except Send test; Attention or FYI mail; reconnect alerts), or when neither a
-   * device nor ntfy is set up. It's sent when any channel took it, and failed when every one tried
-   * failed. Its error says each channel that didn't send, even when another did.
+   * is tried again. It's skipped, and logged as skipped, when Settings turns its kind off
+   * (Reminders and Time to Leave; Attention or FYI mail; Reconnect alerts; never Send test), or when
+   * no device is set up. It's sent when any device took it, and failed when every one failed.
    */
   async notify(notification: Notification): Promise<NotificationOut> {
     const {store} = this;
@@ -78,41 +70,22 @@ export class Notifier {
     let error: string | null;
     if (notification.kind === 'mail' && notification.lane === 'fyi' && !settings.fyi_mail) [state, error] = ['skipped', 'FYI mail notifications are off.'];
     else if (notification.kind === 'mail' && notification.lane !== 'fyi' && !settings.attention_mail) [state, error] = ['skipped', 'Attention mail notifications are off.'];
-    else if (notification.topic === 'reminders' && notification.kind !== 'test' && !settings.reminders) [state, error] = ['skipped', `${settings.topics.reminders} is off.`];
+    else if ((notification.kind === 'reminder' || notification.kind === 'time_to_leave') && !settings.reminders) [state, error] = ['skipped', 'Reminders and Time to Leave are off.'];
     else if (notification.kind === 'reconnect' && !settings.reconnect_alerts) [state, error] = ['skipped', 'Reconnect alerts are off.'];
     else {
-      const [push, ntfy] = await Promise.all([this.push(notification), this.ntfy(notification, click)]);
-      const failures = [push, ntfy].flatMap(outcome => outcome.result === 'failed' ? [outcome.error] : []);
-      // Why a channel with somewhere to send didn't (push without the public URL), said even when
-      // the other one took it.
-      const notes = [...failures, ...push.result === 'none' && push.why ? [push.why] : []];
-      if (push.result === 'sent' || ntfy.result === 'sent') [state, error] = ['sent', notes.join('; ') || null];
-      else if (failures.length > 0) [state, error] = ['failed', notes.join('; ')];
-      else [state, error] = ['skipped', notes[0] ?? 'No device is set up for push.'];
+      const push = await this.push(notification);
+      if (push.result === 'sent') [state, error] = ['sent', null];
+      else if (push.result === 'failed') [state, error] = ['failed', push.error];
+      else [state, error] = ['skipped', push.why ?? 'No device is set up for push.'];
     }
     const values = {
-      kind: notification.kind, topic: notification.topic, title: notification.title, body: notification.body, click,
+      kind: notification.kind, title: notification.title, body: notification.body, click,
       dedupe: notification.dedupe ?? null, state, error, createdAt: isoNow(store),
     };
     const row = earlier
       ? store.db.update(t.notifications).set(values).where(eq(t.notifications.id, earlier.id)).returning().get()
       : store.db.insert(t.notifications).values(values).returning().get();
     return present(row!);
-  }
-
-  /** ntfy, when a server is set. */
-  private async ntfy(notification: Notification, click: string | null): Promise<Outcome> {
-    const settings = getSettings(this.store).notifications;
-    if (!settings.ntfy_server) return {result: 'none'};
-    try {
-      await publishToNtfy(this.fetcher, settings.ntfy_server, readSecret(this.store, 'ntfy_token'), {
-        topic: settings.topics[notification.topic], title: notification.title, message: notification.body, click,
-        tags: TAGS[notification.kind], priority: URGENT.includes(notification.kind) ? 4 : 3,
-      });
-      return {result: 'sent'};
-    } catch (caught) {
-      return {result: 'failed', error: caught instanceof Error ? caught.message : String(caught)};
-    }
   }
 
   /**
@@ -145,17 +118,15 @@ export class Notifier {
 
   /** Settings › Notifications' Send test. */
   sendTest(): Promise<NotificationOut> {
-    return this.notify({kind: 'test', topic: 'reminders', title: 'Setpoint', body: 'Notifications from Setpoint arrive here.', link: {to: 'settings', page: 'notifications'}});
+    return this.notify({kind: 'test', title: 'Setpoint', body: 'Notifications from Setpoint arrive here.', link: {to: 'settings', page: 'notifications'}});
   }
 
-  /** "Connected · last sent 8:02 AM", or the last error. */
+  /** "On for 2 devices · last sent 8:02 AM", or the last error. */
   status(): NotifyStatusOut {
-    const settings = getSettings(this.store).notifications;
     const last = this.store.db.select().from(t.notifications).orderBy(desc(t.notifications.id)).limit(20).all();
     const lastSent = last.find(row => row.state === 'sent');
     const lastTried = last.find(row => row.state !== 'skipped');
     return {
-      configured: settings.ntfy_server !== null,
       last_sent_at: lastSent?.createdAt ?? null,
       last_error: lastTried?.state === 'failed' ? lastTried.error : null,
       devices: pushDevices(this.store),

@@ -55,7 +55,7 @@
 .settings .set-title { font-size: 18px; font-weight: 500; letter-spacing: -.01em; margin: 0; }
 .settings .set-x { position: fixed; top: 24px; right: 20px; z-index: 4; }
 /* A section's label stays under the title while its rows scroll by (News's 62 sources). Its right side
-   takes the rows' 16 px, so what it holds there (ntfy's state, Mail's count and Filter, AI's total)
+   takes the rows' 16 px, so what it holds there (push's state, Mail's count and Filter, AI's total)
    ends on the controls under it. A quiet button there lands its words on that edge. */
 .settings .set-label { position: sticky; top: 40px; z-index: 1; background: var(--card); height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 4px; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); flex: none; }
 .settings .set-label .r { margin-left: auto; display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
@@ -105,7 +105,7 @@
 .settings .lines { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* A row's two lines take whole-pixel line boxes, the nearest to 1.35, so a two-line row and every
    sticky label under it land on whole pixels; 1.35 left them at 36.42 px. */
-.settings .lines > .t, .settings .lines > .topic { line-height: 18px; }
+.settings .lines > .t { line-height: 18px; }
 .settings .lines > .s { line-height: 17px; }
 .settings .line { margin: 0; padding: 6px 4px 0; color: var(--ink3); font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
 .settings .line.failed { color: var(--alert); }
@@ -197,7 +197,6 @@
 .settings .fld { height: 34px; padding: 0 10px; border-radius: var(--r-row); background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); min-width: 0; }
 .settings .fld:focus { box-shadow: inset 0 0 0 1px var(--edgeFocus); background: var(--cardOn); }
 .settings .fld::placeholder { color: var(--ink3); opacity: 1; }
-.settings .fld.url { width: 300px; }
 .settings .fld.mono { font-family: var(--mono); font-size: 12.5px; }
 .settings .form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* Add rule as a sentence: "If from", an "and" per filter, "then send to", the words in a column. */
@@ -283,7 +282,6 @@
 .settings .mini-field input::placeholder { color: var(--ink3); opacity: 1; }
 
 /* Notifications (board 18b). */
-.settings .topic { font-family: var(--mono); font-size: 12.5px; color: var(--ink); }
 /* The board's select, in Settings and the calendar's import review. */
 :is(.settings, .cal-import) .select { position: relative; height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; border-radius: var(--r-row); background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); white-space: nowrap; flex: none; }
 :is(.settings, .cal-import) .select .icon { color: var(--ink3); }
@@ -295,18 +293,12 @@
 .settings .stepper:focus-within { box-shadow: inset 0 0 0 1px var(--edgeOn); }
 .settings .okdot { width: 7px; height: 7px; border-radius: 999px; background: var(--good); flex: none; }
 .settings .okdot.off { background: var(--ink3); }
-/* ntfy failing is a source struggling, so `caution`, as every failing source is. */
+/* Push failing is a source struggling, so `caution`, as every failing source is. */
 .settings .okdot.warn { background: var(--caution); }
 /* Send test: while it sends the shared spinner stands in its glyph's 17 px
    place, and a test that went ticks `good` for 2 s. */
 .settings .send-test .spin { margin: 0; color: inherit; vertical-align: 0; }
 .settings .send-test .icon.sent { color: var(--good); }
-/* The Server field says it saved: a `check` in `good` at its right end, in over 120 ms, out over 180 ms after 1.5 s. */
-.settings .fld-at { position: relative; display: inline-flex; flex: none; }
-.settings .fld-at .saved { position: absolute; right: 9px; top: 50%; margin-top: -8px; display: grid; color: var(--good); pointer-events: none;
-  animation: saved-in var(--dur-fast) var(--ease), saved-out var(--dur-medium) var(--ease) 1500ms forwards; }
-@keyframes saved-in { from { opacity: 0; } }
-@keyframes saved-out { to { opacity: 0; } }
 
 /* Security: recovery codes, shown once. */
 .settings .codes { margin: 0; padding: 12px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.7; color: var(--ink); user-select: text; -webkit-user-select: text; columns: 2; }
@@ -377,9 +369,6 @@
   .settings .set-row > :is(.val, .amount) { line-height: 17px; }
   /* Accounts' two Connect buttons fit the head beside its title and ×, without their + glyphs. */
   .settings .set-head .btn.sm { padding-inline: 6px; }
-  /* A URL's field gives way inside the narrower card rather than running past its group. */
-  .settings .fld-at:has(> .fld.url) { flex: 0 1 300px; min-width: 0; }
-  .settings .fld-at > .fld.url { width: 100%; }
   .settings .set-head .btn.sm > .icon { display: none; }
   /* An account's row has room for its state's glyph only. Its words are in its tip. */
   .settings .set-row:has(> .handle) > .state > .ell { display: none; }
@@ -404,9 +393,8 @@
   .settings.ph-set .set-row > .place-name-field { width: 100%; }
   .settings.ph-set .set-label { position: static; background: none; padding: 0 8px; flex-wrap: wrap; height: auto; min-height: 30px; }
   .settings.ph-set .set-row { min-height: 52px; flex-wrap: wrap; }
-  /* Fields at 16 px, so iOS doesn't zoom into them, and a long one takes its row's width. */
+  /* Fields at 16 px, so iOS doesn't zoom into them, and take their row's width. */
   .settings.ph-set .fld { height: 40px; font-size: 16px; width: 100%; }
-  .settings.ph-set .fld-at { flex: 1 1 100%; }
   /* The index's rows, and under a page that's on the desktop: a row each, its chevron in `ink3`. */
   .settings.ph-set .ph-set-pages > .set-row { color: var(--ink); text-decoration: none; }
   .settings.ph-set .ph-set-pages > .set-row > .icon { color: var(--ink3); }

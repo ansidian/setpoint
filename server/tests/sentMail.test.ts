@@ -1,6 +1,6 @@
 // Sent mail in the record: a fact on the row (`sent`), with mail the user sent to others only
 // (`received` false) kept out of triage, the history pass, search terms, Jobs, the Inbox and its
-// counts, All, the mail day, Home Assistant, Mark all as read and ntfy, and out of search unless the
+// counts, All, the mail day, Home Assistant, Mark all as read and push, and out of search unless the
 // caller asks. The providers' side is in gmailSent.test.ts and icloudSent.test.ts, Jobs' in
 // src/jobs/tests/sentMail.test.ts.
 import {searchInput} from '@setpoint/shared';
@@ -26,7 +26,7 @@ import {createRule} from '../src/triage/learning.ts';
 import {RuleTrashScheduler} from '../src/triage/ruleTrash.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import type {FakeAnswer} from './fakeModels.ts';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import {signedIn, world as plainWorld} from './helpers.ts';
 import {triageWorld} from './triageWorld.ts';
 
@@ -47,21 +47,21 @@ const sentOnly = (w: ReturnType<typeof triageWorld>, changes: Partial<FetchedMes
 
 async function setup() {
   const fake = await fakeModels();
-  const ntfy = await fakeNtfy();
   const w = triageWorld(fake.endpoints, {notifier: store => new Notifier(store, {publicUrl: 'https://setpoint.example.com'})});
+  const push = await pushedDevice(w.store);
   setSecret(w.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
-  updateSettings(w.store, {notifications: {ntfy_server: ntfy.url, attention_mail: true, fyi_mail: true}});
+  updateSettings(w.store, {notifications: {attention_mail: true, fyi_mail: true}});
   fake.answer(() => decision());
   // The seed's Unsorted mail sorted first, so what follows reads only this test's mail.
   await w.drain();
   const account = w.accountId('Jobs');
   const deliver = (message: FetchedMessage, backfill = false) => upsertMessages(w.store, account, [message], {backfill}).inserted[0]!;
-  return {fake, ntfy, w, account, deliver};
+  return {fake, push, w, account, deliver};
 }
 
 describe('mail the user sent to others', () => {
   test('is never triaged, sorted as history, re-sorted, extracted, given search terms or notified, and no model is called for it', async () => {
-    const {fake, ntfy, w, deliver} = await setup();
+    const {fake, push, w, deliver} = await setup();
     const unsortedBefore = unsortedCount(w.store);
     const historyBefore = historyProgress(w.store).total;
     const calls = fake.requests.length;
@@ -74,7 +74,7 @@ describe('mail the user sent to others', () => {
     expect([w.message(sent).lane, w.message(sentHistory).lane, w.message(received).lane]).toEqual([null, null, 'fyi']);
     expect([w.job(sent), w.job(sentHistory)]).toEqual([undefined, undefined]);
     expect(fake.requests.length).toBe(calls + 1);
-    expect(ntfy.published.map(message => message.body.message)).toEqual(['A reply came']);
+    expect(push.shown().map(shown => shown.body)).toEqual(['A reply came']);
 
     // Unsorted mail is triaged again, history by the rules: neither picks it up.
     expect(resortUnsorted(w.store)).toEqual({queued: 0, sorted: 0});

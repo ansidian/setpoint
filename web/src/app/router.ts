@@ -45,7 +45,7 @@ function withView(route: Route): Route {
   return {...route, view};
 }
 
-// An address opened from outside (a reload, an ntfy link) that names no view opens in the last one used.
+// An address opened from outside (a reload, a notification's link) that names no view opens in the last one used.
 // An Inbox address from the account filter's time (?account=2) is the plain Inbox's.
 {
   const first = currentRoute();

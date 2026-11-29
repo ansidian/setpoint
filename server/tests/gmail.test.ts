@@ -19,13 +19,12 @@ import {gmailConnector} from '../src/providers/gmail/connect.ts';
 import {decodeNotification, GmailPushPuller} from '../src/providers/gmail/pubsub.ts';
 import {historyChanges, stateFromLabels} from '../src/providers/gmail/history.ts';
 import {sourceList} from '../src/queries/sources.ts';
-import {updateSettings} from '../src/settings.ts';
 import {readBackfill, readCursor} from '../src/sync/cursors.ts';
 import {SyncEngine} from '../src/sync/engine.ts';
 import {Adapters} from '../src/sync/registry.ts';
 import {fakeGoogle} from './fakeGoogle.ts';
 import type {FakeGoogle} from './fakeGoogle.ts';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import {crlf, INTERVIEW_INVITE} from './fixtures/icsFiles.ts';
 import {client, liveEvents, signedIn, world} from './helpers.ts';
@@ -50,8 +49,8 @@ async function setup(adapterOptions: Partial<GmailAdapterOptions> = {}) {
   const w = world();
   const google = await fakeGoogle({publicKey, clock: () => w.store.now()});
   google.addMailbox(ADDRESS);
-  const ntfy = await fakeNtfy();
-  updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
+  const push = await pushedDevice(w.store);
+  
   const googleClient = {...google.client(), ...adapterOptions.client};
   const adapter = new GmailAdapter({topic: TOPIC, pageSize: 3, backfillPagesPerStep: 1, ...adapterOptions, client: googleClient});
   const engine = new SyncEngine({store: w.store, adapters: new Adapters({gmail: adapter}), notifier: new Notifier(w.store, {publicUrl: 'https://setpoint.example.com'}), timeoutMs: 5000});
@@ -72,7 +71,7 @@ async function setup(adapterOptions: Partial<GmailAdapterOptions> = {}) {
     }
     throw new Error('The engine never went idle.');
   };
-  return {w, google, googleClient, ntfy, adapter, engine, api, puller, drain, connectors};
+  return {w, google, googleClient, push, adapter, engine, api, puller, drain, connectors};
 }
 
 /** Connect Gmail through the API: the consent URL, then Google's redirect back without a session cookie. */
@@ -199,14 +198,14 @@ describe('Gmail: a mailbox through backfill, new mail, read state, Mark all as r
     await drain();
     expect(bySubject(w, 'Statement ready')).toMatchObject({trashedAt: null, archivedAt: null});
 
-    // Revoked: Google refuses the refresh token. Needs reconnect, one ntfy, and no more checks.
+    // Revoked: Google refuses the refresh token. Needs reconnect, one push, and no more checks.
     google.revoke(ADDRESS);
     google.publish(ADDRESS);
     await puller.pullOnce();
     await drain();
     const health = sourceList(w.store).find(row => row.id === source.id)!.health;
     expect(health).toMatchObject({state: 'needs_reconnect', reason: 'Google refused Setpoint\'s access: Token has been expired or revoked. (invalid_grant) (400 Bad Request)'});
-    expect(env.ntfy.published.map(message => message.body.title)).toEqual(['User.work needs sign-in']);
+    expect(env.push.shown().map(shown => shown.title)).toEqual(['User.work needs sign-in']);
     const before = google.requests.length;
     w.advance(10 * MINUTE);
     await drain();

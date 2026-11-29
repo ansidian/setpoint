@@ -15,7 +15,7 @@ import {createRule, listRules} from '../src/triage/learning.ts';
 import {RuleTrashScheduler} from '../src/triage/ruleTrash.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import type {FakeAnswer} from './fakeModels.ts';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import {signedIn} from './helpers.ts';
 import {triageWorld} from './triageWorld.ts';
 
@@ -28,10 +28,10 @@ const decision = (changes: Record<string, unknown> = {}): FakeAnswer => ({tool: 
 
 async function setup(notify = false) {
   const fake = await fakeModels();
-  const ntfy = notify ? await fakeNtfy() : null;
   const world = triageWorld(fake.endpoints, notify ? {notifier: store => new Notifier(store, {publicUrl: 'https://setpoint.example.com'})} : {});
   setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
-  if (ntfy) updateSettings(world.store, {notifications: {ntfy_server: ntfy.url, attention_mail: true, fyi_mail: true}});
+  const push = notify ? await pushedDevice(world.store) : null;
+  if (push) updateSettings(world.store, {notifications: {attention_mail: true, fyi_mail: true}});
   const deliver = (changes: Parameters<typeof world.fetched>[0] = {}, backfill = false) =>
     upsertMessages(world.store, world.accountId('Jobs'), [world.fetched({receivedAt: isoNow(world.store), ...changes})], {backfill}).inserted[0]!;
   const commands = (id: number) => world.store.db.select().from(t.commands).where(and(eq(t.commands.target, 'message'), eq(t.commands.targetId, id))).all();
@@ -41,7 +41,7 @@ async function setup(notify = false) {
     world.advance(60_000);
     return rule;
   };
-  return {fake, ntfy, world, deliver, commands, add};
+  return {fake, push, world, deliver, commands, add};
 }
 
 describe('an after-sorting rule acts on mail once it lands', () => {
@@ -192,13 +192,13 @@ describe('saving them', () => {
 
 describe('notifications', () => {
   test('FYI an after-sorting rule marks read doesn\'t notify; without it, it does', async () => {
-    const {fake, ntfy, world, deliver, add} = await setup(true);
+    const {fake, push, world, deliver, add} = await setup(true);
     fake.answer(request => decision({lane: 'fyi', kind: JSON.stringify(request.input).includes('Digest') ? 'updates' : 'money'}));
     add({lane: 'fyi', kind: 'updates', mark_read: true});
     deliver({subject: 'Digest'});
     deliver({subject: 'Invoice'});
     await world.drain();
-    expect(ntfy!.published.map(message => message.body.message)).toEqual(['Invoice']);
+    expect(push!.shown().map(shown => shown.body)).toEqual(['Invoice']);
   });
 });
 

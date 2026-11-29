@@ -1,13 +1,11 @@
 // The phone's shell at 390 × 844: three phones (the Inbox after reading
 // Northwind, the reader on it, the agenda), the one column and its tab bar, and every kind of deep
-// link an ntfy notification carries (`deepLinkPath`): an email, an event, one occurrence of a
+// link a notification carries (`deepLinkPath`): an email, an event, one occurrence of a
 // recurring event, a task's day, and a Settings page. Sign-in's fields are 16 px, so iOS doesn't
 // zoom into them. The web manifest opens Setpoint standalone (News is phoneNews.spec.ts's).
 // Settings is a page: an index of Places, Notifications and Appearance, each under Back to it, the
 // others on the desktop and listing those, and Sign out.
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import type {AddressInfo} from 'node:net';
 import {after} from 'node:test';
 import type {AllOut, ItemsOut, Settings} from '@setpoint/shared';
 import {deepLinkPath} from '@setpoint/shared';
@@ -108,7 +106,7 @@ test('every control a finger needs takes a 44 px tap, and none takes its neighbo
 
     await page.goto(`${setpoint.base}/settings/notifications`);
     await page.getByRole('switch', {name: 'FYI mail'}).waitFor();
-    await fingertips([page.locator('.hd .ph-back'), page.getByRole('switch', {name: 'FYI mail'}), page.getByRole('button', {name: 'Set token'}), page.getByRole('button', {name: 'Event reminders'}),
+    await fingertips([page.locator('.hd .ph-back'), page.getByRole('switch', {name: 'FYI mail'}), page.getByRole('button', {name: 'Event reminders'}),
       page.getByRole('button', {name: 'Sign out'})]);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -248,21 +246,10 @@ test('the web manifest opens the Inbox standalone on the frame, in any orientati
   }
 });
 
-/** A fake ntfy on 127.0.0.1 that takes every publish, so no check reaches a real one. */
-async function fakeNtfy() {
-  const server = http.createServer((request, response) => {
-    request.resume();
-    request.on('end', () => response.writeHead(200, {'content-type': 'application/json'}).end('{"id":"msg","event":"message"}'));
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  return {url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => new Promise(resolve => server.close(resolve))};
-}
-
 test('phone Settings: an index of the phone\'s pages, each under Back to it; a switch saves, the theme switches; the other pages are on the desktop and list the phone\'s', async () => {
-  const ntfy = await fakeNtfy();
-  const setpoint = await startSetpoint({clock: 'frozen'});
+  // Its devices let the switches work.
+  const setpoint = await startSetpoint({fixtures: ['push-devices'], clock: 'frozen'});
   try {
-    await setpoint.api('PATCH', '/settings', {notifications: {ntfy_server: ntfy.url}});
     const page = await setpoint.page('iphone');
     await page.goto(`${setpoint.base}/settings`);
     // The index: the phone's three pages, the tab bar under them with the Inbox lit.
@@ -311,7 +298,6 @@ test('phone Settings: an index of the phone\'s pages, each under Back to it; a s
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
-    await ntfy.close();
   }
 });
 

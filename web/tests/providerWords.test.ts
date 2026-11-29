@@ -49,6 +49,19 @@ describe('a failure line: what failed, then why', () => {
   ] as const)('%s', (why, line) => expect(failureText('Failed to pin', why)).toBe(line));
 });
 
+// Push's own words start with the device a message didn't reach, which keeps its name as written.
+describe('push failing, by device', () => {
+  test.each([
+    ['iPhone · Safari: web.push.apple.com answered 429, try again later', 'iPhone · Safari: web.push.apple.com answered 429, try again later', 'Failed to send, iPhone · Safari: web.push.apple.com answered 429, try again later'],
+    ['Mac · Chrome: Can’t reach fcm.googleapis.com', 'Mac · Chrome: Can’t reach fcm.googleapis.com', 'Failed to send, Mac · Chrome: Can’t reach fcm.googleapis.com'],
+    ['iPad · Safari is no longer subscribed', 'iPad · Safari is no longer subscribed', 'Failed to send, iPad · Safari is no longer subscribed'],
+    ['Push needs Setpoint\'s public URL (SETPOINT_PUBLIC_URL).', 'Push needs Setpoint\'s public URL', 'Failed to send, push needs Setpoint\'s public URL (SETPOINT_PUBLIC_URL)'],
+  ] as const)('%s', (message, line, failed) => {
+    expect(troubleLine(null, message)).toBe(line);
+    expect(failureText('Failed to send', message)).toBe(failed);
+  });
+});
+
 describe('a change waiting to try again', () => {
   const command = {state: 'pending', provider: 'todoist', provider_message: 'Scheduled maintenance (503 Service Unavailable)'} as const;
   test('as of its latest try', () => {

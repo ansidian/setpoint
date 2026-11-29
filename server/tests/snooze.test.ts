@@ -17,7 +17,7 @@ import {RuleTrashScheduler} from '../src/triage/ruleTrash.ts';
 import {SnoozeScheduler} from '../src/triage/snooze.ts';
 import {upsertMessages} from '../src/sync/mailMirror.ts';
 import type {FetchedMessage} from '../src/sync/mailMirror.ts';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import {signedIn, world} from './helpers.ts';
 import type {World} from './helpers.ts';
 
@@ -95,10 +95,10 @@ function seedEmail(w: World, lane: 'attention' | 'fyi' | 'noise', unread: boolea
 
 async function setUp() {
   const w = world({seed: true});
-  const ntfy = await fakeNtfy();
-  updateSettings(w.store, {notifications: {ntfy_server: ntfy.url, attention_mail: true, fyi_mail: true}});
+  const push = await pushedDevice(w.store);
+  updateSettings(w.store, {notifications: {attention_mail: true, fyi_mail: true}});
   const pass = new SnoozeScheduler({store: w.store, notifier: new Notifier(w.store, {publicUrl: 'https://setpoint.example.com'})});
-  return {w, ntfy, pass};
+  return {w, push, pass};
 }
 
 describe('Snooze and Unsnooze', () => {
@@ -153,7 +153,7 @@ describe('Snooze and Unsnooze', () => {
   });
 
   test('Unsnooze puts it back as it was: no return mark, no notification, no change at its provider', async () => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     const read = seedEmail(w, 'attention', false);
     snoozeMessage(w.store, read.id, later(w, HOUR));
     unsnoozeMessage(w.store, read.id);
@@ -161,11 +161,11 @@ describe('Snooze and Unsnooze', () => {
     expect(rowOf(w, read.id)).toMatchObject({snoozedUntil: null, returnedAt: null, unread: false});
     expect(groupOf(w, read.id)?.group).toBe('attention');
     expect(w.store.db.select().from(t.commands).where(eq(t.commands.targetId, read.id)).all()).toEqual([]);
-    expect(ntfy.published).toEqual([]);
+    expect(push.pushed).toEqual([]);
   });
 
   test('Done ends a snooze: the email leaves Snoozed and never returns', async () => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     const read = seedEmail(w, 'attention', false);
     snoozeMessage(w.store, read.id, later(w, HOUR));
     setDone(w.store, read.id, true);
@@ -175,19 +175,19 @@ describe('Snooze and Unsnooze', () => {
     await pass.tick();
     expect(rowOf(w, read.id)).toMatchObject({returnedAt: null, unread: false});
     expect(rowOf(w, read.id).doneAt).not.toBeNull();
-    expect(ntfy.published).toEqual([]);
+    expect(push.pushed).toEqual([]);
   });
 });
 
 describe('the return', () => {
   test('at its time a read email returns as new: unread through the user\'s own Mark unread, at the top of its group, its arrival kept, and it notifies once', async () => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     const read = seedEmail(w, 'fyi', false);
     snoozeMessage(w.store, read.id, later(w, HOUR));
     w.advance(HOUR - 1000);
     await pass.tick();
     expect(rowOf(w, read.id).snoozedUntil).not.toBeNull();
-    expect(ntfy.published).toEqual([]);
+    expect(push.pushed).toEqual([]);
 
     w.advance(1000);
     await pass.tick();
@@ -198,15 +198,15 @@ describe('the return', () => {
     const group = groupOf(w, read.id)!;
     expect(group.rows[0]).toMatchObject({id: read.id, unread: true, received_at: read.receivedAt, returned_at: returnedAt});
     expect(snoozedMail(w.store).rows).toEqual([]);
-    expect(ntfy.published.map(message => [message.body.topic, message.body.title, message.body.message, message.body.click])).toEqual([
-      ['setpoint-mail', read.fromName || read.fromAddress, `Back from snooze · ${read.subject}`, `https://setpoint.example.com/inbox/${read.id}`],
+    expect(push.shown().map(shown => [shown.title, shown.body, shown.navigate])).toEqual([
+      [read.fromName || read.fromAddress, `Back from snooze · ${read.subject}`, `https://setpoint.example.com/inbox/${read.id}`],
     ]);
     await pass.tick();
-    expect(ntfy.published).toHaveLength(1);
+    expect(push.pushed).toHaveLength(1);
   });
 
   test('a snoozed conversation returns whole at its time and notifies once, for its newest email', async () => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     const [older, newer] = w.store.db.select().from(t.messages).where(and(eq(t.messages.lane, 'fyi'), eq(t.messages.unread, true), eq(t.messages.received, true), isNull(t.messages.doneAt), isNull(t.messages.trashedAt)))
       .orderBy(t.messages.receivedAt).all().filter((row, _, rows) => row.accountId === rows.at(-1)!.accountId).slice(-2);
     w.store.db.update(t.messages).set({threadId: older!.threadId}).where(eq(t.messages.id, newer!.id)).run();
@@ -215,11 +215,11 @@ describe('the return', () => {
     w.advance(HOUR);
     await pass.tick();
     expect([rowOf(w, older!.id), rowOf(w, newer!.id)].map(row => row.snoozedUntil)).toEqual([null, null]);
-    expect(ntfy.published.map(message => message.body.click)).toEqual([`https://setpoint.example.com/inbox/${newer!.id}`]);
+    expect(push.shown().map(shown => shown.navigate)).toEqual([`https://setpoint.example.com/inbox/${newer!.id}`]);
   });
 
   test('a conversation whose emails returned moments apart still notifies once; read, its newest doesn\'t hand the notification to an older one', async () => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     const [older, newer] = w.store.db.select().from(t.messages).where(and(eq(t.messages.lane, 'fyi'), eq(t.messages.unread, true), eq(t.messages.received, true), isNull(t.messages.doneAt), isNull(t.messages.trashedAt)))
       .orderBy(t.messages.receivedAt).all().slice(-2);
     const now = w.store.now().getTime();
@@ -227,10 +227,10 @@ describe('the return', () => {
     w.store.db.update(t.messages).set({unread: false, returnedAt: new Date(now - 3).toISOString()}).where(eq(t.messages.id, newer!.id)).run();
     w.store.db.update(t.messages).set({returnedAt: new Date(now - 1).toISOString()}).where(eq(t.messages.id, older!.id)).run();
     await pass.tick();
-    expect(ntfy.published).toEqual([]);
+    expect(push.pushed).toEqual([]);
     w.store.db.update(t.messages).set({unread: true}).where(eq(t.messages.id, newer!.id)).run();
     await pass.tick();
-    expect(ntfy.published.map(message => message.body.click)).toEqual([`https://setpoint.example.com/inbox/${newer!.id}`]);
+    expect(push.shown().map(shown => shown.navigate)).toEqual([`https://setpoint.example.com/inbox/${newer!.id}`]);
   });
 
   test('an unread email returns with no change at its provider', async () => {
@@ -288,14 +288,14 @@ describe('the return', () => {
   });
 
   test('one trashed while snoozed just loses its snooze, quietly', async () => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     const bill = idOf(w, 'Bill is ready');
     snoozeMessage(w.store, bill, later(w, HOUR));
     trashMessage(w.store, bill, true);
     w.advance(HOUR);
     await pass.tick();
     expect(rowOf(w, bill)).toMatchObject({snoozedUntil: null, returnedAt: null});
-    expect(ntfy.published).toEqual([]);
+    expect(push.pushed).toEqual([]);
   });
 
   test('a waiting trash, a rule\'s or a code\'s, never takes a snoozed email: snoozing cancels it, and it returns', async () => {
@@ -320,18 +320,18 @@ describe('the return', () => {
     ['FYI, with FYI mail off', 'fyi', {fyi_mail: false}, 0],
     ['Noise, every switch on', 'noise', {}, 0],
   ] as const)('a return notifies as an arrival would: %s', async (_, lane, switches, sent) => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     updateSettings(w.store, {notifications: switches});
     const email = seedEmail(w, lane, false);
     snoozeMessage(w.store, email.id, later(w, HOUR));
     w.advance(HOUR);
     await pass.tick();
     expect(rowOf(w, email.id).returnedAt).not.toBeNull();
-    expect(ntfy.published).toHaveLength(sent);
+    expect(push.pushed).toHaveLength(sent);
   });
 
   test('a return not notified within the hour, or read first, stays quiet', async () => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     const [bill, statement] = ['Bill is ready', 'Statement ready'].map(subject => idOf(w, subject));
     for (const id of [bill!, statement!]) snoozeMessage(w.store, id, later(w, HOUR));
     w.advance(HOUR);
@@ -339,17 +339,17 @@ describe('the return', () => {
     await new SnoozeScheduler({store: w.store}).tick();
     setRead(w.store, statement!, false);
     await pass.tick();
-    expect(ntfy.published.map(message => message.body.message)).toEqual(['Back from snooze · Bill is ready']);
+    expect(push.shown().map(shown => shown.body)).toEqual(['Back from snooze · Bill is ready']);
     snoozeMessage(w.store, bill!, later(w, HOUR));
     w.advance(HOUR);
     await new SnoozeScheduler({store: w.store}).tick();
     w.advance(HOUR + 1000);
     await pass.tick();
-    expect(ntfy.published).toHaveLength(1);
+    expect(push.pushed).toHaveLength(1);
   });
 
   test('snoozed again after a return, it notifies again on its next return', async () => {
-    const {w, ntfy, pass} = await setUp();
+    const {w, push, pass} = await setUp();
     const bill = idOf(w, 'Bill is ready');
     snoozeMessage(w.store, bill, later(w, HOUR));
     w.advance(HOUR);
@@ -358,7 +358,7 @@ describe('the return', () => {
     expect(rowOf(w, bill).returnedAt).toBeNull();
     w.advance(HOUR);
     await pass.tick();
-    expect(ntfy.published).toHaveLength(2);
+    expect(push.pushed).toHaveLength(2);
   });
 });
 

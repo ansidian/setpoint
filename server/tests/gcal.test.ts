@@ -14,12 +14,11 @@ import {sourceList} from '../src/queries/sources.ts';
 import {DEFAULT_SCHEDULES} from '../src/domain/sources.ts';
 import {connectMailAccount} from '../src/sync/connect.ts';
 import {readSourceCredentials} from '../src/secrets/store.ts';
-import {updateSettings} from '../src/settings.ts';
 import {joinLocation, splitLocation} from '../src/providers/gcal/normalize.ts';
 import {calendarWorld, connectPersonal, HOLIDAYS, PERSONAL} from './calendarWorld.ts';
 
 const CLASSES = 'classes@group.calendar.google.com';
-import {fakeNtfy} from './fakeNtfy.ts';
+import {pushedDevice} from './fakePush.ts';
 import {liveEvents, world} from './helpers.ts';
 
 // A description as Google Calendar's own editor writes one (read from a real event, 2026-11-10):
@@ -733,8 +732,7 @@ describe('a calendar\'s colour, written to Google', () => {
 
   test('a consent without calendar-list write (an older consent\'s tokens) fails only the colour, in place, saying to reconnect; the account stays healthy and events still write', async () => {
     const {w, google, run, calendar, command, item, source, gmail} = await calendarWorld();
-    const ntfy = await fakeNtfy();
-    updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
+    const push = await pushedDevice(w.store);
     await run();
     const scope = {status: 403, body: {error: {code: 403, message: 'Request had insufficient authentication scopes.', errors: [{domain: 'global', reason: 'insufficientPermissions'}], status: 'PERMISSION_DENIED'}}};
     google.fault({method: 'PATCH', path: /\/users\/me\/calendarList\//, response: scope});
@@ -745,7 +743,7 @@ describe('a calendar\'s colour, written to Google', () => {
     expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({colour: 'violet', command: {state: 'failed', can_retry: true, can_move_back: true}});
     const health = (id: number) => sourceList(w.store).find(row => row.id === id)!.health.state;
     expect([health(source.id), health(gmail.id)]).toEqual(['healthy', 'healthy']);
-    expect(ntfy.published).toEqual([]);
+    expect(push.pushed).toEqual([]);
     // An event write on the same account still goes through.
     const renamed = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {title: 'Dinner at Blue Door'}}));
     await run();
@@ -758,20 +756,19 @@ describe('a calendar\'s colour, written to Google', () => {
 });
 
 describe('Google\'s errors', () => {
-  test('a revoked consent is needs reconnect (once, by ntfy) until Gmail is reconnected', async () => {
+  test('a revoked consent is needs reconnect (once, by push) until Gmail is reconnected', async () => {
     const {w, google, run, source, account} = await calendarWorld();
-    const ntfy = await fakeNtfy();
-    updateSettings(w.store, {notifications: {ntfy_server: ntfy.url}});
+    const push = await pushedDevice(w.store);
     await run();
     google.revoke();
     w.advance(16 * 60_000);
     await run();
     const health = () => sourceList(w.store).find(row => row.id === source.id)!.health;
     expect(health()).toMatchObject({state: 'needs_reconnect', reason: 'Google refused Setpoint\'s access: Token has been expired or revoked. (invalid_grant) (400 Bad Request)'});
-    expect(ntfy.published.map(message => [message.body.title, message.body.click])).toEqual([['Personal needs sign-in', 'https://setpoint.example.com/settings/accounts']]);
+    expect(push.shown().map(shown => [shown.title, shown.navigate])).toEqual([['Personal needs sign-in', 'https://setpoint.example.com/settings/accounts']]);
     w.advance(60 * 60_000);
     await run();
-    expect(ntfy.published).toHaveLength(1);
+    expect(push.pushed).toHaveLength(1);
     // Reconnecting Gmail reconnects Calendar: one consent, written to both.
     connectPersonal(w.store, account.id);
     expect(health().state).not.toBe('needs_reconnect');
