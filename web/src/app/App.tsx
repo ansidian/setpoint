@@ -45,6 +45,7 @@ import {toInbox} from './toInbox.ts';
 import {fillMailSlots} from './slots.tsx';
 import {showToast} from './toast.ts';
 import {ToastPill} from './ToastPill.tsx';
+import {HomeScreenTip} from './HomeScreenTip.tsx';
 import {ComposerRoot, ComposerWindows, SendWatch} from './compose/Composer.tsx';
 import {AlfredWindow} from './search/AlfredWindow.tsx';
 import {PhoneAlfred} from './search/PhoneAlfred.tsx';
@@ -156,6 +157,7 @@ export function App({arrive = false}: {arrive?: boolean}) {
         {phone && <PhoneSheets />}
         <OfflinePill />
         <ToastPill />
+        <HomeScreenTip />
       </main>
       {phone ? <PhoneTabs route={route} /> : (
         <>

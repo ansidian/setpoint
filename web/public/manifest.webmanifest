@@ -5,7 +5,6 @@
   "start_url": "/inbox",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#0b0c0e",
   "theme_color": "#0b0c0e",
   "icons": [

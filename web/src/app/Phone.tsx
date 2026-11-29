@@ -32,6 +32,11 @@ export const usePhone = () => useSyncExternalStore(onPhone, () => PHONE.matches)
 /** The same, read once (a key handler's). */
 export const isPhone = () => PHONE.matches;
 /**
+ * Whether this is a Safari tab on an iPhone or iPad, not the app opened from the Home Screen.
+ * `navigator.standalone` is Apple's alone, so elsewhere it's undefined and this is false.
+ */
+export const inSafariTab = () => (navigator as {standalone?: boolean}).standalone === false;
+/**
  * Whether the page is in the compact tier, 640 to 1099 px (styles.css's and calendar.css's): the
  * sidebar is a rail, and Calendar's grid takes the width with the right pane over it.
  */
