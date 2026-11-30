@@ -8,7 +8,8 @@
 // Outlook's reply header (`#divRplyFwdMsg` with its rule above, or the desktop app's bordered block
 // that starts "From:"). It folds only when nothing is lost by it: a quote with the sender's own
 // words after it (an answer under the quote, or inline replies) is shown in full, as is a forward,
-// whose carried email is the point, and an email that would fold to nothing. Nested quotes fold
+// whose carried email is the point, and an email that would fold to nothing. A Gmail signature
+// under the quote isn't an answer: it folds with the history, as Gmail folds it. Nested quotes fold
 // from the outermost. Pure: a string in, a string or null out.
 import render from 'dom-serializer';
 import {Element, Text} from 'domhandler';
@@ -55,10 +56,14 @@ function after(node: ChildNode): ChildNode[] {
   return siblings.slice(siblings.indexOf(node) + 1);
 }
 
-/** Whether anything shows after `node` in reading order, to the email's end. */
+/** Gmail's signature and its "-- " line, which Gmail puts under the quote when it's set to. */
+const isSignature = (node: ChildNode) => node instanceof Element
+  && classes(node).some(name => name === 'gmail_signature' || name === 'gmail_signature_prefix');
+
+/** Whether the sender wrote anything after `node` in reading order, to the email's end: a signature isn't an answer. */
 function seenAfter(node: ChildNode): boolean {
   for (let at: ChildNode | ParentNode | null = node; at && 'parent' in at && at.parent; at = at.parent) {
-    if (after(at as ChildNode).some(seen)) return true;
+    if (after(at as ChildNode).some(sibling => !isSignature(sibling) && seen(sibling))) return true;
   }
   return false;
 }

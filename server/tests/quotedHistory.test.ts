@@ -29,6 +29,7 @@ describe('the history folds from where its client starts it', () => {
   test.each([
     ['Gmail, the reply above its quote', `<div dir="ltr">Friday works.</div><br>${gmailQuote('<div dir="ltr">Could you send the plan by Friday?</div>')}`, 'Friday works.'],
     ['Gmail, with a signature above the quote', `<div dir="ltr">Friday works.<br clear="all"><br><span class="gmail_signature_prefix">-- </span><div class="gmail_signature">Jo</div></div><br>${gmailQuote('Could you send the plan?')}`, 'Friday works. / -- Jo'],
+    ['Gmail, with its signature under the quote, folded with it', `<div dir="ltr">Friday works.</div><br>${gmailQuote('Could you send the plan?')}<div><br clear="all"></div><div><br></div><span class="gmail_signature_prefix">-- </span><br><div dir="ltr" class="gmail_signature"><div dir="ltr">Jo Park</div></div>`, 'Friday works.'],
     ['Gmail, a quote inside a quote, from the outermost', `<div>Done.</div>${gmailQuote(`<div>Which plan?</div>${gmailQuote('Could you send the plan?')}`)}`, 'Done.'],
     ['Setpoint\'s own reply', '<p>Friday works.</p><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Nov 24, 2026, Sam Ortiz wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div dir="ltr"><p>Could you send the plan?</p></div></blockquote></div>', 'Friday works.'],
     ['Apple Mail, from its "On … wrote:" line', `<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"></head><body dir="auto"><div dir="ltr">Friday works.</div>${appleQuote('Could you send the plan by Friday?')}</body></html>`, 'Friday works.'],
@@ -50,6 +51,7 @@ describe('an email shows in full when folding would lose something', () => {
   test.each([
     ['no quote at all', '<div>Lunch on Thursday?</div><blockquote>A quote the sender typed themself</blockquote><div>Sam</div>'],
     ['Gmail, an answer under the quote', `${gmailQuote('Could you send the plan?')}<div>Friday works, sent below.</div>`],
+    ['Gmail, an answer under the quote and its signature', `<div>See below.</div>${gmailQuote('Could you send the plan?')}<span class="gmail_signature_prefix">-- </span><div class="gmail_signature">Jo</div><div>Sent it Friday.</div>`],
     ['Gmail, inline replies between quoted lines', `<div>See below.</div>${gmailQuote('Could you send the plan?')}<div>Yes, Friday.</div>${gmailQuote('And the budget?')}<div>Monday.</div>`],
     ['Apple Mail, an answer under the quote', '<div>Hi Sam,</div><blockquote type="cite">Could you send the plan?</blockquote><div>Here it is.</div>'],
     ['Gmail, a forward', '<div dir="ltr">For you.<br><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">---------- Forwarded message ---------<br>From: <b>Sam Ortiz</b> &lt;sam@example.com&gt;<br>Subject: The plan<br></div><br><div>Could you send the plan?</div></div></div>'],
