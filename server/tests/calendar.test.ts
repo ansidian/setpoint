@@ -220,8 +220,8 @@ describe('item changes that make no sense', () => {
   test('a limit the user can reach reads as a sentence, without the field\'s path', () => {
     expect(() => parse(itemUpdateInput, {changes: {reminders: [50_000]}})).toThrow(/^A reminder goes within 4 weeks either side\.$/);
     expect(() => parse(itemUpdateInput, {changes: {reminders: Array.from({length: 11}, (_, at) => at)}})).toThrow(/^An item has 10 reminders at most\.$/);
-    expect(() => parse(itemUpdateInput, {changes: {title: 'x'.repeat(501)}})).toThrow(/^A title is 500 characters at most\.$/);
-    expect(() => parse(itemUpdateInput, {changes: {place: 'x'.repeat(301)}})).toThrow(/^A place is 300 characters at most\.$/);
+    expect(() => parse(itemUpdateInput, {changes: {title: 'x'.repeat(501)}})).toThrow(/^Title is over the 500-character limit\.$/);
+    expect(() => parse(itemUpdateInput, {changes: {place: 'x'.repeat(301)}})).toThrow(/^Place is over the 300-character limit\.$/);
     expect(() => parse(itemUpdateInput, {changes: {labels: Array.from({length: 51}, (_, at) => `l${at}`)}})).toThrow(/^A task has 50 labels at most\.$/);
     // What only the API can send keeps its path.
     expect(() => parse(itemUpdateInput, {changes: {reminders: ['soon']}})).toThrow(/^changes\.reminders\.0: /);

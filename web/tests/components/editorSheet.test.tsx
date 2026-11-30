@@ -333,6 +333,23 @@ test('Add another is the desktop\'s: the phone\'s sheet makes one item at a time
   await expect.element(page.getByRole('button', {name: 'Add another'})).toBeVisible();
 });
 
+test('a title or place over its limit is refused beside its field, and Create waits until it fits', async () => {
+  server();
+  await render(<Editor open={{kind: 'event', date: '2026-10-09'}} calendars={CALENDARS} today="2026-10-07" timeZone={SEED_TIME_ZONE} handed={false}
+    dayItems={() => []} onPreview={() => {}} onCreate={() => {}} onSave={() => {}} onDelete={() => {}} onClose={() => {}} />);
+  const create = page.getByRole('button', {name: /^Create/});
+  await userEvent.fill(page.getByLabelText('Describe the event'), 'x'.repeat(501));
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Title is over the 500-character limit.');
+  await expect.element(create).toBeDisabled();
+  await userEvent.fill(page.getByLabelText('Describe the event'), 'Lunch with Ana');
+  await userEvent.fill(page.getByLabelText('Place'), 'y'.repeat(301));
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Place is over the 300-character limit.');
+  await expect.element(create).toBeDisabled();
+  await userEvent.fill(page.getByLabelText('Place'), 'Blue Door');
+  await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+  await expect.element(create).toBeEnabled();
+});
+
 test('every menu in the sheet fits the screen: the calendar, the colour, the repeat, a reminder\'s, a task\'s project and labels', async () => {
   server();
   setCached('/todoist/projects', [{id: 'p1', name: 'Home', colour: 'berry_red', inbox: false, command: null}, {id: 'p2', name: 'Inbox', colour: 'grey', inbox: true, command: null}]);

@@ -136,14 +136,19 @@ const when = {
 /** How far from the item's moment a reminder can be, either side: 4 weeks. */
 export const REMINDER_LIMIT_MINUTES = 40_320;
 const REMINDER_LIMIT_WORDS = standalone('A reminder goes within 4 weeks either side.');
+/** How long a title and a place can be, and the words each is refused in, here and in the editor. */
+export const TITLE_LIMIT = 500;
+export const PLACE_LIMIT = 300;
+export const TITLE_LIMIT_WORDS = standalone(`Title is over the ${TITLE_LIMIT}-character limit.`);
+export const PLACE_LIMIT_WORDS = standalone(`Place is over the ${PLACE_LIMIT}-character limit.`);
 
 const editable = {
   calendar_id: id,
-  title: z.string().trim().min(1).max(500, standalone('A title is 500 characters at most.')),
+  title: z.string().trim().min(1).max(TITLE_LIMIT, TITLE_LIMIT_WORDS),
   ...when,
   time_zone: z.string().min(1).max(64).nullable(),
   recurrence: rrule.nullable(),
-  place: z.string().max(300, standalone('A place is 300 characters at most.')).nullable(),
+  place: z.string().max(PLACE_LIMIT, PLACE_LIMIT_WORDS).nullable(),
   address: z.string().max(500).nullable(),
   attendees: z.array(z.string().min(1).max(200)).max(100),
   // Minutes before the item's moment. A negative one is after it, 4 weeks either side.

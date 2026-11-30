@@ -32,7 +32,7 @@ import type {LineField} from '../../logic/linePhrase.ts';
 import {conflictLine, minutesFrom, overlapsWith, timelineLabels, timelineWindow} from '../../logic/conflict.ts';
 import {isEmpty, sameDescription} from '../../logic/description.ts';
 import {endDatePicked, endOf, endTimePicked, inputTime, lastDayPicked, readInputTime} from '../../logic/nativeWhen.ts';
-import {anchorOf, changesOf, createInput, DEFAULT_LENGTH, DEFAULT_START, draftPreview, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, readLine, remindersOf, repeats, retype, retypeEdit, withDefaults} from '../../logic/editorDraft.ts';
+import {anchorOf, changesOf, createInput, DEFAULT_LENGTH, DEFAULT_START, draftPreview, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, lengthProblems, readLine, remindersOf, repeats, retype, retypeEdit, withDefaults} from '../../logic/editorDraft.ts';
 import type {Draft, Manual} from '../../logic/editorDraft.ts';
 import {addDays, clockTime, instantAt} from '../../logic/format.ts';
 import {calendarMoveChoices, DEFAULT_SCOPE, scopeChoices} from '../../logic/scope.ts';
@@ -586,7 +586,11 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const dirty = editing && original ? Object.keys(changesOf(draft, original, timeZone, saved)).length > 0 : draftStarted(drafts) || drafts.some(one => !isEmpty(one.description));
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
+  // A title or place too long is refused beside its field, and Save waits until it fits.
+  const tooLong = lengthProblems(draft);
   const inputs = filled.map(one => {
+    const long = lengthProblems(one);
+    if (long.title || long.place) return null;
     const input = createInput({...one, reminders: remindersOf(drafts.find(own => own.id === one.id)!, taskTime, timeZone, now)}, timeZone, todoist, saved);
     if (input?.kind !== 'task') return input;
     // A task's project by Todoist's own name, made only when New project was picked.
@@ -600,13 +604,13 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const submit = () => {
     if (card && !editing) {
       if (card.pending || card.filling) return;
-      const problem = draft.kind === 'event' && draft.undated ? 'Pick a day first' : projectProblem ?? (draft.title.trim() ? null : 'Give it a title first');
+      const problem = draft.kind === 'event' && draft.undated ? 'Pick a day first' : projectProblem ?? tooLong.title ?? tooLong.place ?? (draft.title.trim() ? null : 'Give it a title first');
       setCardProblem(problem);
       if (!problem && ready.length === 1) onCreate(ready);
       return;
     }
     if (editing && original) {
-      if (projectProblem || card?.pending) return;
+      if (projectProblem || tooLong.title || tooLong.place || card?.pending) return;
       const changes = changesOf(draft, original, timeZone, saved);
       if (!Object.keys(changes).length) return onClose();
       if (editing.kind === 'event' && editing.recurring && !asking) {
@@ -873,6 +877,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
           {linePassed(raw.lineReminders, reminderFrom, timeZone, repeats(raw) ? null : now) && (
             <span className="field-note alert" role="alert">That reminder's time has already passed.</span>
           )}
+          {tooLong.title && <span className="field-note alert" role="alert">{tooLong.title}</span>}
           <LineReference />
         </div>
 
@@ -976,6 +981,12 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
                   </button>
                 )}
               </label>
+              {tooLong.place && (
+                <>
+                  <span />
+                  <span className="field-note alert" role="alert">{tooLong.place}</span>
+                </>
+              )}
               {shownAddress && (
                 <>
                   <span />
@@ -1159,7 +1170,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
         (draft.fromEmail.length > 0 || draft.fromAlfred.length > 0 || updating) && <div className="ed-foot">{legends}</div>
       ) : (
         <div className="ed-foot">
-          <button type="submit" className="btn" disabled={card ? card.pending || filling : editing ? !!projectProblem : ready.length !== drafts.length}>
+          <button type="submit" className="btn" disabled={card ? card.pending || filling : editing ? !!(projectProblem || tooLong.title || tooLong.place) : ready.length !== drafts.length}>
             {card?.pending && <span className="spin"><Icon name="progress_activity" size={16} /></span>}
             {editing ? 'Save' : drafts.length > 1 ? `Create ${drafts.length} ${noun}s` : `Create ${noun}`}<span className="kbd">⌘Enter</span>
           </button>

@@ -1,6 +1,6 @@
 // The calendar editor's drafts as pure rules (Editor.tsx draws them): a draft from a day, an item, an
 // email's proposal or an .ics event, the line read and retyped, and what Create or Save sends.
-import {savedPlaceFor} from '@setpoint/shared';
+import {PLACE_LIMIT, PLACE_LIMIT_WORDS, savedPlaceFor, TITLE_LIMIT, TITLE_LIMIT_WORDS} from '@setpoint/shared';
 import type {CalendarOut, EventColour, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ProposalChangeOut, ProposalField, ProposalOut, SavedPlace} from '@setpoint/shared';
 import type {Slot} from '../app/calendar/Editor.tsx';
 import {editedWhen, extraDays, parseTitle, taskRepeat} from './compose.ts';
@@ -125,6 +125,12 @@ export function emptyDraft(kind: ItemKind, date: string, slot: Slot | null = nul
  */
 export const anchorOf = (draft: Draft, taskTime: number, timeZone: string) => (draft.kind === 'task' && draft.undated ? null
   : Date.parse(instantAt(draft.date, draft.start ?? (draft.kind === 'task' ? taskTime : 0), timeZone)));
+
+/** Why a draft's title or place can't be sent, in the API's words, each beside its field. */
+export const lengthProblems = (draft: Draft) => ({
+  title: draft.title.trim().length > TITLE_LIMIT ? TITLE_LIMIT_WORDS : null,
+  place: draft.kind === 'event' && draft.place.trim().length > PLACE_LIMIT ? PLACE_LIMIT_WORDS : null,
+});
 
 /** Whether a draft repeats, so a reminder gone by still comes on its later occurrences. */
 export const repeats = (draft: Draft) => draft.recurrence !== null || (draft.kind === 'task' && draft.repeat !== null);
