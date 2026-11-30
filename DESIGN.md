@@ -285,7 +285,9 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
 - **Push mark:** a chip or line that Setpoint will send a push for ends in a 5 px dot in `sunGlyph`
   with a faint glow of its colour. The title shortens with "…" before the dot does, and where
   there's no room for both the dot is left out. It shows on the month and week grids, the day pane,
-  the Today block and the phone Agenda.
+  the Today block and the phone Agenda. The dot and the bell show only while a push is still to
+  come (a reminder until its moment, Time to Leave until the event starts), the bell's tip naming
+  only those, and they go on screen as the last one goes.
 - **Tones**: `caution` and `alert` are close in hue, so a state's shape says how serious it is
   before its words do. **Caution**, something Setpoint depends on struggling (a source failing or
   retrying, triage down, News's AI down, a feed failing, push failing, a search that couldn't

@@ -40,17 +40,17 @@ describe('whether a push will come', () => {
     ['a task with no date', {kind: 'task', starts_at: null, due_date: null, reminders: [10]}, '', {}, null],
   ])('%s', (_, change, location, settings, expected) => {
     const push = pushOf({...event, ...change}, location, {...on, ...settings});
-    expect(push && {reminders: push.reminders.map(reminder => reminder.minutes), time_to_leave: push.time_to_leave}).toEqual(expected);
+    expect(push && {reminders: push.reminders.map(reminder => reminder.minutes), time_to_leave: push.time_to_leave !== null}).toEqual(expected);
   });
 
-  test('each reminder says when it goes', () => {
-    expect(pushOf({...event, reminders: [30]}, PLACE, on)?.reminders).toEqual([{at: zoned('2026-10-07', '14:00'), minutes: 30}]);
+  test('each reminder says when it goes, and Time to Leave counts until the start', () => {
+    expect(pushOf({...event, reminders: [30], leave_reminder: true}, PLACE, on)).toEqual({reminders: [{at: zoned('2026-10-07', '14:00'), minutes: 30}], time_to_leave: {until: START}});
   });
 });
 
 describe('the items read', () => {
   const pushes = (store: ReturnType<typeof world>['store']) => new Map(itemsInRange(store, '2026-10-07', '2026-10-09').items
-    .filter(item => item.kind === 'event').map(item => [item.title, item.push && {reminders: item.push.reminders.map(one => one.minutes), time_to_leave: item.push.time_to_leave}]));
+    .filter(item => item.kind === 'event').map(item => [item.title, item.push && {reminders: item.push.reminders.map(one => one.minutes), time_to_leave: item.push.time_to_leave !== null}]));
 
   test('marks the seed\'s events that will push, and not one that won\'t', () => {
     const {store} = world({seed: true});
@@ -64,7 +64,7 @@ describe('the items read', () => {
     setSecret(store, 'places_api_key', 'maps-key');
     updateSettings(store, {calendar: {home: {label: 'Home', address: '100 Example St', lat: 34.1016, lng: -118.3267}}});
     expect(pushes(store).get('Dentist')).toEqual({reminders: [30], time_to_leave: true});
-    expect(itemDetail(store, itemsInRange(store, '2026-10-07', '2026-10-08').items.find(item => item.title === 'Dentist')!.id).push?.time_to_leave).toBe(true);
+    expect(itemDetail(store, itemsInRange(store, '2026-10-07', '2026-10-08').items.find(item => item.title === 'Dentist')!.id).push?.time_to_leave).toEqual({until: zoned('2026-10-07', '14:30')});
     updateSettings(store, {time_to_leave: {enabled: false}});
     expect(pushes(store).get('Dentist')).toEqual({reminders: [30], time_to_leave: false});
   });

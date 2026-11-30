@@ -18,10 +18,14 @@ export interface PushSettings {
 
 export type PushItem = ReminderItem & {leave_reminder: boolean; read_only: boolean};
 
-/** The pushes that will come for an item (`location` its place joined with its address), or null for none. */
+/**
+ * The pushes that will come for an item (`location` its place joined with its address), each with its
+ * moment, or null for none. Time to Leave counts until the event starts. It doesn't read the clock:
+ * the screen outlives the read, so the web drops each push as its moment passes.
+ */
 export function pushOf(item: PushItem, location: string, settings: PushSettings): ItemPushOut | null {
   if (!settings.reminders) return null;
   const reminders = remindersOf(item, settings).map(({at, minutes}) => ({at, minutes}));
-  const leave = settings.timeToLeave && leavesFor(item, location);
+  const leave = settings.timeToLeave && leavesFor(item, location) ? {until: item.starts_at!} : null;
   return reminders.length || leave ? {reminders, time_to_leave: leave} : null;
 }

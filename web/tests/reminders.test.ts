@@ -4,7 +4,7 @@
 import type {ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {customProblem, inOrder, pushLine, lineOffsets, offsetAt, reminderAnchor, reminderLines, reminderMoment, reminderWords, relativeLine, rowReminders, withLine} from '../src/logic/reminders.ts';
+import {customProblem, inOrder, pushAhead, pushLine, lineOffsets, offsetAt, reminderAnchor, reminderLines, reminderMoment, reminderWords, relativeLine, rowReminders, withLine} from '../src/logic/reminders.ts';
 
 const zone = SEED_TIME_ZONE;
 const at = (date: string, time: string) => new Date(Date.parse(`${date}T${time}:00-07:00`)).toISOString();
@@ -107,15 +107,37 @@ describe('what the detail\'s bell says will come', () => {
   type Pushed = Parameters<typeof pushLine>[0] & When;
   const dentist = at('2026-10-07', '14:30');
   const reminder = (start: string, minutes: number) => ({at: new Date(Date.parse(start) - minutes * 60_000).toISOString(), minutes});
-  test.each<[string, Partial<Pushed>, string | null]>([
-    ['nothing', {push: null}, null],
-    ['a reminder', {push: {reminders: [reminder(dentist, 30)], time_to_leave: false}}, 'Reminder 30 min before'],
-    ['a reminder and Time to Leave', {push: {reminders: [reminder(dentist, 30)], time_to_leave: true}}, 'Reminder 30 min before · Time to Leave'],
-    ['Time to Leave alone', {push: {reminders: [], time_to_leave: true}}, 'Time to Leave'],
-    ['several, at the start among them', {push: {reminders: [reminder(dentist, 10), reminder(dentist, 0)], time_to_leave: false}}, 'Reminders at the start, 10 min before'],
-    ['a dated task: at its moment', {kind: 'task', starts_at: null, due_date: '2026-10-07', push: {reminders: [{at: at('2026-10-07', '09:00'), minutes: 0}], time_to_leave: false}}, 'Reminder at 9:00 AM'],
-    ['an all-day event\'s, the day before: its day too', {all_day: true, starts_at: null, start_date: '2026-10-12', push: {reminders: [{at: at('2026-10-11', '09:00'), minutes: 900}], time_to_leave: false}}, 'Reminder Sun, Oct 11, 9:00 AM'],
-  ])('%s', (_, fields, line) => {
-    expect(pushLine({...when({starts_at: dentist}), push: null, ...fields}, zone)).toBe(line);
+  const leave = {until: dentist};
+  // Before any of them goes.
+  const early = ms('2026-10-07', '08:00');
+  test.each<[string, Partial<Pushed>, number, string | null]>([
+    ['nothing', {push: null}, early, null],
+    ['a reminder', {push: {reminders: [reminder(dentist, 30)], time_to_leave: null}}, early, 'Reminder 30 min before'],
+    ['a reminder and Time to Leave', {push: {reminders: [reminder(dentist, 30)], time_to_leave: leave}}, early, 'Reminder 30 min before · Time to Leave'],
+    ['Time to Leave alone', {push: {reminders: [], time_to_leave: leave}}, early, 'Time to Leave'],
+    ['several, at the start among them', {push: {reminders: [reminder(dentist, 10), reminder(dentist, 0)], time_to_leave: null}}, early, 'Reminders at the start, 10 min before'],
+    ['a dated task: at its moment', {kind: 'task', starts_at: null, due_date: '2026-10-07', push: {reminders: [{at: at('2026-10-07', '09:00'), minutes: 0}], time_to_leave: null}}, early, 'Reminder at 9:00 AM'],
+    ['an all-day event\'s, the day before: its day too', {all_day: true, starts_at: null, start_date: '2026-10-12', push: {reminders: [{at: at('2026-10-11', '09:00'), minutes: 900}], time_to_leave: null}}, early, 'Reminder Sun, Oct 11, 9:00 AM'],
+    // Only what's still to come.
+    ['a reminder gone: Time to Leave alone', {push: {reminders: [reminder(dentist, 30)], time_to_leave: leave}}, ms('2026-10-07', '14:10'), 'Time to Leave'],
+    ['one of two reminders gone: the other', {push: {reminders: [reminder(dentist, 10), reminder(dentist, 30)], time_to_leave: null}}, ms('2026-10-07', '14:10'), 'Reminder 10 min before'],
+    ['all gone: nothing', {push: {reminders: [reminder(dentist, 30)], time_to_leave: leave}}, ms('2026-10-07', '14:30'), null],
+  ])('%s', (_, fields, now, line) => {
+    expect(pushLine({...when({starts_at: dentist}), push: null, ...fields}, now, zone)).toBe(line);
   });
+});
+
+describe('the pushes still to come', () => {
+  const start = at('2026-10-07', '14:30');
+  const reminder = {at: at('2026-10-07', '14:00'), minutes: 30};
+  const minute = 60_000;
+  test.each<[string, Parameters<typeof pushAhead>[0], number, ReturnType<typeof pushAhead>]>([
+    ['none', null, ms('2026-10-07', '08:00'), null],
+    ['a reminder just before its moment', {reminders: [reminder], time_to_leave: null}, ms('2026-10-07', '14:00') - minute, {reminders: [reminder], time_to_leave: null}],
+    ['a reminder at its moment: gone', {reminders: [reminder], time_to_leave: null}, ms('2026-10-07', '14:00'), null],
+    ['a reminder just after its moment', {reminders: [reminder], time_to_leave: null}, ms('2026-10-07', '14:00') + minute, null],
+    ['Time to Leave just before the start', {reminders: [], time_to_leave: {until: start}}, ms('2026-10-07', '14:30') - minute, {reminders: [], time_to_leave: {until: start}}],
+    ['Time to Leave just after the start', {reminders: [], time_to_leave: {until: start}}, ms('2026-10-07', '14:30') + minute, null],
+    ['the reminder gone, Time to Leave to come', {reminders: [reminder], time_to_leave: {until: start}}, ms('2026-10-07', '14:10'), {reminders: [], time_to_leave: {until: start}}],
+  ])('%s', (_, push, now, ahead) => expect(pushAhead(push, now)).toEqual(ahead));
 });

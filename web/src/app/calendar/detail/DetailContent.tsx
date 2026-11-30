@@ -33,6 +33,7 @@ import {subtaskCount, Subtasks} from '../Subtasks.tsx';
 import {retryingLine} from '../../../logic/providerWords.ts';
 import {useJustDone} from '../done.ts';
 import {Burst} from '../../../ui/Burst.tsx';
+import {usePushNow} from '../PushDot.tsx';
 import type {DetailTarget} from './motion.ts';
 
 /** The card's icon actions, carried out by the Calendar page, or the ones another page offers. */
@@ -101,8 +102,8 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
   // A dated task without a time counts its reminders from Settings' task time, read only for one.
   const {data: settings} = useResource<Settings>(item.kind === 'task' && !item.due_at && item.reminders.length ? SETTINGS_PATH : null);
   const reminders = reminderLines(item.reminders, reminderAnchor(item, settings?.reminders.task_time ?? null, timeZone), timeZone);
-  // The bell at the end of when: what Setpoint will push for it.
-  const push = pushLine(item, timeZone);
+  // The bell at the end of when: what Setpoint will still push for it.
+  const push = pushLine(item, usePushNow(item.push), timeZone);
   const place = placeLines(item.place, item.address);
   const link = item.kind === 'event' ? placeLink(item) : null;
   // With no link in its place, the event's own (Google's source.url) has a line of its own.
