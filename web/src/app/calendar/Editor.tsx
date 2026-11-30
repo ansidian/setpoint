@@ -404,6 +404,22 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
     if (!closed || menu || !host || host.contains(document.activeElement)) return;
     (host.querySelector<HTMLElement>(`[aria-label="${MENU_OPENERS[closed]}"]`) ?? host).focus();
   }, [menu, form]);
+  // Anything else that goes while it has focus (a chip's ×, a row that closes) leaves focus nowhere:
+  // the editor takes it, so ⌘Enter and Esc keep working. A field that put focus somewhere is left be.
+  useEffect(() => {
+    const host = form.current;
+    if (!host) return;
+    const onFocusOut = (event: FocusEvent) => {
+      const gone = event.target as Node;
+      if (event.relatedTarget) return;
+      queueMicrotask(() => {
+        const now = document.activeElement;
+        if (!gone.isConnected && host.isConnected && (!now || now === document.body)) host.focus({preventScroll: true});
+      });
+    };
+    host.addEventListener('focusout', onFocusOut);
+    return () => host.removeEventListener('focusout', onFocusOut);
+  }, [form]);
 
   // Where the line's caret goes once a pick or a row's change has rewritten it.
   const caret = useRef<number | null>(null);
