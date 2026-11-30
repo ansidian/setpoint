@@ -46,6 +46,7 @@ async function setup({appendSent = true}: {appendSent?: boolean} = {}) {
   const engine: SyncEngine = new SyncEngine({store: w.store, adapters: new Adapters({icloud: adapter}), timeoutMs: 5000, workers: [new SendWorker({
     store: w.store, filesDir, send: (sourceId, mail) => engine.sendMail(sourceId, mail), findSent: (sourceId, query) => engine.findSent(sourceId, query),
     attachment: (sourceId, message, id) => engine.attachment(sourceId, message, id),
+    emailSource: (sourceId, message) => engine.emailSource(sourceId, message),
   })]});
   const api = await signedIn(w, {engine, connectors: {icloud: icloudConnector(w.store, adapter)}, draftFiles: filesDir});
   const drain = async () => {

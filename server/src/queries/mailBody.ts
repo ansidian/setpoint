@@ -6,8 +6,11 @@ import {and, eq} from 'drizzle-orm';
 import {mailSourceId} from '../commands/mail.ts';
 import * as t from '../db/schema.ts';
 import {emailPage, emailPolicy, safeEmail} from '../domain/emailHtml.ts';
+import {cidLinks, withInlineImages} from '../domain/inlineImages.ts';
 import {withoutQuotedHistory} from '../domain/quotedHistory.ts';
 import {notFound} from '../errors.ts';
+import {inlineImagesFromSource} from '../providers/mime.ts';
+import {ProviderError} from '../sync/errors.ts';
 import type {Store} from '../store.ts';
 import type {SyncEngine} from '../sync/engine.ts';
 import {messageDetail} from './mail.ts';
@@ -22,13 +25,34 @@ export interface BodyPage {
  * The body page, with images when `images` says so, or, when it's null, when the rule allows them.
  * `phone` is the phone's reader, whose card gives a text-like email no room of its own.
  */
-export function messageBody(store: Store, messageId: number, images: boolean | null, fold = false, phone = false): BodyPage {
+export async function messageBody(store: Store, engine: SyncEngine | null, messageId: number, images: boolean | null, fold = false, phone = false): Promise<BodyPage> {
   const message = messageDetail(store, messageId);
   if (!message.body_html) throw notFound('That email has no HTML body.');
   const load = images ?? message.remote_content.load;
   // Folded, the email without its quoted history, or in full when it has none.
-  const html = fold ? withoutQuotedHistory(message.body_html) ?? message.body_html : message.body_html;
+  const folded = fold ? withoutQuotedHistory(message.body_html) ?? message.body_html : message.body_html;
+  // Hidden images are placeholders, so its pictures are read only when they show.
+  const html = load ? await withPictures(store, engine, message.id, folded) : folded;
   return {html: emailPage(safeEmail(html, load), phone), policy: emailPolicy(load), load};
+}
+
+/**
+ * The HTML with its `cid:` pictures as data, read from the email's source through its account
+ * (src/domain/inlineImages.ts). As it was when it links none, or when nothing serves the source:
+ * the email still shows, without those pictures.
+ */
+export async function withPictures(store: Store, engine: Pick<SyncEngine, 'emailSource'> | null, messageId: number, html: string): Promise<string> {
+  if (!engine || !cidLinks(html).size) return html;
+  const row = store.db.select({providerId: t.messages.providerId, accountId: t.messages.accountId}).from(t.messages).where(eq(t.messages.id, messageId)).get();
+  const sourceId = row ? mailSourceId(store, row.accountId) : null;
+  if (!row || sourceId === null) return html;
+  try {
+    const source = await engine.emailSource(sourceId, {providerId: row.providerId});
+    return source ? withInlineImages(html, await inlineImagesFromSource(source)) : html;
+  } catch (error) {
+    if (error instanceof ProviderError) return html;
+    throw error;
+  }
 }
 
 /** Types the browser may show as themselves (the previews'). Anything else downloads as bytes. */

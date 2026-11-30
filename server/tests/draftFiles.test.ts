@@ -28,6 +28,7 @@ async function setup() {
   const engine: SyncEngine = new SyncEngine({store: w.store, adapters: new Adapters({}, devProvider()), workers: [new SendWorker({
     store: w.store, filesDir: dir, send: (sourceId, mail) => engine.sendMail(sourceId, mail), findSent: (sourceId, query) => engine.findSent(sourceId, query),
     attachment: (sourceId, message, id) => engine.attachment(sourceId, message, id),
+    emailSource: (sourceId, message) => engine.emailSource(sourceId, message),
   })]});
   const api = await signedIn(w, {engine, draftFiles: dir});
   const start = async (input: Record<string, unknown>) => (await api.send('POST', '/api/mail/drafts', {body: input})).body;

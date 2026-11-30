@@ -19,7 +19,9 @@ export interface RawEmailInput {
   received?: [string, string][];
   // The sender's own extra header lines (List-Unsubscribe…), after its Message-ID.
   headers?: [string, string][];
-  attachments?: {filename: string; contentType: string; content: string; inline?: boolean}[];
+  // `inline` marks a part inline with a Content-ID of its own; `contentId` gives one to any part, as
+  // Gmail gives a pasted image marked as an attachment.
+  attachments?: {filename: string; contentType: string; content: string; inline?: boolean; contentId?: string}[];
 }
 
 const base64Lines = (value: string) => Buffer.from(value).toString('base64').replace(/.{1,76}/g, line => `${line}\r\n`);
@@ -54,7 +56,7 @@ export function rawEmail(input: RawEmailInput): Buffer {
     '--mixed',
     `Content-Type: ${file.contentType}; name="${file.filename}"`,
     `Content-Disposition: ${file.inline ? 'inline' : 'attachment'}; filename="${file.filename}"`,
-    ...(file.inline ? [`Content-ID: <inline-${index}@mail.example.com>`] : []),
+    ...(file.contentId ? [`Content-ID: <${file.contentId}>`] : file.inline ? [`Content-ID: <inline-${index}@mail.example.com>`] : []),
     'Content-Transfer-Encoding: base64', '', base64Lines(file.content),
   ].join('\r\n'));
   return Buffer.from([

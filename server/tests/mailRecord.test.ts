@@ -182,7 +182,7 @@ describe('remote content', () => {
 });
 
 describe('MIME parsing', () => {
-  test('multipart with HTML, an attachment and an inline image (kept in the HTML, not listed)', async () => {
+  test('multipart with HTML, an attachment and an inline image (linked from the HTML, not listed)', async () => {
     const email = await parseEmail(rawEmail({
       from: '"Whitfield, Dana" <dana@parksideapts.example.com>', subject: 'Lease renewal terms', date: '2026-09-30T17:00:00Z',
       text: 'Renewal offered to Nov 30, 2026 =E2=80=94 sign by Oct 31.', html: '<p>Renewal offered to Nov 30, 2026 — sign by Oct 31.</p><img src="cid:inline-1@mail.example.com">',
@@ -191,10 +191,31 @@ describe('MIME parsing', () => {
     }));
     expect(email).toMatchObject({
       fromName: 'Whitfield, Dana', fromAddress: 'dana@parksideapts.example.com', subject: 'Lease renewal terms',
-      text: 'Renewal offered to Nov 30, 2026 — sign by Oct 31.', html: '<p>Renewal offered to Nov 30, 2026 — sign by Oct 31.</p><img src="data:image/png;base64,cG5n">',
+      text: 'Renewal offered to Nov 30, 2026 — sign by Oct 31.', html: '<p>Renewal offered to Nov 30, 2026 — sign by Oct 31.</p><img src="cid:inline-1@mail.example.com">',
       threadRoot: '<root@parksideapts.example.com>', date: '2026-09-30T17:00:00.000Z',
       attachments: [{filename: 'Renewal agreement.pdf', mimeType: 'application/pdf', sizeBytes: 13}],
     });
+  });
+
+  test('an image the HTML shows by its Content-ID, though marked an attachment, keeps its link however large, and isn\'t listed', async () => {
+    const html = '<p>Is this the right garage?</p><img src="cid:shot-1@mail.example.com" alt="Screenshot.png" width="600">';
+    const email = await parseEmail(rawEmail({
+      from: 'Jo Park <jo@example.org>', subject: 'Parking', date: '2026-11-30T19:14:00Z', text: 'Is this the right garage?', html,
+      attachments: [
+        {filename: 'Screenshot.png', contentType: 'image/png', content: 'x'.repeat(2_100_000), contentId: 'shot-1@mail.example.com'},
+        {filename: 'Agreement.pdf', contentType: 'application/pdf', content: '%PDF-1.4 fake'},
+      ],
+    }));
+    expect(email.html).toBe(html);
+    expect(email.attachments.map(file => file.filename)).toEqual(['Agreement.pdf']);
+  });
+
+  test('a part with a Content-ID the HTML doesn\'t show is listed, as is every part of an email with no HTML', async () => {
+    const part = {filename: 'Map.png', contentType: 'image/png', content: 'png', contentId: 'map-1@mail.example.com'};
+    const shown = await parseEmail(rawEmail({from: 'jo@example.org', subject: 'Map', date: '2026-11-30T19:14:00Z', text: 'Map attached.', html: '<p>Map attached.</p>', attachments: [part]}));
+    expect(shown.attachments.map(file => file.filename)).toEqual(['Map.png']);
+    const text = await parseEmail(rawEmail({from: 'jo@example.org', subject: 'Map', date: '2026-11-30T19:14:00Z', text: 'See cid:map-1@mail.example.com', attachments: [part]}));
+    expect(text.attachments.map(file => file.filename)).toEqual(['Map.png']);
   });
 
   test('an email with both parts is read from its HTML, as shown, when its text part says something else', async () => {

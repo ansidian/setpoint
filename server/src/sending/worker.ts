@@ -26,6 +26,7 @@ import {composeBody} from '../domain/outgoingBody.ts';
 import {buildMessage, replyHeaders} from '../domain/outgoingMessage.ts';
 import type {OutgoingAttachment} from '../domain/outgoingMessage.ts';
 import {fetchedMessage} from '../providers/mime.ts';
+import {withPictures} from '../queries/mailBody.ts';
 import type {AttachmentBytes, OutgoingMail, SentMail, SentQuery} from '../sync/adapter.ts';
 import type {JobWorker} from '../sync/engine.ts';
 import {asProviderError, ProviderError} from '../sync/errors.ts';
@@ -46,6 +47,8 @@ export interface SendWorkerOptions {
   send: (sourceId: number, mail: OutgoingMail) => Promise<SentMail>;
   findSent: (sourceId: number, query: SentQuery) => Promise<{sent: SentMail | null; certain: boolean}>;
   attachment: (sourceId: number, message: {providerId: string}, attachmentId: string) => Promise<AttachmentBytes | null>;
+  // An email's source, for the pictures a forward or a quoted reply carries (src/domain/inlineImages.ts).
+  emailSource: (sourceId: number, message: {providerId: string}) => Promise<Buffer | null>;
   // Where the drafts' own files are (src/sending/files.ts). Null: a draft carries none.
   filesDir?: string | null;
 }
@@ -154,9 +157,15 @@ export class SendWorker implements JobWorker {
   private async build(draft: DraftRow): Promise<OutgoingMail> {
     const {store} = this.options;
     const answered: MessageRow | undefined = draft.messageId === null ? undefined : store.db.select().from(t.messages).where(eq(t.messages.id, draft.messageId)).get();
-    const original = answered && draft.kind !== 'new' ? {kind: draft.kind === 'forward' ? 'forward' as const : 'reply' as const, email: {
+    const kind = draft.kind === 'forward' ? 'forward' as const : 'reply' as const;
+    const bodies = answered && draft.kind !== 'new' ? bodyOf(store.db, answered.id) : null;
+    // The original's HTML goes out whole in a forward or an untrimmed reply, its pictures with it.
+    if (answered && bodies?.bodyHtml && (kind === 'forward' || !draft.quote)) {
+      bodies.bodyHtml = await withPictures(store, {emailSource: this.options.emailSource}, answered.id, bodies.bodyHtml);
+    }
+    const original = answered && bodies ? {kind, email: {
       fromName: answered.fromName, fromAddress: answered.fromAddress, subject: answered.subject, receivedAt: answered.receivedAt,
-      to: answered.toRecipients, cc: answered.ccRecipients, ...bodyOf(store.db, answered.id),
+      to: answered.toRecipients, cc: answered.ccRecipients, ...bodies,
     }, quote: draft.quote} : null;
     const body = composeBody(draft.body, original, store.timeZone);
     const reply = original?.kind === 'reply' ? replyHeaders(answered!) : {inReplyTo: null, references: []};

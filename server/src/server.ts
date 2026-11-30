@@ -110,6 +110,7 @@ emptyDrafts.unref();
 const sender = new SendWorker({
   store, filesDir: draftFiles, send: (sourceId, mail) => engine.sendMail(sourceId, mail), findSent: (sourceId, query) => engine.findSent(sourceId, query),
   attachment: (sourceId, message, attachmentId) => engine.attachment(sourceId, message, attachmentId),
+  emailSource: (sourceId, message) => engine.emailSource(sourceId, message),
 });
 const engine: SyncEngine = new SyncEngine({store, adapters, notifier, workers: [triage, history, searchTerms, news, newsSort, jobsReader, mailpiecesWorker, sender]});
 const connectors = {gmail: google ? gmailConnector(store, google, pubsub !== null) : null, icloud: icloudConnector(store, icloud)};

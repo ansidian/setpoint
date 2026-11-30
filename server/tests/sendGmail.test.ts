@@ -36,6 +36,7 @@ function engineFor(w: World, google: FakeGoogle, filesDir: string, client = goog
   const engine: SyncEngine = new SyncEngine({store: w.store, adapters: new Adapters({gmail: adapter}), timeoutMs: 5000, workers: [new SendWorker({
     store: w.store, filesDir, send: (sourceId, mail) => engine.sendMail(sourceId, mail), findSent: (sourceId, query) => engine.findSent(sourceId, query),
     attachment: (sourceId, message, id) => engine.attachment(sourceId, message, id),
+    emailSource: (sourceId, message) => engine.emailSource(sourceId, message),
   })]});
   return engine;
 }
@@ -289,6 +290,28 @@ describe('Gmail: sending', () => {
     expect(w.store.db.select().from(t.attachments).where(eq(t.attachments.messageId, row!.id)).all()).toEqual([]);
     const body = await api.send('GET', `/api/mail/messages/${row!.id}/body?images=show`);
     expect(body.body).toContain(`data:image/png;base64,${Buffer.from('map bytes').toString('base64')}`);
+  });
+
+  test('a large image shown by its Content-ID, marked an attachment, shows in its body page and isn\'t listed; a forward and a reply send it as a related part', async () => {
+    const {w, google, api, drain, sync} = await setup();
+    const shot = 'x'.repeat(2_100_000);
+    const {row: sam} = await samWrites(google, w, sync, {html: '<p>Is this the garage?</p><img src="cid:shot-1@mail.example.com" alt="Screenshot.png">',
+      attachments: [{filename: 'Screenshot.png', contentType: 'image/png', content: shot, contentId: 'shot-1@mail.example.com'}]});
+    expect((await api.send('GET', `/api/mail/messages/${sam.id}`)).body.attachments).toEqual([]);
+    const page = await api.send('GET', `/api/mail/messages/${sam.id}/body?images=show`);
+    expect(page.body).toContain(`<img src="data:image/png;base64,${Buffer.from(shot).toString('base64')}" alt="Screenshot.png">`);
+    expect(page.body).not.toContain('cid:');
+    for (const kind of ['forward', 'reply']) {
+      const draft = (await api.send('POST', '/api/mail/drafts', {body: {kind, message_id: sam.id}})).body;
+      await api.send('PATCH', `/api/mail/drafts/${draft.id}`, {body: {to: [{name: 'Mom', address: 'mom@example.net'}], body: paragraph('FYI')}});
+      await api.send('POST', `/api/mail/drafts/${draft.id}/send`);
+      w.advance(SEND_HOLD_MS);
+      await drain();
+      const sent = await simpleParser(google.sent.at(-1)!.raw, {keepCidLinks: true});
+      const [image] = sent.attachments ?? [];
+      expect(sent.html).toContain(`cid:${image!.cid}`);
+      expect(image!.content?.toString()).toBe(shot);
+    }
   });
 
   test('a forward sends without the attachments the user removed', async () => {

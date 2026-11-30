@@ -13,6 +13,8 @@ import type {Recipient} from '@setpoint/shared';
 import {unsubscribeUrl} from '../domain/listUnsubscribe.ts';
 import {evaluateGmailSenderAuthentication, evaluateICloudSenderAuthentication} from '../domain/senderAuthentication.ts';
 import type {AuthenticationHeader, MailProvider} from '../domain/senderAuthentication.ts';
+import {cidLinks} from '../domain/inlineImages.ts';
+import type {InlineImage} from '../domain/inlineImages.ts';
 import {artworkCount, bareCid, KEPT_TYPES, pieceSources, statedPieces} from '../domain/mailpieces.ts';
 import type {ReadDigest, Scan} from '../domain/mailpieces.ts';
 import type {AttachmentBytes} from '../sync/adapter.ts';
@@ -168,9 +170,11 @@ export async function parseHeaderBlock(block: Buffer | string): Promise<MessageH
 /** An attachment's id in the record: its MIME part, or its place among the parts when it has none. */
 const attachmentId = (attachment: ParsedMailAttachment, index: number) => attachment.partId ?? `part-${index + 1}`;
 
+// The HTML keeps its `cid:` links (src/domain/inlineImages.ts): mailparser would otherwise write
+// each inline picture into it as data, and a large one would push it past what the record keeps.
 async function parsedSource(source: Buffer): Promise<ParsedMail> {
   try {
-    return await simpleParser(source, {skipHtmlToText: true, skipTextToHtml: true});
+    return await simpleParser(source, {skipHtmlToText: true, skipTextToHtml: true, keepCidLinks: true});
   } catch {
     return naiveParse(source);
   }
@@ -188,6 +192,15 @@ export async function attachmentFromSource(source: Buffer, id: string): Promise<
   };
 }
 
+/** The pictures an email's source carries by Content-ID, keyed by bare Content-ID, for its `cid:` links. */
+export async function inlineImagesFromSource(source: Buffer): Promise<Map<string, InlineImage>> {
+  const images = new Map<string, InlineImage>();
+  for (const part of (await parsedSource(source)).attachments ?? []) {
+    if (part.cid && part.content?.length) images.set(bareCid(part.cid), {mimeType: (part.contentType || '').toLowerCase(), content: part.content});
+  }
+  return images;
+}
+
 // A multipart/alternative part anywhere in the source: its text and HTML say the same thing twice.
 const ALTERNATIVE = /^content-type:\s*multipart\/alternative/im;
 
@@ -203,7 +216,11 @@ export async function parseEmail(source: Buffer): Promise<ParsedEmail> {
   const fromHtml = html && (!parsedText || ALTERNATIVE.test(source.toString('latin1'))) ? htmlText(html) : '';
   const {text, snippet} = storedText(fromHtml || parsedText);
   const headerFields = messageHeaders(parsed);
-  const attachments = (parsed.attachments ?? []).flatMap((attachment, index) => isInline(attachment) ? [] : [{
+  const kept = html && html.length <= BODY_HTML_MAX_CHARS ? html : null;
+  // A part the kept HTML shows is a picture in the email, however it's marked (Gmail marks a pasted
+  // one an attachment), as Gmail shows it.
+  const shown = kept ? cidLinks(kept) : new Set<string>();
+  const attachments = (parsed.attachments ?? []).flatMap((attachment, index) => isInline(attachment) || (attachment.cid && shown.has(bareCid(attachment.cid))) ? [] : [{
     providerId: attachmentId(attachment, index),
     filename: attachment.filename || 'Attachment',
     mimeType: (attachment.contentType || 'application/octet-stream').toLowerCase(),
@@ -215,7 +232,7 @@ export async function parseEmail(source: Buffer): Promise<ParsedEmail> {
     fromAddress: (from?.address ?? '').trim().toLowerCase(),
     subject: parsed.subject?.trim() || '(no subject)',
     text,
-    html: html && html.length <= BODY_HTML_MAX_CHARS ? html : null,
+    html: kept,
     snippet,
     date: parsed.date && Number.isFinite(parsed.date.getTime()) ? parsed.date.toISOString() : null,
     rfc822Id: parsed.messageId ?? null,
