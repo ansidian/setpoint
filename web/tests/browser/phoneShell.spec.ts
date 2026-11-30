@@ -166,7 +166,7 @@ test('deep links at the iPhone size: an email, an event, one occurrence, a task\
     // An event's reminder.
     await page.goto(`${setpoint.base}${deepLinkPath({to: 'item', id: dentist.id, occurrence_start: dentist.occurrence_start})}`);
     await page.locator('.ph-detail .fd-title', {hasText: 'Dentist'}).waitFor();
-    assert.equal(await page.locator('.ph-agenda .pitem.sel').textContent(), '2:30 – 3:30 PMDentist · Smile Dental');
+    assert.equal(await page.locator('.ph-agenda .pitem.sel').textContent(), '2:30 PM3:30 PMDentist · Smile Dental');
 
     // One occurrence of a recurring event: Friday's Gym, not today's.
     await page.goto(`${setpoint.base}${deepLinkPath({to: 'item', id: gymFriday.id, occurrence_start: gymFriday.occurrence_start})}`);
