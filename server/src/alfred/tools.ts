@@ -368,7 +368,7 @@ function proposeChangeTool(context: ToolContext, input: Record<string, unknown>)
   const place = given === undefined ? item.place : given;
   const accountId = context.store.db.select({accountId: t.calendars.accountId}).from(t.calendars).where(eq(t.calendars.id, item.calendar_id)).get()?.accountId ?? null;
   const day = date || (item.starts_at ? localDay(item.starts_at, context.store.timeZone) : item.start_date ?? item.due_date);
-  const extras = extrasOf(context, input, item.kind, {accountId, timed: input.all_day === true ? false : Boolean(start || (!item.all_day && item.starts_at)), placed: Boolean(place), date: day});
+  const extras = extrasOf(context, input, item.kind, {accountId, timed: input.all_day === true ? false : Boolean(start || (!item.all_day && item.starts_at)), placed: Boolean(place || (given === undefined && item.address)), date: day});
   if (failed(extras)) return extras;
   delete extras.end_date;
   const edits: ChangeEdits = {

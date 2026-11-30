@@ -158,6 +158,7 @@ export function updateItem(store: Store, itemId: number, input: ItemUpdateInput)
   const when = {...whenAsChanged(row, changes, input.scope, input.occurrence_start), ...changes};
   const problem = whenProblem({kind: row.kind, ...when}) ?? itemProblem({
     ...when, kind: row.kind, reminders: changes.reminders ?? row.reminders ?? [], place: changes.place !== undefined ? changes.place : row.place,
+    address: changes.address !== undefined ? changes.address : row.address,
     recurrence: changes.recurrence !== undefined ? changes.recurrence : row.recurrence,
     repeats: row.kind === 'task' ? (changes.repeat !== undefined ? changes.repeat !== null : row.dueRecurring) : (row.recurrence !== null || row.recurringItemId !== null) && input.scope !== 'this',
   }, {

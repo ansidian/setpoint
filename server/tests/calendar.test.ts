@@ -217,6 +217,14 @@ describe('item changes that make no sense', () => {
     expect(() => updateItem(w.store, itemId(w, 'Dentist'), itemUpdateInput.parse({changes: {place: null, address: null}}))).not.toThrow();
   });
 
+  test('Time to Leave turns on for an event Google gave a street address and no place', () => {
+    const w = world({seed: true});
+    // Google's "1420 Elm St, Springfield" is all address, so the place stays empty.
+    const dentist = itemId(w, 'Dentist');
+    w.store.db.update(t.items).set({place: null, address: '1420 Elm St, Springfield', leaveReminder: false}).where(eq(t.items.id, dentist)).run();
+    expect(() => updateItem(w.store, dentist, itemUpdateInput.parse({changes: {leave_reminder: true}}))).not.toThrow();
+  });
+
   test('a limit the user can reach reads as a sentence, without the field\'s path', () => {
     expect(() => parse(itemUpdateInput, {changes: {reminders: [50_000]}})).toThrow(/^A reminder goes within 4 weeks either side\.$/);
     expect(() => parse(itemUpdateInput, {changes: {reminders: Array.from({length: 11}, (_, at) => at)}})).toThrow(/^An item has 10 reminders at most\.$/);

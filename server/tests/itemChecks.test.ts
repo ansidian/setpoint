@@ -10,9 +10,9 @@ const ZONE = 'America/Los_Angeles';
 const NOW = zoned('2026-10-07', '09:12');
 const dentist: ItemAsChanged = {
   kind: 'event', all_day: false, starts_at: zoned('2026-10-07', '14:30'), start_date: null, due_date: null, due_at: null,
-  reminders: [30], place: 'Smile Dental', recurrence: null, repeats: false,
+  reminders: [30], place: 'Smile Dental', address: '1420 Elm St', recurrence: null, repeats: false,
 };
-const rent: ItemAsChanged = {...dentist, kind: 'task', starts_at: null, due_date: '2026-10-07', reminders: [], place: null};
+const rent: ItemAsChanged = {...dentist, kind: 'task', starts_at: null, due_date: '2026-10-07', reminders: [], place: null, address: null};
 const none: ItemChange = {added: [], leaveOn: false, dueChanged: false};
 
 describe('what an item change is refused for', () => {
@@ -37,8 +37,9 @@ describe('what an item change is refused for', () => {
     ['Time to Leave on a timed event with a place', {}, {leaveOn: true}, null],
     ['Time to Leave on a task', {...rent}, {leaveOn: true}, 'A task has no Time to Leave.'],
     ['Time to Leave on an all-day event', {all_day: true, starts_at: null, start_date: '2026-10-08'}, {leaveOn: true}, 'Time to Leave needs a start time and a place.'],
-    ['Time to Leave on an event with no place', {place: null}, {leaveOn: true}, 'Time to Leave needs a start time and a place.'],
-    ['Time to Leave on an event with a blank place', {place: '  '}, {leaveOn: true}, 'Time to Leave needs a start time and a place.'],
+    ['Time to Leave on an event with only an address', {place: null}, {leaveOn: true}, null],
+    ['Time to Leave on an event with no place', {place: null, address: null}, {leaveOn: true}, 'Time to Leave needs a start time and a place.'],
+    ['Time to Leave on an event with a blank place', {place: '  ', address: ' '}, {leaveOn: true}, 'Time to Leave needs a start time and a place.'],
     ['Time to Leave kept on as the place comes off', {place: null}, none, null],
   ])('%s', (_, item, change, problem) => {
     expect(itemProblem({...dentist, ...item}, {...none, ...change}, {now: NOW, taskTime: '09:00', timeZone: ZONE})).toBe(problem);

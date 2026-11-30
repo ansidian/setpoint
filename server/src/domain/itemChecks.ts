@@ -6,7 +6,8 @@
 //   still remind.
 // - a task's reminders need its date, its time as the change sets it is on that date in the owner's
 //   zone, and it repeats by its Todoist repeat, never by a rule.
-// - Time to Leave, as it's turned on, needs a timed event with a place.
+// - Time to Leave, as it's turned on, needs a timed event with a place or an address: Google keeps
+//   a location that starts with a street number as its address alone.
 import {clockTime, remindersOf, UNTIMED_TASK_ANCHOR} from './reminders.ts';
 import {localDay} from './time.ts';
 
@@ -19,6 +20,7 @@ export interface ItemAsChanged {
   due_at: string | null;
   reminders: number[];
   place: string | null;
+  address: string | null;
   recurrence: string | null;
   // A change to a series, or to a repeating task.
   repeats: boolean;
@@ -40,7 +42,7 @@ export function itemProblem(item: ItemAsChanged, change: ItemChange, {now, taskT
     if (change.dueChanged && item.due_date && item.due_at && localDay(item.due_at, timeZone) !== item.due_date) return 'A task\'s time is on its due date.';
     if (change.added.length && !item.due_date) return 'A reminder needs a due date.';
     if (change.leaveOn) return 'A task has no Time to Leave.';
-  } else if (change.leaveOn && (item.all_day || !item.starts_at || !item.place?.trim())) {
+  } else if (change.leaveOn && (item.all_day || !item.starts_at || !(item.place?.trim() || item.address?.trim()))) {
     return 'Time to Leave needs a start time and a place.';
   }
   if (item.repeats || !change.added.length) return null;
