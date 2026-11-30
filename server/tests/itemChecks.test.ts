@@ -13,7 +13,7 @@ const dentist: ItemAsChanged = {
   reminders: [30], place: 'Smile Dental', recurrence: null, repeats: false,
 };
 const rent: ItemAsChanged = {...dentist, kind: 'task', starts_at: null, due_date: '2026-10-07', reminders: [], place: null};
-const none: ItemChange = {added: [], leaveOn: false};
+const none: ItemChange = {added: [], leaveOn: false, dueChanged: false};
 
 describe('what an item change is refused for', () => {
   test.each<[string, Partial<ItemAsChanged>, Partial<ItemChange>, string | null]>([
@@ -31,7 +31,8 @@ describe('what an item change is refused for', () => {
     ['a reminder on a task with no date', {...rent, due_date: null}, {added: [0]}, 'A reminder needs a due date.'],
     ['a task with no date and no reminders', {...rent, due_date: null}, none, null],
     ['a task\'s time on its due date', {...rent, due_at: zoned('2026-10-07', '23:30')}, none, null],
-    ['a task\'s time on another day, in the owner\'s zone', {...rent, due_at: '2026-10-08T07:30:00.000Z'}, none, 'A task\'s time is on its due date.'],
+    ['a task\'s time on another day, in the owner\'s zone', {...rent, due_at: '2026-10-08T07:30:00.000Z'}, {dueChanged: true}, 'A task\'s time is on its due date.'],
+    ['a task\'s time on another day as Todoist has it, left alone by the change', {...rent, due_at: '2026-10-08T07:30:00.000Z'}, none, null],
     ['a rule on a task', {...rent, recurrence: 'RRULE:FREQ=DAILY'}, none, 'A task repeats by its Todoist repeat, not a rule.'],
     ['Time to Leave on a timed event with a place', {}, {leaveOn: true}, null],
     ['Time to Leave on a task', {...rent}, {leaveOn: true}, 'A task has no Time to Leave.'],

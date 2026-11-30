@@ -165,11 +165,13 @@ describe('item changes that make no sense', () => {
     expect(() => updateItem(w.store, dentist, itemUpdateInput.parse({changes: {reminders: [30, 360]}}))).toThrow('The reminder at 8:30 AM has already passed.');
     expect(() => updateItem(w.store, dentist, itemUpdateInput.parse({changes: {reminders: [30, 60]}}))).not.toThrow();
     const monday = {kind: 'event', calendar_id: personal, title: 'Standup', starts_at: zoned('2026-10-05', '14:30'), ends_at: zoned('2026-10-05', '15:00')};
-    expect(() => createItem(w.store, itemCreateInput.parse({...monday, reminders: [10]}))).toThrow('The reminder at Mon, Oct 5, 2:20 PM has already passed.');
+    expect(() => createItem(w.store, itemCreateInput.parse({...monday, reminders: [15]}))).toThrow('The reminder at Mon, Oct 5, 2:15 PM has already passed.');
     const created = createItem(w.store, itemCreateInput.parse(monday));
     confirmCommand(w.store, created.id);
     const standup = created.targetId;
     expect(day(w, '2026-10-05').find(item => item.title === 'Standup')).toMatchObject({reminders: [10]});
+    // Settings' default sent, as the editor sends it once the row is touched, isn't judged.
+    expect(() => createItem(w.store, itemCreateInput.parse({...monday, title: 'Retro', reminders: [10]}))).not.toThrow();
     expect(() => updateItem(w.store, standup, itemUpdateInput.parse({changes: {title: 'Team standup'}}))).not.toThrow();
     // This event counts from the occurrence; All events leaves later occurrences to remind.
     const gym = gymOn(w, '2026-10-07');

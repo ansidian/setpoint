@@ -4,8 +4,8 @@
 // - a reminder whose moment has passed would never go off, so it's refused, naming that moment. A
 //   series (All events, This and following) and a repeating task aren't judged: later occurrences
 //   still remind.
-// - a task's reminders need its date, its time is on that date in the owner's zone, and it repeats
-//   by its Todoist repeat, never by a rule.
+// - a task's reminders need its date, its time as the change sets it is on that date in the owner's
+//   zone, and it repeats by its Todoist repeat, never by a rule.
 // - Time to Leave, as it's turned on, needs a timed event with a place.
 import {clockTime, remindersOf, UNTIMED_TASK_ANCHOR} from './reminders.ts';
 import {localDay} from './time.ts';
@@ -29,13 +29,15 @@ export interface ItemChange {
   added: number[];
   // Time to Leave turned on by this change.
   leaveOn: boolean;
+  // The change sets a task's due day or time. One Todoist holds is left as it has it.
+  dueChanged: boolean;
 }
 
 /** The words an item change is refused in, or null. */
 export function itemProblem(item: ItemAsChanged, change: ItemChange, {now, taskTime, timeZone}: {now: string; taskTime: string | null; timeZone: string}): string | null {
   if (item.kind === 'task') {
     if (item.recurrence) return 'A task repeats by its Todoist repeat, not a rule.';
-    if (item.due_date && item.due_at && localDay(item.due_at, timeZone) !== item.due_date) return 'A task\'s time is on its due date.';
+    if (change.dueChanged && item.due_date && item.due_at && localDay(item.due_at, timeZone) !== item.due_date) return 'A task\'s time is on its due date.';
     if (change.added.length && !item.due_date) return 'A reminder needs a due date.';
     if (change.leaveOn) return 'A task has no Time to Leave.';
   } else if (change.leaveOn && (item.all_day || !item.starts_at || !item.place?.trim())) {

@@ -88,9 +88,10 @@ export function createItem(store: Store, input: ItemCreateInput): CommandRow {
   // Todoist would drop a repeat sent without the day it starts on.
   if (input.kind === 'task' && input.repeat && !input.due_date) throw invalid('A repeat needs a due date.');
   const settings = getSettings(store);
-  // Settings' default reminder isn't the user's pick, so a past event still takes it.
+  // Settings' default reminder isn't the user's pick, so a past event still takes it, sent or left out.
+  const byDefault = input.kind === 'event' ? settings.reminders.event_minutes_before : null;
   const problem = itemProblem({...input, reminders: input.reminders ?? [], repeats: input.recurrence !== null || input.repeat !== null},
-    {added: input.reminders ?? [], leaveOn: input.leave_reminder}, {now: isoNow(store), taskTime: settings.reminders.task_time, timeZone: store.timeZone});
+    {added: (input.reminders ?? []).filter(minutes => minutes !== byDefault), leaveOn: input.leave_reminder, dueChanged: true}, {now: isoNow(store), taskTime: settings.reminders.task_time, timeZone: store.timeZone});
   if (problem) throw invalid(problem);
   const place = input.parent_id === undefined ? null : subtaskPlace(store, input.parent_id, input.calendar_id);
   return createCommand(store, {
@@ -161,6 +162,7 @@ export function updateItem(store: Store, itemId: number, input: ItemUpdateInput)
     repeats: row.kind === 'task' ? (changes.repeat !== undefined ? changes.repeat !== null : row.dueRecurring) : (row.recurrence !== null || row.recurringItemId !== null) && input.scope !== 'this',
   }, {
     added: (changes.reminders ?? []).filter(minutes => !(row.reminders ?? []).includes(minutes)), leaveOn: changes.leave_reminder === true && !row.leaveReminder,
+    dueChanged: changes.due_date !== undefined || changes.due_at !== undefined,
   }, {now: isoNow(store), taskTime: getSettings(store).reminders.task_time, timeZone: store.timeZone});
   if (problem) throw invalid(problem);
   if (row.kind === 'task' && changes.colour) throw invalid('Todoist tasks have no colour of their own.');
