@@ -320,6 +320,28 @@ describe('changes through the command layer', () => {
     expect(titles('2026-10-08')).toEqual(['Gym 7:00 AM']);
   });
 
+  test('a repeating all-day event, All events: its reminder comes off the series and every day of it; moving its days is refused', async () => {
+    const {w, google, run, day, command} = await calendarWorld();
+    google.put(PERSONAL, {
+      id: 'anniversary', summary: 'Anniversary', start: {date: '2025-10-10'}, end: {date: '2025-10-11'},
+      recurrence: ['RRULE:FREQ=YEARLY'], reminders: {useDefault: false, overrides: [{method: 'popup', minutes: 900}]},
+    });
+    await run();
+    const anniversary = () => day('2026-10-10').find(entry => entry.title === 'Anniversary')!;
+    expect(anniversary()).toMatchObject({all_day: true, recurring: true, reminders: [900]});
+    const changed = updateItem(w.store, anniversary().id, itemUpdateInput.parse({changes: {reminders: []}, scope: 'all', occurrence_start: anniversary().occurrence_start}));
+    expect(anniversary().reminders).toEqual([]);
+    await run();
+    expect(command(changed.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(google.event(PERSONAL, 'anniversary')!.reminders).toEqual({useDefault: false, overrides: []});
+    w.advance(25 * 3600_000);
+    await run();
+    expect(anniversary().reminders).toEqual([]);
+    expect(() => updateItem(w.store, anniversary().id, itemUpdateInput.parse({
+      changes: {start_date: '2026-10-11', end_date: '2026-10-12'}, scope: 'all', occurrence_start: anniversary().occurrence_start,
+    }))).toThrow('Moving the days of a repeating all-day event isn\'t supported yet.');
+  });
+
   test('board 19b: a 409 fails in place with Google\'s words; Try again sends it again; Move back restores it', async () => {
     const {w, google, run, item, titles, command, day} = await calendarWorld();
     await run();

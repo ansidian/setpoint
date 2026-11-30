@@ -124,7 +124,7 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
     return {targetId: item.id, previous: {items: previous, created: []}, previousWhen: whenOf(item), touched: [item.id]};
   }
   if (!occurrenceStart) throw invalid('Name the occurrence (occurrence_start) to change a recurring event.');
-  if (item.allDay || !item.startsAt) throw invalid('Changing one occurrence of a recurring all-day event isn\'t supported yet.');
+  if (item.allDay || !item.startsAt) return changeAllDaySeries(store, item, changes, columns, scope);
   const occurrence = occurrenceOf(item, occurrenceStart);
   const previousWhen = {...whenOf(item), starts_at: occurrence.startsAt, ends_at: occurrence.endsAt};
   const {id: _id, ...base} = item;
@@ -161,6 +161,24 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
     recurringItemId: null, originalStart: null, cancelled: false,
   });
   return {targetId: item.id, previous: {items: previous, created: [id]}, previousWhen, touched: [item.id, id]};
+}
+
+/** What moves an all-day series' days, which its day rows (Google's instances) can't follow here. */
+const ALL_DAY_TIMING: (keyof ItemChanges)[] = ['all_day', 'starts_at', 'ends_at', 'start_date', 'end_date', 'time_zone', 'recurrence'];
+
+/**
+ * All events on a repeating all-day event: Google expands the series, so its days are rows of their
+ * own, and the change goes on the series and on each of them. A change to its days, or from one day
+ * on, isn't supported yet. One day on its own is a plain change to its row.
+ */
+function changeAllDaySeries(store: Store, master: ItemRow, changes: ItemChanges, columns: Partial<ItemRow>, scope: RecurringScope): ItemChangeResult {
+  if (scope !== 'all') throw invalid('Changing a repeating all-day event from one day on isn\'t supported yet: choose This event or All events.');
+  if (ALL_DAY_TIMING.some(key => changes[key] !== undefined)) throw invalid('Moving the days of a repeating all-day event isn\'t supported yet.');
+  const days = store.db.select({id: t.items.id}).from(t.items).where(and(eq(t.items.recurringItemId, master.id), eq(t.items.cancelled, false))).all().map(row => row.id);
+  const ids = [master.id, ...days];
+  const previous = snapshot(store, ids);
+  store.db.update(t.items).set(columns).where(inArray(t.items.id, ids)).run();
+  return {targetId: master.id, previous: {items: previous, created: []}, previousWhen: whenOf(master), touched: ids};
 }
 
 export interface ItemDeletion {
