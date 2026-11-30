@@ -35,8 +35,10 @@
 .cal-scroll::-webkit-scrollbar { display: none; }
 .cal-track { position: relative; }
 .cal-grid { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: var(--monthRow); }
-.cell { border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair); padding: 6px 6px 4px; display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
-.cell:nth-child(7n) { border-right: 0; }
+/* The grid's lines are inset shadows, not borders, so a month's boundary can run the whole cell
+   and meet the next cell's with no gap. */
+.cell { box-shadow: inset -1px 0 var(--hair), inset 0 -1px var(--hair); padding: 6px 7px 5px 6px; display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
+.cell:nth-child(7n) { box-shadow: inset 0 -1px var(--hair); }
 /* In this order: a day outside the month takes its tint over a weekend's, and the selected day over
    both. Weekends sit back and the days outside the shown month further. `out` flips as the
    scroll moves the shown month, so it eases. */
@@ -52,10 +54,10 @@
 /* A day that's over keeps its number in ink3. */
 .cell.past .dn:not(.today, .month) { color: var(--ink3); }
 /* Each month's boundary: today's month in `accent`, the others fainter. */
-.cell.edge-top::after, .cell.edge-left::after { content: ''; position: absolute; inset: 0; pointer-events: none; --edge: color-mix(in oklch, var(--accent) 32%, transparent); }
+.cell.edge-top::after, .cell.edge-right::after { content: ''; position: absolute; inset: 0; pointer-events: none; --edge: color-mix(in oklch, var(--accent) 32%, transparent); }
 .cell.edge-now::after { --edge: var(--accent); }
 .cell.edge-top::after { border-top: 1.5px solid var(--edge); }
-.cell.edge-left::after { border-left: 1.5px solid var(--edge); }
+.cell.edge-right::after { border-right: 1.5px solid var(--edge); }
 .dhead { display: flex; align-items: center; gap: 4px; height: var(--dayHead); padding: 0 2px 0 4px; flex: none; }
 /* A day answers the pointer: `sub` at 55% laid over its tints, over 120 ms, and
    a 20 px + after its number that makes an event on it (only where there's a pointer to hover). */

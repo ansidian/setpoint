@@ -353,14 +353,17 @@ describe('the right pane', () => {
 describe('month boundaries', () => {
   // October 2026 starts on a Thursday and ends on a Saturday; today is Oct 7.
   test.each([
-    ['Oct 1, the first: top and left', '2026-10-01', {top: true, left: true, now: true}],
-    ['Oct 3, first row: top only', '2026-10-03', {top: true, left: false, now: true}],
-    ['Oct 4, under Sep 27: top, no left at Sunday', '2026-10-04', {top: true, left: false, now: true}],
-    ['Oct 8, under Oct 1: none', '2026-10-08', {top: false, left: false, now: false}],
-    ['Sep 27, Sunday edge: none in its own row', '2026-09-27', {top: false, left: false, now: false}],
-    ['Nov 1, Sunday under Oct 25: top, no left at Sunday', '2026-11-01', {top: true, left: false, now: true}],
-    ['Nov 2, Monday under Oct 26: top, no left', '2026-11-02', {top: true, left: false, now: true}],
-    ['Dec 1, between two other months: faint', '2026-12-01', {top: true, left: true, now: false}],
+    ['Oct 1, the first: top, its left drawn by Sep 30', '2026-10-01', {top: true, right: false, now: true}],
+    ['Sep 30, the last: right, beside today\'s month', '2026-09-30', {top: false, right: true, now: true}],
+    ['Oct 3, first row: top only', '2026-10-03', {top: true, right: false, now: true}],
+    ['Oct 4, under Sep 27: top', '2026-10-04', {top: true, right: false, now: true}],
+    ['Oct 8, under Oct 1: none', '2026-10-08', {top: false, right: false, now: false}],
+    ['Sep 27, Sunday edge: none in its own row', '2026-09-27', {top: false, right: false, now: false}],
+    ['Oct 31, the last on a Saturday: no right at the grid edge', '2026-10-31', {top: false, right: false, now: false}],
+    ['Nov 1, Sunday under Oct 25: top', '2026-11-01', {top: true, right: false, now: true}],
+    ['Nov 2, Monday under Oct 26: top', '2026-11-02', {top: true, right: false, now: true}],
+    ['Nov 30, between two other months: faint right', '2026-11-30', {top: false, right: true, now: false}],
+    ['Dec 1, between two other months: faint top', '2026-12-01', {top: true, right: false, now: false}],
   ])('%s', (_name, date, edges) => expect(monthEdges(date, '2026-10-07')).toEqual(edges));
 });
 

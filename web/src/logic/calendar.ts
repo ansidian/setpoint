@@ -156,18 +156,19 @@ export function dayHead(date: string): DayHead {
 
 /**
  * Where a day cell draws its month's boundary: its top edge when the day above is
- * in another month, its left edge when the day before is (never at Sunday's grid edge). Each shared
- * edge is drawn once, by the later month's cell, and stronger when either side is today's month.
+ * in another month, its right edge when the day after is (never at Saturday's grid edge). Each
+ * shared edge is drawn once, and stronger when either side is today's month. The vertical sits in
+ * the earlier month's last day so that it meets both horizontals along a side, leaving no corner open.
  */
-export function monthEdges(date: string, today: string): {top: boolean; left: boolean; now: boolean} {
+export function monthEdges(date: string, today: string): {top: boolean; right: boolean; now: boolean} {
   const month = monthOf(date);
   const current = monthOf(today);
   const above = monthOf(addDays(date, -7));
-  const before = monthOf(addDays(date, -1));
+  const after = monthOf(addDays(date, 1));
   const top = above !== month;
-  const left = weekday(date) > 0 && before !== month;
-  const now = (top || left) && (month === current || (top && above === current) || (left && before === current));
-  return {top, left, now};
+  const right = weekday(date) < 6 && after !== month;
+  const now = (top || right) && (month === current || (top && above === current) || (right && after === current));
+  return {top, right, now};
 }
 
 /** A day cell's kind of tint: outside the shown month (`panel` 60%), the weekend (40%). */
