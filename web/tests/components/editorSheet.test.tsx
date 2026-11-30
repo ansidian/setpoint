@@ -5,7 +5,7 @@
 // meanwhile; Cancel and Esc close it with nothing sent, Cancel on words typed asking Keep editing or
 // Discard first. Edit opens with no row over its fields and the keyboard down. An event's All day is
 // a switch above Starts. Its fields are 16 px, so iOS doesn't zoom in on them, and its date picker
-// fits the screen. A repeating event's Delete asks Delete this event, Delete future events or Delete
+// fits the screen. A chip's × leaves focus in the editor, so its keys still work. A repeating event's Delete asks Delete this event, Delete future events or Delete
 // all events in the bottom sheet, with Cancel, and a delete waits out its toast: Undo sends nothing
 // (itemActions.ts). The sheet's
 // own top bar and Esc are phoneSheets.test.tsx's; the journeys on the seed are phoneAgenda.spec.ts's.
@@ -335,6 +335,26 @@ test('a title or place over its limit is refused beside its field, and Create wa
   await userEvent.fill(page.getByLabelText('Place'), 'Blue Door');
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
   await expect.element(create).toBeEnabled();
+});
+
+test('a chip\'s × hands focus to the editor, so ⌘Enter saves and Esc closes after removing one', async () => {
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  vi.setSystemTime(Date.parse(SEED_NOW));
+  server();
+  const saved = vi.fn();
+  const closed = vi.fn();
+  await render(<Editor open={{kind: 'event', date: '2026-10-07', item: event({reminders: [30, 60]})}} calendars={CALENDARS} today="2026-10-07" timeZone={SEED_TIME_ZONE} handed={false}
+    dayItems={() => []} onPreview={() => {}} onCreate={() => {}} onSave={saved} onDelete={() => {}} onClose={closed} />);
+  const remove = () => page.getByRole('button', {name: 'Remove reminder'}).first();
+  await userEvent.click(remove());
+  await expect.poll(() => document.querySelectorAll('.prow.reminders .qchip:not(.ttl)').length).toBe(1);
+  await userEvent.keyboard('{Meta>}{Enter}{/Meta}');
+  await expect.poll(() => saved.mock.calls.length).toBe(1);
+  expect(saved.mock.calls[0]![1]).toEqual({reminders: [60]});
+  await userEvent.click(remove());
+  await expect.poll(() => document.querySelectorAll('.prow.reminders .qchip:not(.ttl)').length).toBe(0);
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => closed.mock.calls.length).toBe(1);
 });
 
 test('every menu in the sheet fits the screen: the calendar, the colour, the repeat, a reminder\'s, a task\'s project and labels', async () => {
