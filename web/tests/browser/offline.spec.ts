@@ -1,7 +1,7 @@
 // Reading offline (api/offline.ts, sw.ts): after the Inbox, an HTML email and the Calendar have been
 // seen, a cold launch with no network draws them from what this device kept, under the offline
-// pill. An email never opened says "Not available offline". Signing out deletes what was kept, so
-// the next launch with no network has only the mark and the pill.
+// pill. An email never opened says "Not available offline". Signing out deletes what was kept, the
+// worker's caches with it, so the next launch with no network has only the mark and the pill.
 // Which answers are kept, how long, and the calendar's window are the tables' (offline.test.ts).
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -85,6 +85,7 @@ test('offline, a cold launch draws the Inbox, an HTML email opened online and th
     await page.locator('.settings .set-nav .nav', {hasText: 'Sign out'}).click();
     await page.locator('.settings').getByRole('group', {name: 'Sign out of Setpoint?'}).getByRole('button', {name: /Sign out/}).click();
     await page.locator('.sign-in').waitFor();
+    assert.deepEqual(await page.evaluate(() => caches.keys()), [], 'the worker\'s caches, the shell\'s too, are gone');
     await until('nothing kept', () => databases(page), names => !names.includes('setpoint-offline'));
     assert.deepEqual(await keptBodies(page), []);
     // Sign-out emptied the shell too: a launch online keeps it again.

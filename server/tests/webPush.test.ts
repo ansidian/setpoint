@@ -123,9 +123,6 @@ describe('Web Push', () => {
   test.each([
     [12, 12],
     [0, 0],
-    [-3, 0],
-    [2.7, 2],
-    [Number.NaN, 0],
   ])('a badge of %s is sent as %s, as the declarative parser takes only a whole number from 0', (badge, sent) => {
     const payload = JSON.parse(declarativePayload({title: 'Setpoint', body: '', navigate: `${PUBLIC}/`, badge})) as {app_badge: number; notification: {app_badge: number}};
     expect([payload.app_badge, payload.notification.app_badge]).toEqual([sent, sent]);

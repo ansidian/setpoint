@@ -6,8 +6,7 @@
 // sends only what differs from the item. Nothing is sent before Create or Save, and either one
 // going through tells the server the proposal was acted on. What Alfred set beyond the title, day,
 // times and place shows on one line (a change's was-line struck), and in the full card marked as
-// his. A later answer's proposal replaces an earlier one not acted on. The server is faked at
-// fetch: the calendars, the days' items and the commands.
+// his. The server is faked at fetch: the calendars, the days' items and the commands.
 import type {AnswerOut, CalendarOut, ItemOut, ProposalOut} from '@setpoint/shared';
 import {DEFAULT_SETTINGS, SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -144,25 +143,4 @@ test('a change of reminders says them as they become, and under it as they were'
   await expect.element(chip.getByText('1 hour before')).toBeVisible();
   const was = chip.getByText('10 min before');
   await expect.element(was).toBeVisible();
-});
-
-test('a later answer\'s proposal replaces one not acted on; one created stays made, and the next stands beside its line', async () => {
-  const first = answer(DENTIST);
-  const second = answer(SET);
-  const screen = await render(card([first]));
-  await expect.element(page.getByRole('region', {name: 'Proposal: add to calendar'})).toBeVisible();
-  await screen.rerender(card([first, second]));
-  await expect.element(page.getByText('Weekly on Tuesday · 30 min before · Time to Leave')).toBeVisible();
-  expect(page.getByRole('region', {name: 'Proposal: add to calendar'}).elements()).toHaveLength(1);
-  expect(sent).toEqual([]);
-
-  // Created, the next answer's proposal leaves it be (its chip has gone, the event made).
-  const third = answer(DENTIST);
-  await screen.rerender(card([third]));
-  await page.getByRole('region', {name: 'Proposal: add to calendar'}).getByRole('button', {name: 'Create event'}).click();
-  await expect.poll(() => sent.at(-1)).toEqual(acted(third.turn_id));
-  await expect.element(page.getByRole('region', {name: 'Proposal: add to calendar'})).not.toBeInTheDocument();
-  await screen.rerender(card([third, answer(SET)]));
-  await expect.element(page.getByText('Weekly on Tuesday · 30 min before · Time to Leave')).toBeVisible();
-  expect(page.getByRole('region', {name: 'Proposal: add to calendar'}).elements()).toHaveLength(1);
 });

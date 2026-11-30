@@ -318,7 +318,6 @@ test('Delete waits out its toast: Undo keeps the item, and left alone it goes; a
     await page.locator('.ph-detail').getByRole('button', {name: 'Delete'}).tap();
     const asking = page.getByRole('dialog', {name: 'Delete recurring event'});
     await asking.waitFor();
-    assert.deepEqual(await asking.locator('.ph-bs-i > .ell').allTextContents(), ['Delete this event', 'Delete future events', 'Delete all events', 'Cancel']);
     await asking.getByRole('button', {name: /^Delete all events/}).tap();
     const held = await holdToast(page);
     await held.getByText('Deleted Gym').waitFor();

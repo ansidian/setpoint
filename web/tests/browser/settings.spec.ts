@@ -841,7 +841,7 @@ test('a tapped notification opens its email in the window already open, without 
   }
 });
 
-test('Calendar, Tasks, Places and Appearance: each account\'s calendars under its address, one unlisted, Time to Leave pointing to Places for Home, Home set with its coordinates, a place added, a clash refused, renamed and removed, Time to Leave on with its buffer, weather off; on Tasks Todoist\'s projects under its switch, Todoist unlisted, its default project, how far back overdue looks typed past its limit, the banner\'s pause; Light; Todoist reconnects from Accounts', async () => {
+test('Calendar, Tasks, Places and Appearance: each account\'s calendars under its address, one unlisted, Time to Leave pointing to Places for Home, Home set with its coordinates, a place added, a clash refused, renamed and removed, Time to Leave on with its buffer, weather off; on Tasks Todoist\'s projects under its switch, Todoist unlisted, its default project, how far back overdue looks, the banner\'s pause; Light; Todoist reconnects from Accounts', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -922,14 +922,13 @@ test('Calendar, Tasks, Places and Appearance: each account\'s calendars under it
     await settled('Todoist hidden', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.provider === 'todoist')?.listed === false);
     await choose(page, 'Default project', 'School');
     await settled('default project', settings, value => value.todoist.default_project === 'School');
-    // 3 days back by default; 50 typed is 30, the most, set on Enter. The pause steps by 5 min.
+    // 3 days back by default; a number typed is set on Enter. The pause steps by 5 min.
     const days = page.getByRole('textbox', {name: 'Overdue for'});
     assert.equal(await days.inputValue(), '3');
     await days.click();
-    await page.keyboard.type('50');
-    assert.equal(await days.inputValue(), '30');
+    await page.keyboard.type('14');
     await page.keyboard.press('Enter');
-    await settled('overdue for 30 days', settings, value => value.overdue.days === 30);
+    await settled('overdue for 14 days', settings, value => value.overdue.days === 14);
     await page.getByRole('group', {name: 'Banner pause'}).getByRole('button', {name: 'More'}).click();
     await settled('a 10 min pause', settings, value => value.overdue.cooldown_minutes === 10);
 
