@@ -6,6 +6,7 @@ import {confirmCommand, failCommand, moveBackCommand} from '../src/commands/inde
 import {completeItem, createItem, deleteItem, updateItem} from '../src/commands/items.ts';
 import * as t from '../src/db/schema.ts';
 import {zoned} from '../src/dev/sample.ts';
+import {parse} from '../src/errors.ts';
 import {calendarList, itemsInRange, weatherDays} from '../src/queries/items.ts';
 import {itemCreateInput, itemScopeInput, itemUpdateInput} from '@setpoint/shared';
 import {liveEvents, world} from './helpers.ts';
@@ -147,5 +148,80 @@ describe('item changes', () => {
     expect(itemCreateInput.parse({kind: 'task', calendar_id: todoist, title: 'Learn piano'})).toMatchObject({due_date: null, due_at: null});
     expect(() => createItem(w.store, itemCreateInput.parse({kind: 'task', calendar_id: todoist, title: 'Stretch', repeat: 'every day'}))).toThrow(/repeat needs a due date/);
     expect(() => updateItem(w.store, itemId(w, 'Pay rent'), itemUpdateInput.parse({changes: {due_date: null, due_at: null}}))).toThrow(/date is taken off in Todoist/);
+  });
+});
+
+describe('item changes that make no sense', () => {
+  const calendars = (w: World) => {
+    const list = calendarList(w.store);
+    return {personal: list[0]!.id, todoist: list.find(calendar => calendar.provider === 'todoist')!.id};
+  };
+  const gymOn = (w: World, date: string) => day(w, date).find(item => item.title === 'Gym')!;
+
+  test('a reminder already passed is refused by its moment; one it had, a series\' and Settings\' default are not judged', () => {
+    const w = world({seed: true});
+    const {personal} = calendars(w);
+    const dentist = itemId(w, 'Dentist');
+    expect(() => updateItem(w.store, dentist, itemUpdateInput.parse({changes: {reminders: [30, 360]}}))).toThrow('The reminder at 8:30 AM has already passed.');
+    expect(() => updateItem(w.store, dentist, itemUpdateInput.parse({changes: {reminders: [30, 60]}}))).not.toThrow();
+    const monday = {kind: 'event', calendar_id: personal, title: 'Standup', starts_at: zoned('2026-10-05', '14:30'), ends_at: zoned('2026-10-05', '15:00')};
+    expect(() => createItem(w.store, itemCreateInput.parse({...monday, reminders: [10]}))).toThrow('The reminder at Mon, Oct 5, 2:20 PM has already passed.');
+    const created = createItem(w.store, itemCreateInput.parse(monday));
+    confirmCommand(w.store, created.id);
+    const standup = created.targetId;
+    expect(day(w, '2026-10-05').find(item => item.title === 'Standup')).toMatchObject({reminders: [10]});
+    expect(() => updateItem(w.store, standup, itemUpdateInput.parse({changes: {title: 'Team standup'}}))).not.toThrow();
+    // This event counts from the occurrence; All events leaves later occurrences to remind.
+    const gym = gymOn(w, '2026-10-07');
+    expect(() => updateItem(w.store, gym.id, itemUpdateInput.parse({changes: {reminders: [10, 5]}, scope: 'this', occurrence_start: gym.occurrence_start}))).toThrow('The reminder at 6:55 AM has already passed.');
+    expect(() => updateItem(w.store, gym.id, itemUpdateInput.parse({changes: {reminders: [10, 5]}, scope: 'all', occurrence_start: gym.occurrence_start}))).not.toThrow();
+  });
+
+  test('a repeating event\'s occurrence can\'t end before it starts, in any scope', () => {
+    const w = world({seed: true});
+    const gym = gymOn(w, '2026-10-09');
+    for (const scope of ['this', 'following', 'all'] as const) {
+      expect(() => updateItem(w.store, gym.id, itemUpdateInput.parse({changes: {ends_at: zoned('2026-10-09', '06:30')}, scope, occurrence_start: gym.occurrence_start}))).toThrow('An event can\'t end before it starts.');
+    }
+    // Later in the day than the series' first occurrence's end is fine.
+    expect(() => updateItem(w.store, gym.id, itemUpdateInput.parse({changes: {starts_at: zoned('2026-10-09', '08:00'), ends_at: zoned('2026-10-09', '09:00')}, scope: 'this', occurrence_start: gym.occurrence_start}))).not.toThrow();
+  });
+
+  test('a repeating task\'s done occurrence stays as it was, in words that say what to change instead', () => {
+    const w = world({seed: true});
+    const {todoist} = calendars(w);
+    const stretch = createItem(w.store, itemCreateInput.parse({kind: 'task', calendar_id: todoist, title: 'Stretch', due_date: '2026-10-07', repeat: 'every day'})).targetId;
+    const done = completeItem(w.store, stretch, true).targetId;
+    const words = 'A repeating task\'s done occurrence stays as it was, so change the task on its next day.';
+    expect(() => updateItem(w.store, done, itemUpdateInput.parse({changes: {title: 'Stretch more'}}))).toThrow(words);
+    expect(() => deleteItem(w.store, done, itemScopeInput.parse({}))).toThrow(words);
+  });
+
+  test('a task\'s reminders need its date, its time is on it, it repeats by Todoist\'s words, and Time to Leave is a timed event\'s with a place', () => {
+    const w = world({seed: true});
+    const {personal, todoist} = calendars(w);
+    const task = {kind: 'task', calendar_id: todoist, title: 'Learn piano'};
+    expect(() => createItem(w.store, itemCreateInput.parse({...task, reminders: [0]}))).toThrow('A reminder needs a due date.');
+    expect(() => createItem(w.store, itemCreateInput.parse({...task, recurrence: 'RRULE:FREQ=DAILY'}))).toThrow('A task repeats by its Todoist repeat, not a rule.');
+    expect(() => createItem(w.store, itemCreateInput.parse({...task, due_date: '2026-10-08', due_at: '2026-10-09T07:30:00.000Z'}))).toThrow('A task\'s time is on its due date.');
+    expect(() => createItem(w.store, itemCreateInput.parse({...task, leave_reminder: true}))).toThrow('A task has no Time to Leave.');
+    const rent = itemId(w, 'Pay rent');
+    expect(() => updateItem(w.store, rent, itemUpdateInput.parse({changes: {due_at: '2026-10-08T07:30:00.000Z'}}))).toThrow('A task\'s time is on its due date.');
+    expect(() => updateItem(w.store, rent, itemUpdateInput.parse({changes: {leave_reminder: true}}))).toThrow('A task has no Time to Leave.');
+    expect(() => createItem(w.store, itemCreateInput.parse({
+      kind: 'event', calendar_id: personal, title: 'Call Mom', starts_at: zoned('2026-10-08', '18:00'), ends_at: zoned('2026-10-08', '18:30'), leave_reminder: true,
+    }))).toThrow('Time to Leave needs a start time and a place.');
+    // Taking the place off later keeps it, unsent.
+    expect(() => updateItem(w.store, itemId(w, 'Dentist'), itemUpdateInput.parse({changes: {place: null, address: null}}))).not.toThrow();
+  });
+
+  test('a limit the user can reach reads as a sentence, without the field\'s path', () => {
+    expect(() => parse(itemUpdateInput, {changes: {reminders: [50_000]}})).toThrow(/^A reminder goes within 4 weeks either side\.$/);
+    expect(() => parse(itemUpdateInput, {changes: {reminders: Array.from({length: 11}, (_, at) => at)}})).toThrow(/^An item has 10 reminders at most\.$/);
+    expect(() => parse(itemUpdateInput, {changes: {title: 'x'.repeat(501)}})).toThrow(/^A title is 500 characters at most\.$/);
+    expect(() => parse(itemUpdateInput, {changes: {place: 'x'.repeat(301)}})).toThrow(/^A place is 300 characters at most\.$/);
+    expect(() => parse(itemUpdateInput, {changes: {labels: Array.from({length: 51}, (_, at) => `l${at}`)}})).toThrow(/^A task has 50 labels at most\.$/);
+    // What only the API can send keeps its path.
+    expect(() => parse(itemUpdateInput, {changes: {reminders: ['soon']}})).toThrow(/^changes\.reminders\.0: /);
   });
 });

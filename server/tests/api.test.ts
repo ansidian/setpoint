@@ -156,7 +156,8 @@ describe('commands over the API', () => {
 
 describe('reminders', () => {
   test('signed minutes from the item\'s moment, 4 weeks either side, 10 at most', async () => {
-    const w = world({seed: true});
+    // A month ahead, so 4 weeks before Dinner with Sam hasn't passed.
+    const w = world({seed: true, now: '2026-09-01T16:00:00.000Z'});
     const c = await signedIn(w);
     const change = (reminders: number[]) => c.send('PATCH', '/api/items/3', {body: {changes: {reminders}}});
     expect((await change([40_321])).status).toBe(400);

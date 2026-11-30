@@ -7,6 +7,7 @@ import {and, asc, eq, isNull} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {calendarWritable} from '../domain/calendarAccess.ts';
 import {bySiblingOrder, orderKeyBetween, singleMove} from '../domain/orderKey.ts';
+import {itemProblem} from '../domain/itemChecks.ts';
 import {conflict, invalid, notFound} from '../errors.ts';
 import {getSettings} from '../settings.ts';
 import {isoNow, transaction} from '../store.ts';
@@ -86,8 +87,12 @@ export function createItem(store: Store, input: ItemCreateInput): CommandRow {
   if (input.kind === 'event' && (input.labels.length || input.repeat)) throw invalid('Labels and a Todoist repeat are a task\'s; an event repeats by its rule.');
   // Todoist would drop a repeat sent without the day it starts on.
   if (input.kind === 'task' && input.repeat && !input.due_date) throw invalid('A repeat needs a due date.');
-  const place = input.parent_id === undefined ? null : subtaskPlace(store, input.parent_id, input.calendar_id);
   const settings = getSettings(store);
+  // Settings' default reminder isn't the user's pick, so a past event still takes it.
+  const problem = itemProblem({...input, reminders: input.reminders ?? [], repeats: input.recurrence !== null || input.repeat !== null},
+    {added: input.reminders ?? [], leaveOn: input.leave_reminder}, {now: isoNow(store), taskTime: settings.reminders.task_time, timeZone: store.timeZone});
+  if (problem) throw invalid(problem);
+  const place = input.parent_id === undefined ? null : subtaskPlace(store, input.parent_id, input.calendar_id);
   return createCommand(store, {
     target: 'item', kind: 'item_create', sourceId: calendarSourceId(store, input.calendar_id), payload: {input},
     prepare: () => {
@@ -113,12 +118,27 @@ function parentOf(store: Store, row: ItemRow): number[] {
   return parent ? [parent.id] : [];
 }
 
+const DONE_OCCURRENCE = 'A repeating task\'s done occurrence stays as it was, so change the task on its next day.';
+
+/**
+ * An item's times before the change's own: a repeating event's are its occurrence's, the one named,
+ * whose end moves with its start when the series moves (This and following, All events) as
+ * `changeItemInMirror` moves it.
+ */
+function whenAsChanged(row: ItemRow, changes: ItemUpdateInput['changes'], scope: ItemUpdateInput['scope'], occurrenceStart: string | null) {
+  const when = whenOf(row);
+  if (!row.recurrence || row.recurringItemId !== null || row.allDay || !occurrenceStart || !row.startsAt || !row.endsAt) return when;
+  const end = Date.parse(occurrenceStart) + Date.parse(row.endsAt) - Date.parse(row.startsAt);
+  const shift = scope !== 'this' && changes.starts_at ? Date.parse(changes.starts_at) - Date.parse(occurrenceStart) : 0;
+  return {...when, starts_at: occurrenceStart, ends_at: new Date(end + shift).toISOString()};
+}
+
 /** A change, with its recurring scope when it's an occurrence of a recurring event. */
 export function updateItem(store: Store, itemId: number, input: ItemUpdateInput): CommandRow {
   const row = item(store, itemId);
   if (row.readOnly) throw invalid('Google Calendar doesn\'t let this kind of event be changed here.');
   refuseReadOnlyCalendar(calendar(store, row.calendarId));
-  if (row.kind === 'task' && row.recurringItemId !== null) throw invalid('A completed occurrence can\'t be changed.');
+  if (row.kind === 'task' && row.recurringItemId !== null) throw invalid(DONE_OCCURRENCE);
   if (row.kind === 'event' && ((input.changes.labels?.length ?? 0) > 0 || input.changes.repeat)) throw invalid('Labels and a Todoist repeat are a task\'s; an event repeats by its rule.');
   // An undated task isn't mirrored, so taking a task's date off would drop it with no Undo. A
   // subtask stays in its task's checklist, so its date comes off here, with its time, repeat and
@@ -134,8 +154,15 @@ export function updateItem(store: Store, itemId: number, input: ItemUpdateInput)
     if (repeat === undefined) throw invalid('Todoist didn\'t say how this task repeats, so its date changes in Todoist.');
     changes.repeat = repeat;
   }
-  const problem = whenProblem({kind: row.kind, ...whenOf(row), ...changes});
-  if (problem && !(row.recurrence && row.recurringItemId === null)) throw invalid(problem);
+  const when = {...whenAsChanged(row, changes, input.scope, input.occurrence_start), ...changes};
+  const problem = whenProblem({kind: row.kind, ...when}) ?? itemProblem({
+    ...when, kind: row.kind, reminders: changes.reminders ?? row.reminders ?? [], place: changes.place !== undefined ? changes.place : row.place,
+    recurrence: changes.recurrence !== undefined ? changes.recurrence : row.recurrence,
+    repeats: row.kind === 'task' ? (changes.repeat !== undefined ? changes.repeat !== null : row.dueRecurring) : (row.recurrence !== null || row.recurringItemId !== null) && input.scope !== 'this',
+  }, {
+    added: (changes.reminders ?? []).filter(minutes => !(row.reminders ?? []).includes(minutes)), leaveOn: changes.leave_reminder === true && !row.leaveReminder,
+  }, {now: isoNow(store), taskTime: getSettings(store).reminders.task_time, timeZone: store.timeZone});
+  if (problem) throw invalid(problem);
   if (row.kind === 'task' && changes.colour) throw invalid('Todoist tasks have no colour of their own.');
   const moving = changes.calendar_id !== undefined && changes.calendar_id !== row.calendarId;
   if (moving) {
@@ -171,7 +198,7 @@ export function deleteItem(store: Store, itemId: number, input: ItemScopeInput):
     let row = item(store, itemId);
     if (row.readOnly) throw invalid('Google Calendar doesn\'t let this kind of event be deleted here.');
     refuseReadOnlyCalendar(calendar(store, row.calendarId));
-    if (row.kind === 'task' && row.recurringItemId !== null) throw invalid('A completed occurrence can\'t be deleted.');
+    if (row.kind === 'task' && row.recurringItemId !== null) throw invalid(DONE_OCCURRENCE);
     if (row.recurrence && row.recurringItemId === null && input.scope !== 'all' && !input.occurrence_start) throw invalid('Name the occurrence (occurrence_start) to delete part of a recurring event.');
     const waiting = activeCommand(store, 'item', row.id);
     if (waiting) {

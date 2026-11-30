@@ -221,14 +221,14 @@ describe('changes through the command layer', () => {
     const {w, todoist, run, command, task} = await todoistWorld();
     await run();
     const before = todoist.requests.length;
-    const changed = updateItem(w.store, task('t-rent').id, itemUpdateInput.parse({changes: {reminders: [60, -30]}}));
+    const changed = updateItem(w.store, task('t-rent').id, itemUpdateInput.parse({changes: {reminders: [-60, -30]}}));
     await run();
     expect(command(changed.id).state).toBe('confirmed');
     expect(todoist.requests.slice(before).filter(request => request.path.startsWith('/api/v1/tasks'))).toEqual([]);
     todoist.put({...todoist.task('t-rent')!, content: 'Pay October rent'});
     w.advance(5 * 60_000);
     await run();
-    expect(task('t-rent')).toMatchObject({title: 'Pay October rent', reminders: [60, -30]});
+    expect(task('t-rent')).toMatchObject({title: 'Pay October rent', reminders: [-60, -30]});
   });
 
   test('create with a new project: Todoist makes the project first, the task goes in it, and the project list has it at once', async () => {

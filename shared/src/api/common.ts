@@ -12,6 +12,10 @@ export const instant = z.iso.datetime();
 export const localDate = z.iso.date();
 export const id = z.int().positive();
 
+/** Limits the user can reach, each refused in a sentence of its own, shown without the field's path. */
+export const STANDALONE_SENTENCES = new Set<string>();
+export const standalone = (sentence: string) => (STANDALONE_SENTENCES.add(sentence), sentence);
+
 /**
  * A source's health. `as_of` is the last successful check, for "Personal, as of 9:14 PM".
  * `reason` is the provider's error while failing.

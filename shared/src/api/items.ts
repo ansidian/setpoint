@@ -21,7 +21,7 @@
 import {z} from 'zod';
 import {COLOURS, EVENT_COLOURS, ITEM_KINDS, RECURRING_SCOPES} from '../enums.ts';
 import type {CalendarProvider, Colour, ItemKind, Transparency, WeatherCondition} from '../enums.ts';
-import {id, instant, localDate} from './common.ts';
+import {id, instant, localDate, standalone} from './common.ts';
 import type {CommandOut, ItemWhen} from './common.ts';
 
 /**
@@ -135,25 +135,26 @@ const when = {
 };
 /** How far from the item's moment a reminder can be, either side: 4 weeks. */
 export const REMINDER_LIMIT_MINUTES = 40_320;
+const REMINDER_LIMIT_WORDS = standalone('A reminder goes within 4 weeks either side.');
 
 const editable = {
   calendar_id: id,
-  title: z.string().trim().min(1).max(500),
+  title: z.string().trim().min(1).max(500, standalone('A title is 500 characters at most.')),
   ...when,
   time_zone: z.string().min(1).max(64).nullable(),
   recurrence: rrule.nullable(),
-  place: z.string().max(300).nullable(),
+  place: z.string().max(300, standalone('A place is 300 characters at most.')).nullable(),
   address: z.string().max(500).nullable(),
   attendees: z.array(z.string().min(1).max(200)).max(100),
   // Minutes before the item's moment. A negative one is after it, 4 weeks either side.
-  reminders: z.array(z.int().min(-REMINDER_LIMIT_MINUTES).max(REMINDER_LIMIT_MINUTES)).max(10),
+  reminders: z.array(z.int().min(-REMINDER_LIMIT_MINUTES, REMINDER_LIMIT_WORDS).max(REMINDER_LIMIT_MINUTES, REMINDER_LIMIT_WORDS)).max(10, standalone('An item has 10 reminders at most.')),
   // An event's Time to Leave, sent while Settings › Notifications has it on. Tasks have none.
   leave_reminder: z.boolean(),
   project: z.string().min(1).max(200).nullable(),
   // An event's own colour. Null takes its calendar's. Tasks have none.
   colour: z.enum(EVENT_COLOURS).nullable(),
   // A task's Todoist labels, by name (Todoist's own key for them). Events have none.
-  labels: z.array(z.string().trim().min(1).max(60)).max(50),
+  labels: z.array(z.string().trim().min(1).max(60)).max(50, standalone('A task has 50 labels at most.')),
   // A task's repeat in Todoist's words ("every mon"), or null for none. Sent to Todoist with the
   // due day and time as one due string, so a date change never drops the repeat.
   repeat: z.string().trim().min(1).max(100).nullable(),

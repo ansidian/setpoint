@@ -565,7 +565,7 @@ describe('changes through the command layer', () => {
     expect(google.event(PERSONAL, 'dinner')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'off'}});
     expect(item('dinner').leaveReminder).toBe(false);
     // One occurrence of a series alone.
-    const gym = updateItem(w.store, item('gym').id, itemUpdateInput.parse({changes: {leave_reminder: true}, scope: 'this', occurrence_start: zoned('2026-10-09', '07:00')}));
+    const gym = updateItem(w.store, item('gym').id, itemUpdateInput.parse({changes: {leave_reminder: true, place: 'Iron Works Gym'}, scope: 'this', occurrence_start: zoned('2026-10-09', '07:00')}));
     await run();
     expect(command(gym.id).state).toBe('confirmed');
     expect(google.event(PERSONAL, 'gym_20261009T140000Z')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'on'}});
