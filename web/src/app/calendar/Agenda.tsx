@@ -230,11 +230,13 @@ export function Agenda({route}: {route: CalendarRoute}) {
   // A linked item comes into view, unless a line of it shows already: an overdue task has its day's
   // line and its Overdue group's. Its detail card covers the list's foot, so a line under the card
   // comes up to sit just above it. The card's top is where it rests, not where its rise has it.
+  // A line the user tapped stays where it is, so closing the card finds the list as it was.
   const detail = useRef<HTMLDivElement>(null);
   const carded = !!selected;
   useEffect(() => {
     const scroller = list.current;
-    if (!selectedKey || results || !scroller) return;
+    if (!selectedKey) tappedLine = null;
+    if (!selectedKey || selectedKey === tappedLine || results || !scroller) return;
     const lines = [...scroller.querySelectorAll<HTMLElement>(`[data-key="${CSS.escape(selectedKey)}"]`)];
     const box = scroller.getBoundingClientRect();
     const bottom = detail.current ? Math.min(box.bottom, detail.current.offsetTop - CARD_GAP) : box.bottom;
@@ -379,6 +381,9 @@ function openResult(result: CalendarSearchResultOut, setPicked: (item: ItemOut) 
   navigate({page: 'calendar', date: null, item: result.item.id, at: result.item.occurrence_start});
 }
 
+/** The key of the line last tapped, whose card opens without scrolling the list to it. */
+let tappedLine: string | null = null;
+
 /** One of the agenda's lines: its time (or how long it's overdue), an event's calendar chip or a task's ring, its title and place. */
 function AgendaLine({item, when, until = null, past, overdue = false, calendar, selected, ring}: {
   item: ItemOut;
@@ -399,6 +404,7 @@ function AgendaLine({item, when, until = null, past, overdue = false, calendar, 
       style={{'--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties}
       onClick={event => {
         event.preventDefault();
+        tappedLine = item.key;
         navigate(to);
       }}>
       {/* A range stacks its start over its end, so the longest still fits the column. */}
