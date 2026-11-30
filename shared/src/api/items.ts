@@ -101,10 +101,13 @@ export interface SubtaskOut {
 }
 
 /** Time to Leave for one occurrence. */
-/** Each reminder that will go (minutes from the item's moment, and when), and whether Time to Leave will. */
+/**
+ * Each reminder that will go (minutes from the item's moment, and when), and Time to Leave with the
+ * event's start, until which it counts. Each has its moment so the screen drops it once it's gone.
+ */
 export interface ItemPushOut {
   reminders: {at: string; minutes: number}[];
-  time_to_leave: boolean;
+  time_to_leave: {until: string} | null;
 }
 
 export interface TimeToLeaveOut {

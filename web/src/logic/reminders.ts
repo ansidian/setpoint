@@ -8,7 +8,7 @@
 // The line's reminders become offsets here, a moment counted in real minutes from the item's in its
 // time zone. On a new item they replace Settings' default and sit beside what's ticked in the
 // editor. On an edited item they add to its own. Taking the phrase out takes out only them.
-import type {ItemOut} from '@setpoint/shared';
+import type {ItemOut, ItemPushOut} from '@setpoint/shared';
 import {REMINDER_LIMIT_MINUTES} from '@setpoint/shared';
 import {dayTitle} from './calendar.ts';
 import {remindersLine} from './detail.ts';
@@ -122,15 +122,34 @@ export function rowReminders(list: number[], picked: number[] | null, line: numb
   return {reminders: list.filter(minutes => !line.includes(minutes) || (picked ?? []).includes(minutes)), byHand: false};
 }
 
+/**
+ * The pushes still to come at `now`, or null when none is: a reminder counts until its moment, Time to
+ * Leave until the event starts.
+ */
+export function pushAhead(push: ItemPushOut | null, now: number): ItemPushOut | null {
+  if (!push) return null;
+  const reminders = push.reminders.filter(({at}) => Date.parse(at) > now);
+  const leave = push.time_to_leave && Date.parse(push.time_to_leave.until) > now ? push.time_to_leave : null;
+  return reminders.length || leave ? {reminders, time_to_leave: leave} : null;
+}
+
+/** The next moment a push still to come goes (ms), so the mark changes then, or null for none. */
+export function nextPushGoes(push: ItemPushOut | null): number | null {
+  if (!push) return null;
+  const moments = [...push.reminders.map(({at}) => Date.parse(at)), ...(push.time_to_leave ? [Date.parse(push.time_to_leave.until)] : [])];
+  return Math.min(...moments);
+}
+
 type Pushed = Pick<ItemOut, 'push' | 'kind' | 'all_day' | 'due_at' | 'start_date' | 'due_date'>;
 
 /**
- * What the detail's bell says will come: "Reminder 30 min before · Time to Leave". A timed item's
- * reminders read as the detail's Reminders row words them. An all-day event's or an untimed task's
- * read as their moment ("Reminder at 9:00 AM", with the day when it isn't the item's). Null for none.
+ * What the detail's bell says is still to come at `now`: "Reminder 30 min before · Time to Leave". A
+ * timed item's reminders read as the detail's Reminders row words them. An all-day event's or an
+ * untimed task's read as their moment ("Reminder at 9:00 AM", with the day when it isn't the item's).
+ * Null for none.
  */
-export function pushLine(item: Pushed, timeZone: string): string | null {
-  const {push} = item;
+export function pushLine(item: Pushed, now: number, timeZone: string): string | null {
+  const push = pushAhead(item.push, now);
   if (!push) return null;
   const parts: string[] = [];
   if (push.reminders.length) {

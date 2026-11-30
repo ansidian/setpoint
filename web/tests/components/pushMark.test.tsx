@@ -1,9 +1,10 @@
 // The mark that Setpoint will send a push for an item (PushDot.tsx). A chip ends in its dot, after a
 // title that shortens first and is never covered by it, and a chip too narrow for both leaves the dot
-// out. The detail has the bell right after when, its tip saying what will come. With no push, neither.
+// out. The detail has the bell right after when, its tip saying what will come. With no push, neither,
+// and each goes on screen once the clock passes the last push still to come.
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
-import {expect, test} from 'vitest';
+import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import '../../src/app/calendar/calendar.css';
@@ -14,7 +15,7 @@ import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
 const CALENDAR: CalendarOut = {id: 2, provider: 'google', account_id: 1, name: 'Personal', colour: 'cool', position: 0, visible: true, listed: true, writable: true, command: null};
 const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, command: null};
 const START = '2026-10-07T21:30:00.000Z';
-const PUSH = {reminders: [{at: '2026-10-07T21:00:00.000Z', minutes: 30}], time_to_leave: true};
+const PUSH = {reminders: [{at: '2026-10-07T21:00:00.000Z', minutes: 30}], time_to_leave: {until: START}};
 
 function item(fields: Partial<ItemOut> = {}): ItemOut {
   return {
@@ -27,12 +28,27 @@ function item(fields: Partial<ItemOut> = {}): ItemOut {
 
 const task = (fields: Partial<ItemOut> = {}) => item({
   key: '7', id: 7, calendar_id: 4, kind: 'task', title: 'Renew the car registration online', place: null, address: null, reminders: [], leave_reminder: false, project: 'Home',
-  all_day: true, starts_at: null, ends_at: null, due_date: '2026-10-07', transparency: null, push: {reminders: [{at: '2026-10-07T16:00:00.000Z', minutes: 0}], time_to_leave: false}, ...fields,
+  all_day: true, starts_at: null, ends_at: null, due_date: '2026-10-07', transparency: null, push: {reminders: [{at: '2026-10-07T16:00:00.000Z', minutes: 0}], time_to_leave: null}, ...fields,
+});
+
+// 8:00 AM, before any push here: the task's at 9:00 AM, the event's reminder at 2:00 PM and its Time to Leave's start at 2:30 PM.
+const EARLY = Date.parse('2026-10-07T15:00:00.000Z');
+
+/** The clock held at `moment`; it runs on with the real one, so the locators' own retries still come round. */
+function holdClock(moment: number) {
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  vi.setSystemTime(moment);
+}
+const advanceTo = (moment: number) => vi.advanceTimersByTime(Math.max(0, moment - Date.now()));
+
+beforeEach(() => holdClock(EARLY));
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 async function chip(shown: ItemOut, width: number) {
   await render(<div style={{width, display: 'flex', flexDirection: 'column'}}>
-    <Chip item={shown} calendar={shown.kind === 'task' ? TODOIST : CALENDAR} selected={false} now={Date.parse('2026-10-07T16:00:00.000Z')} timeZone={SEED_TIME_ZONE} onSelect={() => {}} />
+    <Chip item={shown} calendar={shown.kind === 'task' ? TODOIST : CALENDAR} selected={false} now={EARLY} timeZone={SEED_TIME_ZONE} onSelect={() => {}} />
   </div>);
   await expect.poll(() => document.querySelector('.ev, .tk')?.textContent).toContain(shown.title);
   const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
@@ -82,4 +98,42 @@ test('the detail\'s bell comes right after when, its tip saying what will come',
 test('with no push, the detail has no bell', async () => {
   await detail(item({push: null}));
   expect(document.querySelector('.fd-push')).toBeNull();
+});
+
+test('a chip\'s dot goes once the clock passes its last push, Time to Leave\'s start', async () => {
+  await chip(item(), 160);
+  expect(document.querySelector('.push-dot')).not.toBeNull();
+  // The reminder has gone, Time to Leave is still to come.
+  advanceTo(Date.parse('2026-10-07T21:10:00.000Z'));
+  await expect.poll(() => document.querySelector('.push-dot')).not.toBeNull();
+  advanceTo(Date.parse(START) + 1000);
+  await expect.poll(() => document.querySelector('.push-dot')).toBeNull();
+  // The chip stays, title and all.
+  expect(document.querySelector('.ev')!.textContent).toContain(item().title);
+});
+
+test('the detail\'s bell says only what\'s still to come, and goes with the last', async () => {
+  await detail(item());
+  await expect.element(page.getByRole('img', {name: 'Reminder 30 min before · Time to Leave'})).toBeVisible();
+  advanceTo(Date.parse('2026-10-07T21:00:00.000Z') + 1000);
+  await expect.element(page.getByRole('img', {name: 'Time to Leave', exact: true})).toBeVisible();
+  advanceTo(Date.parse(START) + 1000);
+  await expect.poll(() => document.querySelector('.fd-push')).toBeNull();
+});
+
+test('an item whose pushes have all gone has no dot and no bell', async () => {
+  vi.setSystemTime(Date.parse(START) + 60_000);
+  await chip(item(), 160);
+  expect(document.querySelector('.push-dot')).toBeNull();
+  await detail(item());
+  expect(document.querySelector('.fd-push')).toBeNull();
+});
+
+test('a page shown again after the last push went, its timer held back meanwhile, drops the dot', async () => {
+  await chip(item(), 160);
+  expect(document.querySelector('.push-dot')).not.toBeNull();
+  // Asleep or hidden: the clock moved on and no timer came round.
+  vi.setSystemTime(Date.parse(START) + 60_000);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await expect.poll(() => document.querySelector('.push-dot')).toBeNull();
 });

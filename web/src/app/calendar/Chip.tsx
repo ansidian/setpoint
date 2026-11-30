@@ -20,7 +20,7 @@ import {Icon, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {useJustDone} from './done.ts';
 import {colourVar} from '../accounts.ts';
 import {useLanding} from './landing.ts';
-import {Pushed} from './PushDot.tsx';
+import {Pushed, usePushAhead} from './PushDot.tsx';
 import {Saving} from './Saving.tsx';
 import {subtaskCount} from './Subtasks.tsx';
 import {useCalendarFade, useSearchDim} from './view.ts';
@@ -71,6 +71,8 @@ export function Chip({item, calendar, selected, look, now, timeZone, onSelect, o
   const landing = useLanding<HTMLDivElement>(item);
   // What a calendar search doesn't match dims.
   const dim = useSearchDim()(item.id);
+  // A push still to come lays the chip out for its dot.
+  const pushing = usePushAhead(item.push) !== null;
   const onClick = (event: MouseEvent<HTMLElement>) => {
     event.stopPropagation();
     onSelect(item, event.currentTarget, event.metaKey || event.ctrlKey || event.shiftKey);
@@ -111,7 +113,7 @@ export function Chip({item, calendar, selected, look, now, timeZone, onSelect, o
   }
   const time = shownTime === undefined ? chipTime(item, timeZone) : shownTime;
   return (
-    <div ref={landing} className={`ev${item.push ? ' pushing' : ''}${selected && plain ? ' sel' : ''}${isPast(item, now, timeZone) && plain && !selected ? ' past' : ''}${state}${ghost}`} role="button" data-key={item.key} data-tip={item.title} aria-label={label}
+    <div ref={landing} className={`ev${pushing ? ' pushing' : ''}${selected && plain ? ' sel' : ''}${isPast(item, now, timeZone) && plain && !selected ? ' past' : ''}${state}${ghost}`} role="button" data-key={item.key} data-tip={item.title} aria-label={label}
       style={{'--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties} onClick={onClick} onPointerDown={onPointerDown}>
       {failed && <Icon name="error" size={14} />}
       {time && <span className="t">{time}</span>}
