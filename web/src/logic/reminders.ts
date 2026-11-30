@@ -70,6 +70,12 @@ export function relativeLine(minutes: number): string {
 /** Whether a reminder's moment has gone by, so it would never go off. */
 export const hasPassed = (anchor: number, minutes: number, now: number) => reminderMoment(anchor, minutes) < now;
 
+/** The reminders still to come for an item at `now`, so a copy or an import never brings one that would be refused. */
+export function stillToCome(item: Anchored, reminders: number[], now: number, taskTime: string | null, timeZone: string): number[] {
+  const anchor = reminderAnchor(item, taskTime, timeZone);
+  return anchor === null ? reminders : reminders.filter(minutes => !hasPassed(anchor, minutes, now));
+}
+
 /** Why a moment picked can't be a reminder (gone by, or past 4 weeks either side), or null. */
 export function customProblem(minutes: number, passed = false): string | null {
   if (passed) return 'That\'s already passed: a reminder goes off at a moment still to come.';

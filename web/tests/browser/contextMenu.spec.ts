@@ -5,14 +5,15 @@
 // grid offers New event here (at a week slot's time) and Paste here on the day clicked. News's rows,
 // the sidebar and the Today block have theirs. Add to rule lists New rule from the sender and the
 // rules it can join in the menu's place. A task whose change waits on its provider offers Delete,
-// which takes that change's place.
+// which takes that change's place. A repeating task's done occurrence offers neither Edit nor Delete,
+// in its menu or by its keys.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {AllOut, CommandOut, ItemsOut, MailCountsOut, MessageOut, RuleOut} from '@setpoint/shared';
+import type {AllOut, CalendarOut, CommandOut, ItemsOut, MailCountsOut, MessageOut, RuleOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {cleanUp, holdToast, rested, startSetpoint, test, until, ZOOM} from './harness.ts';
 import type {Setpoint} from './harness.ts';
@@ -329,6 +330,40 @@ test('a task whose change waits on Todoist, down: its right-click offers only De
   } finally {
     await setpoint.stop();
     fs.rmSync(downDir, {recursive: true, force: true});
+  }
+});
+
+test('a repeating task\'s done occurrence stays as it was: no Edit or Delete in its menu, its card or by E and Delete', async () => {
+  const setpoint = await startSetpoint();
+  try {
+    const todoist = (await setpoint.api<CalendarOut[]>('GET', '/calendars')).find(calendar => calendar.provider === 'todoist')!;
+    const made = await setpoint.api<CommandOut>('POST', '/items', {kind: 'task', title: 'Stretch', calendar_id: todoist.id, due_date: '2026-10-07', repeat: 'every day'});
+    await until('Todoist has it', () => setpoint.api<CommandOut[]>('GET', '/commands'), commands => !commands.some(command => command.id === made.id));
+    const stretch = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-08')).items.find(one => one.title === 'Stretch')!;
+    await setpoint.api('POST', `/items/${stretch.id}/complete`, {done: true, occurrence_date: '2026-10-07'});
+    await until('done on its day', () => setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-08'),
+      day => day.items.some(one => one.title === 'Stretch' && one.done && one.recurring));
+
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar`);
+    const done = page.locator('.cal-month .cell[data-date="2026-10-07"] .tk', {hasText: 'Stretch'});
+    await done.waitFor();
+    await rightClick(done);
+    assert.deepEqual(await items(page), ['Reopen', 'Clone', 'Copy⌘C']);
+    await page.keyboard.press('Escape');
+    await menu(page).waitFor({state: 'detached'});
+    await done.click();
+    const card = page.locator('.fd');
+    await card.waitFor();
+    assert.deepEqual(await card.locator('.card-acts button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent)), ['Clone', 'Copy']);
+    await page.keyboard.press('e');
+    await page.keyboard.press('Delete');
+    await setpoint.idle();
+    assert.equal(await page.locator('.editor').count(), 0, 'no editor');
+    assert.equal(await page.locator('.toast').count(), 0, 'nothing deleted');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
   }
 });
 

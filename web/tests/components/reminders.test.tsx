@@ -144,7 +144,7 @@ test('Esc closes the picker, not the editor', async () => {
   expect(escaped).toBe(0);
 });
 
-test('a task without a time says what Custom… counts from; one with no date has no Custom… and says why', async () => {
+test('a task without a time says what Custom… counts from; one with no date has no Add reminder and says why', async () => {
   const screen = await render(<Row countsFrom="Counts from 9:00 AM" />);
   await add.click();
   await expect.poll(items).toContain('Custom…Counts from 9:00 AM');
@@ -154,6 +154,5 @@ test('a task without a time says what Custom… counts from; one with no date ha
   await render(<Row anchor={null} start={[-60]} />);
   await expect.element(page.getByText('Reminders need a date')).toBeVisible();
   expect(chips()).toEqual(['1 hr after']);
-  await add.click();
-  await expect.poll(items).toEqual(['At the start', '5 min before', '10 min before', '15 min before', '30 min before', '1 hour before', '2 hours before', '1 day before']);
+  await expect.element(add).not.toBeInTheDocument();
 });

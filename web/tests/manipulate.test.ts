@@ -182,6 +182,14 @@ describe('clone, copy and paste (clone and clipboard payloads)', () => {
     ]);
     expect(pasteOn([], '2026-10-14', zone)).toEqual([]);
   });
+  test('given now, a copy keeps only the reminders still to come where it lands', () => {
+    // Wed, Oct 7 at 9:12 AM: Gym at 7:00 AM today has gone by; one pasted on Friday hasn't.
+    const upcoming = {now: Date.parse(at('2026-10-07', '09:12')), taskTime: '09:00'};
+    const gymWith = {...gym, reminders: [10, -180]};
+    expect(copyOf(gymWith, 0, zone, upcoming).reminders).toEqual([-180]);
+    expect(pasteOn([gymWith], '2026-10-09', zone, upcoming)[0]!.reminders).toEqual([10, -180]);
+    expect(copyOf(task('Pay rent', '2026-10-07', {reminders: [60, -60]}), 0, zone, upcoming).reminders).toEqual([-60]);
+  });
 });
 
 describe('a create drawn at once, and ⌘Z', () => {

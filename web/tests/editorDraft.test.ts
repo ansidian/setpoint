@@ -1,10 +1,10 @@
 // The editor's drafts from Alfred's proposals: what he set beyond the title, day, times and place
 // fills the fields and carries his mark, Create sends it, his repeat isn't read away by the line,
 // and a change marks each field it changes.
-import type {ItemOut, ProposalOut} from '@setpoint/shared';
+import type {IcsEventOut, ItemOut, ProposalOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {changesOf, createInput, emptyDraft, fromChange, fromItem, fromProposal, retype} from '../src/logic/editorDraft.ts';
+import {changesOf, createInput, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, retype} from '../src/logic/editorDraft.ts';
 
 const zone = SEED_TIME_ZONE;
 const DENTIST: ProposalOut = {
@@ -101,5 +101,24 @@ describe('a saved place puts only its address on the event', () => {
     const before = {...draft('Work'), title: 'Standup'};
     expect(changesOf({...before, title: 'Standup moved'}, before, zone, saved)).not.toHaveProperty('place');
     expect(changesOf({...before, place: 'Home'}, before, zone, saved)).toMatchObject({place: '845 Example St, Los Angeles', address: '845 Example St, Los Angeles'});
+  });
+});
+
+describe('an .ics event opened in the editor', () => {
+  const keynote: IcsEventOut = {
+    ical_uid: 'uid@example.com', sequence: 0, title: 'Opening keynote', all_day: false, starts_at: '2026-10-15T16:00:00.000Z', ends_at: '2026-10-15T17:00:00.000Z',
+    start_date: null, end_date: null, time_zone: null, place: 'Main Hall', address: null, description: null, url: null, transparency: 'opaque',
+    reminders: [10, 1440], recurrence: [], changes: [], past: false, existing: [],
+  };
+  // Wed, Oct 14 at 10:00 AM: a day before 9:00 AM on the 15th has gone by, 10 minutes before hasn't.
+  const now = Date.parse('2026-10-14T17:00:00.000Z');
+
+  test('leaves out its alarms already passed, which would never go off', () => {
+    expect(fromIcs(keynote, zone, now).reminders).toEqual([10]);
+    expect(fromIcs(keynote, zone).reminders).toEqual([10, 1440]);
+  });
+
+  test('a series keeps them all, for its later occurrences', () => {
+    expect(fromIcs({...keynote, recurrence: ['RRULE:FREQ=WEEKLY']}, zone, now).reminders).toEqual([10, 1440]);
   });
 });

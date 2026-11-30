@@ -17,6 +17,7 @@ import type {CalendarOut, Colour, IcsEventOut, ItemChanges, ItemCreateInput, Ite
 import {allSavedPlaces, isFree, proposalConflict, savedPlaceFor, TODOIST_COLOURS} from '@setpoint/shared';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject} from 'react';
+import {serverNow} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {itemsPath, placeSuggestions, proposalFrom, SETTINGS_PATH, TODOIST_LABELS_PATH, TODOIST_PROJECTS_PATH} from '../../api/items.ts';
 import {newsProposal} from '../../api/news.ts';
@@ -56,6 +57,9 @@ import {Sheet} from '../phone/Sheet.tsx';
 import {uuid} from '../uuid.ts';
 import './detail/detail.css';
 import './editor.css';
+
+/** As many labels as a task can have (the API's limit). */
+const LABEL_MAX = 50;
 
 /** What the editor opens on: New C or D on a day, Edit (E) on an item, or an email's proposal. */
 export interface EditorOpen {
@@ -228,7 +232,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const calendarName = (one: CalendarOut) => <CalendarName label={calendarLabel(one, calendarChoices, accounts)} />;
 
   const [original] = useState(() => (editing ? fromItem(editing, timeZone) : null));
-  const [drafts, setDrafts] = useState<Draft[]>(() => open.kept?.drafts ?? [open.change ? fromChange(open.change, timeZone) : original ? {...original} : open.ics ? fromIcs(open.ics, timeZone)
+  const [drafts, setDrafts] = useState<Draft[]>(() => open.kept?.drafts ?? [open.change ? fromChange(open.change, timeZone) : original ? {...original} : open.ics ? fromIcs(open.ics, timeZone, serverNow())
     : card ? fromProposal(emptyDraft(open.kind, open.date), {proposal: card.proposal, reminders: null, newProject: false}, timeZone) : emptyDraft(open.kind, open.date, open.slot ?? null)]);
   const [active, setActive] = useState(open.kept?.active ?? drafts[0]!.id);
   const [kind, setKind] = useState<ItemKind>(open.kept?.kind ?? open.kind);
@@ -1064,7 +1068,8 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
                   </span>
                 ))}
                 {!draft.labels.length && <span className="ink3 none">No labels</span>}
-                {unpicked.length > 0 && <span className="menu-host">
+                {/* 50 labels at most, as the API takes. */}
+                {unpicked.length > 0 && draft.labels.length < LABEL_MAX && <span className="menu-host">
                   <button type="button" className="ibtn sm" aria-label="Add label" aria-expanded={menu === 'labels'} onClick={() => setMenu(menu === 'labels' ? null : 'labels')}><Icon name="add" size={16} /></button>
                   {menu === 'labels' && (
                     <div ref={menuRef} className="pop menu" role="menu">

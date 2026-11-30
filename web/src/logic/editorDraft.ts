@@ -13,7 +13,7 @@ import {dayOf} from './manipulate.ts';
 import {placeName} from './place.ts';
 import {masked, retyped, unmasked, wordSpans} from './plain.ts';
 import type {Span} from './plain.ts';
-import {lineOffsets, withLine} from './reminders.ts';
+import {lineOffsets, stillToCome, withLine} from './reminders.ts';
 
 export type Manual = 'date' | 'time' | 'place' | 'calendar' | 'recurrence' | 'labels' | 'project' | 'reminders';
 
@@ -155,15 +155,18 @@ export const withDefaults = (draft: Draft, calendar: number | null, reminders: n
  * default, and the calendar already holding it, if one does. The fields are set, so the line's parse
  * leaves them be.
  */
-export function fromIcs(event: IcsEventOut, timeZone: string): Draft {
+export function fromIcs(event: IcsEventOut, timeZone: string, now: number | null = null): Draft {
+  const rule = event.recurrence.find(line => line.startsWith('RRULE:')) ?? null;
+  // Its alarms already passed would never go off, so they're left out. A series' later ones still come.
+  const reminders = now === null || rule ? event.reminders : stillToCome({kind: 'event', ...event, due_date: null, due_at: null}, event.reminders, now, null, timeZone);
   const date = event.all_day ? event.start_date! : localDate(event.starts_at!, timeZone);
   const start = event.all_day ? null : minutesOf(event.starts_at!, timeZone);
   const end = start === null ? null : start + Math.round((Date.parse(event.ends_at ?? event.starts_at!) - Date.parse(event.starts_at!)) / 60_000);
   return {
     ...emptyDraft('event', date), text: event.title, title: event.title, plain: wordSpans(event.title), start, end,
     days: event.all_day ? Math.max(1, daysBetween(event.start_date!, event.end_date!)) : 1,
-    place: event.place ?? '', address: event.address, calendarId: event.existing[0] ?? null, reminders: event.reminders,
-    recurrence: event.recurrence.find(line => line.startsWith('RRULE:')) ?? null,
+    place: event.place ?? '', address: event.address, calendarId: event.existing[0] ?? null, reminders,
+    recurrence: rule,
     manual: ['date', 'time', 'place', 'reminders', 'recurrence', ...(event.existing.length ? ['calendar' as const] : [])],
   };
 }

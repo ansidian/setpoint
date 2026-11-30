@@ -17,13 +17,13 @@
 // Month | Week, M and W, and the week view (WeekGrid), whose arrows page a week. A range dragged
 // there opens the editor on it. A move or resize is sent as a drop is, with the recurring scope
 // asked first. The view rides in the address (?view=week).
-import type {CalendarOut, CalendarSearchResultOut, CommandOut, EventColour, ItemChanges, ItemCreateInput, ItemOut, ItemsOut, RecurringScope, SubtaskOut, WeatherDayOut} from '@setpoint/shared';
+import type {CalendarOut, CalendarSearchResultOut, CommandOut, EventColour, ItemChanges, ItemCreateInput, ItemOut, ItemsOut, RecurringScope, Settings, SubtaskOut, WeatherDayOut} from '@setpoint/shared';
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useFresh, useKept} from '../keptPlace.ts';
 import type {DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent} from 'react';
-import {timeZone} from '../../api/auth.ts';
+import {serverNow, timeZone} from '../../api/auth.ts';
 import {ApiFailure, getJson, useResource} from '../../api/client.ts';
-import {CALENDARS_PATH, completeItem, createItems, createSubtask, deleteItem, itemPath, monthItemsPath, monthWeatherPath, moveBack, reorderSubtasks, retryChange, untilSettled, updateItem} from '../../api/items.ts';
+import {CALENDARS_PATH, completeItem, SETTINGS_PATH, createItems, createSubtask, deleteItem, itemPath, monthItemsPath, monthWeatherPath, moveBack, reorderSubtasks, retryChange, untilSettled, updateItem} from '../../api/items.ts';
 import {addMonths, dayTitle, FIRST_WEEK, hiddenOn, itemDays, itemKey, itemsByDay, monthOf, monthTopRow, timeRange, weekIndex} from '../../logic/calendar.ts';
 import type {Rect} from '../../logic/calendar.ts';
 import {addDays, localDate, monthName} from '../../logic/format.ts';
@@ -173,6 +173,8 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   const today = localDate(now, zone);
   const view = useCalendarView();
   const calendarsLoad = {path: CALENDARS_PATH, ...useResource<CalendarOut[]>(CALENDARS_PATH)};
+  // Settings' task time, which a copied task's reminders count from.
+  const {data: settings} = useResource<Settings>(SETTINGS_PATH);
   // Every calendar, for leaving out the items of those not shown. And the ones listed in Settings ›
   // Calendar, the only ones the page offers (its toggles, pickers, Show all).
   const allCalendars = calendarsLoad.data;
@@ -817,7 +819,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   const paste = (day = selectedDay) => {
     if (!clipboard.current.length) return;
     const list = clipboard.current;
-    create(pasteOn(list, day, zone), 'Failed to paste', () => `Pasted ${list.length === 1 ? list[0]!.title : `${list.length} items`} on ${dayTitle(day)}`);
+    create(pasteOn(list, day, zone, {now: serverNow(), taskTime: settings?.reminders.task_time ?? null}), 'Failed to paste', () => `Pasted ${list.length === 1 ? list[0]!.title : `${list.length} items`} on ${dayTitle(day)}`);
   };
 
   const answer = () => {
@@ -854,7 +856,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
     openSubtask: subtask => openSubtask(subtask),
     subtaskMenu: (event, subtask) => checklistMenu(event, subtask),
     // A subtask's clone goes at the end of the same checklist.
-    clone: item => (item.parent_id !== null ? cloneSubtask({...item, parent_id: item.parent_id}) : create([copyOf(item, 0, zone)], 'Failed to clone', () => `Cloned ${item.title}`)),
+    clone: item => (item.parent_id !== null ? cloneSubtask({...item, parent_id: item.parent_id}) : create([copyOf(item, 0, zone, {now: serverNow(), taskTime: settings?.reminders.task_time ?? null})], 'Failed to clone', () => `Cloned ${item.title}`)),
     copy: item => copy([item]),
     colour: recolour,
     remove: item => remove([item]),

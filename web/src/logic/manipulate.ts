@@ -6,6 +6,7 @@
 import type {CommandOut, ItemChanges, ItemCreateInput, ItemOut, RecurringScope} from '@setpoint/shared';
 import {dayTitle, itemDays, timeRange} from './calendar.ts';
 import {addDays, clockTime, daysBetween, instantAt, localDate, minutesOf} from './format.ts';
+import {stillToCome} from './reminders.ts';
 
 /**
  * A repeating task's done occurrence: Setpoint's record of a day it was done, which Todoist keeps
@@ -150,24 +151,26 @@ export function inverseOf(item: ItemOut, changes: ItemChanges): ItemChanges {
 
 /**
  * A new item like `item`, `days` days later (Clone is 0, Paste is the distance to the day pasted
- * on). A copy of one occurrence is an event of its own: it doesn't repeat.
+ * on). A copy of one occurrence is an event of its own: it doesn't repeat. Given now, it keeps only
+ * the reminders still to come where it lands.
  */
-export function copyOf(item: ItemOut, days: number, timeZone: string): ItemCreateInput {
-  const when = {all_day: item.all_day, starts_at: item.starts_at, ends_at: item.ends_at, start_date: item.start_date, end_date: item.end_date, due_date: item.due_date, due_at: item.due_at};
+export function copyOf(item: ItemOut, days: number, timeZone: string, upcoming: {now: number; taskTime: string | null} | null = null): ItemCreateInput {
+  const when = {all_day: item.all_day, starts_at: item.starts_at, ends_at: item.ends_at, start_date: item.start_date, end_date: item.end_date, due_date: item.due_date, due_at: item.due_at, ...(days ? shiftedBy(item, days, timeZone) : {})};
+  const reminders = upcoming ? stillToCome({kind: item.kind, ...when}, item.reminders, upcoming.now, upcoming.taskTime, timeZone) : item.reminders;
   return {
-    kind: item.kind, calendar_id: item.calendar_id, title: item.title, ...when, ...(days ? shiftedBy(item, days, timeZone) : {}),
-    time_zone: item.time_zone, recurrence: null, place: item.place, address: item.address, attendees: [], reminders: item.reminders,
+    kind: item.kind, calendar_id: item.calendar_id, title: item.title, ...when,
+    time_zone: item.time_zone, recurrence: null, place: item.place, address: item.address, attendees: [], reminders,
     // Its description goes with it, as its provider wrote it.
     leave_reminder: item.leave_reminder, project: item.project, colour: item.colour, description: item.description,
   } as ItemCreateInput;
 }
 
 /** Pasting copied items on `to`: the first one's day lands there, and the others keep their distance from it. */
-export function pasteOn(items: ItemOut[], to: string, timeZone: string): ItemCreateInput[] {
+export function pasteOn(items: ItemOut[], to: string, timeZone: string, upcoming: {now: number; taskTime: string | null} | null = null): ItemCreateInput[] {
   const days = items.map(item => dayOf(item, timeZone));
   const first = days.filter((day): day is string => day !== null).sort()[0];
   if (!first) return [];
-  return items.flatMap((item, index) => (days[index] ? [copyOf(item, daysBetween(first, to), timeZone)] : []));
+  return items.flatMap((item, index) => (days[index] ? [copyOf(item, daysBetween(first, to), timeZone, upcoming)] : []));
 }
 
 /**

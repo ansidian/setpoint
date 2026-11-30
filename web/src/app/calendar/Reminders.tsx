@@ -4,7 +4,7 @@
 // kept as its offset from the item's moment, so it moves with the item. Past 4 weeks either side
 // it's refused, saying why. A custom chip reopens it at its moment. On the phone the date and time are
 // iOS's own pickers. A task with no date has no
-// Custom…, and says reminders need one. A reminder whose moment has gone by would never go off:
+// Add reminder, and says reminders need one. A reminder whose moment has gone by would never go off:
 // its preset is greyed out ("Already passed") and Custom… refuses it, saying why. A repeating item
 // isn't judged, since its later occurrences still remind.
 import {useEffect, useRef, useState} from 'react';
@@ -112,7 +112,8 @@ export function RemindersRow({reminders, anchor, countsFrom, timeZone, today, me
         })}
         {chips}
         {anchor === null && <span className="ink3 none">Reminders need a date</span>}
-        {reminders.length < REMINDER_MAX && (
+        {/* A task with no date has no moment to count from, so none can be added. */}
+        {anchor !== null && reminders.length < REMINDER_MAX && (
           <span className="menu-host">
             <button ref={addButton} type="button" className="ibtn sm" aria-label="Add reminder" aria-expanded={menuOpen} onClick={() => onMenu(!menuOpen)}><Icon name="add" size={16} /></button>
             {menuOpen && (
