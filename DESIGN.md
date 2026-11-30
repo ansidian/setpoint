@@ -394,3 +394,9 @@ says only why. Any other failure line reads "Failed to <verb>, <reason>": "Faile
 reach Setpoint", naming what failed only where it says which or arrives later ("Failed to send
 "Lunch Friday", …", "Failed to mark 3 read, …"); the reason loses its last full stop and its first
 capital, unless it starts with a name.
+
+What would be refused isn't offered. An action that never applies to an item is hidden (a
+repeating task's done occurrence has no Edit or Delete). A choice that's wrong only as the item
+stands now is greyed out with a tip saying why (a reminder preset whose moment has passed:
+"Already passed"). A typed value is refused beside its field, as Custom… refuses a moment more than
+4 weeks out. The server still refuses each one, in the same words, for a stale page or the API.

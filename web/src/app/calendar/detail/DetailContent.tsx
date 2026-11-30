@@ -35,6 +35,7 @@ import {useJustDone} from '../done.ts';
 import {Burst} from '../../../ui/Burst.tsx';
 import {usePushNow} from '../PushDot.tsx';
 import type {DetailTarget} from './motion.ts';
+import {isDoneOccurrence} from '../../../logic/manipulate.ts';
 
 /** The card's icon actions, carried out by the Calendar page, or the ones another page offers. */
 export interface DetailActions {
@@ -94,7 +95,8 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
   const act = (run: (one: ItemOut) => void) => () => !fixed && run(item);
   // Without actions (a card that only shows the item) every one is drawn, unavailable. A read-only item leaves them out.
   // A subtask has no Copy, whose paste would make a task of its own.
-  const offers = (action: 'clone' | 'copy' | 'colour' | 'remove') => !item.read_only && !(action === 'copy' && item.parent_id !== null) && (!actions || !!actions[action]);
+  // A repeating task's done occurrence has no Edit or Delete.
+  const offers = (action: 'clone' | 'copy' | 'colour' | 'remove') => !item.read_only && !(action === 'copy' && item.parent_id !== null) && !(action === 'remove' && isDoneOccurrence(item)) && (!actions || !!actions[action]);
   const complete = item.kind === 'task';
   const acts = !item.read_only || (complete && !actions) || !!actions?.open;
   const leave = leaveBy(item, timeZone, now);
@@ -202,7 +204,7 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
         ) : <Fact icon="calendar_today" className="cal" style={colour}><span>{calendar?.name ?? 'Calendar'}</span></Fact>}
       </div>
       {acts && <div className="card-acts">
-        {!item.read_only && (
+        {!item.read_only && !isDoneOccurrence(item) && (
           <button className="btn ghost sm" data-hint="e" data-tip="Edit · E" onClick={onEdit}>
             <Icon name="edit" size={16} />Edit<span className="kbd">E</span>
           </button>

@@ -1094,14 +1094,15 @@ test('a reminder phrase typed into an edited item\'s Title adds to its reminders
     await until('its own reminder', () => reminderChips(page), list => list.join() === '30 min before');
     const title = page.locator('.editor input[aria-label="Title"]');
     await title.press('End');
-    await title.pressSequentially(' remind 1 day before');
-    await page.locator('.nl .tok-r', {hasText: 'remind 1 day before'}).waitFor();
-    await until('the phrase\'s beside its own', () => reminderChips(page), list => list.join() === '30 min before,1 day before');
+    // 2 hours before 2:30 PM, still to come at the seed's 9:12 AM.
+    await title.pressSequentially(' remind 2 hours before');
+    await page.locator('.nl .tok-r', {hasText: 'remind 2 hours before'}).waitFor();
+    await until('the phrase\'s beside its own', () => reminderChips(page), list => list.join() === '30 min before,2 hours before');
     await title.press('Meta+Enter');
     await page.locator('.editor').waitFor({state: 'detached'});
     await settled(setpoint, '2026-10-07');
     const dentist = (await day(setpoint, '2026-10-07')).find(item => item.title === 'Dentist');
-    assert.deepEqual(dentist?.reminders, [30, 1440]);
+    assert.deepEqual(dentist?.reminders, [30, 120]);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

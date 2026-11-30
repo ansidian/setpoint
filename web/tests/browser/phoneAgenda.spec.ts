@@ -71,14 +71,14 @@ test('a task\'s custom reminder on the phone reads as its moment, the offset bes
   try {
     const {items} = await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-08');
     const rent = items.find(item => item.title === 'Pay rent')!;
-    await setpoint.api('PATCH', `/items/${rent.id}`, {changes: {reminders: [30, -90]}});
+    await setpoint.api('PATCH', `/items/${rent.id}`, {changes: {reminders: [-30, -90]}});
     const page = await setpoint.page('iphone');
     await page.goto(`${setpoint.base}/calendar/item/${rent.id}`);
     await page.locator('.ph-detail .fd-title', {hasText: 'Pay rent'}).waitFor();
-    // Pay rent has no time: its reminders count from Settings' 9:00 AM.
+    // Pay rent has no time: its reminders count from Settings' 9:00 AM, after which they're still to come at the seed's 9:12 AM.
     const lines = page.locator('.ph-detail .fd-reminders > span');
     await until('its reminders', () => lines.allTextContents(), texts => texts.length === 2);
-    assert.deepEqual(await lines.allTextContents(), ['30 min before', 'Wed, Oct 7, 10:30 AM1 hr 30 min after']);
+    assert.deepEqual(await lines.allTextContents(), ['Wed, Oct 7, 9:30 AM30 min after', 'Wed, Oct 7, 10:30 AM1 hr 30 min after']);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -179,6 +179,8 @@ test('every control a finger needs takes a 44 px tap, and none takes its neighbo
     await page.getByRole('button', {name: 'New event'}).tap();
     const sheet = page.getByRole('dialog', {name: 'New event'});
     await sheet.waitFor();
+    // At 5 PM, so its reminders are still to come at the seed's 9:12 AM.
+    await sheet.getByLabel('Describe the event').fill('Study 5pm');
     await sheet.getByPlaceholder('Add place').fill('Library');
     await sheet.getByRole('button', {name: 'Add reminder'}).tap();
     await sheet.locator('.menu-i').nth(2).tap();

@@ -4,15 +4,18 @@
 // kept as its offset from the item's moment, so it moves with the item. Past 4 weeks either side
 // it's refused, saying why. A custom chip reopens it at its moment. On the phone the date and time are
 // iOS's own pickers. A task with no date has no
-// Custom…, and says reminders need one.
+// Custom…, and says reminders need one. A reminder whose moment has gone by would never go off:
+// its preset is greyed out ("Already passed") and Custom… refuses it, saying why. A repeating item
+// isn't judged, since its later occurrences still remind.
 import {useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent as ReactKeyboardEvent, ReactNode} from 'react';
 import {dayTitle} from '../../logic/calendar.ts';
 import {clockLabel, parseClock, parseDay, timeChoices} from '../../logic/compose.ts';
 import {localDate, instantAt, minutesOf} from '../../logic/format.ts';
 import {inputTime, readInputTime} from '../../logic/nativeWhen.ts';
-import {customProblem, inOrder, offsetAt, relativeLine, REMINDER_MAX, REMINDER_PRESETS, reminderMoment, reminderWords} from '../../logic/reminders.ts';
+import {customProblem, hasPassed, inOrder, offsetAt, relativeLine, REMINDER_MAX, REMINDER_PRESETS, reminderMoment, reminderWords} from '../../logic/reminders.ts';
 import {Icon} from '../../ui/Icon.tsx';
+import {useNow} from '../clock.ts';
 import {DateField, NativeField, TimeField} from './Pickers.tsx';
 
 export interface RemindersRowProps {
@@ -34,6 +37,8 @@ export interface RemindersRowProps {
   menuItems?: ReactNode;
   // The phone's: Custom…'s day and time are iOS's own pickers (NativeField).
   native?: boolean;
+  // A repeating item: its later occurrences still remind, so a moment gone by isn't judged.
+  repeats?: boolean;
 }
 
 /** The moment being picked, and the reminder it replaces (null for a new one). */
@@ -43,7 +48,9 @@ interface Picking {
   minutes: number;
 }
 
-export function RemindersRow({reminders, anchor, countsFrom, timeZone, today, menuOpen, menuRef, onMenu, onChange, chips, menuItems, glyph, native = false}: RemindersRowProps) {
+export function RemindersRow({reminders, anchor, countsFrom, timeZone, today, menuOpen, menuRef, onMenu, onChange, chips, menuItems, glyph, native = false, repeats = false}: RemindersRowProps) {
+  const now = useNow();
+  const passed = (minutes: number) => !repeats && anchor !== null && hasPassed(anchor, minutes, now);
   const [picking, setPicking] = useState<Picking | null>(null);
   const dateField = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -64,7 +71,8 @@ export function RemindersRow({reminders, anchor, countsFrom, timeZone, today, me
   }, [opened, native]);
 
   const offset = picking && anchor !== null ? offsetAt(anchor, Date.parse(instantAt(picking.date, picking.minutes, timeZone))) : null;
-  const problem = offset === null ? null : customProblem(offset);
+  // One it already had, kept as it was, isn't judged.
+  const problem = offset === null ? null : customProblem(offset, offset !== picking?.replaces && passed(offset));
   const commit = () => {
     if (!picking || offset === null || problem) return;
     onChange(inOrder([...reminders.filter(one => one !== picking.replaces), offset]));
@@ -110,7 +118,8 @@ export function RemindersRow({reminders, anchor, countsFrom, timeZone, today, me
             {menuOpen && (
               <div ref={menuRef} className="pop menu" role="menu">
                 {REMINDER_PRESETS.filter(minutes => !reminders.includes(minutes)).map(minutes => (
-                  <button key={minutes} type="button" role="menuitem" className="menu-i" onClick={() => {
+                  <button key={minutes} type="button" role="menuitem" className="menu-i" aria-disabled={passed(minutes) || undefined} data-tip={passed(minutes) ? 'Already passed' : undefined} onClick={() => {
+                    if (passed(minutes)) return;
                     onChange(inOrder([...reminders, minutes]));
                     onMenu(false);
                   }}>{reminderWords(minutes, anchor, timeZone).text}</button>

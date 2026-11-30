@@ -3,7 +3,7 @@
 // tip, and Open taking it to a new tab. A place that is a link keeps its place line and its one Open.
 // A task or an event with no link has none. `O` and the card on the seed's Career fair stay in
 // detail.spec.ts. A read-only event says so on its calendar's line, with why as its tip, and leaves
-// out what it can't do.
+// out what it can't do, as a repeating task's done occurrence leaves out Edit and Delete.
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {expect, test} from 'vitest';
@@ -170,6 +170,16 @@ test('an older done occurrence of a repeating task and a task waiting on Todoist
     await screen.unmount();
   }
   expect(completed).toEqual([]);
+});
+
+test('a repeating task\'s done occurrence stays as it was: no Edit or Delete, its check kept; a one-off done task keeps both', async () => {
+  const screen = await taskCard(task({key: '9', id: 9, done: true, done_at: '2026-10-07T16:00:00.000Z', recurring: true, due_string: 'every month', can_reopen: true}), () => {});
+  await expect.element(ring()).toHaveAccessibleName('Reopen');
+  expect(footer()).toEqual(['Clone', 'Copy']);
+  await screen.unmount();
+  await taskCard(task({done: true, done_at: '2026-10-07T16:00:00.000Z', can_reopen: true}), () => {});
+  await expect.element(ring()).toHaveAccessibleName('Reopen');
+  expect(footer()).toEqual(['EditE', 'Clone', 'Copy', 'Delete']);
 });
 
 test('without actions (the phone) the ring is no button and the footer keeps its unavailable Complete', async () => {

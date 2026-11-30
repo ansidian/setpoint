@@ -1081,7 +1081,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
             </>
           )}
 
-          <RemindersRow native={sheet} reminders={draft.reminders} anchor={reminderFrom} countsFrom={countsFrom} timeZone={timeZone} today={today} glyph={`g-remind ${echo.reminder ?? ''}`}
+          <RemindersRow native={sheet} repeats={draft.recurrence !== null || (kind === 'task' && draft.repeat !== null)} reminders={draft.reminders} anchor={reminderFrom} countsFrom={countsFrom} timeZone={timeZone} today={today} glyph={`g-remind ${echo.reminder ?? ''}`}
             menuOpen={menu === 'reminder'} menuRef={menuRef} onMenu={open => setMenu(open ? 'reminder' : null)}
             onChange={list => {
               // Ticked beside the line's they're picked. One the line set, taken out, sets them by hand.

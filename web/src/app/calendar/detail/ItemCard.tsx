@@ -14,6 +14,7 @@ import type {Rect} from '../../../logic/calendar.ts';
 import {DetailContent} from './DetailContent.tsx';
 import type {DetailActions} from './DetailContent.tsx';
 import './detail.css';
+import {isDoneOccurrence} from '../../../logic/manipulate.ts';
 
 export interface ItemCardProps {
   item: ItemOut;
@@ -76,8 +77,8 @@ export function ItemCard({item, calendar, timeZone, actions, onClose, onEdit, li
         run();
       };
       if (plainKey(event, 'Escape')) take(close);
-      else if (plainKey(event, 'e') && !shownItem.read_only) take(edit);
-      else if ((plainKey(event, 'Delete') || plainKey(event, 'Backspace')) && offered.remove && !shownItem.read_only) take(() => offered.remove!(shownItem));
+      else if (plainKey(event, 'e') && !shownItem.read_only && !isDoneOccurrence(shownItem)) take(edit);
+      else if ((plainKey(event, 'Delete') || plainKey(event, 'Backspace')) && offered.remove && !shownItem.read_only && !isDoneOccurrence(shownItem)) take(() => offered.remove!(shownItem));
     };
     const onDown = (event: PointerEvent) => {
       const target = event.target as Element | null;

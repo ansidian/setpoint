@@ -67,8 +67,12 @@ export function relativeLine(minutes: number): string {
   return `${span(Math.abs(minutes))} ${minutes > 0 ? 'before' : 'after'}`;
 }
 
-/** Why a moment picked can't be a reminder (past 4 weeks either side), or null. */
-export function customProblem(minutes: number): string | null {
+/** Whether a reminder's moment has gone by, so it would never go off. */
+export const hasPassed = (anchor: number, minutes: number, now: number) => reminderMoment(anchor, minutes) < now;
+
+/** Why a moment picked can't be a reminder (gone by, or past 4 weeks either side), or null. */
+export function customProblem(minutes: number, passed = false): string | null {
+  if (passed) return 'That\'s already passed: a reminder goes off at a moment still to come.';
   if (Math.abs(minutes) <= REMINDER_LIMIT_MINUTES) return null;
   return `That's more than 4 weeks ${minutes > 0 ? 'before' : 'after'}: a reminder goes within 4 weeks either side.`;
 }

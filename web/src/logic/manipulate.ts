@@ -7,6 +7,12 @@ import type {CommandOut, ItemChanges, ItemCreateInput, ItemOut, RecurringScope} 
 import {dayTitle, itemDays, timeRange} from './calendar.ts';
 import {addDays, clockTime, daysBetween, instantAt, localDate, minutesOf} from './format.ts';
 
+/**
+ * A repeating task's done occurrence: Setpoint's record of a day it was done, which Todoist keeps
+ * nothing of, so it stays as it was. It offers no Edit or Delete, only its check while it reopens.
+ */
+export const isDoneOccurrence = (item: Pick<ItemOut, 'kind' | 'recurring' | 'done'>) => item.kind === 'task' && item.recurring && item.done;
+
 /** Whether an item can be dragged to another day. */
 export function canMove(item: ItemOut): boolean {
   if (item.read_only || item.command) return false;

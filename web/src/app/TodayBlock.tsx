@@ -49,6 +49,7 @@ import {TodaySkeleton} from './states/Skeletons.tsx';
 import {onSnoozes, readSnoozes, snoozesVersion} from './overdueSnoozed.ts';
 import {navigate} from './router.ts';
 import {showToast, toastFailure} from './toast.ts';
+import {isDoneOccurrence} from '../logic/manipulate.ts';
 
 const itemRoute = (item: ItemOut, edit = false): Route => ({page: 'calendar', date: null, item: item.id, at: item.occurrence_start, ...(edit ? {edit: true} as const : {})});
 
@@ -233,10 +234,10 @@ export function TodayBlock({rail = false}: {rail?: boolean}) {
     // A read-only event leaves out what it can't do, saying why.
     const reason = {id: 'read-only', label: readOnlyReason(calendars?.find(calendar => calendar.id === item.calendar_id)), icon: 'lock', note: true, run: () => {}} satisfies MenuAction;
     const opened = openContextMenu(event, event.currentTarget, item.read_only ? [reason, open] : [
-      {id: 'edit', label: 'Edit', icon: 'edit', hint: 'E', run: () => navigate(itemRoute(item, true))},
+      ...(isDoneOccurrence(item) ? [] : [{id: 'edit', label: 'Edit', icon: 'edit', hint: 'E', run: () => navigate(itemRoute(item, true))} satisfies MenuAction]),
       ...(item.kind === 'task' && !item.done ? [{id: 'complete', label: 'Complete', icon: 'task_alt', run: () => complete(item)} satisfies MenuAction] : []),
       open,
-      ...(offers.remove ? [{id: 'delete', group: 'delete', label: 'Delete', icon: 'delete', danger: true, run: () => remove(item)} satisfies MenuAction] : []),
+      ...(offers.remove && !isDoneOccurrence(item) ? [{id: 'delete', group: 'delete', label: 'Delete', icon: 'delete', danger: true, run: () => remove(item)} satisfies MenuAction] : []),
     ]);
     if (opened) setOpenKey(null);
   };

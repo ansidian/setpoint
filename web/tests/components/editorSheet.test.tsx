@@ -10,7 +10,7 @@
 // (itemActions.ts). The sheet's
 // own top bar and Esc are phoneSheets.test.tsx's; the journeys on the seed are phoneAgenda.spec.ts's.
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
-import {SEED_TIME_ZONE} from '@setpoint/shared';
+import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
@@ -68,6 +68,7 @@ afterEach(() => {
   dismissToast();
   clearCache();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const sheet = (name: string) => page.getByRole('dialog', {name});
@@ -295,6 +296,9 @@ test('a task\'s due day and time are iOS\'s pickers too, and its × leaves it wi
 });
 
 test('a new task\'s custom reminder is picked with iOS\'s pickers: its day and time, then Add', async () => {
+  // The seed's clock, so the reminder's moment is still to come. It runs on with the real one.
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  vi.setSystemTime(Date.parse(SEED_NOW));
   const sent = server();
   await render(<PhoneSheets />);
   openEditorSheet({kind: 'task', date: '2026-10-09'});

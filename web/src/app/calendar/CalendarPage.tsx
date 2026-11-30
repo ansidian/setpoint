@@ -27,7 +27,7 @@ import {CALENDARS_PATH, completeItem, createItems, createSubtask, deleteItem, it
 import {addMonths, dayTitle, FIRST_WEEK, hiddenOn, itemDays, itemKey, itemsByDay, monthOf, monthTopRow, timeRange, weekIndex} from '../../logic/calendar.ts';
 import type {Rect} from '../../logic/calendar.ts';
 import {addDays, localDate, monthName} from '../../logic/format.ts';
-import {asRetried, checkWhileHeld, copyOf, dayOf, deletes, dropChange, inverseOf, movedItem, pasteOn, pendingItem, selectWith, withCreating, withHeldDone} from '../../logic/manipulate.ts';
+import {asRetried, checkWhileHeld, copyOf, dayOf, deletes, dropChange, inverseOf, isDoneOccurrence, movedItem, pasteOn, pendingItem, selectWith, withCreating, withHeldDone} from '../../logic/manipulate.ts';
 import type {Creating} from '../../logic/manipulate.ts';
 import type {Deleting, HeldDone} from '../../logic/manipulate.ts';
 import {DONE_HELD_MS} from '../../logic/today.ts';
@@ -888,7 +888,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
     return [
       ...(item.kind === 'task' ? [{id: 'complete', label: item.done ? 'Reopen' : 'Complete', icon: item.done ? 'undo' : 'task_alt', disabled: fixed || (item.done && !item.can_reopen), run: () => complete(item)} satisfies MenuAction] : []),
       // Edit opens the editor at once, the item's day selected, with no card to hand it over.
-      {id: 'edit', label: 'Edit', icon: 'edit', hint: 'E', disabled: fixed, run: () => openEditor({kind: item.kind, date, item}, false, addressOf({page: 'calendar', date, item: null, at: null}))},
+      ...(isDoneOccurrence(item) ? [] : [{id: 'edit', label: 'Edit', icon: 'edit', hint: 'E', disabled: fixed, run: () => openEditor({kind: item.kind, date, item}, false, addressOf({page: 'calendar', date, item: null, at: null}))} satisfies MenuAction]),
       ...openIt,
       {id: 'clone', group: 'copy', label: 'Clone', icon: 'control_point_duplicate', run: () => actions.clone!(item)},
       {id: 'copy', group: 'copy', label: 'Copy', icon: 'content_copy', hint: '⌘C', run: () => copy([item])},
@@ -898,7 +898,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
           close();
           if (colour !== item.colour) recolour(item, colour);
         }} />} satisfies MenuAction] : []),
-      {id: 'delete', group: 'delete', label: 'Delete', icon: 'delete', hint: 'Del', danger: true, run: () => remove([item])},
+      ...(isDoneOccurrence(item) ? [] : [{id: 'delete', group: 'delete', label: 'Delete', icon: 'delete', hint: 'Del', danger: true, run: () => remove([item])} satisfies MenuAction]),
     ];
   };
 
@@ -930,7 +930,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
 
   /** A selection's: Copy, Colour (when every one is an event that can take it), Delete, Clear selection. */
   const selectionMenu = (list: ItemOut[]): MenuAction[] => {
-    const deletable = list.filter(item => !item.read_only);
+    const deletable = list.filter(item => !item.read_only && !isDoneOccurrence(item));
     const colourable = list.every(item => !item.read_only && !item.command && item.kind === 'event' && !item.recurring);
     return [
       {id: 'copy', label: `Copy ${list.length} items`, icon: 'content_copy', hint: '⌘C', run: () => copy(list)},
@@ -1087,7 +1087,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
       }
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
       const command = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
-      const deletable = selectedItems.filter(item => !item.read_only);
+      const deletable = selectedItems.filter(item => !item.read_only && !isDoneOccurrence(item));
       let handled = true;
       if ((plain && event.key === 'ArrowLeft') || plainKey(event, 'p')) page(-1);
       else if ((plain && event.key === 'ArrowRight') || plainKey(event, 'n')) page(1);
@@ -1103,7 +1103,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
       }
       else if (plainKey(event, 'd')) newItem('task');
       // E edits the selected item, its card open or put away by a second click or ⌘.
-      else if (plainKey(event, 'e') && selectedItem && selectedItem.key !== handedKey && !selectedItem.read_only && (!selection.length || (selection.length === 1 && selection[0] === selectedItem.key))) {
+      else if (plainKey(event, 'e') && selectedItem && selectedItem.key !== handedKey && !selectedItem.read_only && !isDoneOccurrence(selectedItem) && (!selection.length || (selection.length === 1 && selection[0] === selectedItem.key))) {
         echoKey('e');
         // Handed to the editor, it's no longer held apart from its card, so Esc gives it back to one.
         if (selection.length) setSelection([]);

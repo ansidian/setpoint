@@ -4,7 +4,7 @@
 import type {ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {customProblem, inOrder, pushAhead, pushLine, lineOffsets, offsetAt, reminderAnchor, reminderLines, reminderMoment, reminderWords, relativeLine, rowReminders, withLine} from '../src/logic/reminders.ts';
+import {customProblem, hasPassed, inOrder, pushAhead, pushLine, lineOffsets, offsetAt, reminderAnchor, reminderLines, reminderMoment, reminderWords, relativeLine, rowReminders, withLine} from '../src/logic/reminders.ts';
 
 const zone = SEED_TIME_ZONE;
 const at = (date: string, time: string) => new Date(Date.parse(`${date}T${time}:00-07:00`)).toISOString();
@@ -68,6 +68,20 @@ describe('4 weeks either side', () => {
     [40_321, 'That\'s more than 4 weeks before: a reminder goes within 4 weeks either side.'],
     [-40_321, 'That\'s more than 4 weeks after: a reminder goes within 4 weeks either side.'],
   ])('%i min', (minutes, problem) => expect(customProblem(minutes)).toBe(problem));
+});
+
+describe('a moment gone by', () => {
+  const anchor = Date.parse('2026-10-21T17:00:00.000Z');
+  test.each<[number, number, boolean]>([
+    [60, Date.parse('2026-10-21T15:59:00.000Z'), false],
+    [60, Date.parse('2026-10-21T16:00:00.000Z'), false],
+    [60, Date.parse('2026-10-21T16:01:00.000Z'), true],
+    [-30, Date.parse('2026-10-21T17:20:00.000Z'), false],
+  ])('%i min at %i', (minutes, now, passed) => expect(hasPassed(anchor, minutes, now)).toBe(passed));
+
+  test('is refused before the 4 weeks are', () => {
+    expect(customProblem(50_000, true)).toBe('That\'s already passed: a reminder goes off at a moment still to come.');
+  });
 });
 
 describe('the line\'s reminders', () => {

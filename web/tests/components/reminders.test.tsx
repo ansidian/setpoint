@@ -1,10 +1,10 @@
 // The editor's Reminders row (Reminders.tsx): the presets with Custom… last, a date and a time picked
-// kept as its offset and worded as its moment, refused past 4 weeks either side, a custom chip
-// reopening at its moment, and a task with no date. The save reaching the API stays in
+// kept as its offset and worded as its moment, refused past 4 weeks either side or once its moment
+// has gone by, a custom chip reopening at its moment, and a task with no date. The save reaching the API stays in
 // editor.spec.ts.
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {useState} from 'react';
-import {expect, test} from 'vitest';
+import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import '../../src/app/calendar/editor.css';
@@ -16,10 +16,20 @@ const TODAY = '2026-10-20';
 // Tue, Oct 27 at 2:00 PM in the seed's zone.
 const ANCHOR = Date.parse('2026-10-27T14:00:00-07:00');
 
+// The clock held at Tue, Oct 20, 9:00 AM; it runs on with the real one, so the locators' own retries still come round.
+const NOW = Date.parse('2026-10-20T09:00:00-07:00');
+beforeEach(() => {
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 let saved: number[] = [];
 let escaped = 0;
 
-function Row({start = [], anchor = ANCHOR, countsFrom = null}: {start?: number[]; anchor?: number | null; countsFrom?: string | null}) {
+function Row({start = [], anchor = ANCHOR, countsFrom = null, repeats = false}: {start?: number[]; anchor?: number | null; countsFrom?: string | null; repeats?: boolean}) {
   const [reminders, setReminders] = useState(start);
   const [open, setOpen] = useState(false);
   const menuRef = useMenuRef(open, () => setOpen(false));
@@ -27,7 +37,7 @@ function Row({start = [], anchor = ANCHOR, countsFrom = null}: {start?: number[]
     // Esc that reaches the editor would close it.
     <div className="editor" onKeyDown={event => event.key === 'Escape' && (escaped += 1)}>
       <div className="eg">
-        <RemindersRow reminders={reminders} anchor={anchor} countsFrom={countsFrom} timeZone={ZONE} today={TODAY} menuOpen={open} menuRef={menuRef} onMenu={setOpen}
+        <RemindersRow repeats={repeats} reminders={reminders} anchor={anchor} countsFrom={countsFrom} timeZone={ZONE} today={TODAY} menuOpen={open} menuRef={menuRef} onMenu={setOpen}
           onChange={next => {
             saved = next;
             setReminders(next);
@@ -82,6 +92,29 @@ test('past 4 weeks either side it\'s refused, saying why', async () => {
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
   await page.getByRole('button', {name: 'Add', exact: true}).click();
   expect(saved).toEqual([-1440]);
+});
+
+test('a reminder whose moment has gone by: its preset is greyed out, saying so, and Custom… refuses it; a repeating item\'s isn\'t judged', async () => {
+  saved = [];
+  // Today at 3:00 PM: a day before is gone by, 2 hours before still to come.
+  const screen = await render(<Row anchor={Date.parse('2026-10-20T15:00:00-07:00')} />);
+  await add.click();
+  const dayBefore = page.getByRole('menuitem', {name: '1 day before'});
+  await expect.element(dayBefore).toHaveAttribute('aria-disabled', 'true');
+  await expect.element(dayBefore).toHaveAttribute('data-tip', 'Already passed');
+  await expect.element(page.getByRole('menuitem', {name: '2 hours before'})).not.toHaveAttribute('aria-disabled');
+  await dayBefore.click({force: true});
+  expect(saved).toEqual([]);
+  await page.getByRole('menuitem', {name: 'Custom…'}).click();
+  await userEvent.click(timeField);
+  await userEvent.clear(timeField);
+  await userEvent.type(timeField, '8am{Enter}');
+  await expect.element(page.getByRole('alert')).toHaveTextContent('That\'s already passed: a reminder goes off at a moment still to come.');
+  await expect.element(page.getByRole('button', {name: 'Add', exact: true})).toBeDisabled();
+  await screen.unmount();
+  await render(<Row anchor={Date.parse('2026-10-20T15:00:00-07:00')} repeats />);
+  await add.click();
+  await expect.element(page.getByRole('menuitem', {name: '1 day before'})).not.toHaveAttribute('aria-disabled');
 });
 
 test('a custom chip reopens the picker at its moment, and Done puts the new one in its place', async () => {
