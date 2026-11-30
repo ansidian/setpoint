@@ -32,11 +32,12 @@ import type {LineField} from '../../logic/linePhrase.ts';
 import {conflictLine, minutesFrom, overlapsWith, timelineLabels, timelineWindow} from '../../logic/conflict.ts';
 import {isEmpty, sameDescription} from '../../logic/description.ts';
 import {endDatePicked, endOf, endTimePicked, inputTime, lastDayPicked, readInputTime} from '../../logic/nativeWhen.ts';
-import {anchorOf, changesOf, createInput, DEFAULT_LENGTH, DEFAULT_START, draftPreview, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, readLine, remindersOf, retype, retypeEdit, withDefaults} from '../../logic/editorDraft.ts';
+import {anchorOf, changesOf, createInput, DEFAULT_LENGTH, DEFAULT_START, draftPreview, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, readLine, remindersOf, repeats, retype, retypeEdit, withDefaults} from '../../logic/editorDraft.ts';
 import type {Draft, Manual} from '../../logic/editorDraft.ts';
 import {addDays, clockTime, instantAt} from '../../logic/format.ts';
 import {calendarMoveChoices, DEFAULT_SCOPE, scopeChoices} from '../../logic/scope.ts';
-import {lineOffsets, rowReminders, taskTimeMinutes} from '../../logic/reminders.ts';
+import {lineOffsets, linePassed, rowReminders, taskTimeMinutes} from '../../logic/reminders.ts';
+import {useNow} from '../clock.ts';
 import {placeChoices, projectChoice, projectMenu, rankMatches} from '../../logic/search.ts';
 import type {PlaceChoice} from '../../logic/search.ts';
 import {motion} from '../../tokens.ts';
@@ -256,7 +257,9 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const lineMarks = useRef<HTMLSpanElement>(null);
   const ownForm = useRef<HTMLFormElement>(null);
   const form = card?.form ?? ownForm;
-  const filled = useMemo(() => drafts.map(one => withDefaults(one, fallbackCalendar, defaultReminders, taskTime, timeZone)), [drafts, fallbackCalendar, defaultReminders, taskTime, timeZone]);
+  // Now, which a reminder the line types is judged by: one gone by is left out, saying so under the line.
+  const now = useNow();
+  const filled = useMemo(() => drafts.map(one => withDefaults(one, fallbackCalendar, defaultReminders, taskTime, timeZone, now)), [drafts, fallbackCalendar, defaultReminders, taskTime, timeZone, now]);
   const draft = filled.find(one => one.id === active) ?? filled[0]!;
   // The draft as typed and picked, its reminders not yet filled in.
   const raw = drafts.find(one => one.id === draft.id)!;
@@ -584,7 +587,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
   const inputs = filled.map(one => {
-    const input = createInput({...one, reminders: remindersOf(drafts.find(own => own.id === one.id)!, taskTime, timeZone)}, timeZone, todoist, saved);
+    const input = createInput({...one, reminders: remindersOf(drafts.find(own => own.id === one.id)!, taskTime, timeZone, now)}, timeZone, todoist, saved);
     if (input?.kind !== 'task') return input;
     // A task's project by Todoist's own name, made only when New project was picked.
     const chosen = projectChoice(one.project ?? '', projects ?? [], one.newProject);
@@ -867,6 +870,9 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
               }} />
             {titleMark}
           </label>
+          {linePassed(raw.lineReminders, reminderFrom, timeZone, repeats(raw) ? null : now) && (
+            <span className="field-note alert" role="alert">That reminder's time has already passed.</span>
+          )}
           <LineReference />
         </div>
 
@@ -1090,7 +1096,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
             menuOpen={menu === 'reminder'} menuRef={menuRef} onMenu={open => setMenu(open ? 'reminder' : null)}
             onChange={list => {
               // Ticked beside the line's they're picked. One the line set, taken out, sets them by hand.
-              const {reminders, byHand} = rowReminders(list, raw.reminders, lineOffsets(raw.lineReminders, reminderFrom, timeZone));
+              const {reminders, byHand} = rowReminders(list, raw.reminders, lineOffsets(raw.lineReminders, reminderFrom, timeZone, repeats(raw) ? null : now));
               change(byHand ? {reminders, lineReminders: []} : {reminders}, byHand ? ['reminders'] : []);
             }}
             chips={<>

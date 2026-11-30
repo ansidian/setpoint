@@ -126,9 +126,12 @@ export function emptyDraft(kind: ItemKind, date: string, slot: Slot | null = nul
 export const anchorOf = (draft: Draft, taskTime: number, timeZone: string) => (draft.kind === 'task' && draft.undated ? null
   : Date.parse(instantAt(draft.date, draft.start ?? (draft.kind === 'task' ? taskTime : 0), timeZone)));
 
-/** A draft's reminders with its line's: null while Settings' default. */
-export const remindersOf = (draft: Draft, taskTime: number, timeZone: string) =>
-  withLine(draft.reminders, lineOffsets(draft.lineReminders, anchorOf(draft, taskTime, timeZone), timeZone));
+/** Whether a draft repeats, so a reminder gone by still comes on its later occurrences. */
+export const repeats = (draft: Draft) => draft.recurrence !== null || (draft.kind === 'task' && draft.repeat !== null);
+
+/** A draft's reminders with its line's: null while Settings' default. Given now, the line's gone by are left out. */
+export const remindersOf = (draft: Draft, taskTime: number, timeZone: string, now: number | null = null) =>
+  withLine(draft.reminders, lineOffsets(draft.lineReminders, anchorOf(draft, taskTime, timeZone), timeZone, repeats(draft) ? null : now));
 
 /**
  * What the line's reminder phrases count from when it names no day or time: the item's day
@@ -144,9 +147,9 @@ function reminderBase(draft: Draft, original: Draft | null, taskTime: number): R
 }
 
 /** A draft with its defaults filled in: the first calendar shown, Settings' reminder, unless the line sets some. */
-export const withDefaults = (draft: Draft, calendar: number | null, reminders: number[], taskTime: number, timeZone: string): Draft & {reminders: number[]} => ({
+export const withDefaults = (draft: Draft, calendar: number | null, reminders: number[], taskTime: number, timeZone: string, now: number | null = null): Draft & {reminders: number[]} => ({
   ...draft, calendarId: draft.calendarId ?? (draft.kind === 'event' ? calendar : null),
-  reminders: remindersOf(draft, taskTime, timeZone) ?? (draft.kind === 'event' ? reminders : []),
+  reminders: remindersOf(draft, taskTime, timeZone, now) ?? (draft.kind === 'event' ? reminders : []),
 });
 
 /**

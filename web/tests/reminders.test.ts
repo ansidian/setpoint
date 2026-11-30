@@ -4,7 +4,7 @@
 import type {ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {customProblem, hasPassed, inOrder, pushAhead, pushLine, lineOffsets, offsetAt, reminderAnchor, reminderLines, reminderMoment, reminderWords, relativeLine, rowReminders, withLine} from '../src/logic/reminders.ts';
+import {customProblem, hasPassed, inOrder, pushAhead, pushLine, lineOffsets, linePassed, offsetAt, reminderAnchor, reminderLines, reminderMoment, reminderWords, relativeLine, rowReminders, withLine} from '../src/logic/reminders.ts';
 
 const zone = SEED_TIME_ZONE;
 const at = (date: string, time: string) => new Date(Date.parse(`${date}T${time}:00-07:00`)).toISOString();
@@ -80,7 +80,7 @@ describe('a moment gone by', () => {
   ])('%i min at %i', (minutes, now, passed) => expect(hasPassed(anchor, minutes, now)).toBe(passed));
 
   test('is refused before the 4 weeks are', () => {
-    expect(customProblem(50_000, true)).toBe('That\'s already passed: a reminder goes off at a moment still to come.');
+    expect(customProblem(50_000, true)).toBe('That reminder\'s time has already passed.');
   });
 });
 
@@ -98,6 +98,15 @@ describe('the line\'s reminders', () => {
   test('the same reminder twice is one; with no anchor there are none', () => {
     expect(lineOffsets([{minutes: 2520}, {date: '2026-10-25', time: 20 * 60}], anchor, zone)).toEqual([2520]);
     expect(lineOffsets([{minutes: 60}], null, zone)).toEqual([]);
+  });
+  test('given now, one gone by is left out, and the line says so', () => {
+    // Mon, Oct 26 at 3:00 PM: a day before 2:00 PM on the 27th has gone by, an hour before hasn't.
+    const now = ms('2026-10-26', '15:00');
+    expect(lineOffsets([{minutes: 1440}, {minutes: 60}], anchor, zone, now)).toEqual([60]);
+    expect(linePassed([{minutes: 1440}, {minutes: 60}], anchor, zone, now)).toBe(true);
+    expect(linePassed([{minutes: 60}], anchor, zone, now)).toBe(false);
+    expect(linePassed([{minutes: 1440}], anchor, zone, null)).toBe(false);
+    expect(linePassed([{minutes: 1440}], null, zone, now)).toBe(false);
   });
 
   test.each<[string, number[] | null, number[], number[] | null]>([

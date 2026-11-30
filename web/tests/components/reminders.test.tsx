@@ -109,7 +109,7 @@ test('a reminder whose moment has gone by: its preset is greyed out, saying so, 
   await userEvent.click(timeField);
   await userEvent.clear(timeField);
   await userEvent.type(timeField, '8am{Enter}');
-  await expect.element(page.getByRole('alert')).toHaveTextContent('That\'s already passed: a reminder goes off at a moment still to come.');
+  await expect.element(page.getByRole('alert')).toHaveTextContent('That reminder\'s time has already passed.');
   await expect.element(page.getByRole('button', {name: 'Add', exact: true})).toBeDisabled();
   await screen.unmount();
   await render(<Row anchor={Date.parse('2026-10-20T15:00:00-07:00')} repeats />);

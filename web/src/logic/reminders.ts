@@ -78,7 +78,7 @@ export function stillToCome(item: Anchored, reminders: number[], now: number, ta
 
 /** Why a moment picked can't be a reminder (gone by, or past 4 weeks either side), or null. */
 export function customProblem(minutes: number, passed = false): string | null {
-  if (passed) return 'That\'s already passed: a reminder goes off at a moment still to come.';
+  if (passed) return 'That reminder\'s time has already passed.';
   if (Math.abs(minutes) <= REMINDER_LIMIT_MINUTES) return null;
   return `That's more than 4 weeks ${minutes > 0 ? 'before' : 'after'}: a reminder goes within 4 weeks either side.`;
 }
@@ -107,12 +107,22 @@ export function reminderLines(reminders: number[], anchor: number | null, timeZo
   return [...(presets ? [{text: presets, quiet: null}] : []), ...others];
 }
 
-/** The line's reminders as offsets from `anchor`, the same one once. Past 4 weeks they go, and with no anchor all do. */
-export function lineOffsets(reads: ReminderRead[], anchor: number | null, timeZone: string): number[] {
+/** The line's reminders as offsets from `anchor`, as typed. */
+const readOffsets = (reads: ReminderRead[], anchor: number, timeZone: string) =>
+  reads.map(read => ('minutes' in read ? read.minutes : offsetAt(anchor, Date.parse(instantAt(read.date, read.time, timeZone)))));
+
+/**
+ * The line's reminders as offsets from `anchor`, the same one once. Past 4 weeks they go, and with
+ * no anchor all do. Given now, so do those gone by (`linePassed` says so under the line).
+ */
+export function lineOffsets(reads: ReminderRead[], anchor: number | null, timeZone: string, now: number | null = null): number[] {
   if (anchor === null) return [];
-  const offsets = reads.map(read => ('minutes' in read ? read.minutes : offsetAt(anchor, Date.parse(instantAt(read.date, read.time, timeZone)))));
-  return [...new Set(offsets.filter(minutes => customProblem(minutes) === null))];
+  return [...new Set(readOffsets(reads, anchor, timeZone).filter(minutes => customProblem(minutes, now !== null && hasPassed(anchor, minutes, now)) === null))];
 }
+
+/** Whether the line typed a reminder whose moment has gone by, which it leaves out. */
+export const linePassed = (reads: ReminderRead[], anchor: number | null, timeZone: string, now: number | null) =>
+  anchor !== null && now !== null && readOffsets(reads, anchor, timeZone).some(minutes => hasPassed(anchor, minutes, now));
 
 /**
  * An item's reminders with the line's: what was picked (null, Settings' default) and the line's

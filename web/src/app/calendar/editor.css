@@ -120,7 +120,7 @@
 .editor .prow.reminders { flex-wrap: wrap; row-gap: 6px; }
 .editor .qchip-open { display: inline-flex; align-items: center; gap: 6px; height: 100%; }
 .editor .custom-reminder .custom-date { display: contents; }
-.editor .eg > .field-note.alert { color: var(--alert); }
+.editor :is(.eg, .ed-line) > .field-note.alert { color: var(--alert); }
 
 /* Menus under a field: places, calendars, repeats, reminders, projects. */
 .editor .menu-host { position: relative; display: block; min-width: 0; }
@@ -137,8 +137,9 @@
 :is(.editor, .prop) .place-name b { font-weight: 600; }
 :is(.editor, .prop) .place-address { font-size: 12px; }
 :is(.editor, .prop) .place-saved { font-size: 12px; flex: none; }
-/* A picked place's address, under the Place field. Why a project can't be sent. */
+/* A picked place's address, under the Place field. Why a project can't be sent. Why the line's reminder isn't kept. */
 .editor .eg > .place-address, .editor .eg > .field-note { padding: 0 10px; margin-top: -4px; font-size: 12px; }
+.editor .ed-line > .field-note { display: block; padding: 4px 10px 0; font-size: 12px; }
 
 /* The conflict preview: a small timeline of the day. */
 .editor .conflict { padding: 18px 20px 0 50px; }

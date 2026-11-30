@@ -1082,7 +1082,7 @@ test('a moment in the line, "reminder fri 8pm", is the reminder\'s and not the e
   }
 });
 
-test('a reminder phrase typed into an edited item\'s Title adds to its reminders', async () => {
+test('a reminder phrase typed into an edited item\'s Title adds to its reminders, and one gone by is refused under the line', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -1094,7 +1094,13 @@ test('a reminder phrase typed into an edited item\'s Title adds to its reminders
     await until('its own reminder', () => reminderChips(page), list => list.join() === '30 min before');
     const title = page.locator('.editor input[aria-label="Title"]');
     await title.press('End');
-    // 2 hours before 2:30 PM, still to come at the seed's 9:12 AM.
+    // A day before has gone by at the seed's 9:12 AM: no chip, and the line says why.
+    await title.pressSequentially(' remind 1 day before');
+    await page.locator('.ed-line .field-note[role="alert"]', {hasText: 'That reminder\'s time has already passed.'}).waitFor();
+    assert.deepEqual(await reminderChips(page), ['30 min before']);
+    for (let typed = ' remind 1 day before'.length; typed > 0; typed -= 1) await title.press('Backspace');
+    await page.locator('.ed-line .field-note').waitFor({state: 'detached'});
+    // 2 hours before 2:30 PM, still to come.
     await title.pressSequentially(' remind 2 hours before');
     await page.locator('.nl .tok-r', {hasText: 'remind 2 hours before'}).waitFor();
     await until('the phrase\'s beside its own', () => reminderChips(page), list => list.join() === '30 min before,2 hours before');
