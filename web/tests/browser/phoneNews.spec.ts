@@ -214,8 +214,12 @@ test('seen on the phone waits while a story covers the list: the rows under it s
     assert.equal(await stateOf(setpoint, brush), before, 'under the story, not seen');
     await page.locator('.pane .ph-back').tap();
     await until('the pane closes', () => page.locator('.pane').count(), count => count === 0);
-    await page.clock.runFor(1500);
-    await until('seen after Back', () => stateOf(setpoint, brush), state => state === 'seen');
+    // The row's second starts once the list sees it again, which can come after any one step of the
+    // held clock, so the clock steps on until the row is seen.
+    await until('seen after Back', async () => {
+      await page.clock.runFor(500);
+      return stateOf(setpoint, brush);
+    }, state => state === 'seen');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
