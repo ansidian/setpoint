@@ -65,7 +65,7 @@ import type {DetailActions, DetailTarget} from './detail/FloatingDetail.tsx';
 import {Editor} from './Editor.tsx';
 import {ImportPane} from './ImportPane.tsx';
 import {closeReview, handIcs, importFromEditor, openReview, useHandedIcs, useImportReview} from './importRun.ts';
-import type {EditorOpen, KeptDrafts, Slot} from './Editor.tsx';
+import type {EditorOpen, KeptDraft, Slot} from './Editor.tsx';
 import {FailedCard} from './FailedCard.tsx';
 import {useFileDrop} from './FileDrop.tsx';
 import {expectLanding} from './landing.ts';
@@ -163,7 +163,7 @@ window.addEventListener('pagehide', () => [...heldDeletes.values()].forEach(send
 
 type EditorState = EditorOpen & {handed: boolean; seq: number; at: string; place?: {day: string}};
 
-// A started editor kept while the user is on another page, with its drafts, brought back on their return:
+// A started editor kept while the user is on another page, with its draft, brought back on their return:
 // only Create, Save, Cancel or Esc end a draft.
 let keptEditor: EditorState | null = null;
 
@@ -213,8 +213,8 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   const [editor, setEditor] = useState<EditorState | null>(() => (keptEditor ? {...keptEditor, at: addressOf(route)} : null));
   // Whether its draft holds anything: E or New doesn't replace one that does.
   const [editorDirty, setEditorDirty] = useState(() => keptEditor !== null);
-  // The open editor's drafts as they stand, and whether to keep them if the page is left.
-  const editorDrafts = useRef<KeptDrafts | null>(null);
+  // The open editor's draft as it stands, and whether to keep it if the page is left.
+  const editorDraft = useRef<KeptDraft | null>(null);
   const keepOnLeave = useRef<EditorState | null>(null);
   useEffect(() => {
     keepOnLeave.current = editor && editorDirty ? editor : null;
@@ -222,11 +222,11 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   useEffect(() => {
     keptEditor = null;
     return () => {
-      keptEditor = keepOnLeave.current && editorDrafts.current ? {...keepOnLeave.current, kept: editorDrafts.current} : null;
+      keptEditor = keepOnLeave.current && editorDraft.current ? {...keepOnLeave.current, kept: editorDraft.current} : null;
     };
   }, []);
-  const keepDrafts = useCallback((kept: KeptDrafts) => {
-    editorDrafts.current = kept;
+  const keepDraft = useCallback((kept: KeptDraft) => {
+    editorDraft.current = kept;
   }, []);
   // Editors are numbered from the one brought back, so a new one never shares its key.
   const editorSeq = useRef(keptEditor?.seq ?? 0);
@@ -259,7 +259,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   // ⌘Z: what puts back each change made here, newest last.
   const undos = useRef<(() => void)[]>([]);
   const [dismissed, setDismissed] = useState<Set<number>>(new Set());
-  const [previews, setPreviews] = useState<{items: ItemOut[]; day: string | null}>({items: [], day: null});
+  const [preview, setPreview] = useState<{item: ItemOut | null; day: string | null}>({item: null, day: null});
   const clipboard = useRef<ItemOut[]>([]);
   const [searching, setSearching] = useKept('searching', false);
   // A search kept from before comes back without taking focus, until it's left.
@@ -291,25 +291,25 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   }), [sendingNow, held, deleting, retried, removing]);
 
   // What the grid draws: the items as they show, new items on their way, a drop waiting on its scope
-  // at its new day (its origin a faded ghost), and the editor's drafts as ghosts.
+  // at its new day (its origin a faded ghost), and the editor's draft as a ghost.
   const drawn = useMemo(() => {
     const list = present(withCreating(items, creating));
     if (ask?.kind === 'move' || ask?.kind === 'resize') list.push({...movedItem(ask.item, ask.changes), id: -ask.item.id, key: `moving:${ask.item.key}`});
-    return [...list, ...previews.items];
-  }, [items, present, creating, ask, previews.items]);
+    return preview.item ? [...list, preview.item] : list;
+  }, [items, present, creating, ask, preview.item]);
   // A task ticked off sinks below the day's open items once its done moment has played.
   const playing = useJustDone(useMemo(() => drawn.filter(item => item.kind === 'task'), [drawn]));
   const byDay = useMemo(() => itemsByDay(drawn, allCalendars, zone, playing), [drawn, allCalendars, zone, playing]);
   const looks = useMemo(() => {
-    const map = new Map<string, ChipLook>(previews.items.map(item => [item.key, 'ghost']));
+    const map = new Map<string, ChipLook>(preview.item ? [[preview.item.key, 'ghost']] : []);
     if (ask?.kind === 'move' || ask?.kind === 'resize') map.set(ask.item.key, 'faded');
     for (const key of removing) map.set(key, 'removing');
     for (const key of restoring) map.set(key, 'restoring');
     return map;
-  }, [previews.items, ask, removing, restoring]);
+  }, [preview.item, ask, removing, restoring]);
 
-  // The editor's active draft's day is the selected day while it's open (board 13).
-  const paneDay = (editor && addressOf(route) === editor.at && previews.day) || selectedDay;
+  // The editor's draft's day is the selected day while it's open (board 13).
+  const paneDay = (editor && addressOf(route) === editor.at && preview.day) || selectedDay;
   // The pane reads the selected day's month itself, so a day far from the grid's still shows.
   const dayMonthLoad = {path: monthItemsPath(monthOf(selectedDay)), ...useResource<ItemsOut>(monthItemsPath(monthOf(selectedDay)))};
   const dayMonth = dayMonthLoad.data;
@@ -368,7 +368,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   useEffect(() => revealDay(selectedDay), [selectedDay]);
   // So does the open editor's draft day, wherever it came from (an email's More options, the line),
   // so its ghost is on screen.
-  const draftDay = editor ? previews.day : null;
+  const draftDay = editor ? preview.day : null;
   useEffect(() => {
     if (draftDay) revealDay(draftDay);
   }, [draftDay]);
@@ -615,8 +615,8 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
     if (next) selectResult(next);
   };
 
-  const onPreview = useCallback((list: ItemOut[], day: string | null) => {
-    setPreviews(current => (current.items === list || (!current.items.length && !list.length && current.day === day) ? current : {items: list, day}));
+  const onPreview = useCallback((item: ItemOut | null, day: string | null) => {
+    setPreview(current => (current.item === item || (!current.item && !item && current.day === day) ? current : {item, day}));
   }, []);
 
   // ---------- Changes ----------
@@ -1237,13 +1237,11 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
         {editor ? (
           <Editor key={editor.seq} open={editor} calendars={calendars} today={today} timeZone={zone} handed={editor.handed}
             dayItems={date => byDay.get(date) ?? EMPTY_ITEMS} onPreview={onPreview}
-            onCreate={inputs => {
+            onCreate={input => {
               closeEditor();
-              // The .ics draft is imported with its iCalUID. Any drafts added beside it are created as usual.
-              const imported = editor.ics ? inputs[0]! : null;
-              if (editor.ics && imported) void importFromEditor(imported.calendar_id, calendarsById.get(imported.calendar_id)?.name ?? 'the calendar', editedImport(editor.ics, imported));
-              const rest = imported ? inputs.slice(1) : inputs;
-              if (rest.length) create(rest, rest.length > 1 ? 'Failed to create them' : `Failed to create ${rest[0]!.title}`, null);
+              // An .ics draft is imported with its iCalUID.
+              if (editor.ics) void importFromEditor(input.calendar_id, calendarsById.get(input.calendar_id)?.name ?? 'the calendar', editedImport(editor.ics, input));
+              else create([input], `Failed to create ${input.title}`, null);
             }}
             onSave={(item, changes, scope) => {
               closeEditor();
@@ -1254,7 +1252,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
               closeEditor();
               remove([item]);
             }}
-            onClose={closeEditor} onEscape={() => (detailTarget || !popover ? escape() : closeEditor())} onDirty={setEditorDirty} onKeep={keepDrafts} place={editor.place} />
+            onClose={closeEditor} onEscape={() => (detailTarget || !popover ? escape() : closeEditor())} onDirty={setEditorDirty} onKeep={keepDraft} place={editor.place} />
         ) : review ? (
           <ImportPane review={review} calendars={googleCalendars} fallback={googleCalendars.find(one => one.visible)?.id ?? googleCalendars[0]?.id ?? null} timeZone={zone} />
         ) : searching ? (

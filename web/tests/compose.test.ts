@@ -17,7 +17,7 @@ describe('board 13', () => {
     expect(parse(text)).toMatchObject({title: 'Dinner with Sam', date: '2026-10-09', start: h(19), end: h(21), place: 'Blue Door', calendar: null, recurrence: null});
     expect(marked(text)).toEqual(['when:fri 7-9pm', 'place:@Blue Door']);
   });
-  test('Gym sat 9am (the batch draft)', () => {
+  test('Gym sat 9am', () => {
     expect(parse('Gym sat 9am')).toMatchObject({title: 'Gym', date: '2026-10-10', start: h(9), end: null});
     expect(marked('Gym sat 9am')).toEqual(['when:sat 9am']);
   });
@@ -344,17 +344,16 @@ describe('a repeat typed for a task, in Todoist\'s words', () => {
 describe('whether a new draft has started (choice 14: E or New doesn\'t replace it then)', () => {
   const empty = {text: '', title: '', place: '', manual: [], reminders: null, recurrence: null, project: null};
   test.each([
-    ['nothing typed', [empty], false],
-    ['only spaces', [{...empty, text: '   '}], false],
-    ['a line', [{...empty, text: 'Gym sat 9am'}], true],
-    ['a title', [{...empty, title: 'Gym'}], true],
-    ['a place', [{...empty, place: 'Blue Door'}], true],
-    ['a time set by hand', [{...empty, manual: ['time']}], true],
-    ['a reminder chosen', [{...empty, reminders: []}], true],
-    ['a repeat', [{...empty, recurrence: 'RRULE:FREQ=DAILY'}], true],
-    ['a project', [{...empty, project: 'Home'}], true],
-    ['a second draft, both empty', [empty, empty], true],
-  ])('%s: %s', (_, drafts, started) => expect(draftStarted(drafts)).toBe(started));
+    ['nothing typed', empty, false],
+    ['only spaces', {...empty, text: '   '}, false],
+    ['a line', {...empty, text: 'Gym sat 9am'}, true],
+    ['a title', {...empty, title: 'Gym'}, true],
+    ['a place', {...empty, place: 'Blue Door'}, true],
+    ['a time set by hand', {...empty, manual: ['time']}, true],
+    ['a reminder chosen', {...empty, reminders: []}, true],
+    ['a repeat', {...empty, recurrence: 'RRULE:FREQ=DAILY'}, true],
+    ['a project', {...empty, project: 'Home'}, true],
+  ])('%s: %s', (_, draft, started) => expect(draftStarted(draft)).toBe(started));
 });
 
 describe('a suggestion picked for the line completes its text, then a space', () => {

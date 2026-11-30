@@ -43,7 +43,7 @@ async function openCalendar(page: Page, base: string) {
   await page.locator('.cell[data-date="2026-10-13"] .wx').waitFor();
 }
 
-test('two new events drafted from one line each, the conflict preview and Places; ⌘Enter creates both', async () => {
+test('a new event drafted from its line, the conflict preview and Places; ⌘Enter creates it', async () => {
   const setpoint = await startSetpoint({fixtures: ['no-dinner'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -67,11 +67,6 @@ test('two new events drafted from one line each, the conflict preview and Places
     // The draft is a ghost on Friday, which is the selected day.
     await page.locator('.cell[data-date="2026-10-09"].sel .ev.ghost', {hasText: 'Dinner with Sam'}).waitFor();
 
-    await page.getByRole('button', {name: 'Add another'}).click();
-    await line.click();
-    await line.pressSequentially('Gym sat 9am');
-    await page.locator('.cell[data-date="2026-10-10"] .ev.ghost', {hasText: 'Gym'}).waitFor();
-    await page.getByRole('button', {name: 'Expand draft: Dinner with Sam fri 7-9pm @Blue Door'}).click();
     // Time to Leave is never there by default. The menu offers it with Settings' buffer.
     assert.equal(await page.locator('.editor .qchip.ttl').count(), 0);
     await page.getByRole('button', {name: 'Add reminder'}).click();
@@ -81,9 +76,9 @@ test('two new events drafted from one line each, the conflict preview and Places
     assert.equal(await page.locator('.places').count(), 0);
     await line.click();
     await page.keyboard.press('End');
-    await page.getByRole('button', {name: 'Create 2 events'}).waitFor();
+    await page.getByRole('button', {name: 'Create event'}).waitFor();
 
-    // ⌘Enter creates both. They wait for the provider in place, then settle.
+    // ⌘Enter creates it. It waits for the provider in place, then settles.
     await page.keyboard.press('Meta+Enter');
     await page.locator('.editor').waitFor({state: 'detached'});
     await page.locator('.cell[data-date="2026-10-09"] .ev', {hasText: 'Dinner with Sam'}).waitFor();
@@ -91,9 +86,7 @@ test('two new events drafted from one line each, the conflict preview and Places
     const dinner = (await day(setpoint, '2026-10-09')).find(item => item.title === 'Dinner with Sam')!;
     // Settings' reminder default, the place as typed, and Time to Leave.
     assert.deepEqual([dinner.at, dinner.place, dinner.reminders, dinner.leave], ['7:00 PM', 'Blue Door', [10], true]);
-    assert.deepEqual(await titles(setpoint, '2026-10-10'), ['Gym 9:00 AM']);
-    await page.locator('.cell[data-date="2026-10-10"] .ev:not(.ghost)', {hasText: 'Gym'}).waitFor();
-    await until('the drafts\' ghosts leave the grid', () => page.locator('.ev.ghost').count(), count => count === 0);
+    await until('the draft\'s ghost leaves the grid', () => page.locator('.ev.ghost').count(), count => count === 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -195,17 +188,13 @@ test('clicks on the grid keep the draft; E doesn\'t replace it; Esc closes the c
     await page.keyboard.press('Escape');
     await page.locator('.editor').waitFor({state: 'detached'});
 
-    // A draft: two of them.
+    // A draft.
     await page.keyboard.press('c');
     const line = page.getByLabel('Describe the event');
     await line.pressSequentially('Lunch with Jo fri noon');
-    await page.getByRole('button', {name: 'Add another'}).click();
-    await line.click();
-    await line.pressSequentially('Gym sat 9am');
     const intact = async () => {
       assert.equal(await page.locator('.editor[aria-label="New event"]').count(), 1);
-      assert.equal(await line.inputValue(), 'Gym sat 9am');
-      await page.getByRole('button', {name: 'Expand draft: Lunch with Jo fri noon'}).waitFor();
+      assert.equal(await line.inputValue(), 'Lunch with Jo fri noon');
     };
     // Another day: selected, the draft untouched.
     await page.locator('.cell[data-date="2026-10-13"]').click({position: {x: 70, y: 150}});
@@ -226,7 +215,7 @@ test('clicks on the grid keep the draft; E doesn\'t replace it; Esc closes the c
     await intact();
     await page.keyboard.press('Escape');
     await page.locator('.editor').waitFor({state: 'detached'});
-    await until('the drafts\' ghosts leave the grid', () => page.locator('.ev.ghost').count(), count => count === 0);
+    await until('the draft\'s ghost leaves the grid', () => page.locator('.ev.ghost').count(), count => count === 0);
     assert.deepEqual(await titles(setpoint, '2026-10-09').then(list => list.filter(title => title.startsWith('Lunch'))), [], 'nothing was created');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -323,7 +312,7 @@ test('a click on a day moves a new draft there, empty or started, unless its lin
   }
 });
 
-test('New, C and D leave a started draft be and say so; a folded draft goes with its ×; an empty draft is a ghost too', async () => {
+test('New, C and D leave a started draft be and say so; an empty draft is a ghost too', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -342,7 +331,7 @@ test('New, C and D leave a started draft be and say so; a folded draft goes with
       await press();
       await toast.waitFor();
       assert.equal(await page.locator('.editor[aria-label="New event"]').count(), 1);
-      assert.equal(await page.getByRole('button', {name: 'Create event'}).count(), 1, 'no second draft');
+      assert.equal(await page.getByRole('button', {name: 'Create event'}).count(), 1);
       assert.equal(await line.inputValue(), 'Lunch with Jo fri noon');
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Describe the event', 'back in the line');
       await page.locator('.cell[data-date="2026-10-14"]').click({position: {x: 70, y: 150}});
@@ -350,14 +339,6 @@ test('New, C and D leave a started draft be and say so; a folded draft goes with
       await page.clock.fastForward(UNDO_MS);
       await toast.waitFor({state: 'detached'});
     }
-    // Add another makes a batch on purpose. × takes a folded draft out, its ghost with it.
-    await page.getByRole('button', {name: 'Add another'}).click();
-    await line.pressSequentially('Gym 7am');
-    await page.getByRole('button', {name: 'Create 2 events'}).waitFor();
-    await page.getByRole('button', {name: 'Remove draft: Lunch with Jo fri noon'}).click();
-    await page.getByRole('button', {name: 'Create event'}).waitFor();
-    await until('Lunch\'s ghost goes', () => page.locator('.ev.ghost', {hasText: 'Lunch with Jo'}).count(), count => count === 0);
-    assert.equal(await line.inputValue(), 'Gym 7am');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

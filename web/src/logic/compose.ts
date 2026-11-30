@@ -842,13 +842,13 @@ export interface DraftContent {
 }
 
 /**
- * Whether new drafts hold anything the user put there: a line, a title, a place, a field set by hand,
- * a reminder, repeat or project chosen, or a second draft. Such a draft leaves only by Create,
- * Cancel or Esc. E or New on another item doesn't replace it.
+ * Whether a new draft holds anything the user put there: a line, a title, a place, a field set by
+ * hand, a reminder, repeat or project chosen. Such a draft leaves only by Create, Cancel or Esc.
+ * E or New on another item doesn't replace it.
  */
-export function draftStarted(drafts: DraftContent[]): boolean {
-  return drafts.length > 1 || drafts.some(draft => draft.text.trim() !== '' || draft.title.trim() !== '' || draft.place.trim() !== ''
-    || draft.manual.length > 0 || draft.reminders !== null || draft.recurrence !== null || draft.project !== null);
+export function draftStarted(draft: DraftContent): boolean {
+  return draft.text.trim() !== '' || draft.title.trim() !== '' || draft.place.trim() !== ''
+    || draft.manual.length > 0 || draft.reminders !== null || draft.recurrence !== null || draft.project !== null;
 }
 
 /** "7:00 PM" for minutes after midnight (a time past midnight reads as the next day's). */

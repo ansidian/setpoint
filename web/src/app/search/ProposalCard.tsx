@@ -95,14 +95,14 @@ export function ProposalCard({proposal, now, timeZone, onClose, onCancel, onActe
     close();
     onActed?.();
   }
-  const create = ([input]: ItemCreateInput[]) => input && send(() => createSettled(input), () => input.create_project && void refresh(TODOIST_PROJECTS_PATH), input.title);
+  const create = (input: ItemCreateInput) => send(() => createSettled(input), () => input.create_project && void refresh(TODOIST_PROJECTS_PATH), input.title);
   const save = (item: ItemOut, changes: ItemChanges, scope: RecurringScope) =>
     send(() => updateSettled(item.id, {changes, scope, occurrence_start: item.occurrence_start}));
   const change = proposal.change;
 
   return (
     <Editor open={{kind: proposal.kind, date: localDate(now, timeZone), ...(change ? {item: change.item, change} : {})}} calendars={calendars} today={localDate(now, timeZone)} timeZone={timeZone}
-      dayItems={NO_ITEMS} handed={false} onPreview={nothing} onCreate={inputs => void create(inputs)} onSave={(item, changes, scope) => void save(item, changes, scope)} onDelete={nothing} onClose={onCancel ?? close}
+      dayItems={NO_ITEMS} handed={false} onPreview={nothing} onCreate={input => void create(input)} onSave={(item, changes, scope) => void save(item, changes, scope)} onDelete={nothing} onClose={onCancel ?? close}
       card={{proposal, pending, failed, quiet: inAnswer, form, filling: fill === 'waiting', missed: fill && fill !== 'waiting' ? prefillMissLine(fill) : null}} />
   );
 }

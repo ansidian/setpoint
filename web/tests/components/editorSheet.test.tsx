@@ -320,19 +320,6 @@ test('a new task\'s custom reminder is picked with iOS\'s pickers: its day and t
   expect((sent[0]!.body.reminders as number[])).toContain(21 * 60);
 });
 
-test('Add another is the desktop\'s: the phone\'s sheet makes one item at a time', async () => {
-  server();
-  await render(<PhoneSheets />);
-  openEditorSheet({kind: 'event', date: '2026-10-09'});
-  await userEvent.fill(page.getByLabelText('Describe the event'), 'Lunch with Ana 12-1pm');
-  expect(document.querySelector('.ph-editor .batch')).toBeNull();
-  await expect.element(page.getByRole('button', {name: 'Add another'})).not.toBeInTheDocument();
-  closeEditorSheet();
-  await render(<Editor open={{kind: 'event', date: '2026-10-09'}} calendars={CALENDARS} today="2026-10-07" timeZone={SEED_TIME_ZONE} handed={false}
-    dayItems={() => []} onPreview={() => {}} onCreate={() => {}} onSave={() => {}} onDelete={() => {}} onClose={() => {}} />);
-  await expect.element(page.getByRole('button', {name: 'Add another'})).toBeVisible();
-});
-
 test('a title or place over its limit is refused beside its field, and Create waits until it fits', async () => {
   server();
   await render(<Editor open={{kind: 'event', date: '2026-10-09'}} calendars={CALENDARS} today="2026-10-07" timeZone={SEED_TIME_ZONE} handed={false}

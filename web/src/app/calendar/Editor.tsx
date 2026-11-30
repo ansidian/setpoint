@@ -3,8 +3,8 @@
 // each parsed part marked). The fields under it are there to check or change: the title, the date
 // and times, the place with Places suggestions, the calendar, reminders (Settings › Notifications'
 // default, presets and Custom…, Reminders.tsx), the repeat, then the conflict preview, a small
-// timeline of the day. Batch drafts add more events ("Create 2 events ⌘Enter"). A Todoist task uses
-// the same editor with its due date, project, labels and repeat (Todoist's words, sent with the date).
+// timeline of the day. A Todoist task uses the same editor with its due date, project, labels and
+// repeat (Todoist's words, sent with the date).
 // Opened from an email (the proposal card's More options), the fields hold what the card held. Those
 // the email gave keep the card's "from the email" mark until they're changed. Opened from News's
 // Upcoming (its Add to calendar), it holds the keynote's proposal, as an email's is, its calendar
@@ -23,7 +23,7 @@ import {itemsPath, placeSuggestions, proposalFrom, SETTINGS_PATH, TODOIST_LABELS
 import {newsProposal} from '../../api/news.ts';
 import {findPlace} from '../../api/settings.ts';
 import {calendarLabel, dayTitle, timeRange} from '../../logic/calendar.ts';
-import {bareToken, clockLabel, completeToken, describeRule, describeTaskRepeat, draftStarted, endChoices, extraDays, NO_END, parseClock, parseDay, parseDays, parseTitle, PLACE_URL, readEnd, repeatChoices, spanTo, taskRepeatChoices, timeChoices, typedSpan} from '../../logic/compose.ts';
+import {bareToken, clockLabel, completeToken, describeRule, describeTaskRepeat, draftStarted, endChoices, extraDays, NO_END, parseClock, parseDay, parseDays, PLACE_URL, readEnd, repeatChoices, spanTo, taskRepeatChoices, timeChoices, typedSpan} from '../../logic/compose.ts';
 import type {Mark} from '../../logic/compose.ts';
 import {markInside, retyped, titleRun} from '../../logic/plain.ts';
 import type {Span} from '../../logic/plain.ts';
@@ -70,8 +70,8 @@ export interface EditorOpen {
   message?: number | null;
   // News's Upcoming keynote, its Add to calendar.
   upcoming?: number | null;
-  // Drafts the page kept when the user left Calendar with this editor started, to carry on from.
-  kept?: KeptDrafts;
+  // The draft the page kept when the user left Calendar with this editor started, to carry on from.
+  kept?: KeptDraft;
   // A range dragged on the week view: its times (null for all day) and days.
   slot?: Slot;
   // A one-event .ics file, as a filled-in draft that Create imports with its iCalUID.
@@ -89,10 +89,9 @@ export interface Slot {
   days: number;
 }
 
-/** An editor's drafts as they stand, for the page to keep when it's left and bring back. */
-export interface KeptDrafts {
-  drafts: Draft[];
-  active: number;
+/** An editor's draft as it stands, for the page to keep when it's left and bring back. */
+export interface KeptDraft {
+  draft: Draft;
   kind: ItemKind;
 }
 
@@ -166,9 +165,9 @@ interface EditorProps {
   // The items on a day, for the conflict preview.
   dayItems: (date: string) => ItemOut[];
   handed: boolean;
-  // The drafts as the grid shows them, and the active one's day (the selected day while it's open).
-  onPreview: (previews: ItemOut[], day: string | null) => void;
-  onCreate: (inputs: ItemCreateInput[]) => void;
+  // The new draft as the grid shows it, and its day (the selected day while it's open).
+  onPreview: (preview: ItemOut | null, day: string | null) => void;
+  onCreate: (input: ItemCreateInput) => void;
   onSave: (item: ItemOut, changes: ItemChanges, scope: RecurringScope) => void;
   onDelete: (item: ItemOut) => void;
   onClose: () => void;
@@ -176,9 +175,9 @@ interface EditorProps {
   onEscape?: () => void;
   // Whether the draft holds anything (choice 14: E or New doesn't replace it then).
   onDirty?: (dirty: boolean) => void;
-  // The drafts as they stand, after every change, for the page to keep if it's left.
-  onKeep?: (kept: KeptDrafts) => void;
-  // A day clicked on the grid for the active new draft. On the week view's hours, its time too.
+  // The draft as it stands, after every change, for the page to keep if it's left.
+  onKeep?: (kept: KeptDraft) => void;
+  // A day clicked on the grid for the new draft. On the week view's hours, its time too.
   place?: {day: string; at?: number};
   // The editor as an email's proposal card.
   card?: EditorCard;
@@ -188,9 +187,9 @@ interface EditorProps {
 }
 
 /**
- * The editor as an email's proposal card (board 08), in the reader or an
- * answer: the card's head, the conflict line in the date row in place of the timeline, no batch
- * drafts, and Create waiting in the card until the provider confirms.
+ * The editor as an email's proposal card (board 08), in the reader or an answer: the card's head,
+ * the conflict line in the date row in place of the timeline, and Create waiting in the card until
+ * the provider confirms.
  */
 export interface EditorCard {
   proposal: ProposalOut;
@@ -233,11 +232,11 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const calendarName = (one: CalendarOut) => <CalendarName label={calendarLabel(one, calendarChoices, accounts)} />;
 
   const [original] = useState(() => (editing ? fromItem(editing, timeZone) : null));
-  const [drafts, setDrafts] = useState<Draft[]>(() => open.kept?.drafts ?? [open.change ? fromChange(open.change, timeZone) : original ? {...original} : open.ics ? fromIcs(open.ics, timeZone, serverNow())
-    : card ? fromProposal(emptyDraft(open.kind, open.date), {proposal: card.proposal, reminders: null, newProject: false}, timeZone) : emptyDraft(open.kind, open.date, open.slot ?? null)]);
-  const [active, setActive] = useState(open.kept?.active ?? drafts[0]!.id);
+  // The draft as typed and picked, its reminders not yet filled in.
+  const [raw, setRaw] = useState<Draft>(() => open.kept?.draft ?? (open.change ? fromChange(open.change, timeZone) : original ? {...original} : open.ics ? fromIcs(open.ics, timeZone, serverNow())
+    : card ? fromProposal(emptyDraft(open.kind, open.date), {proposal: card.proposal, reminders: null, newProject: false}, timeZone) : emptyDraft(open.kind, open.date, open.slot ?? null)));
   const [kind, setKind] = useState<ItemKind>(open.kept?.kind ?? open.kind);
-  useEffect(() => onKeep?.({drafts, active, kind}), [drafts, active, kind, onKeep]);
+  useEffect(() => onKeep?.({draft: raw, kind}), [raw, kind, onKeep]);
   const [asking, setAsking] = useState(false);
   // The phone sheet's Cancel on a draft with changes, asking whether to discard them.
   const [discarding, setDiscarding] = useState(false);
@@ -259,12 +258,9 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const form = card?.form ?? ownForm;
   // Now, which a reminder the line types is judged by: one gone by is left out, saying so under the line.
   const now = useNow();
-  const filled = useMemo(() => drafts.map(one => withDefaults(one, fallbackCalendar, defaultReminders, taskTime, timeZone, now)), [drafts, fallbackCalendar, defaultReminders, taskTime, timeZone, now]);
-  const draft = filled.find(one => one.id === active) ?? filled[0]!;
-  // The draft as typed and picked, its reminders not yet filled in.
-  const raw = drafts.find(one => one.id === draft.id)!;
+  const draft = useMemo(() => withDefaults(raw, fallbackCalendar, defaultReminders, taskTime, timeZone, now), [raw, fallbackCalendar, defaultReminders, taskTime, timeZone, now]);
 
-  // From an email (/calendar/new?message=): the email's proposal fills the first draft. From News's
+  // From an email (/calendar/new?message=): the email's proposal fills the draft. From News's
   // Upcoming: the keynote's proposal, its name, day and time and the calendar an email's would
   // take. The news gave its fields, but "from the email" would be wrong of a keynote and DESIGN draws
   // no mark of the news's own, so they come with none, as if typed.
@@ -278,7 +274,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
       : proposalFrom(open.message!, open.kind);
     void proposed.then(proposal => {
       if (!live) return;
-      setDrafts(list => list.map((one, index) => (index ? one : fromProposal(one, {proposal, reminders: null, newProject: false}, timeZone))));
+      setRaw(one => fromProposal(one, {proposal, reminders: null, newProject: false}, timeZone));
       // The Description field holds its own text once mounted, so it starts again with the From: line.
       setSeeded(true);
     }).catch(() => {});
@@ -294,7 +290,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const [arrived, setArrived] = useState(false);
   if (cardProposal && cardProposal !== shownProposal) {
     setShownProposal(cardProposal);
-    setDrafts(list => list.map((one, index) => (index ? one : fromProposal(one, {proposal: cardProposal, reminders: null, newProject: false}, timeZone))));
+    setRaw(one => fromProposal(one, {proposal: cardProposal, reminders: null, newProject: false}, timeZone));
   }
   const filling = card?.filling ?? false;
   const [wasFilling, setWasFilling] = useState(filling);
@@ -303,15 +299,15 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
     if (!filling) setArrived(true);
   }
 
-  // The grid shows new drafts as ghosts, and the active one's day as selected.
+  // The grid shows a new draft as a ghost, and its day as selected.
   useEffect(() => {
     if (editing) {
-      onPreview([], null);
+      onPreview(null, null);
       return;
     }
-    onPreview(filled.map(one => draftPreview(one, timeZone, todoist, defaultProject)).filter((one): one is ItemOut => one !== null), draft.date);
-  }, [filled, draft.date, editing, timeZone, todoist, defaultProject, onPreview]);
-  useEffect(() => () => onPreview([], null), [onPreview]);
+    onPreview(draftPreview(draft, timeZone, todoist, defaultProject), draft.date);
+  }, [draft, editing, timeZone, todoist, defaultProject, onPreview]);
+  useEffect(() => () => onPreview(null, null), [onPreview]);
 
   // Home and the other saved places: a place that names one takes its address, as if picked.
   const saved = useMemo(() => allSavedPlaces(settings?.calendar.home ?? null, settings?.places.saved ?? []), [settings]);
@@ -382,12 +378,12 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   // A draft kept from before the user left Calendar comes back with no field focused: they had to
   // leave the field to go, so there's no knowing which one they were in. Focus is the editor's again
   // once anything changes from how it came back.
-  const [cameBack] = useState(() => (open.kept ? {active, filling} : null));
-  const asCameBack = cameBack !== null && cameBack.active === active && cameBack.filling === filling;
+  const [cameBack] = useState(() => (open.kept ? {filling} : null));
+  const asCameBack = cameBack !== null && cameBack.filling === filling;
   useEffect(() => {
     // While the prefill comes, the card holds focus, for Esc.
     if (!editing && !card?.quiet && !asCameBack) (filling ? form.current : line.current)?.focus();
-  }, [editing, active, card?.quiet, filling, form, asCameBack]);
+  }, [editing, card?.quiet, filling, form, asCameBack]);
   // E on an item focuses its line with its title words selected, so typing renames it rather than
   // reaching the calendar's keys, and the phrases typed stay. The phone's Edit leaves the keyboard
   // down: the user came as often for a time as for the title.
@@ -437,12 +433,11 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
     const cut = dropped && dropped.text !== raw.text ? dropped : null;
     if (cut && cut.caret !== null) caret.current = cut.caret;
     const unpicked: Partial<Draft> = {...(fields.includes('place') ? {picked: null} : {}), ...(fields.includes('calendar') ? {pickedCalendar: null} : {})};
-    setDrafts(list => list.map(one => {
-      if (one.id !== draft.id) return one;
+    setRaw(one => {
       const set = {...one, ...next, manual: [...new Set([...one.manual, ...manual, ...(cut?.held ?? [])])], fromEmail: one.fromEmail.filter(field => !edited.includes(field)), fromAlfred: one.fromAlfred.filter(field => !edited.includes(field))};
       if (!cut || one.text !== raw.text) return set;
       return reread({...set, ...unpicked, text: cut.text, plain: retyped(one.plain, one.text, cut.text)}, cut.text);
-    }));
+    });
   };
   // Alfred marks what he changed or set with his glyph, as the email marks what it gave.
   const alfredLabel = open.change ? 'Alfred\'s change' : 'From Alfred';
@@ -467,28 +462,27 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
     if (next.recurrence !== one.recurrence || next.repeat !== one.repeat) edited.push('repeat');
     return edited.length ? {...next, fromEmail: next.fromEmail.filter(field => !edited.includes(field)), fromAlfred: next.fromAlfred.filter(field => !edited.includes(field))} : next;
   };
-  // Each draft's phrases made words since it was last typed into, as its line and words were before
+  // The phrases made words since the line was last typed into, as its line and words were before
   // each. ⌘Z in the line takes them back, newest first, and then it's the line's own undo again.
-  const madePlain = useRef(new Map<number, {text: string; plain: Span[]}[]>());
+  const madePlain = useRef<{text: string; plain: Span[]}[]>([]);
   const typeLine = (text: string) => {
-    madePlain.current.delete(draft.id);
-    setDrafts(list => list.map(one => (one.id === draft.id ? reread(one, text) : one)));
+    madePlain.current = [];
+    setRaw(one => reread(one, text));
   };
   // A lit phrase clicked, or ⌥⌫ with the caret inside it, is title words again, and what it set goes.
   const makePlain = (mark: Mark) => {
-    madePlain.current.set(draft.id, [...madePlain.current.get(draft.id) ?? [], {text: draft.text, plain: draft.plain}]);
-    setDrafts(list => list.map(one => (one.id === draft.id ? reread({...one, plain: [...one.plain, {start: mark.start, end: mark.end}]}, one.text) : one)));
+    madePlain.current = [...madePlain.current, {text: draft.text, plain: draft.plain}];
+    setRaw(one => reread({...one, plain: [...one.plain, {start: mark.start, end: mark.end}]}, one.text));
   };
   /** The last phrase made words taken back, if the line is still as it was then, or false if none. */
   const unmakePlain = () => {
-    const steps = madePlain.current.get(draft.id) ?? [];
-    const last = steps.at(-1);
+    const last = madePlain.current.at(-1);
     if (!last || last.text !== draft.text) {
-      madePlain.current.delete(draft.id);
+      madePlain.current = [];
       return false;
     }
-    madePlain.current.set(draft.id, steps.slice(0, -1));
-    setDrafts(list => list.map(one => (one.id === draft.id ? reread({...one, plain: last.plain}, one.text) : one)));
+    madePlain.current = madePlain.current.slice(0, -1);
+    setRaw(one => reread({...one, plain: last.plain}, one.text));
     return true;
   };
   // The marks are drawn behind the line's input, so the pointer finds one by where its letters are.
@@ -516,7 +510,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
     const next = completeToken(draft.text, mark.start, mark.end, name);
     caret.current = next.caret;
     setLanded({start: mark.start, seq: (landed?.seq ?? 0) + 1});
-    setDrafts(list => list.map(one => (one.id === draft.id ? reread({...one, ...picked}, next.text) : one)));
+    setRaw(one => reread({...one, ...picked}, next.text));
   };
   const pickLine = (index: number) => {
     if (draft.kind === 'task') {
@@ -542,29 +536,20 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
     else change({...chosen, picked: null});
     // Place Details for the pick ends Google's session (so the next place typed starts a new one),
     // and has the address in full where the suggestion's didn't.
-    const id = draft.id;
     setSessionToken(uuid());
     void findPlace(place.place_id, sessionToken).then(details => {
       if (!details.address) return;
-      setDrafts(list => list.map(one => (one.id === id && one.place === chosen.place && one.address === chosen.address ? {...one, address: details.address} : one)));
+      setRaw(one => (one.place === chosen.place && one.address === chosen.address ? {...one, address: details.address} : one));
     }).catch(() => {});
   };
 
   const switchKind = (next: ItemKind) => {
     if (next === kind || editing) return;
     setKind(next);
-    setDrafts(list => list.map(one => retype({...emptyDraft(next, one.day), id: one.id, plain: one.plain}, one.text, today, google, projectNames, taskTime, saved)));
+    setRaw(one => retype({...emptyDraft(next, one.day), id: one.id, plain: one.plain}, one.text, today, google, projectNames, taskTime, saved));
   };
 
-  const addAnother = () => {
-    const fresh = emptyDraft(kind, draft.date);
-    setDrafts(list => [...list, fresh]);
-    setActive(fresh.id);
-  };
-  // A folded draft of the batch goes with its ×.
-  const removeDraft = (id: number) => setDrafts(list => list.filter(one => one.id !== id));
-
-  // A grid day clicked moves the active new draft there, unless its line names a day or Date was set
+  // A grid day clicked moves the new draft there, unless its line names a day or Date was set
   // by hand.
   const [placed, setPlaced] = useState(place);
   if (place !== placed) {
@@ -573,31 +558,28 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
     // On the week view's hours it takes the time clicked too, keeping its length, unless the line names a time or Time was set by hand.
     const timed = place?.at !== undefined && draft.kind === 'event' && draft.start !== null && draft.end !== null && !draft.manual.includes('time') && parsed.start === null;
     if (place && !editing) {
-      setDrafts(list => list.map(one => {
-        if (one.id !== draft.id) return one;
+      setRaw(one => {
         const moved = {...one, day: place.day, date: named ? one.date : place.day};
         if (!timed || one.start === null || one.end === null) return moved;
         const slot = {start: place.at!, end: place.at! + (one.end - one.start), days: 1};
         return {...moved, slot, start: slot.start, end: slot.end};
-      }));
+      });
     }
   }
 
-  const dirty = editing && original ? Object.keys(changesOf(draft, original, timeZone, saved)).length > 0 : draftStarted(drafts) || drafts.some(one => !isEmpty(one.description));
+  const dirty = editing && original ? Object.keys(changesOf(draft, original, timeZone, saved)).length > 0 : draftStarted(raw) || !isEmpty(raw.description);
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
   // A title or place too long is refused beside its field, and Save waits until it fits.
   const tooLong = lengthProblems(draft);
-  const inputs = filled.map(one => {
-    const long = lengthProblems(one);
-    if (long.title || long.place) return null;
-    const input = createInput({...one, reminders: remindersOf(drafts.find(own => own.id === one.id)!, taskTime, timeZone, now)}, timeZone, todoist, saved);
+  const ready = ((): ItemCreateInput | null => {
+    if (tooLong.title || tooLong.place) return null;
+    const input = createInput({...draft, reminders: remindersOf(raw, taskTime, timeZone, now)}, timeZone, todoist, saved);
     if (input?.kind !== 'task') return input;
     // A task's project by Todoist's own name, made only when New project was picked.
-    const chosen = projectChoice(one.project ?? '', projects ?? [], one.newProject);
+    const chosen = projectChoice(draft.project ?? '', projects ?? [], draft.newProject);
     return 'problem' in chosen ? null : {...input, ...chosen};
-  });
-  const ready = inputs.filter((input): input is ItemCreateInput => input !== null);
+  })();
   // The card's Create stays pressable and says what it waits for: a day typed and Create
   // pressed without leaving the field still makes it.
   const [cardProblem, setCardProblem] = useState<string | null>(null);
@@ -606,7 +588,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
       if (card.pending || card.filling) return;
       const problem = draft.kind === 'event' && draft.undated ? 'Pick a day first' : projectProblem ?? tooLong.title ?? tooLong.place ?? (draft.title.trim() ? null : 'Give it a title first');
       setCardProblem(problem);
-      if (!problem && ready.length === 1) onCreate(ready);
+      if (!problem && ready) onCreate(ready);
       return;
     }
     if (editing && original) {
@@ -622,7 +604,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
       onSave(editing, changes, asking ? scope : 'this');
       return;
     }
-    if (ready.length && ready.length === drafts.length) onCreate(ready);
+    if (ready) onCreate(ready);
   };
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
@@ -689,7 +671,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const choices = original && draft.calendarId !== original.calendarId && calendar ? calendarMoveChoices(original.date, calendar.name) : original ? scopeChoices(original.date, draft.date) : [];
   const noun = kind === 'event' ? 'event' : 'task';
   // An .ics event the picked calendar already holds is updated there by Create.
-  const updating = open.ics && draft.id === drafts[0]!.id && draft.calendarId !== null && open.ics.existing.includes(draft.calendarId)
+  const updating = open.ics && draft.calendarId !== null && open.ics.existing.includes(draft.calendarId)
     ? google.find(one => one.id === draft.calendarId)?.name ?? null : null;
   const changed = (field: 'date' | 'start' | 'end') => !!original && draft[field] !== original[field];
   const was = original && original.kind === 'event' && original.start !== null && (draft.date !== original.date || draft.start !== original.start || draft.end !== original.end) && editing
@@ -1140,23 +1122,6 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
 
         {!sheet && preview}
 
-        {/* Batch drafts are the desktop's: on the phone, one item at a time. */}
-        {!editing && !card && !sheet && (
-          <div className="batch">
-            {drafts.filter(one => one.id !== draft.id).map(one => (
-              <div key={one.id} className="drafted-row">
-                <button type="button" className="field drafted" aria-label={`Expand draft: ${one.text}`} onClick={() => setActive(one.id)}>
-                  <span className="dot sm" style={{'--c': colourVar((calendars ?? []).find(cal => cal.id === one.calendarId)?.colour ?? undefined)} as CSSProperties} />
-                  <span className="grow ell left"><Marked text={one.text} marks={parseTitle(one.text, today, google.map(cal => cal.name)).marks.filter(mark => mark.kind === 'when')} /></span>
-                  <span className="ink3 num when">{dayTitle(one.date)}{one.start !== null ? ` · ${clockLabel(one.start)}` : ''}</span>
-                  <span className="ink3"><Icon name="expand_more" size={16} /></span>
-                </button>
-                <button type="button" className="ibtn sm" aria-label={`Remove draft: ${one.text}`} data-tip="Remove draft" onClick={() => removeDraft(one.id)}><Icon name="close" size={16} /></button>
-              </div>
-            ))}
-            <button type="button" className="btn quiet sm another" onClick={() => addAnother()}><Icon name="add" size={17} />Add another</button>
-          </div>
-        )}
       </div>
 
       {card && (card.failed ?? cardProblem) && <div className="failed-line"><Icon name="error" size={16} />{card.failed ?? cardProblem}</div>}
@@ -1170,9 +1135,9 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
         (draft.fromEmail.length > 0 || draft.fromAlfred.length > 0 || updating) && <div className="ed-foot">{legends}</div>
       ) : (
         <div className="ed-foot">
-          <button type="submit" className="btn" disabled={card ? card.pending || filling : editing ? !!(projectProblem || tooLong.title || tooLong.place) : ready.length !== drafts.length}>
+          <button type="submit" className="btn" disabled={card ? card.pending || filling : editing ? !!(projectProblem || tooLong.title || tooLong.place) : !ready}>
             {card?.pending && <span className="spin"><Icon name="progress_activity" size={16} /></span>}
-            {editing ? 'Save' : drafts.length > 1 ? `Create ${drafts.length} ${noun}s` : `Create ${noun}`}<span className="kbd">⌘Enter</span>
+            {editing ? 'Save' : `Create ${noun}`}<span className="kbd">⌘Enter</span>
           </button>
           <button type="button" className="btn quiet" onClick={onClose}>Cancel<span className="kbd">Esc</span></button>
           {legends}
@@ -1187,7 +1152,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   return (
     <>
       <Sheet title={title} onClose={() => (discarding ? setDiscarding(false) : onClose())} onCancel={dirty ? () => setDiscarding(true) : undefined}
-        action={asking && editing ? undefined : {label: editing ? 'Save' : 'Create', disabled: editing ? !!projectProblem : ready.length !== drafts.length, onClick: submit}}>
+        action={asking && editing ? undefined : {label: editing ? 'Save' : 'Create', disabled: editing ? !!projectProblem : !ready, onClick: submit}}>
         {editor}
       </Sheet>
       {discarding && (

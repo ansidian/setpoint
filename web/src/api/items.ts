@@ -125,7 +125,7 @@ export async function untilSettled(command: CommandOut): Promise<CommandOut> {
   return command;
 }
 
-/** Creates items one after another (batch drafts, Paste), each its own command. */
+/** Creates items one after another (Paste, Clone), each its own command. */
 export const createItems = (inputs: ItemCreateInput[]) => change(async () => {
   const commands: CommandOut[] = [];
   for (const input of inputs) commands.push(await sendJson<CommandOut>('POST', '/items', input));

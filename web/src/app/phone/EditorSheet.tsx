@@ -1,5 +1,5 @@
 // The phone's editor: the desktop's editor (calendar/Editor.tsx) in the full-screen sheet, with its
-// line and fields, the day and times as iOS's own pickers and one item at a time (no Add another),
+// line and fields, the day and times as iOS's own pickers,
 // and the .ics import review in a sheet of its own. Created from an email, it turns into the new
 // item's detail. Anything on the phone
 // opens it with `openEditorSheet`: the Agenda's + (a new item on a day) and Edit (an item), an
@@ -58,7 +58,7 @@ export function openEditorSheet(open: EditorOpen) {
  */
 export function openProposalSheet(proposal: ProposalOut, today: string, zone: string, onActed?: () => void) {
   const draft = fromProposal(emptyDraft(proposal.kind, today), {proposal, reminders: null, newProject: false}, zone);
-  openEditorSheet({kind: proposal.kind, date: draft.date, kept: {drafts: [draft], active: draft.id, kind: proposal.kind}, onActed});
+  openEditorSheet({kind: proposal.kind, date: draft.date, kept: {draft, kind: proposal.kind}, onActed});
 }
 
 export const closeEditorSheet = () => set(null);
@@ -155,7 +155,7 @@ function EditorSheet({open, calendars}: {open: Opened; calendars: CalendarOut[] 
   const today = localDate(useNow(), zone);
   // The conflict preview's day: the new draft's as it changes, else the edited item's.
   const [day, setDay] = useState(() => (open.item ? itemDays(open.item, zone)[0] ?? open.date : open.date));
-  const onPreview = useCallback((_: ItemOut[], previewed: string | null) => {
+  const onPreview = useCallback((_: ItemOut | null, previewed: string | null) => {
     if (previewed) setDay(current => (current === previewed ? current : previewed));
   }, []);
   const {data: dayList} = useResource<ItemsOut>(itemsPath(day, addDays(day, 1)));
@@ -163,18 +163,16 @@ function EditorSheet({open, calendars}: {open: Opened; calendars: CalendarOut[] 
   const dayItems = useCallback((date: string) => byDay.get(date) ?? EMPTY, [byDay]);
   return (
     <Editor sheet open={open} calendars={calendars} today={today} timeZone={zone} handed={false} dayItems={dayItems} onPreview={onPreview}
-      onCreate={inputs => {
+      onCreate={input => {
         closeEditorSheet();
-        // From an email, the sheet turns into the new item's detail: the first one's, when drafts were
-        // added beside it. A task with no date isn't on the calendar once Todoist has it: the toast says it was made.
-        const first = inputs[0];
-        const fromEmail = ((open.message ?? null) !== null || open.ics !== undefined) && first !== undefined && !(first.kind === 'task' && !first.due_date);
+        // From an email, the sheet turns into the new item's detail. A task with no date isn't on the
+        // calendar once Todoist has it: the toast says it was made.
+        const fromEmail = ((open.message ?? null) !== null || open.ics !== undefined) && !(input.kind === 'task' && !input.due_date);
         if (fromEmail) showMade({seq: open.seq, id: null});
         const shown = fromEmail ? madeAs(open.seq) : undefined;
-        // The .ics draft is imported with its iCalUID, as on the desktop. Drafts added beside it are created as usual.
-        const imported = open.ics ? inputs[0]! : null;
-        if (open.ics && imported) void importFromEditor(imported.calendar_id, calendars?.find(one => one.id === imported.calendar_id)?.name ?? 'the calendar', editedImport(open.ics, imported), shown);
-        createFromSheet(imported ? inputs.slice(1) : inputs, open.onActed, imported ? undefined : shown && (ids => shown(ids[0] ?? null)));
+        // An .ics draft is imported with its iCalUID, as on the desktop.
+        if (open.ics) void importFromEditor(input.calendar_id, calendars?.find(one => one.id === input.calendar_id)?.name ?? 'the calendar', editedImport(open.ics, input), shown);
+        else createFromSheet(input, open.onActed, shown);
       }}
       onSave={(item, changes, scope) => {
         closeEditorSheet();
