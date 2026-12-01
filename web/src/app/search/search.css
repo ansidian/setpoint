@@ -145,7 +145,7 @@ mark.hl { background: var(--hl); color: var(--ink); border-radius: 3px; padding:
 .alf-window .src:not(.item, .app) { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "who pin ac age" "subj subj subj subj"; }
 .alf-window .src:not(.item, .app) .line { display: contents; }
 .alf-window .src:not(.item, .app) .who { grid-area: who; max-width: none; }
-.alf-window .src:not(.item, .app) .line > .grow { grid-area: subj; }
+.alf-window .src:not(.item, .app) .line > .grow { grid-area: subj; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .alf-window .src:not(.item, .app) .pin { grid-area: pin; }
 .alf-window .src:not(.item, .app) .ac { grid-area: ac; }
 .alf-window .src .ac .label { display: none; }
@@ -296,12 +296,12 @@ div.src.app:hover { background: var(--sub); }
   .answer { margin: 12px 12px 10px; }
   /* A tap's row, and 16 px in the field, so iOS doesn't zoom into it. */
   .answer .src { min-height: 44px; }
-  /* An email's row is two lines, as a search result's: the sender, account and age, then the subject
-     under them, so neither is cut to a few letters. */
+  /* An email's row is two lines, as a search result's: the sender, account and age, then the subject,
+     wrapping to a second line, under them, so neither is cut to a few letters. */
   .answer .src:not(.item, .app) { height: auto; padding: 7px 12px 8px 10px; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "who pin ac age" "subj subj subj subj"; column-gap: 8px; row-gap: 2px; }
   .answer .src:not(.item, .app) .line { display: contents; }
   .answer .src:not(.item, .app) .who { grid-area: who; max-width: none; }
-  .answer .src:not(.item, .app) .line > .grow { grid-area: subj; }
+  .answer .src:not(.item, .app) .line > .grow { grid-area: subj; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .answer .src:not(.item, .app) .pin { grid-area: pin; }
   .answer .src:not(.item, .app) .ac { grid-area: ac; }
   .answer .src:not(.item, .app) .age { grid-area: age; min-width: 0; }
