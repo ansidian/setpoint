@@ -59,5 +59,8 @@ export function pathsForEvent(event: LiveEvent, mounted: readonly string[]): str
     // Jobs: its page and detail.
     case 'jobs':
       return mounted.filter(under('/jobs'));
+    // Alfred: his page's lists and the chats open.
+    case 'alfred':
+      return mounted.filter(under('/alfred'));
   }
 }

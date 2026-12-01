@@ -39,7 +39,7 @@ const DENTIST: ProposalOut = {
 // Each answer its own turn: what's acted on is kept by turn for the page's life, as in the app.
 let turns = 100;
 const answer = (proposal: ProposalOut, turnId = ++turns): AnswerOut => ({
-  conversation_id: 1, turn_id: turnId, ends_at: SEED_NOW, question: 'Move gym to Thursday', answer: 'Ready for you to review.', emphasis: [],
+  conversation_id: 1, turn_id: turnId, at: SEED_NOW, question: 'Move gym to Thursday', answer: 'Ready for you to review.', emphasis: [],
   sources: [], items: [], applications: [], searched: [], proposals: [proposal], fixes: [], trail: [], stopped: false,
 });
 const acted = (turnId = turns) => ({method: 'POST', path: '/alfred/acted', body: {turn_id: turnId, index: 0}});

@@ -1,4 +1,4 @@
-// The typed live events: one stream of `mail`, `items`, `health`, `news` and `jobs` events, each
+// The typed live events: one stream of `mail`, `items`, `health`, `news`, `jobs` and `alfred` events, each
 // naming what changed. A write notes what it touched while its transaction runs. The event goes out
 // only once the outermost transaction commits, so a refused write sends nothing. Events in one
 // transaction merge into one per type.
@@ -34,6 +34,7 @@ function merge(a: LiveEvent, b: LiveEvent): LiveEvent {
     const history = b.history ?? a.history;
     return {type: 'jobs', applications: union(a.applications, b.applications), needs_you: union(a.needs_you, b.needs_you), ...(history ? {history} : {})};
   }
+  if (a.type === 'alfred' && b.type === 'alfred') return {type: 'alfred', conversations: union(a.conversations, b.conversations), check_ins: union(a.check_ins, b.check_ins)};
   throw new Error('Only events of one type merge.');
 }
 

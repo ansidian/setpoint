@@ -27,7 +27,7 @@ const FIXES = [
 ];
 
 const answer = (fixes: FixProposalOut[]): AnswerOut => ({
-  conversation_id: 1, turn_id: 9, ends_at: SEED_NOW, question: 'sort out my Needs you', answer: 'Three fixes for Needs you, ready to apply.', emphasis: [],
+  conversation_id: 1, turn_id: 9, at: SEED_NOW, question: 'sort out my Needs you', answer: 'Three fixes for Needs you, ready to apply.', emphasis: [],
   sources: [], items: [], applications: [], searched: [], proposals: [], fixes, trail: [], stopped: false,
 });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}});

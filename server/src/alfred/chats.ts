@@ -1,0 +1,225 @@
+// Alfred's page: his chats, kept until the user deletes them, and his check-ins. A chat untouched
+// for Settings › Alfred's time archives itself (archiveIdle, on the engine's tick: checkIns.ts);
+// an archived chat is read-only until unarchived, which touches it again so it isn't archived again
+// at once. A run chat still waiting to be read never archives itself. Delete removes a chat for good
+// (the page's Undo holds it back first); the check-ins set up in it stay, as they need only their
+// context, and one whose run chat goes is closed.
+//
+// Search finds chats by every word, in their name or anything asked or answered, Archived
+// included, newest first, each with the run of text it matched.
+import type {AnswerItemOut, ChatLinkOut, ChatRowOut, ChatsOut, CheckInOut, CheckInPatchInput, CheckInRanOut, CheckInsOut, ConversationOut} from '@setpoint/shared';
+import {and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, sql} from 'drizzle-orm';
+import * as t from '../db/schema.ts';
+import {archiveCutoff, chatMatch, chatName, groupCheckIns, searchWords} from '../domain/alfredChats.ts';
+import {notFound, SetpointError} from '../errors.ts';
+import {getSettings} from '../settings.ts';
+import {isoNow, noteLive, transaction} from '../store.ts';
+import type {Store} from '../store.ts';
+import {answerSources, ended, present} from './ask.ts';
+
+type CheckInRow = typeof t.alfredCheckIns.$inferSelect;
+
+/** Each chat's first question, for the name of one Alfred hasn't named. */
+function firstQuestions(store: Store, ids: number[]): Map<number, string> {
+  if (!ids.length) return new Map();
+  const rows = store.db.select({conversationId: t.alfredTurns.conversationId, question: t.alfredTurns.question}).from(t.alfredTurns)
+    .where(inArray(t.alfredTurns.id, store.db.select({id: sql<number>`min(${t.alfredTurns.id})`}).from(t.alfredTurns)
+      .where(inArray(t.alfredTurns.conversationId, ids)).groupBy(t.alfredTurns.conversationId))).all();
+  return new Map(rows.map(row => [row.conversationId, row.question]));
+}
+
+/** Chats as a check-in links them, by id. */
+function links(store: Store, ids: (number | null)[]): Map<number, ChatLinkOut> {
+  const wanted = [...new Set(ids.filter((id): id is number => id !== null))];
+  if (!wanted.length) return new Map();
+  const rows = store.db.select({id: t.alfredConversations.id, name: t.alfredConversations.name, archivedAt: t.alfredConversations.archivedAt})
+    .from(t.alfredConversations).where(inArray(t.alfredConversations.id, wanted)).all();
+  const asked = firstQuestions(store, rows.filter(row => !row.name).map(row => row.id));
+  return new Map(rows.map(row => [row.id, {conversation_id: row.id, name: chatName(row.name, asked.get(row.id) ?? null), archived: row.archivedAt !== null}]));
+}
+
+function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
+  const chats = links(store, rows.flatMap(row => [row.conversationId, row.runConversationId]));
+  return rows.map(row => ({
+    check_in_id: row.id, title: row.title, what: row.what, asked: row.asked, asked_at: row.askedAt, note: row.note, due_at: row.dueAt,
+    status: row.status, closed_as: row.closedAs, ran_at: row.ranAt, closed_at: row.closedAt, finding: row.finding, error: row.error,
+    chat: row.conversationId === null ? null : chats.get(row.conversationId) ?? null,
+    run: row.runConversationId === null ? null : chats.get(row.runConversationId) ?? null,
+    sources: answerSources(store, row.sourceIds), items: row.itemSources as AnswerItemOut[],
+  }));
+}
+
+/** GET /api/alfred/conversations/:id: the chat so far, its name and archive, and its check-ins' links. */
+export function conversation(store: Store, conversationId: number): ConversationOut {
+  const row = store.db.select().from(t.alfredConversations).where(eq(t.alfredConversations.id, conversationId)).get();
+  if (!row) throw notFound('No such conversation.');
+  const turns = store.db.select().from(t.alfredTurns).where(eq(t.alfredTurns.conversationId, row.id)).orderBy(asc(t.alfredTurns.id)).all();
+  const runOf = store.db.select().from(t.alfredCheckIns).where(eq(t.alfredCheckIns.runConversationId, row.id)).get();
+  const ranHere = store.db.select().from(t.alfredCheckIns)
+    .where(and(eq(t.alfredCheckIns.conversationId, row.id), isNotNull(t.alfredCheckIns.runConversationId), isNotNull(t.alfredCheckIns.ranAt)))
+    .orderBy(asc(t.alfredCheckIns.ranAt)).all();
+  const runChats = links(store, ranHere.map(one => one.runConversationId));
+  const ran: CheckInRanOut[] = ranHere.flatMap(one => {
+    const run = runChats.get(one.runConversationId!);
+    if (!run) return [];
+    const after = turns.filter(turn => turn.at <= one.ranAt!).at(-1);
+    return [{check_in_id: one.id, ran_at: one.ranAt!, after_turn_id: after?.id ?? null, run}];
+  });
+  return {
+    conversation_id: row.id, name: chatName(row.name, turns[0]?.question ?? null), message_id: row.messageId,
+    created_at: row.createdAt, touched_at: row.touchedAt, archived_at: row.archivedAt, ended: ended(row),
+    turns: turns.map(turn => present(store, row.id, turn)),
+    check_in: runOf ? checkInsOut(store, [runOf])[0]! : null,
+    ran,
+  };
+}
+
+/** GET /api/alfred/chats: Chats (or Archived) newest first, or a search's matches across both. */
+export function listChats(store: Store, {archived = false, q = ''}: {archived?: boolean; q?: string} = {}): ChatsOut {
+  const words = searchWords(q);
+  const searching = words.length > 0;
+  const rows = store.db.select({id: t.alfredConversations.id, name: t.alfredConversations.name, touchedAt: t.alfredConversations.touchedAt, archivedAt: t.alfredConversations.archivedAt})
+    .from(t.alfredConversations)
+    .where(searching ? undefined : archived ? isNotNull(t.alfredConversations.archivedAt) : isNull(t.alfredConversations.archivedAt))
+    .orderBy(desc(t.alfredConversations.touchedAt), desc(t.alfredConversations.id)).all();
+  const ids = rows.map(row => row.id);
+  const turns = ids.length
+    ? store.db.select({conversationId: t.alfredTurns.conversationId, question: t.alfredTurns.question, answer: t.alfredTurns.answer}).from(t.alfredTurns)
+      .where(inArray(t.alfredTurns.conversationId, ids)).orderBy(asc(t.alfredTurns.id)).all()
+    : [];
+  const byChat = new Map<number, typeof turns>();
+  for (const turn of turns) byChat.set(turn.conversationId, [...(byChat.get(turn.conversationId) ?? []), turn]);
+  const checkIns = ids.length
+    ? store.db.select({conversationId: t.alfredCheckIns.conversationId, runConversationId: t.alfredCheckIns.runConversationId, status: t.alfredCheckIns.status, dueAt: t.alfredCheckIns.dueAt})
+      .from(t.alfredCheckIns).where(inArray(t.alfredCheckIns.status, ['upcoming', 'ready'])).all()
+    : [];
+  const chats: ChatRowOut[] = rows.flatMap(row => {
+    const said = byChat.get(row.id) ?? [];
+    const name = chatName(row.name, said[0]?.question ?? null);
+    // What was said shows first; the name only when nothing said has the words.
+    const match = searching ? chatMatch([...said.flatMap(turn => [turn.answer ?? '', turn.question]), name], words) : null;
+    if (searching && !match) return [];
+    const waiting = checkIns.filter(one => one.status === 'upcoming' && one.conversationId === row.id).map(one => one.dueAt).sort()[0] ?? null;
+    return [{
+      conversation_id: row.id, name, touched_at: row.touchedAt, last_answer: said.at(-1)?.answer ?? null, archived_at: row.archivedAt,
+      ready: checkIns.some(one => one.status === 'ready' && one.runConversationId === row.id), waiting, match,
+    }];
+  });
+  const count = store.db.select({count: sql<number>`count(*)`}).from(t.alfredConversations).where(isNotNull(t.alfredConversations.archivedAt)).get()?.count ?? 0;
+  return {chats, archived: count};
+}
+
+function chatRow(store: Store, conversationId: number) {
+  const row = store.db.select({id: t.alfredConversations.id, archivedAt: t.alfredConversations.archivedAt}).from(t.alfredConversations).where(eq(t.alfredConversations.id, conversationId)).get();
+  if (!row) throw notFound('No such conversation.');
+  return row;
+}
+
+const chatChanged = (store: Store, conversationId: number, checkIns: number[] = []) => noteLive(store, {type: 'alfred', conversations: [conversationId], check_ins: checkIns});
+
+/** PATCH /api/alfred/conversations/:id: the user's own name for it. */
+export function renameChat(store: Store, conversationId: number, name: string) {
+  transaction(store, () => {
+    chatRow(store, conversationId);
+    store.db.update(t.alfredConversations).set({name}).where(eq(t.alfredConversations.id, conversationId)).run();
+    chatChanged(store, conversationId);
+  });
+}
+
+/** POST …/archive and …/unarchive. Unarchived, it's touched now, so it stays in Chats its full time. */
+export function archiveChat(store: Store, conversationId: number, archived: boolean) {
+  transaction(store, () => {
+    const row = chatRow(store, conversationId);
+    if ((row.archivedAt !== null) === archived) return;
+    const now = isoNow(store);
+    store.db.update(t.alfredConversations).set(archived ? {archivedAt: now} : {archivedAt: null, touchedAt: now}).where(eq(t.alfredConversations.id, conversationId)).run();
+    chatChanged(store, conversationId);
+  });
+}
+
+/** DELETE /api/alfred/conversations/:id: gone for good, its turns with it. A check-in it ran for closes. */
+export function deleteChat(store: Store, conversationId: number) {
+  transaction(store, () => {
+    chatRow(store, conversationId);
+    const ran = store.db.select({id: t.alfredCheckIns.id}).from(t.alfredCheckIns)
+      .where(and(eq(t.alfredCheckIns.runConversationId, conversationId), eq(t.alfredCheckIns.status, 'ready'))).all().map(row => row.id);
+    if (ran.length) store.db.update(t.alfredCheckIns).set({status: 'closed', closedAs: 'done', closedAt: isoNow(store)}).where(inArray(t.alfredCheckIns.id, ran)).run();
+    store.db.delete(t.alfredConversations).where(eq(t.alfredConversations.id, conversationId)).run();
+    chatChanged(store, conversationId, ran);
+  });
+}
+
+/**
+ * Archives every chat untouched past Settings › Alfred's time, except a run chat whose result waits
+ * to be read. The ids archived.
+ */
+export function archiveIdle(store: Store): number[] {
+  const cutoff = archiveCutoff(getSettings(store).alfred.archive_after_days, isoNow(store));
+  if (!cutoff) return [];
+  return transaction(store, () => {
+    const unread = store.db.select({id: t.alfredCheckIns.runConversationId}).from(t.alfredCheckIns)
+      .where(and(eq(t.alfredCheckIns.status, 'ready'), isNotNull(t.alfredCheckIns.runConversationId))).all().map(row => row.id!);
+    const idle = store.db.select({id: t.alfredConversations.id}).from(t.alfredConversations)
+      .where(and(isNull(t.alfredConversations.archivedAt), lt(t.alfredConversations.touchedAt, cutoff), ...(unread.length ? [notInArray(t.alfredConversations.id, unread)] : []))).all().map(row => row.id);
+    if (!idle.length) return [];
+    store.db.update(t.alfredConversations).set({archivedAt: isoNow(store)}).where(inArray(t.alfredConversations.id, idle)).run();
+    noteLive(store, {type: 'alfred', conversations: idle, check_ins: []});
+    return idle;
+  });
+}
+
+// ---- Check-ins ----
+
+/** GET /api/alfred/check-ins: Ready to read, Upcoming and Earlier. */
+export function listCheckIns(store: Store): CheckInsOut {
+  const groups = groupCheckIns(store.db.select().from(t.alfredCheckIns).all());
+  return {ready: checkInsOut(store, groups.ready), upcoming: checkInsOut(store, groups.upcoming), earlier: checkInsOut(store, groups.earlier)};
+}
+
+function checkInRow(store: Store, id: number): CheckInRow {
+  const row = store.db.select().from(t.alfredCheckIns).where(eq(t.alfredCheckIns.id, id)).get();
+  if (!row) throw notFound('No such check-in.');
+  return row;
+}
+
+const checkInChanged = (store: Store, row: Pick<CheckInRow, 'id' | 'conversationId' | 'runConversationId'>) =>
+  noteLive(store, {type: 'alfred', conversations: [row.conversationId, row.runConversationId].filter((id): id is number => id !== null), check_ins: [row.id]});
+
+/** PATCH /api/alfred/check-ins/:id: what Alfred will check and when, while it hasn't run. */
+export function changeCheckIn(store: Store, id: number, patch: CheckInPatchInput): CheckInOut {
+  return transaction(store, () => {
+    const row = checkInRow(store, id);
+    if (row.status !== 'upcoming') throw new SetpointError('check_in_ran', 'This check-in has already run.', 409);
+    store.db.update(t.alfredCheckIns).set({...(patch.what ? {what: patch.what} : {}), ...(patch.due_at ? {dueAt: patch.due_at} : {})}).where(eq(t.alfredCheckIns.id, id)).run();
+    checkInChanged(store, row);
+    return checkInsOut(store, [checkInRow(store, id)])[0]!;
+  });
+}
+
+/** Closes a check-in whose result was waiting: Done, or its chat opened and read. One already closed stays as it closed. */
+export function closeCheckIn(store: Store, id: number, as: 'done' | 'read') {
+  transaction(store, () => {
+    const row = checkInRow(store, id);
+    if (row.status === 'closed') return;
+    if (row.status === 'upcoming') throw new SetpointError('check_in_waiting', 'This check-in hasn’t run yet.', 409);
+    store.db.update(t.alfredCheckIns).set({status: 'closed', closedAs: as, closedAt: isoNow(store)}).where(eq(t.alfredCheckIns.id, id)).run();
+    checkInChanged(store, row);
+  });
+}
+
+/** POST /api/alfred/conversations/:id/read: a run chat opened, so its waiting result is read. */
+export function readChat(store: Store, conversationId: number) {
+  chatRow(store, conversationId);
+  const ready = store.db.select({id: t.alfredCheckIns.id}).from(t.alfredCheckIns)
+    .where(and(eq(t.alfredCheckIns.runConversationId, conversationId), eq(t.alfredCheckIns.status, 'ready'))).all();
+  for (const row of ready) closeCheckIn(store, row.id, 'read');
+}
+
+/** DELETE /api/alfred/check-ins/:id: gone, whatever it was. Its run chat stays a chat. */
+export function deleteCheckIn(store: Store, id: number) {
+  transaction(store, () => {
+    const row = checkInRow(store, id);
+    store.db.delete(t.alfredCheckIns).where(eq(t.alfredCheckIns.id, id)).run();
+    checkInChanged(store, row);
+  });
+}

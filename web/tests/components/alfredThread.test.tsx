@@ -1,7 +1,8 @@
 // Alfred's thread in its store (search/alfred.ts): inline where it was asked while that place is on
-// screen, in Alfred's window otherwise, the same turns either way. A new question replaces the open
-// thread, and an answer to a thread since closed or replaced is dropped. The server is faked at
-// fetch, each answer held until the check lets it go.
+// screen, in Alfred's window otherwise, the same turns either way. A new question replaces the
+// window's thread, and an answer to a thread since closed or replaced is dropped here (the server
+// keeps it). An archived chat is read-only. The server is faked at fetch, each answer held until
+// the check lets it go.
 import type {AnswerOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -11,7 +12,7 @@ import {heldAsk} from './askStream.ts';
 import {clearCache} from '../../src/api/client.ts';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
 import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
-import {alfredOf, alfredThread, askAlfred, closeAlfred, ENDED_LINE, resetAlfred, restoreAlfred, startAlfred, useAlfredThread, useClaim} from '../../src/app/search/alfred.ts';
+import {alfredOf, alfredThread, closeAlfred, resetAlfred, restoreAlfred, startAlfred, useAlfredThread, useClaim} from '../../src/app/search/alfred.ts';
 import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
 import type {AlfredOrigin} from '../../src/app/search/alfred.ts';
@@ -19,8 +20,6 @@ import type {AlfredOrigin} from '../../src/app/search/alfred.ts';
 const SEARCH: AlfredOrigin = {kind: 'search'};
 
 const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200, headers: {'content-type': 'application/json'}});
-
-const HOURS_4 = 4 * 60 * 60_000;
 
 // Each question sent, and its answer (or the server's refusal), held until the check lets it go.
 // `stream` opens its stream, for events the check sends before the answer.
@@ -38,8 +37,6 @@ beforeEach(() => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
     if (url.pathname.endsWith('/alfred/ask')) {
       const body = JSON.parse(String(init?.body)) as {question: string; conversation_id?: number; ask_id: string};
-      // The thread ends four idle hours after the question, as the server answers.
-      const endsAt = new Date(Date.now() + HOURS_4).toISOString();
       return new Promise<Response>(resolve => {
         let held: ReturnType<typeof heldAsk> | null = null;
         const stream = () => {
@@ -53,10 +50,10 @@ beforeEach(() => {
           question: body.question, conversation: body.conversation_id ?? null, ask: body.ask_id, stream,
           answer: (text, fields = {}) => {
             const open = stream();
-            open.send({type: 'answer', answer: {conversation_id: 5, turn_id: ++turnIds, ends_at: endsAt, question: body.question, answer: text, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false, ...fields} satisfies AnswerOut});
+            open.send({type: 'answer', answer: {conversation_id: 5, turn_id: ++turnIds, at: new Date().toISOString(), question: body.question, answer: text, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false, ...fields} satisfies AnswerOut});
             open.end();
           },
-          refuse: code => resolve(new Response(JSON.stringify({error: {code, message: 'This conversation has ended; ask again to start a new one.'}}), {status: 410, headers: {'content-type': 'application/json'}})),
+          refuse: code => resolve(new Response(JSON.stringify({error: {code, message: 'This chat is archived; unarchive it to ask more.'}}), {status: 409, headers: {'content-type': 'application/json'}})),
         });
       });
     }
@@ -242,53 +239,27 @@ test('a thread asked where its place is already on screen never shows in the win
   expect(seen).toBe(false);
 });
 
-// Under the held clock: a real turn of the event loop (a message, which the clock doesn't hold),
-// until the fetch's answer has landed in the store.
-const turn = () => new Promise<void>(resolve => {
-  const channel = new MessageChannel();
-  channel.port1.onmessage = () => resolve();
-  channel.port2.postMessage(null);
-});
-async function landed(turns: number) {
-  for (let tries = 0; tries < 100 && alfredThread()?.turns.length !== turns; tries++) await turn();
-  expect(alfredThread()?.turns).toHaveLength(turns);
-}
-
-test('the thread closes itself when the server ends it, four idle hours after its last question; a follow-up moves that on', async () => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']});
-  vi.setSystemTime(Date.parse(SEED_NOW));
-  startAlfred(SEARCH, 'When is dinner?');
-  asked[0]!.answer('Friday at 7.');
-  await landed(1);
-
-  // An hour on, a follow-up: the thread now ends four hours after it.
-  await vi.advanceTimersByTimeAsync(60 * 60_000);
-  askAlfred('Where?');
-  asked[1]!.answer('Blue Door.');
-  await landed(2);
-  await vi.advanceTimersByTimeAsync(HOURS_4 - 1);
-  expect(alfredThread()?.turns).toHaveLength(2);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(alfredThread()).toBeNull();
-});
-
-test('a follow-up the server refuses as ended closes the window with a toast, the question dropped', async () => {
+test('a follow-up the server refuses as archived leaves the chat read-only, its field disabled, with a toast', async () => {
   await render(<Shell place={false} />);
   startAlfred(SEARCH, 'When is dinner?');
   await expect.poll(() => asked.length).toBe(1);
   asked[0]!.answer('Friday at 7.');
   await userEvent.type(windowed().getByLabelText('Ask a follow-up'), 'Where?{Enter}');
   await expect.poll(() => asked.length).toBe(2);
-  asked[1]!.refuse('conversation_ended');
-  await expect.element(page.getByText(ENDED_LINE)).toBeVisible();
-  await expect.element(windowed()).not.toBeInTheDocument();
-  expect(alfredThread()).toBeNull();
+  asked[1]!.refuse('conversation_archived');
+  await expect.element(page.getByText('This chat is archived; unarchive it to ask more')).toBeVisible();
+  await expect.element(windowed().getByLabelText('Ask a follow-up')).toBeDisabled();
+  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
+  expect(alfredThread()?.archived).toBe(true);
 });
 
 const remembered = () => sessionStorage.getItem('alfred.thread');
 const reloaded = () => sessionStorage.setItem('alfred.thread', JSON.stringify({conversation: 5, origin: {kind: 'search'}}));
+const chatOf = (turns: AnswerOut[], archived = false) => ({
+  conversation_id: 5, name: 'Dinner', message_id: null, created_at: SEED_NOW, touched_at: SEED_NOW, archived_at: archived ? SEED_NOW : null, ended: false, turns, check_in: null, ran: [],
+});
 const turnOf = (question: string, answer: string): AnswerOut => ({
-  conversation_id: 5, turn_id: 1, ends_at: new Date(Date.now() + HOURS_4).toISOString(), question, answer, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false,
+  conversation_id: 5, turn_id: 1, at: SEED_NOW, question, answer, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false,
 });
 
 test('after a reload the window shows at once with a skeleton while the thread is read back, then fills with its turns', async () => {
@@ -297,21 +268,27 @@ test('after a reload the window shows at once with a skeleton while the thread i
   restoreAlfred();
   await expect.element(windowed()).toBeVisible();
   expect(windowed().element().querySelector('[data-skeleton="thread"]')).not.toBeNull();
-  read(200, {conversation_id: 5, message_id: null, ended: false, turns: [turnOf('When is dinner?', 'Friday at 7.')]});
+  read(200, chatOf([turnOf('When is dinner?', 'Friday at 7.')]));
   await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
   expect(windowed().element().querySelector('[data-skeleton="thread"]')).toBeNull();
   expect(remembered()).not.toBeNull();
 });
 
-test.each([
-  ['the server has ended it', 200, {conversation_id: 5, message_id: null, ended: true, turns: [turnOf('When is dinner?', 'Friday at 7.')]}],
-  ['the server no longer has it', 404, {error: {code: 'not_found', message: 'No such conversation.'}}],
-])('after a reload, when %s, the skeleton goes quietly and the tab forgets the thread', async (_, status, body) => {
+test('after a reload, when the server no longer has it, the skeleton goes quietly and the tab forgets the thread', async () => {
   reloaded();
   await render(<Shell place={false} />);
   restoreAlfred();
   await expect.element(windowed()).toBeVisible();
-  read(status, body);
+  read(404, {error: {code: 'not_found', message: 'No such conversation.'}});
   await expect.element(windowed()).not.toBeInTheDocument();
   expect(remembered()).toBeNull();
+});
+
+test('after a reload an archived chat comes back read-only, its field disabled', async () => {
+  reloaded();
+  await render(<Shell place={false} />);
+  restoreAlfred();
+  read(200, chatOf([turnOf('When is dinner?', 'Friday at 7.')], true));
+  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
+  await expect.element(windowed().getByLabelText('Ask a follow-up')).toBeDisabled();
 });

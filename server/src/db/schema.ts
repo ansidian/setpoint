@@ -11,7 +11,7 @@
 import {sql} from 'drizzle-orm';
 import {blob, check, index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
 import {
-  ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
+  ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, CHECK_IN_CLOSINGS, CHECK_IN_STATUSES, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
   COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
   DRAFT_KINDS, SEND_STATES, type AnswerApplicationOut, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
@@ -634,7 +634,7 @@ export const syncCursors = sqliteTable('sync_cursors', {
 // may leave the value. `search_terms` is one email's search terms (src/search/terms.ts).
 // `mailpieces` is one USPS digest's scans, which src/mailpieces/worker.ts reads from its source.
 // `send` is one draft's send, due when its Undo hold ends (src/sending/worker.ts).
-export const JOB_KINDS = ['sync', 'sweep', 'push', 'command', 'triage', 'extract', 'news', 'news_sort', 'jobs_read', 'search_terms', 'mailpieces', 'send'] as const;
+export const JOB_KINDS = ['sync', 'sweep', 'push', 'command', 'triage', 'extract', 'news', 'news_sort', 'jobs_read', 'search_terms', 'mailpieces', 'send', 'check_in'] as const;
 export const JOB_STATES = ['queued', 'running', 'done', 'failed'] as const;
 
 /**
@@ -1051,9 +1051,10 @@ export const searchChipRemovals = sqliteTable('search_chip_removals', {
 }, table => [index('search_chip_removals_search').on(table.searchId)]);
 
 /**
- * One of Alfred's short threads (the Answer card's follow-ups), held so a
- * follow-up continues it. `transcript` is the model provider's own message list. Alfred only ever
+ * One of Alfred's chats, kept until the user deletes it, so a follow-up continues it from any page
+ * and Alfred's page lists it. `transcript` is the model provider's own message list. Alfred only ever
  * appends to it, so a follow-up resends it unchanged. Scoped to one email for Ask about this email.
+ * `name` is Alfred's, from his first answer, or the user's own. An archived chat is read-only.
  */
 export const alfredConversations = sqliteTable('alfred_conversations', {
   id: integer('id').primaryKey({autoIncrement: true}),
@@ -1067,6 +1068,10 @@ export const alfredConversations = sqliteTable('alfred_conversations', {
   transcript: text('transcript', {mode: 'json'}).$type<{items: unknown[]; pending: {id: string; output: string; error?: boolean; document?: {data: string; title: string}}[]; seen: number[]; noted?: string[]; note?: string}>().notNull(),
   createdAt: text('created_at').notNull(),
   touchedAt: text('touched_at').notNull(),
+  // Null until his first answer names it.
+  name: text('name'),
+  // Archived by hand, or once untouched past Settings › Alfred's time. Unarchive touches it again.
+  archivedAt: text('archived_at'),
 }, table => [
   index('alfred_conversations_touched').on(table.touchedAt),
   check('alfred_conversations_provider', sql`${table.provider} in (${quoted(AI_PROVIDERS)})`),
@@ -1098,6 +1103,42 @@ export const alfredTurns = sqliteTable('alfred_turns', {
   // The user stopped it part way: `answer` is the words written by then, or null.
   stopped: integer('stopped', {mode: 'boolean'}).notNull().default(false),
 }, table => [index('alfred_turns_conversation').on(table.conversationId)]);
+
+/**
+ * A check-in: what Alfred will check and when (once), with the context saved when it was set up:
+ * the user's words and when they said them, a short note on what matters, and the emails and items it
+ * rests on. At its time it runs in a new chat of its own (`runConversationId`) from that context
+ * alone. `title` names that chat ("Check-in · Jordan's reply"). `error` says why a run couldn't go
+ * (no key, the provider down past its retries): it's then Ready to read, with no chat.
+ */
+export const alfredCheckIns = sqliteTable('alfred_check_ins', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  // The chat it was set up in. A deleted chat leaves its check-ins, which need only their context.
+  conversationId: integer('conversation_id').references(() => alfredConversations.id, {onDelete: 'set null'}),
+  runConversationId: integer('run_conversation_id').references(() => alfredConversations.id, {onDelete: 'set null'}),
+  title: text('title').notNull(),
+  what: text('what').notNull(),
+  asked: text('asked').notNull(),
+  askedAt: text('asked_at').notNull(),
+  note: text('note').notNull(),
+  sourceIds: text('source_ids', {mode: 'json'}).$type<number[]>().notNull().default(sql`'[]'`),
+  itemSources: text('item_sources', {mode: 'json'}).$type<AnswerItemOut[]>().notNull().default(sql`'[]'`),
+  dueAt: text('due_at').notNull(),
+  status: text('status', {enum: CHECK_IN_STATUSES}).notNull().default('upcoming'),
+  closedAs: text('closed_as', {enum: CHECK_IN_CLOSINGS}),
+  ranAt: text('ran_at'),
+  closedAt: text('closed_at'),
+  // The run's answer, its first line, for the list's row.
+  finding: text('finding'),
+  error: text('error'),
+  createdAt: text('created_at').notNull(),
+}, table => [
+  index('alfred_check_ins_due').on(table.status, table.dueAt),
+  index('alfred_check_ins_conversation').on(table.conversationId),
+  index('alfred_check_ins_run').on(table.runConversationId),
+  check('alfred_check_ins_status', sql`${table.status} in (${quoted(CHECK_IN_STATUSES)})`),
+  check('alfred_check_ins_closed_as', sql`${table.closedAs} is null or ${table.closedAs} in (${quoted(CHECK_IN_CLOSINGS)})`),
+]);
 
 // ---- What the cutover import left ----
 

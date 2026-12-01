@@ -1517,7 +1517,7 @@ test('Alfred\'s window: Ask about this email moves to the window when another em
   }
 });
 
-test('Alfred\'s window: a thread the server has ended (idle past four hours) doesn\'t come back after a reload', async () => {
+test('Alfred\'s window: a chat idle past four hours is kept, and comes back after a reload', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await load(setpoint);
@@ -1526,12 +1526,11 @@ test('Alfred\'s window: a thread the server has ended (idle past four hours) doe
     await alfredWindow(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
     // The thread was last touched five hours ago, as the server's clock now reads it.
     const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
-    database.prepare('UPDATE alfred_conversations SET touched_at = ?').run(new Date(Date.parse(String((database.prepare('SELECT touched_at FROM alfred_conversations').get() as {touched_at: string}).touched_at)) - 5 * 60 * 60_000).toISOString());
+    database.prepare('UPDATE alfred_conversations SET touched_at = ?').run(new Date(Date.parse(String((database.prepare('SELECT max(touched_at) AS touched_at FROM alfred_conversations').get() as {touched_at: string}).touched_at)) - 5 * 60 * 60_000).toISOString());
     database.close();
     await page.reload();
-    await setpoint.idle();
-    assert.equal(await alfredWindow(page).count(), 0);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('alfred.thread')), null, 'the tab forgets it');
+    await alfredWindow(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
+    assert.notEqual(await page.evaluate(() => sessionStorage.getItem('alfred.thread')), null, 'the tab keeps it');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

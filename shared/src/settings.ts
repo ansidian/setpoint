@@ -10,6 +10,9 @@ const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'A 24-hour time such
 /** How long a verification code's row stays in the Inbox after the email arrives (Settings › Mail). */
 export const CODE_EXPIRY_PRESETS = [5, 10, 15, 30, 60] as const;
 
+/** Settings › Alfred › Archive chats after: a chat untouched this many days archives itself. Null is Never. */
+export const ARCHIVE_AFTER_CHOICES = [1, 7, 30, null] as const;
+
 /** The longest Settings › Tasks › Overdue allows: how many days back, and the banner's pause in minutes. */
 export const OVERDUE_MAX_DAYS = 30;
 export const OVERDUE_MAX_COOLDOWN = 120;
@@ -72,6 +75,11 @@ export const settingsSchema = z.strictObject({
     // The one-time read of backfilled history.
     history_model: z.string().min(1).nullable(),
   }),
+  // Settings › Alfred: how long a chat stays in Chats untouched before it archives itself (days), or
+  // null for never. Alfred's model is `ai.alfred_model`, chosen on the same page.
+  alfred: z.strictObject({
+    archive_after_days: z.union([z.literal(1), z.literal(7), z.literal(30), z.null()]),
+  }),
   // News's monthly cap in US dollars (shown in Settings › AI's News group): past it, story
   // summaries use Claude Haiku 5.5 for the rest of the month.
   news: z.strictObject({
@@ -97,6 +105,7 @@ export const DEFAULT_SETTINGS: Settings = {
   todoist: {default_project: null},
   overdue: {days: 3, cooldown_minutes: 5},
   ai: {triage_model: null, triage_strong_model: null, alfred_model: null, history_model: null},
+  alfred: {archive_after_days: 30},
   news: {monthly_cap_usd: 40},
 };
 
@@ -112,6 +121,7 @@ export const settingsPatchInput = z.strictObject({
   todoist: shape.todoist.partial().optional(),
   overdue: shape.overdue.partial().optional(),
   ai: shape.ai.partial().optional(),
+  alfred: shape.alfred.partial().optional(),
   news: shape.news.partial().optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatchInput>;

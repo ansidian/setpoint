@@ -30,7 +30,7 @@ beforeEach(() => {
     if (url.pathname.endsWith('/alfred/ask')) {
       const body = JSON.parse(String(init?.body)) as {question: string; context?: AskContext};
       asked.push(body);
-      return askStream({type: 'answer', answer: {conversation_id: 5, turn_id: asked.length, ends_at: new Date(Date.now() + 3_600_000).toISOString(), question: body.question, answer: 'Two lab reports this week.',
+      return askStream({type: 'answer', answer: {conversation_id: 5, turn_id: asked.length, at: new Date().toISOString(), question: body.question, answer: 'Two lab reports this week.',
         emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false} satisfies AnswerOut});
     }
     if (url.pathname.endsWith('/accounts')) return json([]);

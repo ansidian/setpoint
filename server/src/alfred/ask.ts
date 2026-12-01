@@ -19,19 +19,22 @@
 //
 // The tool loop has a step limit and one reminder when a turn ends without the expected tool call.
 // The provider and model are bound when the thread starts. A failure restores the transcript.
-// Threads end after four idle hours.
-import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskStep, ConversationOut, EmphasisOut, ProposalOut} from '@setpoint/shared';
-import {asc, eq, inArray, lt} from 'drizzle-orm';
+// Chats are kept until the user deletes them (chats.ts): Alfred names one in its first answer,
+// through `answer`'s `name`, and an archived one takes no follow-up. A check-in's run (checkIns.ts)
+// is a question of its own in a new chat, from its saved context alone.
+import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskStep, EmphasisOut, ProposalOut} from '@setpoint/shared';
+import {asc, eq, inArray} from 'drizzle-orm';
 import {withBody} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
 import {costMicros} from '../domain/aiCost.ts';
 import {localDay, localTime} from '../domain/time.ts';
+import {givenName, RUN_GUIDE} from '../domain/alfredChats.ts';
 import {notFound, SetpointError} from '../errors.ts';
 import {AI_ENDPOINTS, anthropicConversation} from '../providers/ai/index.ts';
 import type {AiEndpoints, ConverseTurn, StreamedTurn, ToolCall, ToolResult} from '../providers/ai/index.ts';
 import {partialString} from '../domain/partialJson.ts';
 import {getSettings, savedPlaces} from '../settings.ts';
-import {isoNow, transaction} from '../store.ts';
+import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import type {SyncEngine} from '../sync/engine.ts';
 import {ProviderError} from '../sync/errors.ts';
@@ -58,10 +61,6 @@ export interface AlfredOptions {
 
 /** Model turns per question before Alfred gives up (help me write's draft too) */
 export const MAX_STEPS = 10;
-/** A thread ends after this long idle (four hours). A follow-up then starts over. */
-const THREAD_IDLE_MS = 4 * 60 * 60_000;
-/** Threads are kept a week, then deleted. */
-const THREAD_KEPT_MS = 7 * 24 * 60 * 60_000;
 
 // The questions in flight that can be stopped, by the page's ask id.
 const inFlight = new WeakMap<Store, Map<string, AbortController>>();
@@ -140,7 +139,7 @@ function aboutEmail(store: Store, messageId: number, question: string): string {
 }
 
 const PAGE_NAMES: Record<AskPage, string> = {
-  inbox: 'Inbox', sent: 'Sent', drafts: 'Drafts', snoozed: 'Snoozed', scheduled: 'Scheduled', calendar: 'Calendar', news: 'News', jobs: 'Jobs', settings: 'Settings',
+  inbox: 'Inbox', sent: 'Sent', drafts: 'Drafts', snoozed: 'Snoozed', scheduled: 'Scheduled', calendar: 'Calendar', news: 'News', jobs: 'Jobs', alfred: 'Alfred', settings: 'Settings',
 };
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -209,23 +208,18 @@ function onePerThread(store: Store, ids: number[]): number[] {
   return [...threads.values()].map(row => row.id);
 }
 
-/** When a thread touched at `touchedAt` ends, if nothing more is asked. */
-const endsAt = (touchedAt: string) => new Date(Date.parse(touchedAt) + THREAD_IDLE_MS).toISOString();
-
-function present(store: Store, conversationId: number, turn: Turn, touchedAt: string): AnswerOut {
+/** A turn as the Answer card shows it. */
+export function present(store: Store, conversationId: number, turn: Turn): AnswerOut {
   const fixes: FixProposalOut[] = turn.fixes.map(({evidence_ids: evidence, ...fix}) => ({...fix, evidence: sourcesOf(store, evidence)}));
   return {
-    conversation_id: conversationId, turn_id: turn.id, ends_at: endsAt(touchedAt), question: turn.question, answer: turn.answer, emphasis: turn.emphasis,
+    conversation_id: conversationId, turn_id: turn.id, at: turn.at, question: turn.question, answer: turn.answer, emphasis: turn.emphasis,
     sources: sourcesOf(store, turn.sourceIds), items: turn.itemSources, applications: turn.applicationSources, searched: turn.searched, proposals: turn.proposals, fixes,
     trail: turn.trail, stopped: turn.stopped,
   };
 }
 
-/**
- * Whether a thread can no longer be continued: idle past THREAD_IDLE_MS, or begun on OpenAI, when it
- * was a provider, with a transcript Claude can't continue.
- */
-const ended = (thread: Conversation, now: string) => Date.parse(now) - Date.parse(thread.touchedAt) > THREAD_IDLE_MS || thread.provider !== 'anthropic';
+/** Whether a chat can no longer be continued: begun on OpenAI, when it was a provider, with a transcript Claude can't continue. */
+export const ended = (thread: Pick<Conversation, 'provider'>) => thread.provider !== 'anthropic';
 
 /** Marks the thread's proposals before `turnId` that weren't acted on as replaced. */
 function replaceEarlier(store: Store, conversationId: number, turnId: number) {
@@ -265,13 +259,8 @@ export function proposalActed(store: Store, turnId: number, index: number) {
   store.db.update(t.alfredTurns).set({proposals}).where(eq(t.alfredTurns.id, turnId)).run();
 }
 
-/** GET /api/alfred/conversations/:id: the thread so far, and whether it has ended. */
-export function conversation(store: Store, conversationId: number): ConversationOut {
-  const row = store.db.select().from(t.alfredConversations).where(eq(t.alfredConversations.id, conversationId)).get();
-  if (!row) throw notFound('No such conversation.');
-  const turns = store.db.select().from(t.alfredTurns).where(eq(t.alfredTurns.conversationId, row.id)).orderBy(asc(t.alfredTurns.id)).all();
-  return {conversation_id: row.id, message_id: row.messageId, ended: ended(row, isoNow(store)), turns: turns.map(turn => present(store, row.id, turn, row.touchedAt))};
-}
+/** The emails as an answer's sources show them, for a check-in's saved ones. */
+export const answerSources = sourcesOf;
 
 function recordUsage(store: Store, turn: ConverseTurn | StreamedTurn, messageId: number | null) {
   store.db.insert(t.aiUsage).values({
@@ -288,6 +277,10 @@ interface Final {
   itemKeys: string[];
   applicationIds: number[];
   emphasis: string[];
+  // A chat's name, given in its first answer.
+  name: string | null;
+  // A check-in's run: nothing the user needs to read.
+  quiet: boolean;
 }
 
 function finalOf(input: Record<string, unknown> | null): Final {
@@ -302,27 +295,46 @@ function finalOf(input: Record<string, unknown> | null): Final {
     itemKeys: keys.filter((key): key is string => typeof key === 'string'),
     applicationIds: applications.map(Number).filter(id => Number.isSafeInteger(id) && id > 0),
     emphasis: phrases.filter((phrase): phrase is string => typeof phrase === 'string'),
+    name: givenName(input?.name),
+    quiet: input?.quiet === true,
   };
 }
 
 type AskInput = {question: string; conversation_id?: number; message_id?: number; context?: AskContext; fix?: {turn_id: number; index: number}; ask_id?: string};
 
+/**
+ * A check-in's run, asked by the server (checkIns.ts): a new chat named `name`, its first message
+ * the saved context, its emails already seen so the answer may cite them. `settle` runs inside the
+ * write that keeps the answer, with the new chat and whether it closes quietly.
+ */
+export interface RunAsk {
+  name: string;
+  opening: string;
+  seen: number[];
+  settle: (conversationId: number, answer: {text: string | null; quiet: boolean}) => void;
+}
+
 /** POST /api/alfred/ask: a question, a follow-up in a thread, or one about an email. */
 export const askAlfred = (store: Store, input: AskInput, options: AlfredOptions = {}, listener: AskListener = {}): Promise<AnswerOut> =>
   beginAsk(store, input, options)(listener);
+
+/** A check-in's run: its question in a new chat of its own. */
+export const askRun = (store: Store, question: string, run: RunAsk, options: AlfredOptions = {}): Promise<AnswerOut> =>
+  beginAsk(store, {question}, options, run)();
 
 /**
  * A question, checked before anything is asked (a thread gone or ended, no key throws here), so a
  * stream opens only for one that will be answered. Its ask id can stop it from now on. The function
  * it gives asks it.
  */
-export function beginAsk(store: Store, input: AskInput, options: AlfredOptions = {}): (listener?: AskListener) => Promise<AnswerOut> {
+export function beginAsk(store: Store, input: AskInput, options: AlfredOptions = {}, checkIn: RunAsk | null = null): (listener?: AskListener) => Promise<AnswerOut> {
   const now = isoNow(store);
   let thread: Conversation | null = null;
   if (input.conversation_id) {
     thread = store.db.select().from(t.alfredConversations).where(eq(t.alfredConversations.id, input.conversation_id)).get() ?? null;
     if (!thread) throw notFound('No such conversation.');
-    if (ended(thread, now)) throw new SetpointError('conversation_ended', 'This conversation has ended; ask again to start a new one.', 410);
+    if (ended(thread)) throw new SetpointError('conversation_ended', 'This conversation began on a model Setpoint no longer offers; start a new chat.', 410);
+    if (thread.archivedAt) throw new SetpointError('conversation_archived', 'This chat is archived; unarchive it to ask more.', 409);
   }
   const scope = thread ? thread.messageId : input.message_id ?? null;
   if (!thread && scope !== null) {
@@ -369,6 +381,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     : '';
   const before = [actedLine, fixLine].filter(Boolean).join(' ');
   const firstText = thread ? (before ? `${before}\n\nThe user's question: ${input.question}` : input.question)
+    : checkIn ? checkIn.opening
     : scope !== null ? aboutEmail(store, scope, input.question)
       : input.context ? `${contextLine(store, input.context, registered)}\n\nThe user's question: ${input.question}` : input.question;
   // After a stopped answer, the model hears that first.
@@ -377,11 +390,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
 
   const context: ToolContext = {
     store, read: [], searched: [], proposals: [], invites: new Map(), files: new Map(), documents: new Set(), items: new Map(), registered, applications: new Map(), fixes: [],
-    seen: new Set([...(thread?.transcript.seen ?? []), ...(scope !== null ? [scope] : [])]),
+    seen: new Set([...(thread?.transcript.seen ?? []), ...(scope !== null ? [scope] : []), ...(checkIn?.seen ?? [])]),
     questions: [...earlier.map(turn => turn.question), input.question],
   };
-  const system = alfredSystem(localDay(now, store.timeZone), store.timeZone, registered, savedPlaces(store));
-  const tools = alfredTools(registered);
+  const system = alfredSystem(localDay(now, store.timeZone), store.timeZone, registered, savedPlaces(store), checkIn ? RUN_GUIDE : null);
+  const tools = alfredTools(registered, checkIn !== null);
 
   const stopper = new AbortController();
   const stoppers = stoppersOf(store);
@@ -471,7 +484,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
           nudged = true;
           items = client.continueWith(items, ANSWER_NUDGE);
         } else {
-          final = {found: Boolean(turn.text.trim()), text: turn.text.trim(), sourceIds: [], itemKeys: [], applicationIds: [], emphasis: []};
+          final = {found: Boolean(turn.text.trim()), text: turn.text.trim(), sourceIds: [], itemKeys: [], applicationIds: [], emphasis: [], name: null, quiet: false};
         }
       }
     } catch (error) {
@@ -494,10 +507,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     const proposals: ProposalOut[] = context.proposals;
     const fixes = context.fixes ?? [];
 
+    const quiet = final.quiet;
     return save({
       answer: found ? final.text : null, emphasis: found ? emphasisOf(final.text, final.emphasis) : [],
       sourceIds, itemSources, applicationSources, searched, proposals, fixes,
-    }, null);
+    }, null, final.name, quiet);
 
     /**
      * Readies what a tool call needs that the tools can't wait for: a proposal takes what the email's
@@ -520,8 +534,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     return save({answer: words, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], stopped: true}, proposed ? `${STOPPED_NOTE} ${STOPPED_UNSHOWN}` : STOPPED_NOTE);
     }
 
-    /** Saves the thread and its new turn; `note` is said before the next question. */
-    function save(answered: Omit<typeof t.alfredTurns.$inferInsert, 'id' | 'conversationId' | 'at' | 'question' | 'trail'>, note: string | null): AnswerOut {
+    /**
+     * Saves the thread and its new turn; `note` is said before the next question. A chat not yet
+     * named takes the name its answer gave (a run chat has its check-in's).
+     */
+    function save(answered: Omit<typeof t.alfredTurns.$inferInsert, 'id' | 'conversationId' | 'at' | 'question' | 'trail'>, note: string | null, name: string | null = null, quiet = false): AnswerOut {
       return transaction(store, () => {
         const unsaid = new Set(undone.map(one => one.key));
         const kept = [...noted].filter(key => !unsaid.has(key));
@@ -529,16 +546,21 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         let conversationId: number;
         if (thread) {
           conversationId = thread.id;
-          store.db.update(t.alfredConversations).set({transcript, touchedAt: now}).where(eq(t.alfredConversations.id, thread.id)).run();
+          // Named now if its first answer was stopped before it named it. Read inside the write, so a rename meanwhile stands.
+          const unnamed = name && !checkIn && store.db.select({name: t.alfredConversations.name}).from(t.alfredConversations).where(eq(t.alfredConversations.id, thread.id)).get()?.name === null;
+          store.db.update(t.alfredConversations).set({transcript, touchedAt: now, ...(unnamed ? {name} : {})}).where(eq(t.alfredConversations.id, thread.id)).run();
         } else {
-          store.db.delete(t.alfredConversations).where(lt(t.alfredConversations.touchedAt, new Date(Date.parse(now) - THREAD_KEPT_MS).toISOString())).run();
-          conversationId = store.db.insert(t.alfredConversations).values({messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now}).returning({id: t.alfredConversations.id}).get().id;
+          conversationId = store.db.insert(t.alfredConversations).values({
+            messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now, name: checkIn ? checkIn.name : name,
+          }).returning({id: t.alfredConversations.id}).get().id;
         }
         const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, trail, ...answered}).returning().get();
         // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside
         // the write, so a Create pressed while Alfred answered stands.
         if (answered.proposals?.length) replaceEarlier(store, conversationId, turn.id);
-        return present(store, conversationId, turn, now);
+        checkIn?.settle(conversationId, {text: answered.answer ?? null, quiet});
+        noteLive(store, {type: 'alfred', conversations: [conversationId], check_ins: []});
+        return present(store, conversationId, turn);
       });
     }
   }

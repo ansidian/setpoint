@@ -5,7 +5,7 @@
 //   POST /api/search/suggestion-log         SearchSuggestionLogInput 204 (the search log's "shown" and "accepted")
 //   POST /api/search/opened                 SearchOpenedInput  204 (the search log's "opened result N")
 //   POST /api/search/chip-removed           SearchChipRemovedInput 204 (the search log's "chip removed")
-//   GET  /api/alfred/conversations/:id                         ConversationOut (the thread so far)
+//   GET  /api/alfred/conversations/:id                         ConversationOut (the chat so far; its page's routes are in api/alfred.ts)
 //   POST /api/alfred/ask                    AskInput           text/event-stream of AskEvent: the question answered as it's written
 //   POST /api/alfred/asks/:ask_id/stop                         204 (stops that question where it is)
 //   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, or a fix applied or undone)
@@ -23,6 +23,7 @@ import type {ApiError} from './common.ts';
 import type {ItemChanges, ItemOut} from './items.ts';
 import type {Recipient} from '../message.ts';
 import type {MessageRowOut} from './mail.ts';
+import type {CheckInOut, CheckInRanOut} from './alfred.ts';
 
 // A day or range in the owner's zone, end exclusive: "Mar 2026" is 2026-03-01 to 2026-04-01.
 const dateChipSchema = z.strictObject({kind: z.literal('date'), from: localDate, to: localDate, label: z.string().min(1)});
@@ -206,7 +207,7 @@ export const searchOpenedInput = z.strictObject({search_id: id, message_id: id, 
 export const searchChipRemovedInput = z.strictObject({search_id: id, chip: searchChipSchema});
 
 /** The pages Alfred can be asked from (⌘K, the phone's button). */
-export const ASK_PAGES = ['inbox', 'sent', 'drafts', 'snoozed', 'scheduled', 'calendar', 'news', 'jobs', 'settings'] as const;
+export const ASK_PAGES = ['inbox', 'sent', 'drafts', 'snoozed', 'scheduled', 'calendar', 'news', 'jobs', 'alfred', 'settings'] as const;
 export type AskPage = (typeof ASK_PAGES)[number];
 
 /**
@@ -403,8 +404,8 @@ export interface AnswerApplicationOut {
 export interface AnswerOut {
   conversation_id: number;
   turn_id: number;
-  // When the thread ends if nothing more is asked: four idle hours after its last question.
-  ends_at: string;
+  // When it was asked.
+  at: string;
   // The question this turn answers, for the thread.
   question: string;
   // One or two lines. Null when Alfred couldn't find it ("Couldn't find that in your mail or calendar").
@@ -448,14 +449,24 @@ export interface FixProposalOut {
   acted?: boolean;
 }
 
-/** GET /api/alfred/conversations/:id, the short thread so far, oldest turn first. */
+/** GET /api/alfred/conversations/:id, the chat so far, oldest turn first. */
 export interface ConversationOut {
   conversation_id: number;
+  // Alfred's name for it, the user's, or its first question cut short.
+  name: string;
   // The email it's scoped to (Ask about this email), or null.
   message_id: number | null;
-  // Idle past four hours (or begun on a provider no longer offered): a follow-up is refused.
+  created_at: string;
+  touched_at: string;
+  // Archived: read-only until unarchived, a follow-up refused.
+  archived_at: string | null;
+  // Begun on a provider no longer offered: a follow-up is refused.
   ended: boolean;
   turns: AnswerOut[];
+  // A run chat: the check-in it ran, with the chat it was set up in.
+  check_in: CheckInOut | null;
+  // Where this chat's check-ins ran, each linking to its run chat.
+  ran: CheckInRanOut[];
 }
 
 /**

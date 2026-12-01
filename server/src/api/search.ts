@@ -1,7 +1,7 @@
 // Search's routes, Alfred's and the proposals from an email, and Places' suggestions. Mounted under
 // /api behind the session (app.ts).
 import {
-  alfredActedInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
+  alfredActedInput, chatPatchInput, checkInPatchInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
 } from '@setpoint/shared';
 import type {AskEvent} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
@@ -9,7 +9,8 @@ import {Hono} from 'hono';
 import {streamSSE} from 'hono/streaming';
 import type {Context} from 'hono';
 import {z} from 'zod';
-import {beginAsk, conversation, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
+import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
+import {archiveChat, changeCheckIn, closeCheckIn, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
 import type {PrefillOptions} from '../alfred/prefill.ts';
@@ -76,6 +77,38 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     return c.json(await prefillFromMessage(store, engine, input.message_id, input.kind, prefill));
   });
   api.get('/alfred/conversations/:id', c => c.json(conversation(store, id(c.req.param('id')))));
+  // Alfred's page: his chats and check-ins (shared/src/api/alfred.ts).
+  api.get('/alfred/chats', c => c.json(listChats(store, {archived: c.req.query('archived') === '1', q: c.req.query('q') ?? ''})));
+  api.patch('/alfred/conversations/:id', async c => {
+    renameChat(store, id(c.req.param('id')), parse(chatPatchInput, await body(c)).name);
+    return c.body(null, 204);
+  });
+  api.post('/alfred/conversations/:id/archive', c => {
+    archiveChat(store, id(c.req.param('id')), true);
+    return c.body(null, 204);
+  });
+  api.post('/alfred/conversations/:id/unarchive', c => {
+    archiveChat(store, id(c.req.param('id')), false);
+    return c.body(null, 204);
+  });
+  api.post('/alfred/conversations/:id/read', c => {
+    readChat(store, id(c.req.param('id')));
+    return c.body(null, 204);
+  });
+  api.delete('/alfred/conversations/:id', c => {
+    deleteChat(store, id(c.req.param('id')));
+    return c.body(null, 204);
+  });
+  api.get('/alfred/check-ins', c => c.json(listCheckIns(store)));
+  api.patch('/alfred/check-ins/:id', async c => c.json(changeCheckIn(store, id(c.req.param('id')), parse(checkInPatchInput, await body(c)))));
+  api.post('/alfred/check-ins/:id/done', c => {
+    closeCheckIn(store, id(c.req.param('id')), 'done');
+    return c.body(null, 204);
+  });
+  api.delete('/alfred/check-ins/:id', c => {
+    deleteCheckIn(store, id(c.req.param('id')));
+    return c.body(null, 204);
+  });
   // The question answered as it's written: its trail and words, then the answer or the failure. A
   // question refused before anything is asked (no key, a thread ended) is refused as JSON. One whose
   // page goes away is still answered and kept; only Stop stops it.

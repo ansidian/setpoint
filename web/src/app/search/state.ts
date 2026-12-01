@@ -228,6 +228,8 @@ export interface Alfred {
   // His answer's words so far, as he writes them (null before the first), and whether Stop was pressed.
   words?: string | null;
   stopping?: boolean;
+  // Archived: the follow-up field is disabled.
+  readOnly?: boolean;
   // The server's words for the last question that failed, and that question, for the field again.
   error: string | null;
   failed: string | null;

@@ -17,6 +17,9 @@ export type LiveEvent =
   // naming nothing means sorting's state changed (down, back, or the first run done): GET
   // /api/news/status again.
   | {type: 'news'; stories: number[]; sections: NewsSection[]; sources: number[]}
+  // Alfred: chats whose turns, name or archive changed, and check-ins that were set, changed, run or
+  // closed (his page, its sidebar count, and an open chat's lines).
+  | {type: 'alfred'; conversations: number[]; check_ins: number[]}
   // Jobs: a module that can be removed whole. Its event is in shared/src/jobs/.
   | JobsLiveEvent;
 

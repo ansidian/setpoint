@@ -20,6 +20,7 @@ import {insertDevDigests} from './digest.ts';
 // Jobs (after News): a module that can be removed whole (src/jobs/README.md lists its wiring points).
 import {seedJobs} from '../jobs/index.ts';
 import {loadNewsSnapshot} from './newsSnapshot.ts';
+import {seedAlfred} from './alfredSample.ts';
 
 const MINUTE = 60_000;
 /** How long a code row stays in the Inbox (Settings › Mail's default). */
@@ -596,6 +597,7 @@ export function seedSampleData({sqlite, db}: OpenDatabase, {newsImagesDir = null
   const {stories} = newsSnapshot ? snapshotOrSample(store, newsSnapshot, newsImagesDir) : seedNews(store, newsImagesDir);
   if (usage) db.insert(t.aiUsage).values(sampleUsage()).run();
   seedJobs({sqlite, db, usage});
+  seedAlfred(db, at => zoned(at[0], at[1]));
   return {now: SEED_NOW, emails: SAMPLE_EMAILS.length, items: SAMPLE_ITEMS.length, stories};
 }
 

@@ -3,7 +3,7 @@
 // conversation waits as a pill above the tab bar, which opens it in the full-screen sheet; Back folds
 // it again and the pill's × closes it. His email rows open the phone's reader and his item rows the
 // item's detail on the Agenda, whose Back (the system's too) comes back to the sheet. A reload brings
-// the pill back, unless the server has ended the thread.
+// the pill back, a chat idle for hours too: chats are kept.
 // His proposal is a compact card that fits 375 px, whose Add opens the phone's editor sheet. His Jobs
 // fixes show one at a time in the sheet, inside the screen, and Apply works there too.
 import assert from 'node:assert/strict';
@@ -206,7 +206,7 @@ test('phone Alfred: away from search he waits as a pill; it opens the sheet, Bac
   }
 });
 
-test('phone Alfred on the Agenda: a reload keeps the pill with no question asked, a follow-up in the sheet continues him, his item row opens its detail; ended, he doesn\'t come back', async () => {
+test('phone Alfred on the Agenda: a reload keeps the pill with no question asked, a follow-up in the sheet continues him, his item row opens its detail; hours later a reload still brings him back', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await inbox(setpoint);
@@ -243,15 +243,14 @@ test('phone Alfred on the Agenda: a reload keeps the pill with no question asked
     await sheet(page).locator('.ans', {hasText: 'Today at 2:30 PM'}).waitFor();
     assert.equal(await page.locator('.ph-detail').count(), 0);
 
-    // The thread was last touched five hours ago, as the server's clock now reads it: a reload ends it.
+    // Chats are kept: last touched five hours ago, as the server's clock now reads it, a reload still brings it back.
     const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
-    database.prepare('UPDATE alfred_conversations SET touched_at = ?').run(new Date(Date.parse(String((database.prepare('SELECT touched_at FROM alfred_conversations').get() as {touched_at: string}).touched_at)) - 5 * 60 * 60_000).toISOString());
+    database.prepare('UPDATE alfred_conversations SET touched_at = ?').run(new Date(Date.parse(String((database.prepare('SELECT max(touched_at) AS touched_at FROM alfred_conversations').get() as {touched_at: string}).touched_at)) - 5 * 60 * 60_000).toISOString());
     database.close();
     await page.reload();
-    await page.locator('.ph-agenda .pitem').first().waitFor();
-    await setpoint.idle();
-    assert.equal(await pill(page).count(), 0);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('alfred.thread')), null, 'the tab forgets it');
+    // The sheet's own entry was showing, so the sheet comes back over the Agenda, with the chat.
+    await sheet(page).locator('.ans', {hasText: 'Today at 2:30 PM'}).waitFor();
+    assert.notEqual(await page.evaluate(() => sessionStorage.getItem('alfred.thread')), null, 'the tab keeps it');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

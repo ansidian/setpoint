@@ -16,7 +16,11 @@
 // field is dimmed. In Alfred's window the header is the window's title: it folds the window to its
 // bar and back. On the phone an item's row opens its detail on the Agenda instead, and the follow-up
 // field takes the keys only when tapped, so no keyboard rises on its own. In the phone's sheet the
-// sheet's top bar is the card's header.
+// sheet's top bar is the card's header. On Alfred's page (`pane`) the card is the chat's pane: no
+// header of its own (the page's tools and name lead it, `pane.head`), every question shows, a run
+// chat's saved context leads its turns (`pane.lead`) in place of its first question, a line can sit
+// after a turn (where a check-in ran), and the field is pinned in a foot under the turns. An
+// archived chat's field is disabled.
 import type {AccountOut, AiOut, AnswerApplicationOut, AnswerItemOut, AnswerSourceOut, CalendarOut, ItemOut, ItemsOut} from '@setpoint/shared';
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -46,7 +50,17 @@ import {ProposalChip} from './ProposalChip.tsx';
 import {Account} from './Search.tsx';
 import type {Alfred} from './state.ts';
 
-export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, windowed = false, minimized = false, onMinimize, sheet = false, focusField = false, onItem, onOpen}: {
+/** The chat's pane on Alfred's page: what leads it, a run chat's context, and the lines after turns. */
+export interface ChatPaneParts {
+  head: ReactNode;
+  // A run chat's saved context, in place of its first question, and the line said before its answer.
+  lead?: ReactNode;
+  ranLine?: ReactNode;
+  // Said after a turn (by its id): where a check-in ran.
+  after?: (turnId: number | null) => ReactNode;
+}
+
+export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, windowed = false, minimized = false, onMinimize, onAllChats, sheet = false, pane, focusField = false, onItem, onOpen}: {
   alfred: Alfred;
   // Ask about this email: the card is about one email, and shows every question.
   scoped: boolean;
@@ -60,8 +74,12 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   // In Alfred's window: folded to its title bar, and the title's click.
   minimized?: boolean;
   onMinimize?: () => void;
+  // In Alfred's window: his page, on this chat.
+  onAllChats?: () => void;
   // In the phone's sheet: no header of its own (the sheet's top bar is it), and every question shows.
   sheet?: boolean;
+  // On Alfred's page: the chat's pane.
+  pane?: ChatPaneParts;
   // The phone's sheet opened on a new thread by a tap: the field takes the keys at once, so the keyboard rises.
   focusField?: boolean;
   // On the phone, an item's row: its detail on the Agenda (by default, there at once).
@@ -93,9 +111,9 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   const {data: ai} = useResource<AiOut>(AI_PATH);
   // The field takes the keys when the card opens and after each answer.
   useEffect(() => {
-    if (waiting !== null || phone || (windowed && !card.current?.contains(document.activeElement))) return;
+    if (waiting !== null || phone || alfred.readOnly || ((windowed || pane) && !card.current?.contains(document.activeElement))) return;
     field.current?.focus();
-  }, [turns.length, waiting, windowed, phone]);
+  }, [turns.length, waiting, windowed, phone, pane, alfred.readOnly]);
   // A question that failed comes back to the field, to ask again once fixed.
   const [restored, setRestored] = useState<string | null>(null);
   if (failed !== restored) {
@@ -137,30 +155,40 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   const noKey = ai && !ai.keys.anthropic ? 'Alfred needs an Anthropic key in Settings › AI.' : null;
   const loading = alfred.loading === true;
   const failure = error ?? (turns.length || asking || loading ? null : noKey);
-  return (
-    <div ref={card} className={asking ? 'card answer asking' : 'card answer'} aria-label="Alfred's answer">
-      {sheet ? null : onMinimize ? (
-        <div className="card-h alf-title" onMouseDown={event => event.preventDefault()} onClick={onMinimize}>
-          <Icon name="auto_awesome" size={16} alfred />
-          <button className="card-title alf-title-text" type="button" aria-expanded={!minimized} aria-label={minimized ? 'Open the window' : 'Minimize the window'}>Alfred</button>
-          <button className="ibtn sm" type="button" aria-label="Close answer" onClick={event => {
+  const readOnly = alfred.readOnly === true;
+  const every = scoped || windowed || sheet || pane !== undefined;
+  const fieldRow = (
+    <label className={asking || loading ? 'field asking' : readOnly ? 'field read-only' : 'field'}>
+      <input ref={field} className="grow" aria-label="Ask a follow-up" autoFocus={focusField} disabled={readOnly}
+        placeholder={readOnly ? 'Archived, read-only' : turns.length || asking || loading ? 'Ask a follow-up…' : scoped ? 'Ask about this email…' : 'Ask about your mail or calendar…'}
+        value={draft} onChange={event => setDraft(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            // On the page Esc leaves the field; elsewhere it closes the card.
+            if (pane) return;
             event.stopPropagation();
             close();
-          }}><Icon name="close" size={16} /></button>
-        </div>
-      ) : (
-        <div className="card-h">
-          <Icon name="auto_awesome" size={16} alfred />
-          <span className="card-title">Alfred</span>
-          <span className="grow" />
-          <button className="ibtn sm" type="button" aria-label="Close answer" onClick={close}><Icon name="close" size={16} /></button>
-        </div>
-      )}
-      <div className="card-b">
+          } else if (event.key === 'Enter' && !asking && !loading && draft.trim()) {
+            event.preventDefault();
+            alfred.ask(draft, viewing);
+            setDraft('');
+          }
+        }} />
+      {asking && alfred.stop ? (
+        <button className="stop" type="button" aria-label="Stop" data-tip="Stop" disabled={alfred.stopping}
+          onMouseDown={event => event.preventDefault()} onClick={alfred.stop}><Icon name="stop-fill" size={16} /></button>
+      ) : !readOnly && <span className="kbd">↵</span>}
+    </label>
+  );
+  const body = (
+    <>
+        {pane?.lead}
+        {pane?.after?.(null)}
         {turns.map((turn, index) => (
           <Fragment key={turn.turn_id}>
             {index > 0 && <div className="turn-sep" />}
-            {showsQuestion(index, scoped || windowed || sheet) && <div className="q">{turn.question}</div>}
+            {!(pane?.lead && index === 0) && showsQuestion(index, every) && <div className="q">{turn.question}</div>}
+            {pane?.lead && index === 0 && pane.ranLine}
             {folding && index === turns.length - 1 && <Trail steps={folding} folding />}
             {turn.stopped ? (
               <>
@@ -207,12 +235,13 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                 onActed={(index, applied) => void alfredFixActed(turn.turn_id, index, applied).catch(() => {})}
                 onShown={index => setViewing({turn_id: turn.turn_id, index})} />
             )}
+            {pane?.after?.(turn.turn_id)}
           </Fragment>
         ))}
         {waiting !== null && (
           <>
             {turns.length > 0 && <div className="turn-sep" />}
-            {showsQuestion(turns.length, scoped || windowed || sheet) && <div className="q">{waiting}</div>}
+            {showsQuestion(turns.length, every) && <div className="q">{waiting}</div>}
             {/* Once his words come, every step is done: what he's doing now is writing them. */}
             {alfred.words ? <Trail steps={alfred.trail} /> : (
               <Trail steps={finished(alfred.trail, alfred.step)}>
@@ -226,26 +255,48 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
         {loading && <ThreadSkeleton />}
         {openItem && <AnswerItemCard key={`${openItem.turn}:${openItem.item.key}`} turn={openItem.turn} cited={openItem.item} timeZone={timeZone} onClose={() => setOpenItem(null)} />}
         {failure && <div className="failed-line"><Icon name="error" size={16} /><span><SettingsLink text={failure} /></span></div>}
+    </>
+  );
+  if (pane) {
+    return (
+      <div ref={card} className={asking ? 'card answer chat asking' : 'card answer chat'} aria-label="Alfred's chat">
+        <div className="chat-scroll">
+          {pane.head}
+          <div className="card-b">{body}</div>
+        </div>
+        <div className="chat-foot">{fieldRow}</div>
+      </div>
+    );
+  }
+  return (
+    <div ref={card} className={asking ? 'card answer asking' : 'card answer'} aria-label="Alfred's answer">
+      {sheet ? null : onMinimize ? (
+        <div className="card-h alf-title" onMouseDown={event => event.preventDefault()} onClick={onMinimize}>
+          <Icon name="auto_awesome" size={16} alfred />
+          <button className="card-title alf-title-text" type="button" aria-expanded={!minimized} aria-label={minimized ? 'Open the window' : 'Minimize the window'}>Alfred</button>
+          {onAllChats && (
+            <button className="ibtn sm" type="button" aria-label="All chats" data-tip="All chats · 5" onClick={event => {
+              event.stopPropagation();
+              onAllChats();
+            }}><Icon name="forum" size={16} /></button>
+          )}
+          <button className="ibtn sm" type="button" aria-label="Close answer" onClick={event => {
+            event.stopPropagation();
+            close();
+          }}><Icon name="close" size={16} /></button>
+        </div>
+      ) : (
+        <div className="card-h">
+          <Icon name="auto_awesome" size={16} alfred />
+          <span className="card-title">Alfred</span>
+          <span className="grow" />
+          <button className="ibtn sm" type="button" aria-label="Close answer" onClick={close}><Icon name="close" size={16} /></button>
+        </div>
+      )}
+      <div className="card-b">
+        {body}
         {/* Dimmed while Alfred answers: Enter waits until the answer is in, the follow-up kept. */}
-        <label className={asking || loading ? 'field asking' : 'field'}>
-          <input ref={field} className="grow" aria-label="Ask a follow-up" autoFocus={focusField}
-            placeholder={turns.length || asking || loading ? 'Ask a follow-up…' : scoped ? 'Ask about this email…' : 'Ask about your mail or calendar…'}
-            value={draft} onChange={event => setDraft(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Escape') {
-                event.stopPropagation();
-                close();
-              } else if (event.key === 'Enter' && !asking && !loading && draft.trim()) {
-                event.preventDefault();
-                alfred.ask(draft, viewing);
-                setDraft('');
-              }
-            }} />
-          {asking && alfred.stop ? (
-            <button className="stop" type="button" aria-label="Stop" data-tip="Stop" disabled={alfred.stopping}
-              onMouseDown={event => event.preventDefault()} onClick={alfred.stop}><Icon name="stop-fill" size={16} /></button>
-          ) : <span className="kbd">↵</span>}
-        </label>
+        {fieldRow}
       </div>
     </div>
   );

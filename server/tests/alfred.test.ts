@@ -61,9 +61,16 @@ function leaseModel(request: FakeRequest): FakeAnswer {
   return {text: 'I\'m not sure.'};
 }
 
+/** The sample's world with no chats yet (the sample keeps a few), so each check's chat is the only one. */
+function chatless(w: World): World {
+  w.store.db.delete(t.alfredCheckIns).run();
+  w.store.db.delete(t.alfredConversations).run();
+  return w;
+}
+
 async function alfredWorld() {
   const fake = await fakeModels();
-  const w = world({seed: true});
+  const w = chatless(world({seed: true}));
   setSecret(w.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
   const c = await signedIn(w, {alfred: {endpoints: fake.endpoints, timeoutMs: 2000}});
   return {w, c, fake};
@@ -293,9 +300,9 @@ describe('Alfred\'s other paths', () => {
     expect((await ask(c, {question: 'Is my lease up?'})).body.sources).toEqual([]);
   });
 
-  test('failures: no key, a provider refusal, a refused question, too many steps, and an ended thread', async () => {
+  test('failures: no key, a provider refusal, a refused question, too many steps; a chat is kept, a follow-up continuing it a week on', async () => {
     const fake = await fakeModels();
-    const w = world({seed: true});
+    const w = chatless(world({seed: true}));
     const c = await signedIn(w, {alfred: {endpoints: fake.endpoints, timeoutMs: 2000}});
     const noKey = await ask(c, {question: 'Hi?'});
     expect(noKey.status).toBe(503);
@@ -320,14 +327,12 @@ describe('Alfred\'s other paths', () => {
     const asked = isoNow(w.store);
     const answered = (await ask(c, {question: 'Hi?'})).body;
     const thread = answered.conversation_id;
-    // The thread ends four idle hours after its last question, and both its answer and its read say when.
-    const endsAt = new Date(Date.parse(asked) + 4 * 60 * 60_000).toISOString();
-    expect(answered.ends_at).toBe(endsAt);
-    w.advance(4 * 60 * 60_000);
-    expect((await c.send('GET', `/api/alfred/conversations/${thread}`)).body).toMatchObject({ended: false, turns: [{ends_at: endsAt}]});
-    w.advance(1);
-    expect((await c.send('GET', `/api/alfred/conversations/${thread}`)).body.ended).toBe(true);
-    expect((await ask(c, {question: 'And?', conversation_id: thread})).status).toBe(410);
+    expect(answered.at).toBe(asked);
+    // Kept: a week on it hasn't ended, and a follow-up continues it.
+    w.advance(7 * 24 * 60 * 60_000);
+    expect((await c.send('GET', `/api/alfred/conversations/${thread}`)).body).toMatchObject({ended: false, archived_at: null, turns: [{at: asked}]});
+    const later = await ask(c, {question: 'And?', conversation_id: thread});
+    expect([later.status, later.body.conversation_id]).toEqual([200, thread]);
     expect((await ask(c, {question: 'And?', conversation_id: 9999})).status).toBe(404);
     expect((await ask(c, {question: 'And?', message_id: 9999})).status).toBe(404);
     expect((await ask(c, {question: '  '})).status).toBe(400);

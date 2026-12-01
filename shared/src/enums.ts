@@ -82,8 +82,8 @@ export type HealthState = (typeof HEALTH_STATES)[number];
 export const RECURRING_SCOPES = ['this', 'following', 'all'] as const;
 export type RecurringScope = (typeof RECURRING_SCOPES)[number];
 
-/** The typed live events, one stream, with `news` after 2.0 and `jobs` after News. */
-export const LIVE_EVENT_TYPES = ['mail', 'items', 'health', 'news', 'jobs'] as const;
+/** The typed live events, one stream, with `news` after 2.0, `jobs` after News, and Alfred's chats and check-ins. */
+export const LIVE_EVENT_TYPES = ['mail', 'items', 'health', 'news', 'jobs', 'alfred'] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 
 /**
@@ -140,6 +140,19 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
  * Jobs may leave them.
  */
 export const AI_PROVIDERS = ['anthropic', 'openai'] as const;
+
+/**
+ * Where an Alfred check-in stands: waiting for its time (Upcoming), run with a result to read
+ * (Ready to read, or one that couldn't run, with its error), or closed (Earlier).
+ */
+export const CHECK_IN_STATUSES = ['upcoming', 'ready', 'closed'] as const;
+export type CheckInStatus = (typeof CHECK_IN_STATUSES)[number];
+/**
+ * How a check-in closed: Done pressed, its chat opened and read, or closed quietly by its run when
+ * there was nothing to tell.
+ */
+export const CHECK_IN_CLOSINGS = ['done', 'read', 'quiet'] as const;
+export type CheckInClosing = (typeof CHECK_IN_CLOSINGS)[number];
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 export const AI_PURPOSES = ['triage', 'alfred', 'news_articles', 'news_grouping', 'news_stories', 'news_ranking', 'jobs_emails', 'jobs_finding_jds', 'jobs_reading_jds', 'search_terms', 'search_reading', 'mail_drafts', 'mail_conversations'] as const;
 export type AiPurpose = (typeof AI_PURPOSES)[number];

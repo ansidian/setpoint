@@ -1,0 +1,111 @@
+// Alfred's page: his chats, kept until deleted, and his check-ins.
+//
+//   GET    /api/alfred/chats                      ChatsOut (Chats: newest first, with Archived's count)
+//   GET    /api/alfred/chats?archived=1           ChatsOut (Archived)
+//   GET    /api/alfred/chats?q=parking            ChatsOut (every chat with the words in it, Archived too)
+//   PATCH  /api/alfred/conversations/:id          ChatPatchInput     204 (renamed)
+//   POST   /api/alfred/conversations/:id/archive                     204
+//   POST   /api/alfred/conversations/:id/unarchive                   204 (back in Chats, touched now)
+//   POST   /api/alfred/conversations/:id/read                        204 (a run chat opened: its result is read)
+//   DELETE /api/alfred/conversations/:id                             204 (gone for good; Undo holds it back)
+//   GET    /api/alfred/check-ins                  CheckInsOut (Ready to read, Upcoming, Earlier)
+//   PATCH  /api/alfred/check-ins/:id              CheckInPatchInput  CheckInOut (what and when, while upcoming)
+//   POST   /api/alfred/check-ins/:id/done                            204 (Done)
+//   DELETE /api/alfred/check-ins/:id                                 204
+//
+// The chat itself is GET /api/alfred/conversations/:id (api/search.ts), and a follow-up POST
+// /api/alfred/ask with its id. Changes ride on the `alfred` live event.
+import {z} from 'zod';
+import type {CheckInClosing, CheckInStatus} from '../enums.ts';
+import {instant} from './common.ts';
+import type {AnswerItemOut, AnswerSourceOut} from './search.ts';
+
+/** Where a run of words matched in a chat search: UTF-16 offsets into `text`, end exclusive. */
+export interface ChatMatchOut {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/** A row of Chats. */
+export interface ChatRowOut {
+  conversation_id: number;
+  name: string;
+  // When it was last asked, archived or unarchived.
+  touched_at: string;
+  // The start of its last answer, or null (none yet, or it couldn't find it).
+  last_answer: string | null;
+  archived_at: string | null;
+  // A check-in's result here waits to be read.
+  ready: boolean;
+  // When the next check-in set up here runs, or null.
+  waiting: string | null;
+  // In a search's results: what it matched, around the words.
+  match: ChatMatchOut | null;
+}
+
+export interface ChatsOut {
+  chats: ChatRowOut[];
+  // How many chats are archived (the fold row under Chats).
+  archived: number;
+}
+
+/** A chat's name changed by the user. */
+export const chatPatchInput = z.strictObject({name: z.string().trim().min(1, 'A chat needs a name').max(80, 'A chat’s name is at most 80 characters')});
+export type ChatPatchInput = z.infer<typeof chatPatchInput>;
+
+/** A chat a check-in links to, by its id and name. */
+export interface ChatLinkOut {
+  conversation_id: number;
+  name: string;
+  archived: boolean;
+}
+
+/** A check-in, as Check-ins and its editor show it. */
+export interface CheckInOut {
+  check_in_id: number;
+  // Its run chat's name after "Check-in · ".
+  title: string;
+  // What Alfred will check.
+  what: string;
+  // The user's words, and when they said them.
+  asked: string;
+  asked_at: string;
+  note: string;
+  due_at: string;
+  status: CheckInStatus;
+  closed_as: CheckInClosing | null;
+  ran_at: string | null;
+  closed_at: string | null;
+  // The run's answer, its first sentence.
+  finding: string | null;
+  // Why it couldn't run, when it couldn't.
+  error: string | null;
+  // The chat it was set up in, and the chat it ran in.
+  chat: ChatLinkOut | null;
+  run: ChatLinkOut | null;
+  sources: AnswerSourceOut[];
+  items: AnswerItemOut[];
+}
+
+export interface CheckInsOut {
+  ready: CheckInOut[];
+  upcoming: CheckInOut[];
+  earlier: CheckInOut[];
+}
+
+/** An upcoming check-in's what and when, changed in its editor. A time already past runs it at once. */
+export const checkInPatchInput = z.strictObject({
+  what: z.string().trim().min(1, 'Say what Alfred will check').max(500, 'At most 500 characters').optional(),
+  due_at: instant.optional(),
+});
+export type CheckInPatchInput = z.infer<typeof checkInPatchInput>;
+
+/** In a chat a check-in was set up in: where it ran, after which turn, and the chat it ran in. */
+export interface CheckInRanOut {
+  check_in_id: number;
+  ran_at: string;
+  // The turn it ran after (null: before the first).
+  after_turn_id: number | null;
+  run: ChatLinkOut;
+}

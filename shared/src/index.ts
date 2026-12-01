@@ -12,6 +12,7 @@ export * from './api/auth.ts';
 export * from './api/live.ts';
 export * from './api/mail.ts';
 export * from './api/search.ts';
+export * from './api/alfred.ts';
 export * from './api/items.ts';
 export * from './api/icsImport.ts';
 export * from './api/sources.ts';

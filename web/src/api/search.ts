@@ -2,7 +2,7 @@
 // because a search, an answer and a proposal belong to the screen that asked for them. Create is
 // the one change here. It is a command: pending until its provider confirms it, failed with the
 // provider's words.
-import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut} from '@setpoint/shared';
+import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput} from '@setpoint/shared';
 import {ApiFailure, getJson, sendJson, sendNow, streamJson} from './client.ts';
 
 export const SETTINGS_PATH = '/settings';
@@ -114,3 +114,18 @@ export const proposeFromMessage = (messageId: number, kind: ItemKind) => sendJso
 /** The same proposal with its fields read from the email by a model, or why there was no call. */
 export const prefillFromMessage = (messageId: number, kind: ItemKind) => sendJson<ProposalPrefillOut>('POST', '/proposals/prefill', {message_id: messageId, kind});
 
+
+// ---- Alfred's page (shared/src/api/alfred.ts): his chats and check-ins ----
+
+/** Chats, Archived, or a search's matches across both. */
+export const chatsPath = ({archived = false, q = ''}: {archived?: boolean; q?: string} = {}) =>
+  `/alfred/chats${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : archived ? '?archived=1' : ''}`;
+export const CHECK_INS_PATH = '/alfred/check-ins';
+export const conversationPath = (id: number) => `/alfred/conversations/${id}`;
+export const renameChat = (id: number, name: string) => sendJson<void>('PATCH', `/alfred/conversations/${id}`, {name});
+export const archiveChat = (id: number, archived: boolean) => sendJson<void>('POST', `/alfred/conversations/${id}/${archived ? 'archive' : 'unarchive'}`);
+export const readChat = (id: number) => sendJson<void>('POST', `/alfred/conversations/${id}/read`);
+export const deleteChat = (id: number) => sendJson<void>('DELETE', `/alfred/conversations/${id}`);
+export const changeCheckIn = (id: number, patch: CheckInPatchInput) => sendJson<CheckInOut>('PATCH', `/alfred/check-ins/${id}`, patch);
+export const checkInDone = (id: number) => sendJson<void>('POST', `/alfred/check-ins/${id}/done`);
+export const deleteCheckIn = (id: number) => sendJson<void>('DELETE', `/alfred/check-ins/${id}`);
