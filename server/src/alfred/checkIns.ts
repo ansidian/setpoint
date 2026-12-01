@@ -1,0 +1,105 @@
+// Alfred's check-ins, run on the sync engine as `check_in` jobs, with the server's other timed work.
+// Each tick queues a job for every upcoming check-in whose time has come (the store's clock, so a
+// test holds it), and once a minute archives the chats left untouched past Settings › Alfred's time
+// (chats.ts › archiveIdle).
+//
+// A run is one Alfred question in a new chat of its own, named after the check-in ("Check-in ·
+// Jordan's reply"), from the context saved when it was set up and nothing else: the source chat's
+// transcript isn't read again. Its answer makes it Ready to read, or, when Alfred says there's
+// nothing to read, closes it quietly. A provider failure is tried again on the engine's retry
+// policy; one past its retries, or one that can't be asked at all (no key), is Ready to read with
+// its error, and no chat. A restart while one runs runs it again (the engine requeues it).
+import {and, eq, inArray, lte} from 'drizzle-orm';
+import * as t from '../db/schema.ts';
+import {firstSentence, runChatName, runOpening} from '../domain/alfredChats.ts';
+import {localDay, localTime} from '../domain/time.ts';
+import {SetpointError} from '../errors.ts';
+import {isoNow, noteLive, transaction} from '../store.ts';
+import type {Store} from '../store.ts';
+import type {JobWorker, SyncEngine} from '../sync/engine.ts';
+import {ProviderError} from '../sync/errors.ts';
+import {enqueueJob, failJob, finishJob, hasActiveJob} from '../sync/jobs.ts';
+import type {Job} from '../sync/jobs.ts';
+import {askRun} from './ask.ts';
+import type {AlfredOptions} from './ask.ts';
+import {archiveIdle} from './chats.ts';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const ARCHIVE_EVERY_MS = 60_000;
+const keyOf = (id: number) => `check_in:${id}`;
+
+/** "Mon 2026-10-05 11:20", in the user's zone. */
+function when(instant: string, timeZone: string): string {
+  const day = localDay(instant, timeZone);
+  return `${WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${day} ${localTime(instant, timeZone)}`;
+}
+
+/** Queues each upcoming check-in whose time has come, once. The ids queued. */
+export function queueDueCheckIns(store: Store): number[] {
+  const due = store.db.select({id: t.alfredCheckIns.id}).from(t.alfredCheckIns)
+    .where(and(eq(t.alfredCheckIns.status, 'upcoming'), lte(t.alfredCheckIns.dueAt, isoNow(store)))).all();
+  return due.filter(({id}) => !hasActiveJob(store, keyOf(id)) && enqueueJob(store, {kind: 'check_in', key: keyOf(id)})).map(({id}) => id);
+}
+
+export class CheckInWorker implements JobWorker {
+  readonly kind = 'check_in' as const;
+  private readonly store: Store;
+  private readonly alfred: AlfredOptions;
+  // The engine, read when a run asks (it's built after this worker): a PDF's bytes and an invite come through it.
+  private readonly engine: () => SyncEngine | null;
+  private archivedAt = Number.NEGATIVE_INFINITY;
+
+  constructor({store, alfred = {}, engine = () => null}: {store: Store; alfred?: Omit<AlfredOptions, 'engine'>; engine?: () => SyncEngine | null}) {
+    this.store = store;
+    this.alfred = alfred;
+    this.engine = engine;
+  }
+
+  schedule() {
+    queueDueCheckIns(this.store);
+    const now = this.store.now().getTime();
+    if (now - this.archivedAt < ARCHIVE_EVERY_MS) return;
+    this.archivedAt = now;
+    archiveIdle(this.store);
+  }
+
+  async run(job: Job) {
+    const {store} = this;
+    const id = Number(job.key.slice('check_in:'.length));
+    const row = store.db.select().from(t.alfredCheckIns).where(eq(t.alfredCheckIns.id, id)).get();
+    // Deleted, changed to later, or already run.
+    if (!row || row.status !== 'upcoming' || row.dueAt > isoNow(store)) return finishJob(store, job.id);
+    const emails = row.sourceIds.length
+      ? store.db.select().from(t.messages).where(inArray(t.messages.id, row.sourceIds)).all()
+      : [];
+    const opening = runOpening({
+      what: row.what, asked: row.asked, askedWhen: when(row.askedAt, store.timeZone), note: row.note,
+      emails: emails.map(email => `message_id ${email.id}: ${email.sent ? 'You' : email.organisation ?? email.fromName}, ${JSON.stringify(email.subject)}, ${when(email.receivedAt, store.timeZone)}`),
+      items: row.itemSources.map(item => `${item.kind} ${JSON.stringify(item.title)}${item.date ? ` on ${item.date}` : ''} (key ${item.key})`),
+    });
+    try {
+      await askRun(store, row.what, {
+        name: runChatName(row.title), opening, seen: row.sourceIds,
+        settle: (conversationId, answer) => {
+          const ranAt = isoNow(store);
+          const finding = answer.text ? firstSentence(answer.text) : 'Couldn’t find it in your mail or calendar.';
+          store.db.update(t.alfredCheckIns).set(answer.quiet
+            ? {status: 'closed', closedAs: 'quiet', closedAt: ranAt, ranAt, runConversationId: conversationId, finding, error: null}
+            : {status: 'ready', ranAt, runConversationId: conversationId, finding, error: null}).where(eq(t.alfredCheckIns.id, id)).run();
+          finishJob(store, job.id);
+          noteLive(store, {type: 'alfred', conversations: row.conversationId ? [row.conversationId] : [], check_ins: [id]});
+        },
+      }, {...this.alfred, engine: this.engine()});
+    } catch (error) {
+      // A provider's failure is tried again later; anything else, and one past its retries, says why.
+      if (error instanceof SetpointError && error.code === 'alfred_failed' && failJob(store, job, new ProviderError('transient', error.message))) return;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!(error instanceof SetpointError)) console.error('Check-in', error);
+      transaction(store, () => {
+        store.db.update(t.alfredCheckIns).set({status: 'ready', ranAt: isoNow(store), error: message}).where(eq(t.alfredCheckIns.id, id)).run();
+        finishJob(store, job.id);
+        noteLive(store, {type: 'alfred', conversations: [], check_ins: [id]});
+      });
+    }
+  }
+}

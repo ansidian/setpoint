@@ -26,6 +26,7 @@ import {newsAdapters, newsReader} from './providers/news/index.ts';
 import {todoistAdapter} from './providers/todoist/index.ts';
 import {weatherAdapter} from './providers/weather/index.ts';
 import {ReminderScheduler} from './reminders/scheduler.ts';
+import {CheckInWorker} from './alfred/checkIns.ts';
 import {RuleTrashScheduler} from './triage/ruleTrash.ts';
 import {SnoozeScheduler} from './triage/snooze.ts';
 import {loadKeyring} from './secrets/crypto.ts';
@@ -112,7 +113,9 @@ const sender = new SendWorker({
   attachment: (sourceId, message, attachmentId) => engine.attachment(sourceId, message, attachmentId),
   emailSource: (sourceId, message) => engine.emailSource(sourceId, message),
 });
-const engine: SyncEngine = new SyncEngine({store, adapters, notifier, workers: [triage, history, searchTerms, news, newsSort, jobsReader, mailpiecesWorker, sender]});
+// Alfred's check-ins, each run at its time, and his chats archived once untouched past Settings › Alfred's time.
+const checkIns = new CheckInWorker({store, alfred: {endpoints: aiEndpoints, registered: [jobsAlfred]}, engine: () => engine});
+const engine: SyncEngine = new SyncEngine({store, adapters, notifier, workers: [triage, history, searchTerms, news, newsSort, jobsReader, mailpiecesWorker, sender, checkIns]});
 const connectors = {gmail: google ? gmailConnector(store, google, pubsub !== null) : null, icloud: icloudConnector(store, icloud)};
 const reminders = new ReminderScheduler({store, notifier});
 // A written rule's delayed trash: a pass every minute.

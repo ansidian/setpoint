@@ -1,9 +1,11 @@
-// Alfred's page's server checks' world: the sample with no chats yet, a key, Setpoint's routes, the
-// streaming fake, and a check-in set up by hand.
+// Alfred's page's server checks' world: the sample with no chats yet, a key, Setpoint's routes and
+// the check-ins' worker, the streaming fake, and a check-in set up or run by hand.
 import {eq} from 'drizzle-orm';
+import {CheckInWorker} from '../src/alfred/checkIns.ts';
 import * as t from '../src/db/schema.ts';
 import {setSecret} from '../src/secrets/store.ts';
 import {isoNow} from '../src/store.ts';
+import {claimDueJobs} from '../src/sync/jobs.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import type {FakeAnswer, FakeRequest} from './fakeModels.ts';
 import {signedIn, world} from './helpers.ts';
@@ -21,7 +23,7 @@ export async function pageWorld() {
   setSecret(w.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
   const options = {endpoints: fake.endpoints, timeoutMs: 2000};
   const c = await signedIn(w, {alfred: options});
-  return {w, c, fake};
+  return {w, c, fake, worker: new CheckInWorker({store: w.store, alfred: options})};
 }
 
 /** The answer tool's call, with the fields given. */
@@ -43,3 +45,10 @@ export function setUp(w: World, conversationId: number | null, inMs: number, fie
     askedAt: now, note: 'The renewal must be signed by Oct 31.', sourceIds: [idOf(w, 'Lease renewal terms')], dueAt: new Date(Date.parse(now) + inMs).toISOString(), createdAt: now, ...fields,
   }).returning({id: t.alfredCheckIns.id}).get().id;
 }
+
+/** One engine round for check-ins: queue what's due, then run each claimed job. */
+export async function runDue(w: World, worker: CheckInWorker) {
+  worker.schedule();
+  for (const job of claimDueJobs(w.store, new Set()).filter(one => one.kind === 'check_in')) await worker.run(job);
+}
+
