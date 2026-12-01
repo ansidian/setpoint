@@ -2,7 +2,8 @@
 // its Ask Alfred row, his answer above the results and a follow-up under it. Away from search the
 // conversation waits as a pill above the tab bar, which opens it in the full-screen sheet; Back folds
 // it again and the pill's × closes it. His email rows open the phone's reader and his item rows the
-// item's detail on the Agenda. A reload brings the pill back, unless the server has ended the thread.
+// item's detail on the Agenda, whose Back (the system's too) comes back to the sheet. A reload brings
+// the pill back, unless the server has ended the thread.
 // His proposal is a compact card that fits 375 px, whose Add opens the phone's editor sheet. His Jobs
 // fixes show one at a time in the sheet, inside the screen, and Apply works there too.
 import assert from 'node:assert/strict';
@@ -163,15 +164,26 @@ test('phone Alfred: away from search he waits as a pill; it opens the sheet, Bac
     await until('the sheet folds', () => sheet(page).count(), count => count === 0);
     await pill(page).waitFor();
 
-    // An email row opens the phone's reader and folds the sheet; the pill keeps out of the reader's way.
+    // An email row opens the phone's reader over the sheet; the pill keeps out of the reader's way.
+    // The system's Back (Safari's edge swipe) comes back to the sheet, and so does the reader's Back.
     await page.getByRole('button', {name: 'Open Alfred'}).tap();
     await sheet(page).locator('.src', {hasText: 'Lease renewal terms'}).tap();
     await page.locator('.rd-subj', {hasText: 'Lease renewal terms'}).waitFor();
     assert.equal(await sheet(page).count(), 0);
     assert.equal(await pill(page).count(), 0);
+    assert.equal(await page.locator('.ph-back').textContent(), 'Alfred');
+    await page.goBack();
+    await sheet(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
+    assert.equal(await page.locator('.pane').count(), 0, 'the reader closed');
+    await sheet(page).locator('.src', {hasText: 'Lease renewal terms'}).tap();
+    await page.locator('.rd-subj', {hasText: 'Lease renewal terms'}).waitFor();
     await page.locator('.ph-back').tap();
-    await until('the reader closes', () => page.locator('.pane').count(), count => count === 0);
+    await sheet(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
+    // The sheet's Back then folds it over the Inbox.
+    await sheet(page).locator('.ph-sheet-lead').tap();
+    await until('the sheet folds', () => sheet(page).count(), count => count === 0);
     await pill(page).waitFor();
+    assert.equal(await page.locator('.pane').count(), 0);
 
     // × closes the conversation, and a reload doesn't bring it back.
     await page.getByRole('button', {name: 'Close Alfred'}).tap();
@@ -179,6 +191,14 @@ test('phone Alfred: away from search he waits as a pill; it opens the sheet, Bac
     await page.reload();
     await page.locator('.list .row').first().waitFor();
     await setpoint.idle();
+    assert.equal(await pill(page).count(), 0);
+
+    // The round button opens the sheet on an empty question; the system's Back leaves no conversation.
+    await page.getByRole('button', {name: 'Ask Alfred'}).tap();
+    await sheet(page).getByLabel('Ask a follow-up').waitFor();
+    await page.goBack();
+    await until('the sheet folds', () => sheet(page).count(), count => count === 0);
+    await page.getByRole('button', {name: 'Ask Alfred'}).waitFor();
     assert.equal(await pill(page).count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -218,6 +238,10 @@ test('phone Alfred on the Agenda: a reload keeps the pill with no question asked
     assert.equal(await sheet(page).count(), 0);
     assert.equal(await pill(page).count(), 0, 'the pill keeps out of the detail\'s way');
     assert.match(new URL(page.url()).pathname, /^\/calendar\/item\//);
+    // The system's Back comes back to the sheet over the Agenda.
+    await page.goBack();
+    await sheet(page).locator('.ans', {hasText: 'Today at 2:30 PM'}).waitFor();
+    assert.equal(await page.locator('.ph-detail').count(), 0);
 
     // The thread was last touched five hours ago, as the server's clock now reads it: a reload ends it.
     const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));

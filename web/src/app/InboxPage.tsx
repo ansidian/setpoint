@@ -96,7 +96,7 @@ import {InboxDay, PANE_PATHS} from './InboxDay.tsx';
 import type {Travel} from './Reader.tsx';
 import {useCommands} from './palette/commands.ts';
 import type {Command} from './palette/commands.ts';
-import {back as historyBack, goTo, navigate, overList} from './router.ts';
+import {back as historyBack, fromAlfred, goTo, navigate, overList} from './router.ts';
 import {AnswerCard} from './search/AnswerCard.tsx';
 import {SearchField, SearchResults} from './search/Search.tsx';
 import {LoadFailed, useAfter, useArrival, useLoadFailed} from './states/Loading.tsx';
@@ -1038,7 +1038,7 @@ export function InboxPage({route}: {route: InboxRoute}) {
             }} />
         )}
         {open !== null && (
-          <Reader id={open} travel={travelled?.id === open ? travelled.travel : null} row={rowOf(open)} accounts={accounts} now={now} timeZone={zone} actions={actions} onOpen={openFromReader} back={trail.length ? 'Back' : searching ? 'Search' : 'Inbox'}
+          <Reader id={open} travel={travelled?.id === open ? travelled.travel : null} row={rowOf(open)} accounts={accounts} now={now} timeZone={zone} actions={actions} onOpen={openFromReader} back={trail.length ? 'Back' : searching ? 'Search' : fromAlfred() ? 'Alfred' : 'Inbox'}
             marks={searching ? readerMarks(open, search.listed, alfred.turns) : []}
             canStep={{previous: neighbour(stops, listedOpen ?? open, -1) !== null, next: neighbour(stops, listedOpen ?? open, 1) !== null}} />
         )}

@@ -138,7 +138,7 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
   onOpen: (id: number, sent?: boolean) => void;
   // Where the phone's Back goes: the Inbox, the search results the email was opened from, or Back to
   // the email of its thread it was opened from.
-  back?: 'Inbox' | 'Search' | 'Back' | 'Sent' | 'Snoozed';
+  back?: 'Inbox' | 'Search' | 'Back' | 'Sent' | 'Snoozed' | 'Alfred';
   // Opened from Sent: its tools are Trash and Open in Gmail, as sent-only mail's are anywhere.
   sent?: boolean;
 }) {

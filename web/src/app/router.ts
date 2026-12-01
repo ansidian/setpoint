@@ -64,18 +64,47 @@ navigator.serviceWorker?.addEventListener('message', event => {
   if (to.origin === window.location.origin) navigate(parseRoute(to.pathname, to.search));
 });
 
+interface EntryState {
+  overList?: boolean;
+  /** Opened from the phone's Alfred sheet, whose own entry is under it. */
+  fromAlfred?: boolean;
+  /** The phone's Alfred sheet, over the page at the same address. */
+  alfredSheet?: boolean;
+}
+
+const entryState = () => (window.history.state ?? {}) as EntryState;
+
 /**
  * `overList` marks the entry as one the app's Back leaves with the history's Back (logic/phone.ts's
- * readerStep): the list it was opened from is the entry under it. Arriving at another page drops the
- * place it kept (app/keptPlace.ts), unless `kept` says this is a way back to it (`goTo`).
+ * readerStep): the list it was opened from is the entry under it. `fromAlfred` says that entry is the
+ * phone's Alfred sheet, and an entry that takes this one's place keeps it. Arriving at another page
+ * drops the place it kept (app/keptPlace.ts), unless `kept` says this is a way back to it (`goTo`).
  */
-export function navigate(route: Route, {replace = false, overList = false, kept = false} = {}) {
+export function navigate(route: Route, {replace = false, overList = false, kept = false, fromAlfred = false} = {}) {
   const path = routePath(withView(route));
   if (path === address()) return;
   if (!kept && route.page !== currentRoute().page) dropPlace(route.page);
-  window.history[replace ? 'replaceState' : 'pushState'](overList ? {overList: true} : null, '', path);
+  const alfred = fromAlfred || (replace && entryState().fromAlfred === true);
+  const state = overList || alfred ? {...(overList ? {overList: true} : {}), ...(alfred ? {fromAlfred: true} : {})} : null;
+  window.history[replace ? 'replaceState' : 'pushState'](state, '', path);
   notify();
 }
+
+/**
+ * Opens the phone's Alfred sheet as an entry of its own over the page, so the system's Back (Safari's
+ * edge swipe) folds it, and comes back to it from what one of its rows opened.
+ */
+export function openAlfredSheet() {
+  if (entryState().alfredSheet) return;
+  window.history.pushState({alfredSheet: true}, '', address());
+  notify();
+}
+
+/** Whether the entry showing is the phone's Alfred sheet. */
+export const useAlfredSheet = () => useSyncExternalStore(subscribe, () => entryState().alfredSheet === true);
+
+/** Whether the entry showing was opened from the phone's Alfred sheet. */
+export const fromAlfred = () => entryState().fromAlfred === true;
 
 /**
  * A page's way in (its link, number key, palette or phone tab): its kept place, or from the page
@@ -88,7 +117,7 @@ export function goTo(page: PlacePage) {
 }
 
 /** Whether the entry showing was marked by navigate's `overList`. */
-export const overList = () => (window.history.state as {overList?: unknown} | null)?.overList === true;
+export const overList = () => entryState().overList === true;
 
 /** The history's Back, as the browser's: settles once the route has followed it. */
 export function back(): Promise<void> {
