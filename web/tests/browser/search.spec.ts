@@ -1152,23 +1152,25 @@ test('Alfred: the card says what Alfred is doing as it works, the steps it took 
     const waiting = page.locator('.answer .waiting');
     await until('Alfred\'s first line', () => waiting.textContent(), text => text === 'Looking through your mail…');
     fake.release();
-    await until('the search it runs', () => waiting.textContent(), text => text === 'Searching “the”…');
+    await until('the search it runs', () => waiting.textContent(), text => text === 'Searching “your”…');
     fake.release();
     await until('the email it reads', () => waiting.textContent(), text => Boolean(text?.startsWith('Reading ') && text.endsWith('’s email…')));
     // Its trail: the search it ran stays above, the answer's place held.
     const trail = page.locator('.answer .trail .done-step');
-    await until('the search it ran', () => trail.allTextContents(), lines => lines.join() === 'Searched “the”');
+    await until('the search it ran', () => trail.allTextContents(), lines => lines.join() === 'Searched “your”');
     await page.locator('.answer [data-skeleton="answer"]').waitFor();
     fake.release();
     await page.locator('.answer .ans').waitFor();
     // The trail folds away.
     await page.locator('.answer .trail').waitFor({state: 'detached'});
     assert.equal(await page.locator('.answer [data-skeleton]').count(), 0);
-    const total = Number((await page.locator('.answer .ans').textContent())!.split(' ')[0]);
+    // One source per conversation, so fewer than the emails it cites when some share a thread.
+    const total = Number((await page.locator('.answer .more').textContent())!.match(/^Show all (\d+)$/)![1]);
     assert.ok(total > 5, `${total} sources`);
+    assert.ok(total <= Number((await page.locator('.answer .ans').textContent())!.split(' ')[0]));
     // The first five, and Show all. Then every one, and Show fewer.
     assert.equal(await page.locator('.answer .src').count(), 5);
-    await page.locator('.answer .more', {hasText: `Show all ${total}`}).click();
+    await page.locator('.answer .more').click();
     assert.equal(await page.locator('.answer .src').count(), total);
     await page.locator('.answer .more', {hasText: 'Show fewer'}).click();
     assert.equal(await page.locator('.answer .src').count(), 5);

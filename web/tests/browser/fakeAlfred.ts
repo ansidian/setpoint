@@ -310,12 +310,12 @@ export function rejectionsAlfred({results}: AlfredTurn): Call {
 }
 
 /**
- * Search's checks: a list question searches `the`, reads its first result, and answers in a line with
- * every result as a source, more than the card shows at first.
+ * Search's checks: a list question searches `your`, reads its first result, and answers in a line with
+ * every result as a source, from more threads than the card shows at first.
  */
 export function listAlfred({results}: AlfredTurn): Call {
   const searched = results.find(result => 'searched' in result) as {results: {message_id: number}[]} | undefined;
-  if (!searched) return {name: 'search_mail', input: {query: 'the'}};
+  if (!searched) return {name: 'search_mail', input: {query: 'your'}};
   if (!results.some(result => typeof result.email === 'string')) return {name: 'get_email', input: {message_id: searched.results[0]!.message_id}};
   return {name: 'answer', input: {found: true, text: `${searched.results.length} emails, newest first.`, source_ids: searched.results.map(row => row.message_id), emphasis: []}};
 }

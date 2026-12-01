@@ -255,6 +255,31 @@ describe('Alfred\'s other paths', () => {
     expect((await c.send('GET', `/api/alfred/conversations/${out.body.conversation_id}`)).body.turns[0].items).toEqual([cited]);
   });
 
+  test('emails cited from one thread are one source, the newest the user didn\'t send, where the thread is first cited', async () => {
+    const {w, c, fake} = await alfredWorld();
+    const cabin = w.store.db.select().from(t.messages).where(eq(t.messages.threadId, 'seed-thread-cabin')).orderBy(t.messages.receivedAt).all();
+    const received = cabin.filter(row => !row.sent);
+    const sent = cabin.filter(row => row.sent);
+    expect(received.length).toBeGreaterThan(1);
+    expect(sent.length).toBeGreaterThan(0);
+    const lease = idOf(w, 'Lease renewal terms');
+    // The cabin thread's emails, its newest last, with the lease email between them.
+    const cited = [cabin[0]!.id, lease, ...cabin.slice(1).map(row => row.id)];
+    fake.answer(request => {
+      if (!read(request).results.length) return {calls: [...cabin.map(row => row.id), lease].map(id => ({name: 'get_email', input: {message_id: id}}))};
+      return {calls: [{name: 'answer', input: {found: true, text: 'You said you were in.', source_ids: cited}}]};
+    });
+    const out = await c.send('POST', '/api/alfred/ask', {body: {question: 'What did I say about the cabin?'}});
+    expect(out.body.sources.map((source: {message_id: number}) => source.message_id)).toEqual([received.at(-1)!.id, lease]);
+    // An answer that rests only on the user's own replies keeps the newest of them.
+    fake.answer(request => {
+      if (!read(request).results.length) return {calls: sent.map(row => ({name: 'get_email', input: {message_id: row.id}}))};
+      return {calls: [{name: 'answer', input: {found: true, text: 'You said you were in.', source_ids: sent.map(row => row.id)}}]};
+    });
+    const mine = await c.send('POST', '/api/alfred/ask', {body: {question: 'What did I write about the cabin?'}});
+    expect(mine.body.sources.map((source: {message_id: number}) => source.message_id)).toEqual([sent.at(-1)!.id]);
+  });
+
   test('sources are only emails the thread has seen', async () => {
     const {w, c, fake} = await alfredWorld();
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Yes.', source_ids: [idOf(w, 'Lease renewal terms')]}}]}));

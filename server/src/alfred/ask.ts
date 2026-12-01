@@ -148,6 +148,28 @@ function sourcesOf(store: Store, ids: number[]): AnswerSourceOut[] {
   });
 }
 
+/**
+ * The emails cited, one per mail thread: its newest the user didn't send (or, with only their own
+ * replies cited, the newest of those), where the thread is first cited. The reader shows the rest.
+ */
+function onePerThread(store: Store, ids: number[]): number[] {
+  if (ids.length < 2) return ids;
+  const rows = store.db.select({id: t.messages.id, accountId: t.messages.accountId, threadId: t.messages.threadId, sent: t.messages.sent, receivedAt: t.messages.receivedAt})
+    .from(t.messages).where(inArray(t.messages.id, ids)).all();
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const threads = new Map<string, (typeof rows)[number]>();
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (!row) continue;
+    const key = `${row.accountId} ${row.threadId}`;
+    const kept = threads.get(key);
+    const better = !kept || (kept.sent && !row.sent) || (kept.sent === row.sent && row.receivedAt > kept.receivedAt);
+    // A Map keeps the place a key was first set, so the thread stays where it was first cited.
+    if (better) threads.set(key, row);
+  }
+  return [...threads.values()].map(row => row.id);
+}
+
 /** When a thread touched at `touchedAt` ends, if nothing more is asked. */
 const endsAt = (touchedAt: string) => new Date(Date.parse(touchedAt) + THREAD_IDLE_MS).toISOString();
 
@@ -361,14 +383,14 @@ export async function askAlfred(store: Store, input: {question: string; conversa
   }
   if (!final) throw new SetpointError('alfred_step_limit', 'Alfred ran out of steps before answering. Try a narrower question.', 422);
 
-  // Sources are the emails the answer names that this thread has seen, and the events and tasks it
+  // Sources are the emails the answer names that this thread has seen (one per mail thread), and the events and tasks it
   // names that list_items or search_calendar gave this question. With neither, they are the email it's about, or the
   // ones it read for this answer.
   const found = final.found && Boolean(final.text);
-  let sourceIds = found ? [...new Set(final.sourceIds.filter(id => context.seen.has(id)))] : [];
+  let sourceIds = found ? onePerThread(store, [...new Set(final.sourceIds.filter(id => context.seen.has(id)))]) : [];
   const itemSources: AnswerItemOut[] = found ? [...new Set(final.itemKeys)].flatMap(key => context.items!.get(key) ?? []) : [];
   const applicationSources: AnswerApplicationOut[] = found ? [...new Set(final.applicationIds)].flatMap(id => context.applications!.get(id) ?? []) : [];
-  if (found && !sourceIds.length && !itemSources.length && !applicationSources.length) sourceIds = scope !== null ? [scope] : context.read;
+  if (found && !sourceIds.length && !itemSources.length && !applicationSources.length) sourceIds = scope !== null ? [scope] : onePerThread(store, context.read);
   // What it searched. For a question about one email that it couldn't answer without searching, that email.
   const searched = found || context.searched.length || scope === null ? context.searched : sourcesOf(store, [scope]).map(source => source.subject);
   const proposals: ProposalOut[] = context.proposals;
