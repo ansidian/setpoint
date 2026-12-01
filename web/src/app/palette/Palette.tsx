@@ -64,7 +64,7 @@ function ownCommands(theme: ReturnType<typeof useThemeChoice>): Command[] {
     {id: 'sent', section: 'goto', label: 'Sent', icon: 'send', run: () => goTo('sent')},
     {id: 'drafts', section: 'goto', label: 'Drafts', icon: 'draft', run: () => goTo('drafts')},
     {id: 'snoozed', section: 'goto', label: 'Snoozed', icon: 'snooze', run: () => goTo('snoozed')},
-    {id: 'scheduled', section: 'goto', label: 'Scheduled', icon: 'schedule', run: () => goTo('scheduled')},
+    {id: 'scheduled', section: 'goto', label: 'Scheduled', icon: 'schedule_send', run: () => goTo('scheduled')},
     {id: 'calendar', section: 'goto', label: 'Calendar', icon: 'calendar_month', hint: '2', run: () => goTo('calendar')},
     {id: 'news', section: 'goto', label: 'News', icon: 'newspaper', hint: '3', run: () => goTo('news')},
     ...jobsCommands(),

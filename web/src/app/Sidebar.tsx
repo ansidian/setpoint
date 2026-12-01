@@ -183,7 +183,7 @@ export function Sidebar({route}: {route: Route}) {
         )}
         {!rail && scheduled > 0 && (
           <Link className={route.page === 'scheduled' ? 'nav sub on' : 'nav sub'} to="scheduled">
-            <Icon name="schedule" size={16} />
+            <Icon name="schedule_send" size={16} />
             <span className="grow">Scheduled</span>
             <span className="cnt num"><Count value={scheduled} /></span>
           </Link>

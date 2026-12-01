@@ -141,7 +141,7 @@ export function ScheduledPage({route}: {route: ScheduledRoute}) {
                   {row.snippet && <>{' '}<span className="sum">· {row.snippet}</span></>}
                 </span>
                 <span className="ac"><span className="dot sm" style={dotStyle(account?.colour)} /><span className="label">{account?.label}</span></span>
-                <span className="age back num" data-tip={`Sends ${fullTimestamp(sendAt, zone)}`}><Icon name="schedule" size={14} />{snoozeWhen(sendAt, now, zone)}</span>
+                <span className="age back num" data-tip={`Sends ${fullTimestamp(sendAt, zone)}`}><Icon name="schedule_send" size={14} />{snoozeWhen(sendAt, now, zone)}</span>
               </div>
             );
           })}
@@ -173,7 +173,7 @@ function ScheduledPane({row, sendAt, accounts, now, timeZone, onCancel, onClose}
       </div>
       <div className="rd-scroll">
         <DraftCard row={row} accounts={accounts} now={now} timeZone={timeZone} notice={(
-          <div className="sch-notice num"><Icon name="schedule" size={16} />Send scheduled for {scheduledWhen(sendAt, now, timeZone)}</div>
+          <div className="sch-notice num"><Icon name="schedule_send" size={16} />Send scheduled for {scheduledWhen(sendAt, now, timeZone)}</div>
         )} />
       </div>
     </section>

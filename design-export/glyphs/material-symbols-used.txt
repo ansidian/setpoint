@@ -147,3 +147,6 @@ snooze
 unsubscribe
 cake-fill
 stop-fill
+archive
+unarchive
+schedule_send

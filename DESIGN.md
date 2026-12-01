@@ -280,7 +280,9 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   Snoozed row, a snoozed email's return time and a returned email's mark) `snooze`, a change made
   offline that waits to be sent (on its row or task, "Waiting to sync") `pending` in `ink3`,
   stopping Alfred's answer (Stop, an ink disc in his field's ↵ place while he works, and a stopped
-  turn's "Stopped" line in `ink3`) `stop-fill`,
+  turn's "Stopped" line in `ink3`) `stop-fill`, an Alfred check-in (Check-ins, a chat's waiting
+  check-in, a run's "Ran" line) `schedule`, sending later (Scheduled and a scheduled email's time)
+  `schedule_send`, archiving a chat `archive` and bringing it back `unarchive`,
   a push Setpoint will send (a reminder or Time to Leave, a 16 px bell right after the detail's
   date and time, its tip saying what will come) `notifications` in `sunGlyph` with a faint glow, a Settings page its
   nav's glyph wherever it's named.
