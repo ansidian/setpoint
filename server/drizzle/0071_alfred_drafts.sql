@@ -1,0 +1,1 @@
+ALTER TABLE `alfred_turns` ADD `drafts` text DEFAULT '[]' NOT NULL;

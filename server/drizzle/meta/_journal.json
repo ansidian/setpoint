@@ -498,6 +498,13 @@
       "when": 1796147660325,
       "tag": "0070_alfred_tabs",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "6",
+      "when": 1796150491217,
+      "tag": "0071_alfred_drafts",
+      "breakpoints": true
     }
   ]
 }

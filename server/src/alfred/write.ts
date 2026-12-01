@@ -63,6 +63,8 @@ export interface WriteOptions {
   timeoutMs?: number;
   // Given only to a dev run: answers when there is no Anthropic key.
   canned?: CannedWriter | null;
+  // Alfred's Stop, for a draft he writes: the model call ends at once.
+  signal?: AbortSignal;
 }
 
 const READ_TOOLS = new Set(['search_mail', 'get_email', 'list_items']);
@@ -210,6 +212,14 @@ function blocksOf(markdown: string): Block[] {
 export async function writeDraft(store: Store, draftId: number, input: {prompt: string; body: Block[]; selection: string | null}, options: WriteOptions = {}): Promise<{blocks: Block[]}> {
   const draft = getDraftRow(store, draftId);
   assertEditable(draft);
+  return writeFor(store, draft, input, options);
+}
+
+/**
+ * The body Help me write gives for a draft as it stands, saved or not (Alfred's, before it's in
+ * Drafts): what it reads is the draft's kind, email, account, From, recipients and subject.
+ */
+export async function writeFor(store: Store, draft: DraftRow, input: {prompt: string; body: Block[]; selection: string | null}, options: WriteOptions = {}): Promise<{blocks: Block[]}> {
   const selection = input.selection?.trim() ? input.selection : null;
   const ask = {prompt: input.prompt.trim(), body: input.body, selection};
 
@@ -243,7 +253,7 @@ export async function writeDraft(store: Store, draftId: number, input: {prompt: 
   let nudged = false;
   try {
     for (let step = 0; step < MAX_STEPS && text === null; step += 1) {
-      const turn = await client.converse({model, system, tools: DRAFT_TOOLS, transcript: items, maxOutputTokens: MAX_OUTPUT_TOKENS});
+      const turn = await client.converse({model, system, tools: DRAFT_TOOLS, transcript: items, maxOutputTokens: MAX_OUTPUT_TOKENS, signal: options.signal});
       recordUsage(store, turn, draft.messageId);
       items.push(...turn.assistant);
       if (turn.stop === 'refusal') throw new SetpointError('draft_declined', 'The model declined to write that.', 422);

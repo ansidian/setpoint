@@ -47,6 +47,10 @@ import {enabledRegistrations} from './registered.ts';
 import type {AlfredRegistration} from './registered.ts';
 import {attachmentAsked, runTool} from './tools.ts';
 import type {ToolContext} from './tools.ts';
+import {DRAFT_TOOL_NAMES} from './prompt.ts';
+import {earlierDrafts, keepDrafts, presentDrafts, replyingTo, runDraftTool} from './drafting.ts';
+import type {DraftingContext, PreparedDraft} from './drafting.ts';
+import type {WriteOptions} from './write.ts';
 
 export interface AlfredOptions {
   // The provider's base URL. Tests point it at a fake on 127.0.0.1.
@@ -57,6 +61,8 @@ export interface AlfredOptions {
   engine?: SyncEngine | null;
   // Tools a removable module registers (Jobs', from server.ts), offered while it's on.
   registered?: AlfredRegistration[];
+  // Help me write's, for the drafts Alfred writes (its endpoints, and a dev run's canned draft).
+  writing?: WriteOptions;
 }
 
 /** Model turns per question before Alfred gives up (help me write's draft too) */
@@ -90,6 +96,8 @@ export const STOPPED_RESULT = 'Stopped by the user.';
 export const STOPPED_NOTE = 'The user stopped your last answer before you finished it.';
 /** Added when that answer had prepared a proposal or a fix: a stopped turn shows none. */
 export const STOPPED_UNSHOWN = 'Nothing you proposed in it was shown to them.';
+/** Added when that answer had written a draft, or begun one: a stopped turn keeps none. */
+export const STOPPED_UNSAVED = 'No draft from it was saved to Drafts.';
 
 /** A call still being written whose input has all come: its JSON whole. */
 function wholeInput(call: {id: string; name: string; partialJson: string}): ToolCall | undefined {
@@ -118,6 +126,13 @@ function stepOf(store: Store, name: string, input: Record<string, unknown> | nul
   if (name === 'search_calendar' && typeof input?.query === 'string') return {tool: 'search_calendar', query: input.query};
   if (name === 'propose_item' && (input?.kind === 'event' || input?.kind === 'task')) return {tool: 'propose_item', kind: input.kind};
   if (name === 'propose_change') return {tool: 'propose_change'};
+  if (name === 'draft_email' && (input?.kind === 'reply' || input?.kind === 'new')) {
+    if (input.kind === 'new') return typeof input.to === 'string' && input.to.trim() ? {tool: 'draft_email', kind: 'new', to: input.to.trim().slice(0, 80)} : null;
+    // Named by whom the reply answers: the thread's newest email the user didn't send.
+    const answered = replyingTo(store, Number(input.message_id));
+    return answered ? {tool: 'draft_email', kind: 'reply', to: answered.sent ? answered.toName : answered.organisation ?? answered.fromName} : null;
+  }
+  if (name === 'revise_draft') return {tool: 'revise_draft'};
   return null;
 }
 
@@ -214,7 +229,7 @@ export function present(store: Store, conversationId: number, turn: Turn): Answe
   return {
     conversation_id: conversationId, turn_id: turn.id, at: turn.at, question: turn.question, answer: turn.answer, emphasis: turn.emphasis,
     sources: sourcesOf(store, turn.sourceIds), items: turn.itemSources, applications: turn.applicationSources, searched: turn.searched, proposals: turn.proposals, fixes,
-    trail: turn.trail, stopped: turn.stopped,
+    trail: turn.trail, stopped: turn.stopped, drafts: presentDrafts(store, turn.id, turn.drafts),
   };
 }
 
@@ -395,6 +410,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   };
   const system = alfredSystem(localDay(now, store.timeZone), store.timeZone, registered, savedPlaces(store), checkIn ? RUN_GUIDE : null);
   const tools = alfredTools(registered, checkIn !== null);
+  // The drafts Alfred writes: none in a check-in's run, which has no user's message to ask for one.
+  const drafting: DraftingContext | null = checkIn ? null : {store, questions: context.questions, seen: context.seen, drafts: [], earlier: earlierDrafts(earlier)};
 
   const stopper = new AbortController();
   const stoppers = stoppersOf(store);
@@ -467,6 +484,13 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
               continue;
             }
             took(stepOf(store, call.name, call.input, registered));
+            if ((DRAFT_TOOL_NAMES as readonly string[]).includes(call.name)) {
+              // Help me write writes the body; a Stop meanwhile ends it, keeping nothing.
+              const outcome = drafting ? await runDraftTool(drafting, call.name, call.input, options.writing ?? {endpoints: options.endpoints, timeoutMs: options.timeoutMs}, signal) : {output: JSON.stringify({error: `There's no tool called ${call.name}.`}), error: true};
+              if (outcome === 'stopped') results.push(stoppedResult(call));
+              else results.push({id: call.id, output: outcome.output, ...(outcome.error ? {error: true} : {})});
+              continue;
+            }
             if (await prepared(call)) {
               results.push(stoppedResult(call));
               continue;
@@ -511,7 +535,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     return save({
       answer: found ? final.text : null, emphasis: found ? emphasisOf(final.text, final.emphasis) : [],
       sourceIds, itemSources, applicationSources, searched, proposals, fixes,
-    }, null, final.name, quiet);
+    }, null, final.name, quiet, drafting?.drafts ?? []);
 
     /**
      * Readies what a tool call needs that the tools can't wait for: a proposal takes what the email's
@@ -531,14 +555,16 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     /** The stopped turn, kept: its trail and the words written, and the thread ready to go on from it. */
     function keepStopped(words: string | null): AnswerOut {
       const proposed = context.proposals.length > 0 || (context.fixes?.length ?? 0) > 0;
-    return save({answer: words, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], stopped: true}, proposed ? `${STOPPED_NOTE} ${STOPPED_UNSHOWN}` : STOPPED_NOTE);
+      const wrote = (drafting?.drafts.length ?? 0) > 0 || drafting?.interrupted === true;
+      return save({answer: words, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], stopped: true},
+        [STOPPED_NOTE, proposed && STOPPED_UNSHOWN, wrote && STOPPED_UNSAVED].filter(Boolean).join(' '));
     }
 
     /**
      * Saves the thread and its new turn; `note` is said before the next question. A chat not yet
      * named takes the name its answer gave (a run chat has its check-in's).
      */
-    function save(answered: Omit<typeof t.alfredTurns.$inferInsert, 'id' | 'conversationId' | 'at' | 'question' | 'trail'>, note: string | null, name: string | null = null, quiet = false): AnswerOut {
+    function save(answered: Omit<typeof t.alfredTurns.$inferInsert, 'id' | 'conversationId' | 'at' | 'question' | 'trail' | 'drafts'>, note: string | null, name: string | null = null, quiet = false, written: PreparedDraft[] = []): AnswerOut {
       return transaction(store, () => {
         const unsaid = new Set(undone.map(one => one.key));
         const kept = [...noted].filter(key => !unsaid.has(key));
@@ -556,7 +582,9 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
           // Asked from Alfred's window: it opens as a tab on every device with its first answer.
           if (input.tab && !checkIn) store.db.insert(t.alfredTabs).values({conversationId, openedAt: now}).onConflictDoNothing().run();
         }
-        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, trail, ...answered}).returning().get();
+        // His drafts go into Drafts with the answer that wrote them.
+        const {kept: drafts} = keepDrafts(store, written);
+        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, trail, ...answered, drafts}).returning().get();
         // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside
         // the write, so a Create pressed while Alfred answered stands.
         if (answered.proposals?.length) replaceEarlier(store, conversationId, turn.id);

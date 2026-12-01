@@ -1,7 +1,7 @@
 // Search's routes, Alfred's and the proposals from an email, and Places' suggestions. Mounted under
 // /api behind the session (app.ts).
 import {
-  alfredActedInput, chatPatchInput, checkInPatchInput, tabInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
+  alfredActedInput, chatPatchInput, draftRestoredInput, checkInPatchInput, tabInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
 } from '@setpoint/shared';
 import type {AskEvent} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
@@ -10,6 +10,7 @@ import {streamSSE} from 'hono/streaming';
 import type {Context} from 'hono';
 import {z} from 'zod';
 import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
+import {answerDraft, draftRestored} from '../alfred/drafting.ts';
 import {archiveChat, changeCheckIn, closeCheckIn, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
@@ -30,6 +31,7 @@ import type {SyncEngine} from '../sync/engine.ts';
 import type {AppOptions} from './app.ts';
 
 const id = (value: string) => parse(z.coerce.number().pipe(z.int().positive()), value);
+const draftIndex = (value: string) => parse(z.coerce.number().pipe(z.int().min(0).max(20)), value);
 
 async function body(c: Context): Promise<unknown> {
   try {
@@ -144,6 +146,12 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     if (fix) fixActed(store, turn_id, index, acted);
     else proposalActed(store, turn_id, index);
     return c.body(null, 204);
+  });
+  // A draft Alfred wrote, as his answer's card shows it, and Discard's Undo starting it again.
+  api.get('/alfred/turns/:id/drafts/:index', c => c.json(answerDraft(store, id(c.req.param('id')), draftIndex(c.req.param('index')))));
+  api.post('/alfred/turns/:id/drafts/:index/restored', async c => {
+    const {draft_id} = parse(draftRestoredInput, await body(c));
+    return c.json(draftRestored(store, id(c.req.param('id')), draftIndex(c.req.param('index')), draft_id));
   });
   api.get('/places', async c => {
     const input = parse(placesInput, c.req.query());

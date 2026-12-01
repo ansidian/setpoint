@@ -251,6 +251,8 @@ export type AskStep =
   | {tool: 'search_calendar'; query: string}
   | {tool: 'propose_item'; kind: 'event' | 'task'}
   | {tool: 'propose_change'}
+  | {tool: 'draft_email'; kind: 'reply' | 'new'; to: string}
+  | {tool: 'revise_draft'}
   | {tool: 'search_jobs'; query: string | null}
   | {tool: 'get_application'; company: string}
   | {tool: 'list_needs_you'}
@@ -423,6 +425,9 @@ export interface AnswerOut {
   proposals: ProposalOut[];
   // Fixes a registered module proposed (Jobs', while it's on), after the proposals.
   fixes: FixProposalOut[];
+  // The drafts Alfred wrote for it, waiting in Drafts, after the fixes. Missing from a turn saved
+  // before he could write one.
+  drafts?: AnswerDraftOut[];
   // The steps Alfred took for it, in turn: the trail the card showed while he worked.
   trail: AskStep[];
   // The user stopped it part way. `answer` is then the words he had written, or null for none, and
@@ -450,6 +455,41 @@ export interface FixProposalOut {
   // Applied (and not undone since), so the next question says so.
   acted?: boolean;
 }
+
+/**
+ * Where a draft Alfred wrote stands now: still as he wrote it, edited by the user since (it's theirs
+ * now: he won't rewrite it), held by Send (`send_at` its moment, a scheduled one far off), sending,
+ * failed to send, sent, or deleted from Drafts.
+ */
+export const ANSWER_DRAFT_STATES = ['ready', 'edited', 'held', 'sending', 'failed', 'sent', 'deleted'] as const;
+export type AnswerDraftState = (typeof ANSWER_DRAFT_STATES)[number];
+
+/**
+ * A draft Alfred wrote, as his answer's card shows it (GET /api/alfred/turns/:id/drafts/:index): who
+ * it's to, its subject and its first lines, as Drafts has it now (as he wrote it once it's gone).
+ * Open takes `draft_id` to the composer. `replaced`: a later answer rewrote it, and that card shows it.
+ */
+export interface AnswerDraftOut {
+  turn_id: number;
+  index: number;
+  draft_id: number;
+  kind: 'reply' | 'new';
+  message_id: number | null;
+  account_id: number;
+  to: Recipient[];
+  subject: string;
+  lines: string;
+  state: AnswerDraftState;
+  send_at: string | null;
+  replaced?: boolean;
+}
+
+/**
+ * POST /api/alfred/turns/:id/drafts/:index/restored: Discard's Undo started the draft again, as a
+ * new draft: the card follows it.
+ */
+export const draftRestoredInput = z.strictObject({draft_id: id});
+export type DraftRestoredInput = z.infer<typeof draftRestoredInput>;
 
 /** GET /api/alfred/conversations/:id, the chat so far, oldest turn first. */
 export interface ConversationOut {

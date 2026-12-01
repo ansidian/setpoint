@@ -11,7 +11,8 @@
 //   the mark: nothing was accepted.
 // - The provider accepted it: the Sent row goes in at once from the bytes sent (src/sync/mailMirror.ts,
 //   so the later sync finds and keeps the same row: Gmail by its id, iCloud by Message-ID), with the
-//   Message-ID the provider filed, and the draft is deleted. A reply written from another account
+//   Message-ID the provider filed, and the draft is deleted (a card in Alfred's answer showing it then
+//   says Sent). A reply written from another account
 //   than the email's starts a thread of its own there; a forward's attachments come from the
 //   email's own account. The user's own files go after a forward's, and their rows and bytes go
 //   with the draft; a refused send keeps them for Try again.
@@ -19,6 +20,7 @@
 //   is never retried by itself: a timeout may hide an accepted email.
 import type {Recipient} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
+import {markDraftSent} from '../alfred/draftSent.ts';
 import {mailSourceId} from '../commands/mail.ts';
 import {bodyOf} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
@@ -103,6 +105,7 @@ export class SendWorker implements JobWorker {
       const files = transaction(store, () => {
         const ids = dropDraftFiles(store, sending.id);
         store.db.delete(t.drafts).where(eq(t.drafts.id, sending.id)).run();
+        markDraftSent(store, sending.id);
         noteDraft(store, sending);
         finishJob(store, job.id);
         wakeSync(store, sourceId!);
@@ -146,6 +149,7 @@ export class SendWorker implements JobWorker {
       }
       const ids = dropDraftFiles(store, draft.id);
       store.db.delete(t.drafts).where(eq(t.drafts.id, draft.id)).run();
+      markDraftSent(store, draft.id);
       noteDraft(store, draft);
       finishJob(store, job.id);
       return ids;

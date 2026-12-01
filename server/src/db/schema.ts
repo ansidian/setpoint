@@ -1080,6 +1080,22 @@ export const alfredConversations = sqliteTable('alfred_conversations', {
 /** A fix as an answer keeps it: its evidence emails by id, shown as they are when read. */
 export type StoredFix = Omit<FixProposalOut, 'evidence'> & {evidence_ids: number[]};
 
+/**
+ * A draft Alfred wrote, as an answer keeps it: the draft (Discard's Undo moves it to the draft it
+ * starts again), what he wrote in it, which tells his text from the user's edits, and whether it was
+ * sent (a draft goes from Drafts when it sends, as when it's deleted). `replaced`: a later answer
+ * rewrote it.
+ */
+export interface StoredDraft {
+  draft_id: number;
+  kind: 'reply' | 'new';
+  message_id: number | null;
+  account_id: number;
+  written: {to: Recipient[]; subject: string; body: Block[]};
+  sent?: boolean;
+  replaced?: boolean;
+}
+
 /** A question and Alfred's answer in a thread: the answer's text, sources and proposals, as shown. */
 export const alfredTurns = sqliteTable('alfred_turns', {
   id: integer('id').primaryKey({autoIncrement: true}),
@@ -1098,6 +1114,8 @@ export const alfredTurns = sqliteTable('alfred_turns', {
   proposals: text('proposals', {mode: 'json'}).$type<ProposalOut[]>().notNull(),
   // The fixes a registered module (Jobs) proposed, their evidence emails by id.
   fixes: text('fixes', {mode: 'json'}).$type<StoredFix[]>().notNull().default(sql`'[]'`),
+  // The drafts he wrote for it, waiting in Drafts.
+  drafts: text('drafts', {mode: 'json'}).$type<StoredDraft[]>().notNull().default(sql`'[]'`),
   // The steps Alfred took for it, as the card's trail showed them.
   trail: text('trail', {mode: 'json'}).$type<AskStep[]>().notNull().default(sql`'[]'`),
   // The user stopped it part way: `answer` is the words written by then, or null.
