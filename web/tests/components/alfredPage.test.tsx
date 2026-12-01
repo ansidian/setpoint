@@ -32,7 +32,7 @@ const chat = (id: number, name: string, answer: string): ConversationOut => ({
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Parkside’s confirmation', what: 'Has Parkside confirmed the signed renewal?', asked: 'Check Monday that Parkside has it',
   asked_at: '2026-10-06T21:20:00.000Z', note: 'Sign by Oct 31.', due_at: '2026-10-12T16:00:00.000Z', status: 'upcoming', closed_as: null, ran_at: null, closed_at: null,
-  finding: null, error: null, chat: {conversation_id: 3, name: 'Lease renewal', archived: false}, run: null, sources: [], items: [], ...fields,
+  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Lease renewal', archived: false}, run: null, sources: [], items: [], ...fields,
 });
 
 let sent: {method: string; path: string; body: unknown}[] = [];

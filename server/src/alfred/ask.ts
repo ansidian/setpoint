@@ -21,7 +21,8 @@
 // The provider and model are bound when the thread starts. A failure restores the transcript.
 // Chats are kept until the user deletes them (chats.ts): Alfred names one in its first answer,
 // through `answer`'s `name`, and an archived one takes no follow-up. A check-in's run (checkIns.ts)
-// is a question of its own in a new chat, from its saved context alone.
+// is a question of its own in a new chat, from its saved context alone. A check-in Alfred sets up when
+// the user asks (settingCheckIns.ts) goes in with the answer that set it up, as a draft does.
 import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskStep, EmphasisOut, ProposalOut} from '@setpoint/shared';
 import {asc, eq, inArray} from 'drizzle-orm';
 import {withBody} from '../db/bodies.ts';
@@ -47,7 +48,9 @@ import {enabledRegistrations} from './registered.ts';
 import type {AlfredRegistration} from './registered.ts';
 import {attachmentAsked, runTool} from './tools.ts';
 import type {ToolContext} from './tools.ts';
-import {DRAFT_TOOL_NAMES} from './prompt.ts';
+import {CHECK_IN_TOOL_NAME, DRAFT_TOOL_NAMES} from './prompt.ts';
+import {keepCheckIns, presentCheckIns, runCheckInTool} from './settingCheckIns.ts';
+import type {CheckInContext, PreparedCheckIn} from './settingCheckIns.ts';
 import {earlierDrafts, keepDrafts, presentDrafts, replyingTo, runDraftTool} from './drafting.ts';
 import type {DraftingContext, PreparedDraft} from './drafting.ts';
 import type {WriteOptions} from './write.ts';
@@ -98,6 +101,8 @@ export const STOPPED_NOTE = 'The user stopped your last answer before you finish
 export const STOPPED_UNSHOWN = 'Nothing you proposed in it was shown to them.';
 /** Added when that answer had written a draft, or begun one: a stopped turn keeps none. */
 export const STOPPED_UNSAVED = 'No draft from it was saved to Drafts.';
+/** Added when that answer had set up a check-in: a stopped turn keeps none. */
+export const STOPPED_NO_CHECK_IN = 'No check-in from it was set up.';
 
 /** A call still being written whose input has all come: its JSON whole. */
 function wholeInput(call: {id: string; name: string; partialJson: string}): ToolCall | undefined {
@@ -133,6 +138,7 @@ function stepOf(store: Store, name: string, input: Record<string, unknown> | nul
     return answered ? {tool: 'draft_email', kind: 'reply', to: answered.sent ? answered.toName : answered.organisation ?? answered.fromName} : null;
   }
   if (name === 'revise_draft') return {tool: 'revise_draft'};
+  if (name === CHECK_IN_TOOL_NAME) return {tool: 'set_check_in'};
   return null;
 }
 
@@ -229,7 +235,7 @@ export function present(store: Store, conversationId: number, turn: Turn): Answe
   return {
     conversation_id: conversationId, turn_id: turn.id, at: turn.at, question: turn.question, answer: turn.answer, emphasis: turn.emphasis,
     sources: sourcesOf(store, turn.sourceIds), items: turn.itemSources, applications: turn.applicationSources, searched: turn.searched, proposals: turn.proposals, fixes,
-    trail: turn.trail, stopped: turn.stopped, drafts: presentDrafts(store, turn.id, turn.drafts),
+    trail: turn.trail, stopped: turn.stopped, drafts: presentDrafts(store, turn.id, turn.drafts), check_ins: presentCheckIns(store, turn.id, turn.checkIns),
   };
 }
 
@@ -412,6 +418,10 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   const tools = alfredTools(registered, checkIn !== null);
   // The drafts Alfred writes: none in a check-in's run, which has no user's message to ask for one.
   const drafting: DraftingContext | null = checkIn ? null : {store, questions: context.questions, seen: context.seen, drafts: [], earlier: earlierDrafts(earlier)};
+  // The check-in Alfred sets up: none in a run, which can never set up another.
+  const settingUp: CheckInContext | null = checkIn ? null : {
+    store, now, asked: [...earlier.map(turn => ({question: turn.question, at: turn.at})), {question: input.question, at: now}], seen: context.seen, items: context.items!, checkIns: [],
+  };
 
   const stopper = new AbortController();
   const stoppers = stoppersOf(store);
@@ -491,6 +501,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
               else results.push({id: call.id, output: outcome.output, ...(outcome.error ? {error: true} : {})});
               continue;
             }
+            if (call.name === CHECK_IN_TOOL_NAME) {
+              const outcome = settingUp ? runCheckInTool(settingUp, call.input) : {output: JSON.stringify({error: `There's no tool called ${call.name}.`}), error: true};
+              results.push({id: call.id, output: outcome.output, ...(outcome.error ? {error: true} : {})});
+              continue;
+            }
             if (await prepared(call)) {
               results.push(stoppedResult(call));
               continue;
@@ -535,7 +550,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     return save({
       answer: found ? final.text : null, emphasis: found ? emphasisOf(final.text, final.emphasis) : [],
       sourceIds, itemSources, applicationSources, searched, proposals, fixes,
-    }, null, final.name, quiet, drafting?.drafts ?? []);
+    }, null, final.name, quiet, drafting?.drafts ?? [], settingUp?.checkIns ?? []);
 
     /**
      * Readies what a tool call needs that the tools can't wait for: a proposal takes what the email's
@@ -556,15 +571,16 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     function keepStopped(words: string | null): AnswerOut {
       const proposed = context.proposals.length > 0 || (context.fixes?.length ?? 0) > 0;
       const wrote = (drafting?.drafts.length ?? 0) > 0 || drafting?.interrupted === true;
+      const setUp = (settingUp?.checkIns.length ?? 0) > 0;
       return save({answer: words, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], stopped: true},
-        [STOPPED_NOTE, proposed && STOPPED_UNSHOWN, wrote && STOPPED_UNSAVED].filter(Boolean).join(' '));
+        [STOPPED_NOTE, proposed && STOPPED_UNSHOWN, wrote && STOPPED_UNSAVED, setUp && STOPPED_NO_CHECK_IN].filter(Boolean).join(' '));
     }
 
     /**
      * Saves the thread and its new turn; `note` is said before the next question. A chat not yet
      * named takes the name its answer gave (a run chat has its check-in's).
      */
-    function save(answered: Omit<typeof t.alfredTurns.$inferInsert, 'id' | 'conversationId' | 'at' | 'question' | 'trail' | 'drafts'>, note: string | null, name: string | null = null, quiet = false, written: PreparedDraft[] = []): AnswerOut {
+    function save(answered: Omit<typeof t.alfredTurns.$inferInsert, 'id' | 'conversationId' | 'at' | 'question' | 'trail' | 'drafts' | 'checkIns'>, note: string | null, name: string | null = null, quiet = false, written: PreparedDraft[] = [], setUp: PreparedCheckIn[] = []): AnswerOut {
       return transaction(store, () => {
         const unsaid = new Set(undone.map(one => one.key));
         const kept = [...noted].filter(key => !unsaid.has(key));
@@ -584,12 +600,14 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         }
         // His drafts go into Drafts with the answer that wrote them.
         const {kept: drafts} = keepDrafts(store, written);
-        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, trail, ...answered, drafts}).returning().get();
+        // And his check-ins go in with the answer that set them up.
+        const checkIns = keepCheckIns(store, conversationId, now, setUp);
+        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, trail, ...answered, drafts, checkIns}).returning().get();
         // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside
         // the write, so a Create pressed while Alfred answered stands.
         if (answered.proposals?.length) replaceEarlier(store, conversationId, turn.id);
         checkIn?.settle(conversationId, {text: answered.answer ?? null, quiet});
-        noteLive(store, {type: 'alfred', conversations: [conversationId], check_ins: []});
+        noteLive(store, {type: 'alfred', conversations: [conversationId], check_ins: checkIns.map(one => one.check_in_id)});
         return present(store, conversationId, turn);
       });
     }

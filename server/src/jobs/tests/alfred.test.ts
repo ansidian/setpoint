@@ -69,7 +69,7 @@ describe('Alfred with Jobs on', () => {
     const asked = await ask(c, {question: KUBERNETES, context: {page: 'jobs', application_id: woodgrove}});
     expect(asked.status).toBe(200);
     const opening = fake.requests[0]!;
-    expect(toolsOf(opening).map(tool => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'draft_email', 'revise_draft', 'search_jobs', 'get_application', 'list_needs_you', 'jobs_for_emails', 'propose_fix', 'answer']);
+    expect(toolsOf(opening).map(tool => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'draft_email', 'revise_draft', 'set_check_in', 'search_jobs', 'get_application', 'list_needs_you', 'jobs_for_emails', 'propose_fix', 'answer']);
     expect(toolsOf(opening).at(-1)!.input_schema.properties).toHaveProperty('application_ids');
     const system = opening.body.system[0].text as string;
     expect(system).toContain('their mail, their calendar (events and Todoist tasks) and their job applications');

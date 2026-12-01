@@ -11,6 +11,7 @@ import type {Context} from 'hono';
 import {z} from 'zod';
 import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
 import {answerDraft, draftRestored} from '../alfred/drafting.ts';
+import {answerCheckIn} from '../alfred/settingCheckIns.ts';
 import {archiveChat, changeCheckIn, closeCheckIn, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
@@ -149,6 +150,8 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
   });
   // A draft Alfred wrote, as his answer's card shows it, and Discard's Undo starting it again.
   api.get('/alfred/turns/:id/drafts/:index', c => c.json(answerDraft(store, id(c.req.param('id')), draftIndex(c.req.param('index')))));
+  // A check-in Alfred set up, as his answer's card shows it.
+  api.get('/alfred/turns/:id/check-ins/:index', c => c.json(answerCheckIn(store, id(c.req.param('id')), draftIndex(c.req.param('index')))));
   api.post('/alfred/turns/:id/drafts/:index/restored', async c => {
     const {draft_id} = parse(draftRestoredInput, await body(c));
     return c.json(draftRestored(store, id(c.req.param('id')), draftIndex(c.req.param('index')), draft_id));

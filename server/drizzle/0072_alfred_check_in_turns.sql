@@ -1,0 +1,1 @@
+ALTER TABLE `alfred_turns` ADD `check_ins` text DEFAULT '[]' NOT NULL;

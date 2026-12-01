@@ -505,6 +505,13 @@
       "when": 1796150491217,
       "tag": "0071_alfred_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1796152468688,
+      "tag": "0072_alfred_check_in_turns",
+      "breakpoints": true
     }
   ]
 }

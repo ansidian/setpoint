@@ -253,6 +253,7 @@ export type AskStep =
   | {tool: 'propose_change'}
   | {tool: 'draft_email'; kind: 'reply' | 'new'; to: string}
   | {tool: 'revise_draft'}
+  | {tool: 'set_check_in'}
   | {tool: 'search_jobs'; query: string | null}
   | {tool: 'get_application'; company: string}
   | {tool: 'list_needs_you'}
@@ -428,6 +429,8 @@ export interface AnswerOut {
   // The drafts Alfred wrote for it, waiting in Drafts, after the fixes. Missing from a turn saved
   // before he could write one.
   drafts?: AnswerDraftOut[];
+  // The check-ins he set up in it, after the drafts. Missing from a turn saved before he could.
+  check_ins?: AnswerCheckInOut[];
   // The steps Alfred took for it, in turn: the trail the card showed while he worked.
   trail: AskStep[];
   // The user stopped it part way. `answer` is then the words he had written, or null for none, and
@@ -454,6 +457,21 @@ export interface FixProposalOut {
   failed: string;
   // Applied (and not undone since), so the next question says so.
   acted?: boolean;
+}
+
+/**
+ * A check-in Alfred set up in an answer, as its card shows it (GET /api/alfred/turns/:id/check-ins/:index):
+ * what he'd check and when as he set it up, and the check-in as it is now (`check_in`, null once it's
+ * gone: `gone` says whether it was cancelled before it ran or deleted after).
+ */
+export interface AnswerCheckInOut {
+  turn_id: number;
+  index: number;
+  check_in_id: number;
+  what: string;
+  due_at: string;
+  check_in: CheckInOut | null;
+  gone: 'cancelled' | 'deleted' | null;
 }
 
 /**

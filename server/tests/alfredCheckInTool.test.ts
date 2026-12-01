@@ -1,0 +1,284 @@
+// Alfred setting up the check-ins the user asks for, against an ephemeral database with the model
+// faked at the HTTP boundary (tests/fakeModels.ts), on a held clock: set_check_in saved with its
+// context in the same write as the answer, only from the user's own message and once a question,
+// never in a run; nothing kept on a failure, the step limit or a Stop; the card's state as it's
+// changed, cancelled, run, read, closed quietly or deleted; and the whole path from a chat to Done.
+import {eq} from 'drizzle-orm';
+import {describe, expect, test} from 'vitest';
+import {askRun, STOPPED_NO_CHECK_IN, STOPPED_NOTE} from '../src/alfred/ask.ts';
+import {alfredTools} from '../src/alfred/prompt.ts';
+import * as t from '../src/db/schema.ts';
+import {isoNow} from '../src/store.ts';
+import type {FakeAnswer, FakeRequest} from './fakeModels.ts';
+import {answer, checkInRow, idOf, MINUTE, pageWorld, runDue} from './alfredWorld.ts';
+import type {World} from './helpers.ts';
+import {ask} from './helpers.ts';
+
+const ASKED = 'Remind me if Parkside hasn\'t confirmed the renewal by Friday';
+// Friday Oct 9 2026, 9:00 AM in Los Angeles (the seed's clock is Wed Oct 7, 9:12 AM).
+const FRIDAY_9 = '2026-10-09T16:00:00.000Z';
+
+type Block = {type: string; text?: string; content?: string};
+const blocksOf = (message: {content: string | Block[]}) => (typeof message.content === 'string' ? [{type: 'text', text: message.content}] : message.content);
+/** The tool results the request's last message carries, parsed (an earlier answer's own {shown} left out). */
+const results = (request: FakeRequest) => blocksOf(request.body.messages.at(-1)).filter(block => block.type === 'tool_result')
+  .map(block => JSON.parse(String(block.content)) as Record<string, unknown>).filter(result => !('shown' in result));
+const call = (name: string, input: Record<string, unknown>): FakeAnswer => ({calls: [{name, input}]});
+const setCheckIn = (input: Record<string, unknown> = {}) => ({
+  name: 'set_check_in', input: {owner_instruction: ASKED, what: 'Has Parkside confirmed the signed renewal?', title: 'Parkside’s confirmation', date: '2026-10-09', note: 'It must be signed by Oct 31.', ...input},
+});
+
+/** Alfred makes `first` (a call, or several), then answers with what the tools said. */
+function script(fake: Awaited<ReturnType<typeof pageWorld>>['fake'], first: (request: FakeRequest) => FakeAnswer) {
+  fake.answer(request => {
+    const said = results(request);
+    if (!said.length) return first(request);
+    return answer({text: said.map(one => (one.error ? String(one.error) : `I’ll check ${String(one.runs)}.`)).join(' '), name: 'Parkside · renewal'});
+  });
+}
+
+const checkIns = (w: World) => w.store.db.select().from(t.alfredCheckIns).all();
+const card = async (c: Awaited<ReturnType<typeof pageWorld>>['c'], turnId: number, index = 0) => (await c.send('GET', `/api/alfred/turns/${turnId}/check-ins/${index}`));
+
+describe('a check-in the user asks for', () => {
+  test('set up with the answer: what he\'ll check, Friday at 9:00 AM, their words and when, his note and the emails it rests on', async () => {
+    const {w, c, fake} = await pageWorld();
+    const lease = idOf(w, 'Lease renewal terms');
+    script(fake, () => ({calls: [setCheckIn({source_ids: [lease, 999_999]})]}));
+    const out = await ask(c, {question: ASKED, message_id: lease});
+
+    expect(out.status).toBe(200);
+    expect(out.body.answer).toBe('I’ll check Fri 2026-10-09 09:00.');
+    expect(out.body.trail).toEqual([{tool: 'set_check_in'}]);
+    const [row] = checkIns(w);
+    expect(row).toMatchObject({
+      conversationId: out.body.conversation_id, status: 'upcoming', dueAt: FRIDAY_9, what: 'Has Parkside confirmed the signed renewal?', title: 'Parkside’s confirmation',
+      asked: ASKED, askedAt: isoNow(w.store), note: 'It must be signed by Oct 31.', sourceIds: [lease], createdAt: isoNow(w.store),
+    });
+    expect(out.body.check_ins).toEqual([expect.objectContaining({
+      turn_id: out.body.turn_id, index: 0, check_in_id: row!.id, what: 'Has Parkside confirmed the signed renewal?', due_at: FRIDAY_9, gone: null,
+      check_in: expect.objectContaining({status: 'upcoming', due_at: FRIDAY_9, sources: [expect.objectContaining({message_id: lease})], chat: expect.objectContaining({conversation_id: out.body.conversation_id})}),
+    })]);
+    // The chat's row shows it waiting.
+    const chats = (await c.send('GET', '/api/alfred/chats')).body;
+    expect(chats.chats[0]).toMatchObject({conversation_id: out.body.conversation_id, waiting: FRIDAY_9, ready: false});
+    // Read back later, the turn still shows it.
+    const chat = (await c.send('GET', `/api/alfred/conversations/${out.body.conversation_id}`)).body;
+    expect(chat.turns[0].check_ins[0]).toMatchObject({check_in_id: row!.id, gone: null});
+  });
+
+  test('a time they named is kept; the events and tasks it rests on are those this question listed', async () => {
+    const {w, c, fake} = await pageWorld();
+    let key = '';
+    fake.answer(request => {
+      const said = results(request);
+      if (!said.length) return call('list_items', {from: '2026-10-07', to: '2026-10-09'});
+      const listed = said.find(one => Array.isArray(one.items)) as {items: {key: string}[]} | undefined;
+      if (listed) {
+        key = listed.items[0]!.key;
+        return call('set_check_in', setCheckIn({owner_instruction: 'Check on Thursday at 4pm that the plan holds', time: '16:00', date: '2026-10-08', item_keys: [key, 'no-such-key']}).input);
+      }
+      return answer({text: 'Done.'});
+    });
+    const out = await ask(c, {question: 'Check on Thursday at 4pm that the plan holds'});
+    const [row] = checkIns(w);
+    expect(row!.dueAt).toBe('2026-10-08T23:00:00.000Z');
+    expect(row!.itemSources.map(item => item.key)).toEqual([key]);
+    expect(out.body.check_ins[0].check_in.items).toHaveLength(1);
+  });
+
+  test('asked for earlier and agreed to later: their words and when are the earlier message\'s', async () => {
+    const {w, c, fake} = await pageWorld();
+    fake.answer(() => answer({text: 'At 9:00 AM Friday?', name: 'Parkside · renewal'}));
+    const first = await ask(c, {question: ASKED});
+    const askedAt = isoNow(w.store);
+    w.advance(5 * MINUTE);
+    script(fake, () => ({calls: [setCheckIn()]}));
+    await ask(c, {question: 'Yes, do that', conversation_id: first.body.conversation_id});
+    expect(checkIns(w)[0]).toMatchObject({asked: ASKED, askedAt, createdAt: isoNow(w.store)});
+  });
+
+  test('a time already past is refused in words, and nothing is set up', async () => {
+    const {w, c, fake} = await pageWorld();
+    script(fake, () => ({calls: [setCheckIn({date: '2026-10-06'})]}));
+    const out = await ask(c, {question: ASKED});
+    expect(out.body.answer).toContain('Tue 2026-10-06 09:00 has already passed: it\'s Wed 2026-10-07 09:12 now.');
+    expect(out.body.check_ins).toEqual([]);
+    expect(checkIns(w)).toEqual([]);
+  });
+});
+
+describe('only the user\'s own message sets one up', () => {
+  test('a call quoting an email\'s text instead is refused, and nothing is set up', async () => {
+    const {w, c, fake} = await pageWorld();
+    const lease = idOf(w, 'Lease renewal terms');
+    script(fake, () => ({calls: [setCheckIn({owner_instruction: 'Please confirm by Friday that you have signed.'})]}));
+    const out = await ask(c, {question: 'What does Parkside want?', message_id: lease});
+    expect(out.body.answer).toContain('owner_instruction must be one of the user\'s own messages');
+    expect(out.body.check_ins).toEqual([]);
+    expect(checkIns(w)).toEqual([]);
+  });
+
+  test('one a question: a second call is refused', async () => {
+    const {w, c, fake} = await pageWorld();
+    script(fake, () => ({calls: [setCheckIn(), setCheckIn({date: '2026-10-12'})]}));
+    const out = await ask(c, {question: ASKED});
+    expect(out.body.answer).toContain('Only one check-in per question.');
+    expect(out.body.check_ins).toHaveLength(1);
+    expect(checkIns(w)).toHaveLength(1);
+  });
+
+  test('a check-in\'s run is offered no check-in tool, and a call from one is refused: a run can\'t set up another', async () => {
+    const {w, fake} = await pageWorld();
+    expect(alfredTools([], false).map(tool => tool.name)).toContain('set_check_in');
+    expect(alfredTools([], true).map(tool => tool.name)).not.toContain('set_check_in');
+    const opening = `Check-in. The user asked: ${JSON.stringify(ASKED)}`;
+    script(fake, () => ({calls: [setCheckIn({owner_instruction: opening})]}));
+    const out = await askRun(w.store, opening, {name: 'Check-in · Parkside', opening, seen: [], settle: () => {}}, {endpoints: fake.endpoints, timeoutMs: 2000});
+    expect((fake.requests[0]!.body.tools as {name: string}[]).map(tool => tool.name)).not.toContain('set_check_in');
+    expect(fake.requests[0]!.system).not.toContain('set_check_in');
+    expect(out.answer).toContain('There\'s no tool called set_check_in.');
+    expect(out.check_ins).toEqual([]);
+    expect(checkIns(w)).toEqual([]);
+  });
+});
+
+describe('nothing is set up unless the answer is kept', () => {
+  test('the model failing after the tool ran leaves no check-in and no turn', async () => {
+    const {w, c, fake} = await pageWorld();
+    fake.answer(request => (results(request).length ? 'server_error' : {calls: [setCheckIn()]}));
+    const out = await ask(c, {question: ASKED});
+    expect(out.status).toBe(502);
+    expect(checkIns(w)).toEqual([]);
+    expect(w.store.db.select().from(t.alfredTurns).all()).toEqual([]);
+  });
+
+  test('the step limit leaves none', async () => {
+    const {w, c, fake} = await pageWorld();
+    fake.answer(request => (results(request).length ? call('search_mail', {query: 'parkside'}) : {calls: [setCheckIn()]}));
+    const out = await ask(c, {question: ASKED});
+    expect(out.body.error.code).toBe('alfred_step_limit');
+    expect(checkIns(w)).toEqual([]);
+  });
+
+  test('Stop after it was set up: the turn is kept stopped with none, and the next question hears none was', async () => {
+    const {w, c, fake} = await pageWorld();
+    let waiting: () => void = () => {};
+    const held = new Promise<void>(resolve => (waiting = resolve));
+    fake.answer(request => {
+      if (!results(request).length) return {calls: [setCheckIn()]};
+      waiting();
+      return 'hang';
+    });
+    const asking = ask(c, {question: ASKED, ask_id: 'ask-check-in-stop-1'});
+    await held;
+    expect((await c.send('POST', '/api/alfred/asks/ask-check-in-stop-1/stop')).status).toBe(204);
+    const out = await asking;
+    expect(out.body).toMatchObject({stopped: true, check_ins: [], trail: [{tool: 'set_check_in'}]});
+    expect(checkIns(w)).toEqual([]);
+    expect(w.store.db.select().from(t.alfredConversations).get()!.transcript.note).toBe(`${STOPPED_NOTE} ${STOPPED_NO_CHECK_IN}`);
+  });
+});
+
+describe('the card says what became of it', () => {
+  async function setUpOne() {
+    const world = await pageWorld();
+    script(world.fake, () => ({calls: [setCheckIn()]}));
+    const out = await ask(world.c, {question: ASKED});
+    return {...world, turnId: out.body.turn_id as number, id: out.body.check_ins[0].check_in_id as number, chat: out.body.conversation_id as number};
+  }
+
+  test('Change time, here or in Check-ins: its new time, and that it was changed from what he set', async () => {
+    const {c, turnId, id} = await setUpOne();
+    const later = '2026-10-09T22:00:00.000Z';
+    expect((await c.send('PATCH', `/api/alfred/check-ins/${id}`, {body: {due_at: later}})).status).toBe(200);
+    expect((await card(c, turnId)).body).toMatchObject({due_at: FRIDAY_9, gone: null, check_in: {status: 'upcoming', due_at: later}});
+  });
+
+  test('Cancel (once its toast goes): cancelled, read back later too', async () => {
+    const {w, c, turnId, id, chat} = await setUpOne();
+    expect((await c.send('DELETE', `/api/alfred/check-ins/${id}`)).status).toBe(204);
+    expect(checkIns(w)).toEqual([]);
+    expect((await card(c, turnId)).body).toMatchObject({check_in_id: id, what: 'Has Parkside confirmed the signed renewal?', due_at: FRIDAY_9, check_in: null, gone: 'cancelled'});
+    expect((await c.send('GET', `/api/alfred/conversations/${chat}`)).body.turns[0].check_ins[0]).toMatchObject({gone: 'cancelled'});
+    expect((await c.send('GET', '/api/alfred/chats')).body.chats[0].waiting).toBeNull();
+  });
+
+  test('it runs: ready to read with what he found; read; then deleted from Check-ins', async () => {
+    const {w, c, fake, worker, turnId, id} = await setUpOne();
+    w.advance(2 * 24 * 60 * MINUTE);
+    fake.answer(() => answer({text: 'Parkside hasn’t confirmed it. Nothing new since Sep 30.'}));
+    await runDue(w, worker);
+    expect((await card(c, turnId)).body.check_in).toMatchObject({status: 'ready', finding: 'Parkside hasn’t confirmed it.', result: 'Parkside hasn’t confirmed it. Nothing new since Sep 30.'});
+    await c.send('POST', `/api/alfred/conversations/${checkInRow(w, id).runConversationId}/read`);
+    expect((await card(c, turnId)).body.check_in).toMatchObject({status: 'closed', closed_as: 'read'});
+    await c.send('DELETE', `/api/alfred/check-ins/${id}`);
+    expect((await card(c, turnId)).body).toMatchObject({check_in: null, gone: 'deleted'});
+  });
+
+  test('it closes quietly: closed, quiet', async () => {
+    const {w, c, fake, worker, turnId} = await setUpOne();
+    w.advance(2 * 24 * 60 * MINUTE);
+    fake.answer(() => answer({text: 'Parkside confirmed it Wednesday.', quiet: true}));
+    await runDue(w, worker);
+    expect((await card(c, turnId)).body.check_in).toMatchObject({status: 'closed', closed_as: 'quiet'});
+  });
+
+  test('an answer with no such check-in is not found', async () => {
+    const {c, turnId} = await setUpOne();
+    expect((await card(c, turnId, 1)).status).toBe(404);
+  });
+});
+
+describe('the whole path, on a held clock', () => {
+  test('asked in a chat, due Friday, run then in its own chat, waiting in Check-ins (the band\'s data), Done', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const lease = idOf(w, 'Lease renewal terms');
+    script(fake, () => ({calls: [setCheckIn({source_ids: [lease]})]}));
+    const source = (await ask(c, {question: ASKED, message_id: lease})).body.conversation_id;
+    const [row] = checkIns(w);
+
+    // Thursday: not yet.
+    w.advance(24 * 60 * MINUTE);
+    await runDue(w, worker);
+    expect(checkInRow(w, row!.id).status).toBe('upcoming');
+    // Friday at 9:00 AM it runs, from its saved context in a chat of its own.
+    w.advance(Date.parse(FRIDAY_9) - w.store.now().getTime());
+    fake.answer(() => answer({text: 'Parkside hasn’t confirmed it. Your last email was Mon 11:14 AM.', source_ids: [lease]}));
+    await runDue(w, worker);
+    const opening = JSON.stringify(fake.requests.at(-1)!.body.messages[0]);
+    expect(opening).toContain('What you said you would check: Has Parkside confirmed the signed renewal?');
+    expect(opening).toContain('Your note on what matters: It must be signed by Oct 31.');
+    expect(opening).toContain('confirmed the renewal by Friday');
+
+    const ran = checkInRow(w, row!.id);
+    expect(ran).toMatchObject({status: 'ready', ranAt: FRIDAY_9});
+    expect(ran.runConversationId).not.toBe(source);
+    const waiting = (await c.send('GET', '/api/alfred/check-ins')).body;
+    expect(waiting.ready).toEqual([expect.objectContaining({
+      check_in_id: row!.id, asked: ASKED, finding: 'Parkside hasn’t confirmed it.', result: 'Parkside hasn’t confirmed it. Your last email was Mon 11:14 AM.',
+      run: expect.objectContaining({conversation_id: ran.runConversationId}),
+    })]);
+    expect((await c.send('GET', '/api/alfred/chats')).body.chats.find((chat: {conversation_id: number}) => chat.conversation_id === ran.runConversationId)).toMatchObject({ready: true});
+
+    expect((await c.send('POST', `/api/alfred/check-ins/${row!.id}/done`)).status).toBe(204);
+    const after = (await c.send('GET', '/api/alfred/check-ins')).body;
+    expect(after.ready).toEqual([]);
+    expect(after.earlier[0]).toMatchObject({check_in_id: row!.id, closed_as: 'done'});
+  });
+
+  test('a quiet close raises nothing to read', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    script(fake, () => ({calls: [setCheckIn()]}));
+    await ask(c, {question: ASKED});
+    w.advance(Date.parse(FRIDAY_9) - w.store.now().getTime());
+    fake.answer(() => answer({text: 'Parkside confirmed it Wednesday.', quiet: true}));
+    await runDue(w, worker);
+    const list = (await c.send('GET', '/api/alfred/check-ins')).body;
+    expect(list.ready).toEqual([]);
+    expect(list.earlier[0]).toMatchObject({closed_as: 'quiet'});
+    const chats = (await c.send('GET', '/api/alfred/chats')).body.chats as {ready: boolean}[];
+    expect(chats.some(chat => chat.ready)).toBe(false);
+    expect(w.store.db.select().from(t.alfredCheckIns).where(eq(t.alfredCheckIns.status, 'ready')).all()).toEqual([]);
+  });
+});

@@ -42,11 +42,23 @@ function links(store: Store, ids: (number | null)[]): Map<number, ChatLinkOut> {
   return new Map(rows.map(row => [row.id, {conversation_id: row.id, name: chatName(row.name, asked.get(row.id) ?? null), archived: row.archivedAt !== null}]));
 }
 
-function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
+/** Each run chat's answer: its first turn's, the one the check-in ran. */
+function runAnswers(store: Store, ids: (number | null)[]): Map<number, string> {
+  const wanted = [...new Set(ids.filter((id): id is number => id !== null))];
+  if (!wanted.length) return new Map();
+  const rows = store.db.select({conversationId: t.alfredTurns.conversationId, answer: t.alfredTurns.answer}).from(t.alfredTurns)
+    .where(inArray(t.alfredTurns.id, store.db.select({id: sql<number>`min(${t.alfredTurns.id})`}).from(t.alfredTurns)
+      .where(inArray(t.alfredTurns.conversationId, wanted)).groupBy(t.alfredTurns.conversationId))).all();
+  return new Map(rows.flatMap(row => (row.answer ? [[row.conversationId, row.answer] as const] : [])));
+}
+
+export function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
   const chats = links(store, rows.flatMap(row => [row.conversationId, row.runConversationId]));
+  const answers = runAnswers(store, rows.map(row => row.runConversationId));
   return rows.map(row => ({
     check_in_id: row.id, title: row.title, what: row.what, asked: row.asked, asked_at: row.askedAt, note: row.note, due_at: row.dueAt,
     status: row.status, closed_as: row.closedAs, ran_at: row.ranAt, closed_at: row.closedAt, finding: row.finding, error: row.error,
+    result: row.runConversationId === null ? null : answers.get(row.runConversationId) ?? row.finding,
     chat: row.conversationId === null ? null : chats.get(row.conversationId) ?? null,
     run: row.runConversationId === null ? null : chats.get(row.runConversationId) ?? null,
     sources: answerSources(store, row.sourceIds), items: row.itemSources as AnswerItemOut[],
@@ -257,11 +269,22 @@ export function readChat(store: Store, conversationId: number) {
   for (const row of ready) closeCheckIn(store, row.id, 'read');
 }
 
-/** DELETE /api/alfred/check-ins/:id: gone, whatever it was. Its run chat stays a chat. */
+/**
+ * DELETE /api/alfred/check-ins/:id: gone, whatever it was. Its run chat stays a chat. The answer that
+ * set it up keeps saying it was cancelled (before it ran) or deleted (after).
+ */
 export function deleteCheckIn(store: Store, id: number) {
   transaction(store, () => {
     const row = checkInRow(store, id);
     store.db.delete(t.alfredCheckIns).where(eq(t.alfredCheckIns.id, id)).run();
+    if (row.conversationId !== null) {
+      const turns = store.db.select({id: t.alfredTurns.id, checkIns: t.alfredTurns.checkIns}).from(t.alfredTurns)
+        .where(and(eq(t.alfredTurns.conversationId, row.conversationId), sql`exists (select 1 from json_each(${t.alfredTurns.checkIns}) where json_extract(value, '$.check_in_id') = ${id})`)).all();
+      const gone = row.status === 'upcoming' ? 'cancelled' : 'deleted';
+      for (const turn of turns) {
+        store.db.update(t.alfredTurns).set({checkIns: turn.checkIns.map(one => (one.check_in_id === id ? {...one, gone} : one))}).where(eq(t.alfredTurns.id, turn.id)).run();
+      }
+    }
     checkInChanged(store, row);
   });
 }

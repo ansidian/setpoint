@@ -98,7 +98,7 @@ describe('Alfred answers the sample lease questions through its tools', () => {
     expect(fake.requests).toHaveLength(3);
     const [opening, afterSearch, afterRead] = fake.requests;
     expect(opening!.model).toBe('claude-opus-5-5');
-    expect(opening!.body.tools.map((tool: {name: string}) => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'draft_email', 'revise_draft', 'answer']);
+    expect(opening!.body.tools.map((tool: {name: string}) => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'draft_email', 'revise_draft', 'set_check_in', 'answer']);
     expect(opening!.body.tool_choice).toEqual({type: 'auto'});
     expect(opening!.body.thinking).toBeUndefined();
     expect(opening!.body.system[0].text).toContain('Today is 2026-10-07 (America/Los_Angeles)');

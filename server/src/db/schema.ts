@@ -1096,6 +1096,18 @@ export interface StoredDraft {
   replaced?: boolean;
 }
 
+/**
+ * A check-in Alfred set up in an answer, as he set it up: what he'd check and when. The row in
+ * alfred_check_ins holds it as it is now; `gone` says why that row went (cancelled before it ran,
+ * or deleted after).
+ */
+export interface StoredCheckIn {
+  check_in_id: number;
+  what: string;
+  due_at: string;
+  gone?: 'cancelled' | 'deleted';
+}
+
 /** A question and Alfred's answer in a thread: the answer's text, sources and proposals, as shown. */
 export const alfredTurns = sqliteTable('alfred_turns', {
   id: integer('id').primaryKey({autoIncrement: true}),
@@ -1116,6 +1128,8 @@ export const alfredTurns = sqliteTable('alfred_turns', {
   fixes: text('fixes', {mode: 'json'}).$type<StoredFix[]>().notNull().default(sql`'[]'`),
   // The drafts he wrote for it, waiting in Drafts.
   drafts: text('drafts', {mode: 'json'}).$type<StoredDraft[]>().notNull().default(sql`'[]'`),
+  // The check-ins he set up in it.
+  checkIns: text('check_ins', {mode: 'json'}).$type<StoredCheckIn[]>().notNull().default(sql`'[]'`),
   // The steps Alfred took for it, as the card's trail showed them.
   trail: text('trail', {mode: 'json'}).$type<AskStep[]>().notNull().default(sql`'[]'`),
   // The user stopped it part way: `answer` is the words written by then, or null.

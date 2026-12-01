@@ -105,6 +105,8 @@ export interface CheckInOut {
   closed_at: string | null;
   // The run's answer, its first sentence.
   finding: string | null;
+  // The run's whole answer (its first sentence is `finding`), or null before it ran.
+  result: string | null;
   // Why it couldn't run, when it couldn't.
   error: string | null;
   // The chat it was set up in, and the chat it ran in.
