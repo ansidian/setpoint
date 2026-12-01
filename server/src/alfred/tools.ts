@@ -110,6 +110,7 @@ function searchTool(context: ToolContext, input: Record<string, unknown>): ToolO
     results: out.results.map(result => ({
       message_id: result.id,
       date: localDay(result.received_at, zone),
+      time: localTime(result.received_at, zone),
       account: accounts.get(result.account_id) ?? null,
       type: result.type,
       matched: result.reasons.map(reason => reason.label),
@@ -153,7 +154,7 @@ function emailTool(context: ToolContext, input: Record<string, unknown>): ToolOu
     // The thread's other emails, oldest first, the user's own replies marked sent. Their sender and
     // subject are fenced like a search result's.
     thread: thread.map(other => ({
-      message_id: other.id, sent: other.sent, date: localDay(other.received_at, zone),
+      message_id: other.id, sent: other.sent, date: localDay(other.received_at, zone), time: localTime(other.received_at, zone),
       email: fenced(other.id, [`From: ${other.from_name} <${other.from_address}>`, `Subject: ${other.subject}`].join('\n')),
     })),
   });

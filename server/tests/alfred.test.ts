@@ -17,6 +17,7 @@ import {searchCalendar} from '../src/search/calendar.ts';
 import {searchMail} from '../src/search/search.ts';
 import {setSecret} from '../src/secrets/store.ts';
 import {getSettings, updateSettings} from '../src/settings.ts';
+import {localDay, localTime} from '../src/domain/time.ts';
 import {isoNow} from '../src/store.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import type {FakeAnswer, FakeRequest} from './fakeModels.ts';
@@ -682,6 +683,22 @@ describe('the tools on their own', () => {
     const out = JSON.parse(runTool(context, 'search_mail', {query: 'hike'}).output);
     const email = out.results.map((result: {email: string}) => result.email).find((text: string) => text.includes('Subject: Re: Saturday hike'));
     expect(email).toContain('To: Sam Ortiz <');
+  });
+
+  test('search_mail\'s results and get_email\'s thread give each email\'s time as well as its day, in the user\'s zone', () => {
+    const w = world({seed: true});
+    const context = {store: w.store, seen: new Set<number>(), read: [], searched: [], questions: ['Hi'], proposals: []};
+    const at = (id: number) => {
+      const row = w.store.db.select().from(t.messages).where(eq(t.messages.id, id)).get()!;
+      return [localDay(row.receivedAt, w.store.timeZone), localTime(row.receivedAt, w.store.timeZone)];
+    };
+    const results = JSON.parse(runTool(context, 'search_mail', {query: 'hike'}).output).results as {message_id: number; date: string; time: string}[];
+    expect(results.length).toBeGreaterThan(0);
+    for (const result of results) expect([result.date, result.time]).toEqual(at(result.message_id));
+    const cabin = w.store.db.select().from(t.messages).where(eq(t.messages.threadId, 'seed-thread-cabin')).orderBy(t.messages.receivedAt).all();
+    const thread = JSON.parse(runTool(context, 'get_email', {message_id: cabin[0]!.id}).output).thread as {message_id: number; date: string; time: string}[];
+    expect(thread.length).toBeGreaterThan(0);
+    for (const other of thread) expect([other.date, other.time]).toEqual(at(other.message_id));
   });
 
   test('a failed tool tells the model why, without throwing', () => {
