@@ -162,8 +162,12 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
         value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Escape') {
-            // On the page Esc leaves the field; elsewhere it closes the card.
-            if (pane) return;
+            // On the page Esc leaves the field (a second leaves the chat); elsewhere it closes the card.
+            if (pane) {
+              event.preventDefault();
+              event.currentTarget.blur();
+              return;
+            }
             event.stopPropagation();
             close();
           } else if (event.key === 'Enter' && !asking && !loading && draft.trim()) {

@@ -1,17 +1,20 @@
 // Alfred's page's widgets: a chat open on the page is the same thread as the window's tab, the window
 // stepping aside while the page shows and coming back on the chat last read there, opened as a tab;
 // Archive closing a chat's tab and its Undo opening it again; a chat's row, with its open-tab ring;
-// the new chat pane (its field, the check-ins it lists, a missing key); and a check-in's editor (a
-// time past refused, Save sending only what changed, Delete held for its Undo). The server is faked
-// at fetch.
-import type {AnswerOut, ChatRowOut, CheckInOut, ConversationOut} from '@setpoint/shared';
+// the new chat pane (its field, the check-ins it lists, a missing key); the page's keys (Esc out of
+// an open chat once whatever is open over it has taken its own, no caret on arriving, New chat's
+// field ready, `/` for Search chats); and a check-in's editor (a time past refused, Save sending only what changed, Delete held
+// for its Undo). The server is faked at fetch.
+import type {AnswerCheckInOut, AnswerOut, ChatRowOut, CheckInOut, ConversationOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {clearCache} from '../../src/api/client.ts';
 import {AlfredDay} from '../../src/app/alfred/AlfredDay.tsx';
-import {ChatRow, OpenChat} from '../../src/app/alfred/AlfredPage.tsx';
+import {AlfredPage, ChatRow, OpenChat} from '../../src/app/alfred/AlfredPage.tsx';
+import type {AlfredRoute} from '../../src/app/alfred/chats.ts';
+import {useRoute} from '../../src/app/router.ts';
 import {CheckInEditor} from '../../src/app/alfred/CheckInEditor.tsx';
 import '../../src/app/alfred/alfred.css';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
@@ -40,12 +43,16 @@ let sent: {method: string; path: string; body: unknown}[] = [];
 let archived = new Set<number>();
 let keys = true;
 let checkIns: {ready: CheckInOut[]; upcoming: CheckInOut[]; earlier: CheckInOut[]} = {ready: [], upcoming: [], earlier: []};
+// The chat whose turn set up a check-in, its card with Change time.
+let carded: number | null = null;
+const cardOf = (id: number): AnswerCheckInOut => ({turn_id: id, index: 0, check_in_id: 2, what: 'Has Parkside confirmed the signed renewal?', due_at: '2026-10-12T16:00:00.000Z', check_in: checkIn(), gone: null});
 
 beforeEach(() => {
   sent = [];
   archived = new Set();
   keys = true;
   checkIns = {ready: [], upcoming: [], earlier: []};
+  carded = null;
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
     const path = url.pathname.replace(/^\/api/, '');
@@ -60,8 +67,13 @@ beforeEach(() => {
     const conversation = /^\/alfred\/conversations\/(\d+)$/.exec(path);
     if (conversation) {
       const id = Number(conversation[1]);
-      return json({...chat(id, `Chat ${id}`, `Answer ${id}.`), archived_at: archived.has(id) ? SEED_NOW : null});
+      const read = chat(id, `Chat ${id}`, `Answer ${id}.`);
+      if (id === carded) read.turns = read.turns.map(one => ({...one, check_ins: [cardOf(id)]}));
+      return json({...read, archived_at: archived.has(id) ? SEED_NOW : null});
     }
+    const card = /^\/alfred\/turns\/(\d+)\/check-ins\/0$/.exec(path);
+    if (card) return json(cardOf(Number(card[1])));
+    if (path === '/alfred/chats') return json({chats: [5, 6].map(id => row({conversation_id: id, name: `Chat ${id}`, last_answer: `Answer ${id}.`})), archived: 0});
     if (path === '/alfred/check-ins') return json(checkIns);
     if (path === '/settings') return json({alfred: {archive_after_days: 30}});
     if (path === '/accounts') return json([]);
@@ -75,6 +87,7 @@ afterEach(() => {
   dismissToast();
   clearCache();
   vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
 /** Alfred's page while mounted, showing one chat. */
@@ -235,4 +248,66 @@ test('Delete takes the check-in off at once and holds it for the toast\'s Undo; 
   await expect.element(page.getByText('Deleted check-in')).toBeVisible();
   dismissToast();
   await expect.poll(() => sent).toEqual([{method: 'DELETE', path: '/alfred/check-ins/2', body: null}]);
+});
+
+/** Alfred's page as the app has it: on the route in the address bar, following navigate(). */
+function Routed() {
+  const route = useRoute();
+  return route.page === 'alfred' ? <AlfredPage route={route as AlfredRoute} /> : null;
+}
+
+const pathname = () => window.location.pathname;
+
+test('on the page, Esc with a chat open goes back to Alfred\'s day, once the field, the rename field or Change time open over it has taken its own', async () => {
+  carded = 5;
+  window.history.replaceState(null, '', '/alfred/5');
+  await render(<Routed />);
+  await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
+
+  // In the follow-up field, the first Esc leaves the field.
+  const followUp = page.getByLabelText('Ask a follow-up');
+  await userEvent.click(followUp);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(followUp).not.toHaveFocus();
+  expect(pathname()).toBe('/alfred/5');
+
+  // Rename's field: Esc keeps the old name, and the chat stays open.
+  await userEvent.click(page.getByRole('button', {name: 'Rename'}));
+  await expect.element(page.getByLabelText('Chat name')).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByLabelText('Chat name')).not.toBeInTheDocument();
+  expect(pathname()).toBe('/alfred/5');
+
+  // Change time's editor: Esc puts it away, and the chat stays open.
+  await userEvent.click(page.getByRole('button', {name: 'Change time'}));
+  await expect.element(page.getByRole('button', {name: 'Save'})).toBeVisible();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('button', {name: 'Change time'})).toBeVisible();
+  expect(pathname()).toBe('/alfred/5');
+
+  // Nothing open over it: Esc leaves the chat for Alfred's day, the caret left alone.
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(pathname).toBe('/alfred');
+  await expect.element(page.getByLabelText('Ask Alfred')).toBeVisible();
+  await expect.element(page.getByLabelText('Ask Alfred')).not.toHaveFocus();
+});
+
+test('arriving on the page leaves the caret alone; / takes Search chats with a chat open, and New chat gives its field the keys', async () => {
+  window.history.replaceState(null, '', '/alfred');
+  await render(<Routed />);
+  await expect.element(page.getByLabelText('Ask Alfred')).toBeVisible();
+  await expect.element(page.getByRole('button', {name: /Chat 6/})).toBeVisible();
+  expect(document.activeElement).toBe(document.body);
+
+  await userEvent.click(page.getByRole('button', {name: /Chat 5/}));
+  await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
+  expect(document.activeElement).not.toBe(page.getByLabelText('Ask a follow-up').element());
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard('/');
+  await expect.element(page.getByLabelText('Search chats')).toHaveFocus();
+
+  await userEvent.click(page.getByRole('button', {name: 'New chat'}));
+  await expect.poll(pathname).toBe('/alfred');
+  await expect.element(page.getByLabelText('Ask Alfred')).toHaveFocus();
 });

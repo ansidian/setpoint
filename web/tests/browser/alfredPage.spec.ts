@@ -1,9 +1,9 @@
 // Alfred's page against the fake Anthropic (fakeAlfred.ts), on the seed's chats and check-ins:
 // Chats listed and a chat continued there; archive and unarchive, a delete's Undo and search across
 // Archived; the window stepping aside on the page and back on the chat last read, opened as a tab
-// that Chats then marks, and `5` landing on it; the same tabs on two devices, ⌘K opening them and a
-// close on one reaching the other; a check-in running at its time and showing in Ready to read; and
-// the phone's Alfred tab.
+// that Chats then marks, and `5` and All chats landing on it with no caret placed; the same tabs on
+// two devices, ⌘K opening them and a close on one reaching the other; a check-in running at its time
+// and showing in Ready to read; and the phone's Alfred tab.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
@@ -129,7 +129,9 @@ test('Alfred\'s page: an archived chat is read-only until unarchived, Delete hol
   }
 });
 
-test('Alfred\'s window steps aside on the page and comes back on the chat last read there, opened as a tab that Chats marks; 5 lands on the chat it has', async () => {
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.tagName ?? null);
+
+test('Alfred\'s window steps aside on the page and comes back on the chat last read there, opened as a tab that Chats marks; 5 lands on the chat it has, placing no caret', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await chatsPage(setpoint);
@@ -144,6 +146,7 @@ test('Alfred\'s window steps aside on the page and comes back on the chat last r
     await page.keyboard.press('5');
     await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
     assert.equal(await alfredWindow(page).count(), 0);
+    assert.equal(await focused(page), 'BODY', 'arriving by 5 places no caret');
     // Chats marks it open as a tab, and only it.
     await row(page, 'CS 101 final').getByRole('img', {name: 'Open as a tab'}).waitFor();
     assert.equal(await list(page).getByRole('img', {name: 'Open as a tab'}).count(), 1);
@@ -151,6 +154,7 @@ test('Alfred\'s window steps aside on the page and comes back on the chat last r
     await alfredWindow(page).getByRole('button', {name: 'All chats'}).click();
     await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
     assert.equal(await alfredWindow(page).count(), 0);
+    assert.notEqual(await focused(page), 'INPUT', 'arriving by All chats places no caret');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

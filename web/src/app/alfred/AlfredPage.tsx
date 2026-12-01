@@ -14,6 +14,11 @@
 // with its check-in's saved context and a button to the chat it came from; the chat it came from
 // has a line where it ran and a button to the run. Opening a run chat whose result waits reads it.
 //
+// Esc with a chat open goes back to the pane with none (Alfred's day), as Esc leaves an open email
+// for the Inbox's: a field, a menu or the rename field open takes it first, and in the follow-up
+// field the first Esc leaves the field. Arriving on the page leaves the caret where it was; New
+// chat gives its field the keys.
+//
 // While the page shows, it claims every chat (search/alfred.ts), so Alfred's window steps aside;
 // leaving it brings the window back on the chat last read here.
 //
@@ -102,6 +107,21 @@ function ChatsSection({route}: {route: AlfredRoute}) {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
+  // Esc with a chat open goes back to Alfred's day, as the Back button does. On the window, so it
+  // hears the key after every document listener: whatever opened over the chat (Change time's
+  // editor, a menu) takes it first.
+  const open = route.open;
+  const archivedList = route.archived === true;
+  useEffect(() => {
+    if (open === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTyping(event) || !plainKey(event, 'Escape')) return;
+      event.preventDefault();
+      navigate({page: 'alfred', section: 'chats', open: null, ...(archivedList ? {archived: true} as const : {})});
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, archivedList]);
   const title = route.archived ? 'Archived' : 'Chats';
   return (
     <>

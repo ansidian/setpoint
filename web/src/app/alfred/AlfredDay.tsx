@@ -56,9 +56,10 @@ export function AlfredDayBlock({onAsk, onClose, phone = false}: {onAsk: (questio
   const zone = zoneOf();
   const [draft, setDraft] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  // The field takes the keys as the pane comes, unless something else on the page has them.
+  // On the phone the field takes the keys as the sheet comes (it's opened by a tap). On the desktop
+  // arriving on the page leaves the caret alone; New chat, pressed, gives the field the keys (AlfredPage.tsx).
   useEffect(() => {
-    if (phone || document.activeElement === document.body || document.activeElement === null) field.current?.focus({preventScroll: true});
+    if (phone) field.current?.focus({preventScroll: true});
   }, [phone]);
   const ready = checkIns?.ready.slice(0, SHOWN) ?? [];
   const upcoming = checkIns?.upcoming.slice(0, SHOWN) ?? [];
