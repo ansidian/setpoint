@@ -300,7 +300,7 @@ function finalOf(input: Record<string, unknown> | null): Final {
   };
 }
 
-type AskInput = {question: string; conversation_id?: number; message_id?: number; context?: AskContext; fix?: {turn_id: number; index: number}; ask_id?: string};
+type AskInput = {question: string; conversation_id?: number; message_id?: number; context?: AskContext; fix?: {turn_id: number; index: number}; ask_id?: string; tab?: boolean};
 
 /**
  * A check-in's run, asked by the server (checkIns.ts): a new chat named `name`, its first message
@@ -553,6 +553,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
           conversationId = store.db.insert(t.alfredConversations).values({
             messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now, name: checkIn ? checkIn.name : name,
           }).returning({id: t.alfredConversations.id}).get().id;
+          // Asked from Alfred's window: it opens as a tab on every device with its first answer.
+          if (input.tab && !checkIn) store.db.insert(t.alfredTabs).values({conversationId, openedAt: now}).onConflictDoNothing().run();
         }
         const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, trail, ...answered}).returning().get();
         // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside

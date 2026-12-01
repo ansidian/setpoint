@@ -8,6 +8,9 @@
 //   POST   /api/alfred/conversations/:id/unarchive                   204 (back in Chats, touched now)
 //   POST   /api/alfred/conversations/:id/read                        204 (a run chat opened: its result is read)
 //   DELETE /api/alfred/conversations/:id                             204 (gone for good; Undo holds it back)
+//   GET    /api/alfred/tabs                       TabsOut (the chats open as tabs, in the order opened)
+//   POST   /api/alfred/tabs                       TabInput           204 (a chat opened as a tab, at the end)
+//   DELETE /api/alfred/tabs/:conversation_id                         204 (its tab closed; the chat stays)
 //   GET    /api/alfred/check-ins                  CheckInsOut (Ready to read, Upcoming, Earlier)
 //   PATCH  /api/alfred/check-ins/:id              CheckInPatchInput  CheckInOut (what and when, while upcoming)
 //   POST   /api/alfred/check-ins/:id/done                            204 (Done)
@@ -42,6 +45,8 @@ export interface ChatRowOut {
   waiting: string | null;
   // In a search's results: what it matched, around the words.
   match: ChatMatchOut | null;
+  // Open as a tab in Alfred's window.
+  tab: boolean;
 }
 
 export interface ChatsOut {
@@ -49,6 +54,27 @@ export interface ChatsOut {
   // How many chats are archived (the fold row under Chats).
   archived: number;
 }
+
+/**
+ * A chat open as a tab in Alfred's window, the same on every device. A new chat becomes one once its
+ * first answer is kept; before that it's a tab on the device that asked it only.
+ */
+export interface TabOut {
+  conversation_id: number;
+  name: string;
+  // The email it's about (Ask about this email, or asked with one open), or null.
+  message_id: number | null;
+  // How many turns it has: more than a device holds, and that device reads it again.
+  turns: number;
+}
+
+export interface TabsOut {
+  tabs: TabOut[];
+}
+
+/** A chat opened as a tab (one already open stays where it is). */
+export const tabInput = z.strictObject({conversation_id: z.int().positive()});
+export type TabInput = z.infer<typeof tabInput>;
 
 /** A chat's name changed by the user. */
 export const chatPatchInput = z.strictObject({name: z.string().trim().min(1, 'A chat needs a name').max(80, 'A chat’s name is at most 80 characters')});

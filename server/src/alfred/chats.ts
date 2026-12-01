@@ -5,9 +5,13 @@
 // (the page's Undo holds it back first); the check-ins set up in it stay, as they need only their
 // context, and one whose run chat goes is closed.
 //
+// The chats open as tabs in Alfred's window are kept here too, so every device shows the same tabs.
+// A new chat asked from the window opens as one with its first answer (ask.ts); archiving or deleting
+// a chat closes its tab, and closing a tab keeps the chat. Each change rides on the `alfred` event.
+//
 // Search finds chats by every word, in their name or anything asked or answered, Archived
 // included, newest first, each with the run of text it matched.
-import type {AnswerItemOut, ChatLinkOut, ChatRowOut, ChatsOut, CheckInOut, CheckInPatchInput, CheckInRanOut, CheckInsOut, ConversationOut} from '@setpoint/shared';
+import type {AnswerItemOut, ChatLinkOut, ChatRowOut, ChatsOut, CheckInOut, CheckInPatchInput, CheckInRanOut, CheckInsOut, ConversationOut, TabsOut} from '@setpoint/shared';
 import {and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, sql} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {archiveCutoff, chatMatch, chatName, groupCheckIns, searchWords} from '../domain/alfredChats.ts';
@@ -102,10 +106,12 @@ export function listChats(store: Store, {archived = false, q = ''}: {archived?: 
     const waiting = checkIns.filter(one => one.status === 'upcoming' && one.conversationId === row.id).map(one => one.dueAt).sort()[0] ?? null;
     return [{
       conversation_id: row.id, name, touched_at: row.touchedAt, last_answer: said.at(-1)?.answer ?? null, archived_at: row.archivedAt,
-      ready: checkIns.some(one => one.status === 'ready' && one.runConversationId === row.id), waiting, match,
+      ready: checkIns.some(one => one.status === 'ready' && one.runConversationId === row.id), waiting, match, tab: false,
     }];
   });
   const count = store.db.select({count: sql<number>`count(*)`}).from(t.alfredConversations).where(isNotNull(t.alfredConversations.archivedAt)).get()?.count ?? 0;
+  const tabs = new Set(store.db.select({id: t.alfredTabs.conversationId}).from(t.alfredTabs).all().map(row => row.id));
+  for (const chat of chats) chat.tab = tabs.has(chat.conversation_id);
   return {chats, archived: count};
 }
 
@@ -126,18 +132,19 @@ export function renameChat(store: Store, conversationId: number, name: string) {
   });
 }
 
-/** POST …/archive and …/unarchive. Unarchived, it's touched now, so it stays in Chats its full time. */
+/** POST …/archive and …/unarchive. Archived, its tab closes. Unarchived, it's touched now, so it stays in Chats its full time. */
 export function archiveChat(store: Store, conversationId: number, archived: boolean) {
   transaction(store, () => {
     const row = chatRow(store, conversationId);
     if ((row.archivedAt !== null) === archived) return;
     const now = isoNow(store);
     store.db.update(t.alfredConversations).set(archived ? {archivedAt: now} : {archivedAt: null, touchedAt: now}).where(eq(t.alfredConversations.id, conversationId)).run();
+    if (archived) store.db.delete(t.alfredTabs).where(eq(t.alfredTabs.conversationId, conversationId)).run();
     chatChanged(store, conversationId);
   });
 }
 
-/** DELETE /api/alfred/conversations/:id: gone for good, its turns with it. A check-in it ran for closes. */
+/** DELETE /api/alfred/conversations/:id: gone for good, its turns and its tab with it. A check-in it ran for closes. */
 export function deleteChat(store: Store, conversationId: number) {
   transaction(store, () => {
     chatRow(store, conversationId);
@@ -151,7 +158,7 @@ export function deleteChat(store: Store, conversationId: number) {
 
 /**
  * Archives every chat untouched past Settings › Alfred's time, except a run chat whose result waits
- * to be read. The ids archived.
+ * to be read, and closes their tabs. The ids archived.
  */
 export function archiveIdle(store: Store): number[] {
   const cutoff = archiveCutoff(getSettings(store).alfred.archive_after_days, isoNow(store));
@@ -163,8 +170,43 @@ export function archiveIdle(store: Store): number[] {
       .where(and(isNull(t.alfredConversations.archivedAt), lt(t.alfredConversations.touchedAt, cutoff), ...(unread.length ? [notInArray(t.alfredConversations.id, unread)] : []))).all().map(row => row.id);
     if (!idle.length) return [];
     store.db.update(t.alfredConversations).set({archivedAt: isoNow(store)}).where(inArray(t.alfredConversations.id, idle)).run();
+    store.db.delete(t.alfredTabs).where(inArray(t.alfredTabs.conversationId, idle)).run();
     noteLive(store, {type: 'alfred', conversations: idle, check_ins: []});
     return idle;
+  });
+}
+
+// ---- Tabs ----
+
+/** GET /api/alfred/tabs: the chats open as tabs, in the order they were opened. */
+export function listTabs(store: Store): TabsOut {
+  const rows = store.db.select({id: t.alfredConversations.id, name: t.alfredConversations.name, messageId: t.alfredConversations.messageId})
+    .from(t.alfredTabs).innerJoin(t.alfredConversations, eq(t.alfredConversations.id, t.alfredTabs.conversationId))
+    .orderBy(asc(t.alfredTabs.id)).all();
+  const ids = rows.map(row => row.id);
+  const counts = new Map(ids.length
+    ? store.db.select({id: t.alfredTurns.conversationId, count: sql<number>`count(*)`}).from(t.alfredTurns)
+      .where(inArray(t.alfredTurns.conversationId, ids)).groupBy(t.alfredTurns.conversationId).all().map(row => [row.id, row.count])
+    : []);
+  const asked = firstQuestions(store, rows.filter(row => !row.name).map(row => row.id));
+  return {tabs: rows.map(row => ({conversation_id: row.id, name: chatName(row.name, asked.get(row.id) ?? null), message_id: row.messageId, turns: counts.get(row.id) ?? 0}))};
+}
+
+/** POST /api/alfred/tabs: a chat opened as a tab. An archived chat can't be: it's read-only until unarchived. */
+export function openTab(store: Store, conversationId: number) {
+  transaction(store, () => {
+    const row = chatRow(store, conversationId);
+    if (row.archivedAt) throw new SetpointError('conversation_archived', 'This chat is archived; unarchive it to open it as a tab.', 409);
+    store.db.insert(t.alfredTabs).values({conversationId, openedAt: isoNow(store)}).onConflictDoNothing().run();
+    chatChanged(store, conversationId);
+  });
+}
+
+/** DELETE /api/alfred/tabs/:conversation_id: its tab closed, on every device. The chat stays in Chats. */
+export function closeTab(store: Store, conversationId: number) {
+  transaction(store, () => {
+    const closed = store.db.delete(t.alfredTabs).where(eq(t.alfredTabs.conversationId, conversationId)).run();
+    if (closed.changes) chatChanged(store, conversationId);
   });
 }
 

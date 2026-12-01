@@ -1105,6 +1105,17 @@ export const alfredTurns = sqliteTable('alfred_turns', {
 }, table => [index('alfred_turns_conversation').on(table.conversationId)]);
 
 /**
+ * A chat open as a tab in Alfred's window, the same on every device. Closing a tab keeps the chat;
+ * archiving or deleting the chat closes it. The tabs go in the order they were opened (`id`). Each
+ * device keeps its own selected tab.
+ */
+export const alfredTabs = sqliteTable('alfred_tabs', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  conversationId: integer('conversation_id').notNull().unique().references(() => alfredConversations.id, {onDelete: 'cascade'}),
+  openedAt: text('opened_at').notNull(),
+});
+
+/**
  * A check-in: what Alfred will check and when (once), with the context saved when it was set up:
  * the user's words and when they said them, a short note on what matters, and the emails and items it
  * rests on. At its time it runs in a new chat of its own (`runConversationId`) from that context

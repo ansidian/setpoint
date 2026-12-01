@@ -239,6 +239,8 @@ export const askInput = z.strictObject({
   fix: z.strictObject({turn_id: id, index: z.int().min(0).max(20)}).optional(),
   // The page's own id for this question, to stop it while Alfred works.
   ask_id: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
+  // A new chat asked from Alfred's window: it opens as a tab once its first answer is kept.
+  tab: z.boolean().optional(),
 });
 
 /** What Alfred is doing for a question: the tool it last ran, or nothing before its first. */

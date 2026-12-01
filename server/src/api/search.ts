@@ -1,7 +1,7 @@
 // Search's routes, Alfred's and the proposals from an email, and Places' suggestions. Mounted under
 // /api behind the session (app.ts).
 import {
-  alfredActedInput, chatPatchInput, checkInPatchInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
+  alfredActedInput, chatPatchInput, checkInPatchInput, tabInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
 } from '@setpoint/shared';
 import type {AskEvent} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
@@ -10,7 +10,7 @@ import {streamSSE} from 'hono/streaming';
 import type {Context} from 'hono';
 import {z} from 'zod';
 import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
-import {archiveChat, changeCheckIn, closeCheckIn, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, readChat, renameChat} from '../alfred/chats.ts';
+import {archiveChat, changeCheckIn, closeCheckIn, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
 import type {PrefillOptions} from '../alfred/prefill.ts';
@@ -97,6 +97,15 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
   });
   api.delete('/alfred/conversations/:id', c => {
     deleteChat(store, id(c.req.param('id')));
+    return c.body(null, 204);
+  });
+  api.get('/alfred/tabs', c => c.json(listTabs(store)));
+  api.post('/alfred/tabs', async c => {
+    openTab(store, parse(tabInput, await body(c)).conversation_id);
+    return c.body(null, 204);
+  });
+  api.delete('/alfred/tabs/:id', c => {
+    closeTab(store, id(c.req.param('id')));
     return c.body(null, 204);
   });
   api.get('/alfred/check-ins', c => c.json(listCheckIns(store)));
