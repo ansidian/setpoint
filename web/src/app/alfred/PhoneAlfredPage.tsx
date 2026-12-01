@@ -19,9 +19,9 @@ import {TitleMenu} from '../phone/TitleMenu.tsx';
 import {navigate} from '../router.ts';
 import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
-import {ChatRow, markDone, NewChatCard, OpenChat, startRenaming, useChatActions, useChats} from './AlfredPage.tsx';
+import {ChatRow, NewChatCard, OpenChat, startRenaming, useChatActions, useChats} from './AlfredPage.tsx';
 import {CheckInEditor} from './CheckInEditor.tsx';
-import {chatRoute} from './chats.ts';
+import {chatRoute, markDone} from './chats.ts';
 import type {AlfredRoute} from './chats.ts';
 
 export function PhoneAlfredPage({route}: {route: AlfredRoute}) {

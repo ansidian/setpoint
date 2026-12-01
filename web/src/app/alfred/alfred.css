@@ -131,3 +131,50 @@
 }
 /* A chat open as a tab in Alfred's window: a 6 px ring in the age's ink, before the age. */
 .alf-tab-ring { width: 6px; height: 6px; flex: none; border-radius: 999px; box-shadow: inset 0 0 0 1.5px currentColor; color: var(--ink3); }
+
+/* ---------- A check-in's result waiting to be read (CheckInBand.tsx) ---------- */
+/* The desktop's band: a plain card in the frame, its own row between the header and the cards,
+   8 px from the frame's sides and from the cards under it, radius 10, with the card's ring and top
+   highlight, no hue. Every page puts a header and its content straight in the frame, so the band
+   takes the middle row and pushes the cards down. */
+.main:has(> .ci-band) { grid-template-rows: var(--header) auto minmax(0, 1fr); }
+.main:has(> .ci-band) > .hd { grid-row: 1; }
+.main:has(> .ci-band) > .content { grid-row: 3; }
+.main > .ci-band { grid-row: 2; }
+.ci-band { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 60px; box-sizing: border-box; margin: 0 var(--cardGap) var(--cardGap); padding: 10px 12px 10px 16px;
+  border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--cardRing), inset 0 1px 0 var(--cardTop); }
+.ci-band > .icon { flex: none; }
+.ci-lines { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.ci-l1, .ci-l2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ci-l1 { font-size: 12px; color: var(--ink2); }
+.ci-band .ci-h { color: var(--ink); font-weight: 500; }
+.ci-band :is(.ci-n, .ci-when) { color: var(--ink3); }
+.ci-l2 { font-size: 13px; color: var(--ink2); }
+.ci-l2 b { font-weight: 500; color: var(--ink); }
+.ci-band .btn { flex: none; }
+
+/* A check-in Alfred set up, in his answer (search/CheckInCard.tsx): the proposal chip's pieces.
+   Cancelled or deleted, it's muted, with nothing to press. */
+.checkin-prop.gone .card-b { opacity: .6; }
+.checkin-prop.ci-failed .card-sub { color: var(--alert); }
+.checkin-prop .checkin-when { margin-top: 4px; }
+.checkin-prop .field-note { margin-top: 4px; }
+
+@media (max-width: 639.98px) {
+  /* The phone's card, where Alfred's pill was: cardOn, radius 18, the edgeOn ring and the popover's
+     shadow, 12 px from the screen's sides and above the tab bar. Its head is the mark and "Check-in",
+     then the user's words with when, the finding as an answer's line, and the two actions side by
+     side, each half the width and 44 px tall, as the proposal's are. */
+  .ci-card { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px;
+    border-radius: var(--r-popover); background: var(--cardOn); box-shadow: inset 0 0 0 1px var(--edgeOn), var(--shadow-pop); animation: ph-rise var(--dur-medium) var(--ease); }
+  .ci-head { display: flex; align-items: center; gap: 10px; }
+  .ci-card .ci-h { font-size: 12.5px; font-weight: 500; color: var(--ink); }
+  .ci-card .ci-n { margin-left: auto; font-size: 12.5px; color: var(--ink3); }
+  .ci-card .ci-words { margin: 0; font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
+  .ci-card .ci-when { font-size: 13px; color: var(--ink3); white-space: nowrap; }
+  .ci-card .ci-finding { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+  .ci-acts { display: flex; gap: 8px; }
+  .ci-acts > .btn { flex: 1; height: 44px; justify-content: center; font-size: 15px; }
+  /* The lists under it keep room at their foot for the card, so their last rows scroll clear of it. */
+  .main:has(> .ci-card) :is(.list, .ph-agenda, .news-day) { padding-bottom: calc(var(--ci-card, 200px) + 24px); }
+}

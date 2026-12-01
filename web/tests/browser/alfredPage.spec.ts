@@ -12,7 +12,7 @@ import {SEED_NOW} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
-import {cleanUp, holdToast, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, noResultWaiting, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
@@ -160,6 +160,8 @@ test('Alfred\'s window steps aside on the page and comes back on the chat last r
 test('the same tabs on two devices: ⌘K on the desktop opens a tab per question, the phone shows them, and a chat closed on the phone closes on the desktop', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
+    // The phone's pill shows the tabs: no check-in result waits to take its place.
+    await noResultWaiting(setpoint);
     const desk = await setpoint.page({width: 1677, height: 1050});
     await desk.goto(`${setpoint.base}/calendar`);
     const phone = await setpoint.page('iphone');

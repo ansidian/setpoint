@@ -15,9 +15,10 @@
 import type {AuthStatusOut, ItemsOut, MeOut, RecoveryCodesOut, SignInOut, WeatherDayOut} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import {localDate} from '../logic/format.ts';
-import {clearCache, getJson, OFFLINE_REFUSAL, onUnauthorized, refreshAll, refuseWrites, sendJson, setOfflineClock, unreachable} from './client.ts';
+import {clearCache, getJson, OFFLINE_REFUSAL, onUnauthorized, refresh, refreshAll, refuseWrites, sendJson, setOfflineClock, unreachable} from './client.ts';
 import {askToPersist, calendarWindowPaths, dropAnswers, dropKept, keepCalendarWindow, keepMe, keptMe, lastKept, pruneKept, startKeeping} from './offline.ts';
 import {endPush, resyncPush} from './push.ts';
+import {CHECK_INS_PATH} from './search.ts';
 import {discardQueue, flushQueue} from './queue.ts';
 
 export type AuthState = 'checking' | 'in' | 'out' | 'unreachable';
@@ -127,6 +128,18 @@ async function launchFromKept(): Promise<boolean> {
 
 let checking: Promise<void> | null = null;
 
+/** How long the launch waits for Check-ins before drawing anyway. */
+const FRAME_WAIT_MS = 400;
+
+/**
+ * At launch, Check-ins before the app draws: a result waiting to be read is a band in the frame
+ * above every page's cards, so known first it's there from the first paint rather than pushing the
+ * page down under the pointer. One slower than FRAME_WAIT_MS folds in when it comes.
+ */
+async function frameKnown() {
+  await Promise.race([refresh(CHECK_INS_PATH).catch(() => {}), new Promise(resolve => window.setTimeout(resolve, FRAME_WAIT_MS))]);
+}
+
 /**
  * Asks whether this browser is signed in. A 401 (or any refusal) shows the sign-in card. Setpoint
  * not answering is no sign-out. At launch the boot screen's pill shows until an answer comes. While
@@ -143,6 +156,7 @@ export function checkSession(): Promise<void> {
         refreshAll();
         void resyncPush().catch(() => {});
       }
+      if (state !== 'in') await frameKnown();
       set('in');
       void keepCalendar();
     } catch (error) {

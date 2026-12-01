@@ -27,7 +27,7 @@ import type {CSSProperties, ReactNode} from 'react';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {refresh, updateCached, useResource} from '../../api/client.ts';
 import {openMessage} from '../../api/mail.ts';
-import {archiveChat, CHECK_INS_PATH, chatsPath, checkInDone, conversationPath, deleteChat, readChat, renameChat} from '../../api/search.ts';
+import {archiveChat, CHECK_INS_PATH, chatsPath, conversationPath, deleteChat, readChat, renameChat} from '../../api/search.ts';
 import {age, fullTimestamp} from '../../logic/format.ts';
 import {closedLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
@@ -48,7 +48,7 @@ import {showToast, toastFailure} from '../toast.ts';
 import {AlfredDay, AlfredDayBlock} from './AlfredDay.tsx';
 import {CheckInEditor} from './CheckInEditor.tsx';
 import {PhoneAlfredPage} from './PhoneAlfredPage.tsx';
-import {chatRoute, hideChat, refreshChats, showChat, useHiddenChats} from './chats.ts';
+import {chatRoute, hideChat, markDone, refreshChats, showChat, useHiddenChats} from './chats.ts';
 import type {AlfredRoute} from './chats.ts';
 import './alfred.css';
 
@@ -528,21 +528,6 @@ function CheckInsSection({route}: {route: AlfredRoute}) {
       </div>
     </>
   );
-}
-
-/** Done on a check-in whose result waits: it closes, into Earlier. */
-export function markDone(checkIn: CheckInOut) {
-  updateCached<CheckInsOut>(CHECK_INS_PATH, data => ({
-    ...data, ready: data.ready.filter(one => one.check_in_id !== checkIn.check_in_id),
-    earlier: [{...checkIn, status: 'closed', closed_as: 'done', closed_at: new Date().toISOString()}, ...data.earlier],
-  }));
-  checkInDone(checkIn.check_in_id).then(() => {
-    void refresh(CHECK_INS_PATH);
-    refreshChats();
-  }, (failure: Error) => {
-    void refresh(CHECK_INS_PATH);
-    toastFailure('Failed to mark done')(failure);
-  });
 }
 
 /** A row of Check-ins, shaped as Jobs's Needs you: glyph, what he'll check with its chat's name, and when. */

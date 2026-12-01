@@ -129,8 +129,10 @@ function sweepPage(): string[] {
     if (right - left < 2 || bottom - top < 2) continue;
     const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
     if (!hit || element.contains(hit) || hit.contains(element) || (hit as HTMLLabelElement).control === element) continue;
-    // An open menu or popover lies over the page on purpose.
+    // An open menu or popover lies over the page on purpose, and so does the phone's check-in card
+    // above the tab bar (the lists keep room to scroll clear of it: checkInBand.spec.ts).
     if (hit.closest('.pop') && !element.closest('.pop')) continue;
+    if (hit.closest('.ci-card') && !element.closest('.ci-card')) continue;
     // A label's own input is covered by the label on purpose.
     if (element.matches('input') && hit.closest('label')?.contains(element)) continue;
     // The cover: the outermost box holding the hit that doesn't hold the element.

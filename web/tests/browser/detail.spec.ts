@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {Locator, Page} from 'playwright-core';
-import {cleanUp, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, noResultWaiting, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
@@ -111,6 +111,8 @@ test('selecting items already in view never scrolls the grid: Dentist, then Dinn
 test('a long description opened with More keeps the card, Edit included, inside the grid', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
+    // The grid as tall as the window gives it: no check-in result's band above it.
+    await noResultWaiting(setpoint);
     const page = await setpoint.page('target');
     await page.setViewportSize({width: 1280, height: 720});
     await page.goto(`${setpoint.base}/calendar`);

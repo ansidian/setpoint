@@ -129,6 +129,8 @@ export const closeTab = (conversationId: number) => sendJson<void>('DELETE', `${
 export const conversationPath = (id: number) => `/alfred/conversations/${id}`;
 /** A draft Alfred wrote, as his answer's card shows it now: refreshed whenever a draft changes (logic/live.ts). */
 export const answerDraftPath = (turnId: number, index: number) => `/alfred/turns/${turnId}/drafts/${index}`;
+/** A check-in Alfred set up, as his answer's card shows it now: refreshed on the `alfred` live event (logic/live.ts). */
+export const answerCheckInPath = (turnId: number, index: number) => `/alfred/turns/${turnId}/check-ins/${index}`;
 /** Discard's Undo started the draft again under a new id: the card follows it. */
 export async function draftRestored(turnId: number, index: number, draftId: number): Promise<AnswerDraftOut> {
   const draft = await sendJson<AnswerDraftOut>('POST', `${answerDraftPath(turnId, index)}/restored`, {draft_id: draftId} satisfies DraftRestoredInput);

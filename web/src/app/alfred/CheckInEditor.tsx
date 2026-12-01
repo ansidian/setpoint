@@ -22,21 +22,27 @@ import {showToast, toastFailure} from '../toast.ts';
 import {chatRoute, refreshChats} from './chats.ts';
 import '../calendar/editor.css';
 
-/** Delete with Undo: it leaves the list at once, and goes once the toast does. */
-export function removeCheckIn(checkIn: CheckInOut) {
+/**
+ * Delete with Undo: it leaves the list at once, and goes once the toast does. Alfred's answer's
+ * card cancels with it too, saying so (`words`), and hears of the Undo and of the delete.
+ */
+export function removeCheckIn(checkIn: CheckInOut, {words = 'Deleted check-in', onUndo, onGone}: {words?: string; onUndo?: () => void; onGone?: () => void} = {}) {
   const before = structuredClone(checkIn);
   let undone = false;
   updateCached<CheckInsOut>(CHECK_INS_PATH, data => ({...data, upcoming: data.upcoming.filter(one => one.check_in_id !== checkIn.check_in_id)}));
-  showToast('Deleted check-in', {label: 'Undo', run: () => {
+  showToast(words, {label: 'Undo', run: () => {
     undone = true;
     updateCached<CheckInsOut>(CHECK_INS_PATH, data => ({...data, upcoming: [...data.upcoming, before].sort((a, b) => a.due_at.localeCompare(b.due_at))}));
+    onUndo?.();
   }}, null, () => {
     if (undone) return;
     deleteCheckIn(checkIn.check_in_id).then(() => {
       void refresh(CHECK_INS_PATH);
       refreshChats();
+      onGone?.();
     }, (failure: Error) => {
       void refresh(CHECK_INS_PATH);
+      onUndo?.();
       toastFailure('Failed to delete')(failure);
     });
   });

@@ -14,7 +14,7 @@ import type {ItemsOut, JobsNavOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred, FIX_QUESTION, jobsAlfred, leaseAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
-import {cleanUp, holdToast, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, noResultWaiting, rested, startSetpoint, test, until} from './harness.ts';
 import {box, inbox} from './phoneHelpers.ts';
 
 after(cleanUp);
@@ -56,6 +56,8 @@ async function withAlfred() {
     throw error;
   });
   await setpoint.api('PUT', '/secrets/anthropic_api_key', {value: FAKE_ANTHROPIC_KEY});
+  // These checks are the pill's and the sheet's: no check-in result waits to take the pill's place.
+  await noResultWaiting(setpoint);
   return {setpoint, stop: async () => {
     await setpoint.stop();
     await fake.close();

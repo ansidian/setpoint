@@ -54,6 +54,8 @@ beforeEach(() => {
     const conversation = /\/alfred\/conversations\/(\d+)$/.exec(url.pathname);
     if (conversation) return json(chatOf(Number(conversation[1])));
     if (url.pathname.endsWith('/accounts')) return json([]);
+    // No check-in waiting to be read, so the phone's pill and button show.
+    if (url.pathname.endsWith('/alfred/check-ins')) return json({ready: [], upcoming: [], earlier: []});
     return json({keys: {anthropic: true}});
   });
 });

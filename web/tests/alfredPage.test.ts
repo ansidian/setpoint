@@ -1,9 +1,11 @@
 // Alfred's page's words and small rules (logic/alfredPage.ts), as
-// tables: a run's moment, an Earlier row's day and how it closed, what the editor may save, and how
-// long chats are kept.
+// tables: a run's moment, an Earlier row's day and how it closed, what the editor may save, how
+// long chats are kept, what a check-in's card in Alfred's answer says, and which waiting result the
+// band (and the phone's card) shows, with its count and its finding's parts.
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {checkInProblem, closedLine, keptLine, pastDay, pastWhen} from '../src/logic/alfredPage.ts';
+import type {CheckInOut} from '@setpoint/shared';
+import {bandCheckIn, checkInCardLine, checkInProblem, closedLine, findingParts, keptLine, pastDay, pastWhen} from '../src/logic/alfredPage.ts';
 import {instantAt} from '../src/logic/format.ts';
 
 /** A wall-clock time in the seed's zone as an instant. */
@@ -55,4 +57,53 @@ test.each([
   [null, 'Chats are kept until you delete them'],
 ])('the new chat pane\'s foot, archiving after %s', (days, line) => {
   expect(keptLine(days)).toBe(line);
+});
+
+const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
+  check_in_id: 2, title: 'Parkside’s confirmation', what: 'Has Parkside confirmed?', asked: 'Remind me by Friday', asked_at: SEED_NOW, note: '',
+  due_at: zoned('2026-10-09', '09:00'), status: 'upcoming', closed_as: null, ran_at: null, closed_at: null, finding: null, result: null, error: null,
+  chat: null, run: null, sources: [], items: [], ...fields,
+});
+
+describe('what a check-in\'s card in his answer says', () => {
+  const due = zoned('2026-10-09', '09:00');
+  test.each([
+    ['waiting at the time he set', {check_in: checkIn()}, 'waiting', 'Waiting'],
+    ['its time changed, here or in Check-ins', {check_in: checkIn({due_at: zoned('2026-10-09', '15:00')})}, 'changed', 'Time changed'],
+    ['ran, waiting to be read', {check_in: checkIn({status: 'ready', ran_at: due, finding: 'No reply.'})}, 'ready', 'Ready to read'],
+    ['couldn\'t run', {check_in: checkIn({status: 'ready', ran_at: due, error: 'No key.'})}, 'failed', 'Couldn’t check'],
+    ['read or done: when it ran', {check_in: checkIn({status: 'closed', closed_as: 'read', ran_at: zoned('2026-10-06', '09:00')})}, 'closed', 'Ran Yesterday 9:00 AM'],
+    ['closed quietly', {check_in: checkIn({status: 'closed', closed_as: 'quiet', ran_at: due})}, 'quiet', 'Closed quietly'],
+    ['cancelled before it ran', {check_in: null, gone: 'cancelled' as const}, 'cancelled', 'Cancelled'],
+    ['deleted after it ran', {check_in: null, gone: 'deleted' as const}, 'deleted', 'Deleted from Check-ins'],
+  ])('%s', (_, card, state, line) => {
+    expect(checkInCardLine({due_at: due, gone: null, ...card}, NOW, SEED_TIME_ZONE)).toEqual({state, line});
+  });
+});
+
+describe('which waiting result the band shows', () => {
+  const ran = (id: number, at: string, run: number | null) => checkIn({check_in_id: id, status: 'ready', ran_at: zoned('2026-10-07', at), run: run === null ? null : {conversation_id: run, name: 'Check-in', archived: false}});
+  test.each([
+    ['none waiting: no band', [], null, null],
+    ['one', [ran(1, '08:00', 11)], null, {id: 1, count: 1}],
+    ['several: the oldest first, counting them all', [ran(3, '09:00', 13), ran(1, '08:00', 11), ran(2, '08:30', 12)], null, {id: 1, count: 3}],
+    ['the same moment: the older check-in first', [ran(5, '08:00', 15), ran(4, '08:00', 14)], null, {id: 4, count: 2}],
+    ['its run chat open on Alfred\'s page: the next, not counted', [ran(1, '08:00', 11), ran(2, '08:30', 12)], 11, {id: 2, count: 1}],
+    ['the only one, its run chat open: no band', [ran(1, '08:00', 11)], 11, null],
+    ['one that couldn\'t run has no chat: shown whatever is open', [ran(1, '08:00', null)], 11, {id: 1, count: 1}],
+  ])('%s', (_, ready, open, shown) => {
+    const band = bandCheckIn(ready, open);
+    expect(band && {id: band.checkIn.check_in_id, count: band.count}).toEqual(shown);
+  });
+});
+
+describe('a finding as the band shows it: its first sentence bold, then the rest', () => {
+  test.each([
+    ['the rest after the first sentence', {finding: 'Jordan hasn’t replied.', result: 'Jordan hasn’t replied. Your last email was Mon 11:14 AM.', error: null}, {lead: 'Jordan hasn’t replied.', rest: 'Your last email was Mon 11:14 AM.'}],
+    ['one sentence', {finding: 'Jordan hasn’t replied.', result: 'Jordan hasn’t replied.', error: null}, {lead: 'Jordan hasn’t replied.', rest: ''}],
+    ['its spaces closed up', {finding: 'No reply.', result: 'No reply.\n\n  Nothing new.', error: null}, {lead: 'No reply.', rest: 'Nothing new.'}],
+    ['a run that couldn\'t go: why', {finding: null, result: null, error: 'Alfred needs an Anthropic key in Settings › AI.'}, {lead: 'Couldn’t check.', rest: 'Alfred needs an Anthropic key in Settings › AI.'}],
+  ])('%s', (_, given, parts) => {
+    expect(findingParts(given)).toEqual(parts);
+  });
 });

@@ -12,6 +12,8 @@
 // sheet: their Back, the system's too, comes back to it. The pill keeps out of the reader's and the detail's way: it shows
 // only over a page with its tab bar. Neither shows while Select's bar has the tabs' place, or on
 // Settings, whose switches sit at the right where they'd be, or on Alfred's tab, which is his page.
+// A check-in's result waiting to be read grows the pill into its card (CheckInBand.tsx), over every
+// tab, Alfred's too (Settings still keeps it off).
 import {useEffect, useRef} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {openMessage} from '../../api/mail.ts';
@@ -28,6 +30,7 @@ import {TitleMenu} from '../phone/TitleMenu.tsx';
 import type {TitleMenuRow} from '../phone/TitleMenu.tsx';
 import {alfredOf, closeAlfred, closeTab, newTab, scopedEmail, selectTab, startAlfred, useAlfredClaimed, useAlfredTabs, useAlfredThread, useAlfredWindowed, useSelectedTab, useTabsListed} from './alfred.ts';
 import {AnswerCard, answerItemRoute} from './AnswerCard.tsx';
+import {PhoneCheckInCard, useWaitingResult} from '../alfred/CheckInBand.tsx';
 import './search.css';
 
 // Where the sheet's Back goes: the page under it.
@@ -48,6 +51,8 @@ export function PhoneAlfred({route}: {route: Route}) {
   const sheetEntry = useAlfredSheet();
   const open = sheetEntry && windowed;
   const selecting = useSelectBar() !== null && route.page === 'inbox';
+  // A check-in's result waiting to be read: the pill grows into its card.
+  const waiting = useWaitingResult(route);
   // Leaving the sheet (its Back or the system's) on a thread never asked anything leaves none: the
   // round button comes back.
   const wasOpen = useRef(false);
@@ -64,9 +69,7 @@ export function PhoneAlfred({route}: {route: Route}) {
     hadTabs.current = tabs.length;
     if (sheetEntry && closedLast) void historyBack();
   }, [sheetEntry, tabs.length]);
-  // Shown inline (Inbox search), the thread is there, not here.
-  if (claimed) return null;
-  if (open && thread) {
+  if (!claimed && open && thread) {
     const rows: TitleMenuRow[] = [
       {label: 'New chat', command: true, onChoose: newTab},
       'divider',
@@ -92,6 +95,15 @@ export function PhoneAlfred({route}: {route: Route}) {
       </Sheet>
     );
   }
+  // A result waiting to be read takes the pill's place on every tab, until Done or Open
+  // conversation: only the reader, an item's detail, a chat or editor open full screen on Alfred's
+  // tab, and Select's bar (in the tab bar's place) keep it out of sight, and Settings, where it
+  // would lie over the switches as the pill would. A sheet over it covers it.
+  const sheetOver = ((route.page === 'inbox' || route.page === 'sent' || route.page === 'snoozed') && route.open !== null) || (route.page === 'calendar' && route.item !== null)
+    || (route.page === 'alfred' && route.open !== null) || route.page === 'settings' || selecting;
+  if (waiting && !sheetOver) return <PhoneCheckInCard waiting={waiting} />;
+  // Shown inline (Inbox search), the thread is there, not here.
+  if (claimed) return null;
   // Over the reader or an item's detail the tab bar is out of sight, and so is the pill; while
   // picking emails or changing settings it's an unrelated action over their rows.
   const covered = ((route.page === 'inbox' || route.page === 'sent' || route.page === 'snoozed') && route.open !== null) || (route.page === 'calendar' && route.item !== null)

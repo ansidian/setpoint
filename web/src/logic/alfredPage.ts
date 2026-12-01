@@ -1,6 +1,6 @@
 // Alfred's page's words and small rules, tested as tables: when a check-in ran or runs, how one
 // closed, and what its editor may save.
-import type {CheckInOut} from '@setpoint/shared';
+import type {AnswerCheckInOut, CheckInOut} from '@setpoint/shared';
 import {clockTime, daysBetween, localDate} from './format.ts';
 
 const onDay = (date: string, options: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', {...options, timeZone: 'UTC'});
@@ -51,4 +51,40 @@ export function checkInProblem(what: string, dueAt: string, now: number): string
 export function keptLine(days: number | null): string {
   if (days === null) return 'Chats are kept until you delete them';
   return `Chats are kept until you delete them, and archived after ${days === 1 ? 'a day' : `${days} days`} untouched`;
+}
+
+/** Where a check-in Alfred set up stands, as his answer's card says it. */
+export type CheckInCardState = 'waiting' | 'changed' | 'ready' | 'failed' | 'closed' | 'quiet' | 'cancelled' | 'deleted';
+
+/**
+ * The card's state and the line after "Check-in": "Waiting", "Time changed" (moved here or in
+ * Check-ins), "Ready to read", "Couldn’t check", "Ran Fri 9:00 AM", "Closed quietly", "Cancelled",
+ * or "Deleted from Check-ins".
+ */
+export function checkInCardLine(card: Pick<AnswerCheckInOut, 'due_at' | 'check_in' | 'gone'>, now: number, timeZone: string): {state: CheckInCardState; line: string} {
+  const checkIn = card.check_in;
+  if (!checkIn) return card.gone === 'cancelled' ? {state: 'cancelled', line: 'Cancelled'} : {state: 'deleted', line: 'Deleted from Check-ins'};
+  if (checkIn.status === 'upcoming') return checkIn.due_at === card.due_at ? {state: 'waiting', line: 'Waiting'} : {state: 'changed', line: 'Time changed'};
+  if (checkIn.status === 'ready') return checkIn.error ? {state: 'failed', line: 'Couldn’t check'} : {state: 'ready', line: 'Ready to read'};
+  if (checkIn.closed_as === 'quiet') return {state: 'quiet', line: 'Closed quietly'};
+  return {state: 'closed', line: checkIn.ran_at ? `Ran ${pastWhen(checkIn.ran_at, now, timeZone)}` : 'Done'};
+}
+
+/**
+ * The check-in result the band (and the phone's card) shows: the oldest still waiting to be read,
+ * leaving out the one whose run chat is open on Alfred's page (opening it reads it), and how many
+ * wait in all, that one included.
+ */
+export function bandCheckIn<T extends Pick<CheckInOut, 'check_in_id' | 'ran_at' | 'due_at' | 'run'>>(ready: T[], openChat: number | null): {checkIn: T; count: number} | null {
+  const waiting = ready.filter(one => openChat === null || one.run?.conversation_id !== openChat)
+    .sort((a, b) => (a.ran_at ?? a.due_at).localeCompare(b.ran_at ?? b.due_at) || a.check_in_id - b.check_in_id);
+  return waiting[0] ? {checkIn: waiting[0], count: waiting.length} : null;
+}
+
+/** A run's answer as the band shows it: its first sentence (`finding`), bold, then the rest. */
+export function findingParts(checkIn: Pick<CheckInOut, 'finding' | 'result' | 'error'>): {lead: string; rest: string} {
+  if (checkIn.error) return {lead: 'Couldn’t check.', rest: checkIn.error};
+  const lead = checkIn.finding ?? '';
+  const result = checkIn.result?.replace(/\s+/g, ' ').trim() ?? '';
+  return {lead, rest: lead && result.startsWith(lead) ? result.slice(lead.length).trim() : ''};
 }

@@ -2,10 +2,12 @@
 // chats whose delete waits for its toast to go (out of every list until Undo brings one back or the
 // delete goes through).
 import {useSyncExternalStore} from 'react';
-import {refresh} from '../../api/client.ts';
-import {chatsPath} from '../../api/search.ts';
+import type {CheckInOut, CheckInsOut} from '@setpoint/shared';
+import {refresh, updateCached} from '../../api/client.ts';
+import {CHECK_INS_PATH, chatsPath, checkInDone} from '../../api/search.ts';
 import type {Route} from '../../logic/route.ts';
 import {goTo, navigate} from '../router.ts';
+import {toastFailure} from '../toast.ts';
 import {windowConversation} from '../search/alfred.ts';
 
 export type AlfredRoute = Extract<Route, {page: 'alfred'}>;
@@ -45,4 +47,19 @@ export function goToAlfred() {
   const open = windowConversation();
   if (open !== null) navigate(chatRoute(open));
   else goTo('alfred');
+}
+
+/** Done on a check-in whose result waits: it closes, into Earlier. */
+export function markDone(checkIn: CheckInOut) {
+  updateCached<CheckInsOut>(CHECK_INS_PATH, data => ({
+    ...data, ready: data.ready.filter(one => one.check_in_id !== checkIn.check_in_id),
+    earlier: [{...checkIn, status: 'closed', closed_as: 'done', closed_at: new Date().toISOString()}, ...data.earlier],
+  }));
+  checkInDone(checkIn.check_in_id).then(() => {
+    void refresh(CHECK_INS_PATH);
+    refreshChats();
+  }, (failure: Error) => {
+    void refresh(CHECK_INS_PATH);
+    toastFailure('Failed to mark done')(failure);
+  });
 }

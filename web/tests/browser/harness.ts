@@ -598,6 +598,16 @@ export async function readSecurity(setpoint: Setpoint): Promise<void> {
   }
 }
 
+/**
+ * Marks Done every check-in result waiting to be read (the seed has one). While one waits, the
+ * desktop's band takes a row of the frame and the phone's card takes the pill's place, so a check
+ * about something else that measures the frame or uses the pill starts with none.
+ */
+export async function noResultWaiting(setpoint: Setpoint): Promise<void> {
+  const {ready} = await setpoint.api<{ready: {check_in_id: number}[]}>('GET', '/alfred/check-ins');
+  for (const one of ready) await setpoint.api('POST', `/alfred/check-ins/${one.check_in_id}/done`);
+}
+
 
 /** Picks a choice in a Settings select: its chip opens the shared menu (no browser list), by label or position. */
 export async function choose(page: Page, select: string, option: string | number) {

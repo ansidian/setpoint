@@ -9,7 +9,9 @@
 // there (settings/PhoneSettings.tsx) and the composer opens in a full-screen sheet. Sent, Drafts and
 // Snoozed are the phone's too, from the Inbox's title menu; ⌘K, Jobs and Scheduled stay on the
 // desktop (their addresses open the Inbox). Alfred's window is the phone's pill and sheet
-// (PhoneAlfred.tsx). On the desktop every arrival (a
+// (PhoneAlfred.tsx). A check-in's result waiting to be read is a band in the frame above every
+// page's cards on the desktop, and the card Alfred's pill grows into on the phone (CheckInBand.tsx).
+// On the desktop every arrival (a
 // load, a return to the tab) with an overdue task opens on its banner (OverdueBanner.tsx), over
 // everything but the toast.
 import {useEffect} from 'react';
@@ -52,6 +54,7 @@ import {PhoneAlfred} from './search/PhoneAlfred.tsx';
 import {useServerTabs} from './search/alfred.ts';
 import {DraftsPage} from './compose/DraftsPage.tsx';
 import {AlfredPage} from './alfred/AlfredPage.tsx';
+import {CheckInBand} from './alfred/CheckInBand.tsx';
 import {goToAlfred} from './alfred/chats.ts';
 import {SnoozedPage} from './SnoozedPage.tsx';
 import {ScheduledPage} from './compose/ScheduledPage.tsx';
@@ -156,6 +159,8 @@ export function App({arrive = false}: {arrive?: boolean}) {
               : route.page === 'alfred' ? <AlfredPage route={route} />
               : phone ? <PhoneSettings page={route.section} /> : null}
         </KeptPlace>
+        {/* A check-in's result waiting to be read: the band between the header and the cards (on the phone, PhoneAlfred's card). */}
+        {!phone && <CheckInBand route={route} />}
         {!phone && <ComposerWindows />}
         {phone ? <PhoneAlfred route={route} /> : <AlfredWindow />}
         {phone && <PhoneSheets />}
