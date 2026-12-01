@@ -12,7 +12,7 @@
 // takes the place of its ↵: the answer stops where it is. Then the trail folds away and the answer
 // fades up. A stopped turn keeps its trail and the words written, and says Stopped.
 // A long list of sources shows its first five and Show all. Proposals in an answer show as the
-// proposal chip, and a registered module's fixes (Jobs') one at a time, each a chip with its evidence emails. While the thread is read back after a reload, a skeleton holds its place and the
+// proposal chip, a draft he wrote as its card (DraftCard.tsx), and a registered module's fixes (Jobs') one at a time, each a chip with its evidence emails. While the thread is read back after a reload, a skeleton holds its place and the
 // field is dimmed. In Alfred's window the card has no header of its own: the window's title bar,
 // with its tabs, is it (AlfredWindow.tsx). On the phone an item's row opens its detail on the Agenda instead, and the follow-up
 // field takes the keys only when tapped, so no keyboard rises on its own. In the phone's sheet the
@@ -45,6 +45,7 @@ import {Bar, Sk} from '../states/Loading.tsx';
 import {ThreadSkeleton} from '../states/Skeletons.tsx';
 import {openSettings} from '../settings/store.ts';
 import {actedKey, markActed, useActed} from './acted.ts';
+import {DraftCard} from './DraftCard.tsx';
 import {FixSteps} from './FixSteps.tsx';
 import {ProposalChip} from './ProposalChip.tsx';
 import {Account} from './Search.tsx';
@@ -231,6 +232,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                 onActed={(index, applied) => void alfredFixActed(turn.turn_id, index, applied).catch(() => {})}
                 onShown={index => setViewing({turn_id: turn.turn_id, index})} />
             )}
+            {turn.drafts?.map(one => <DraftCard key={`${one.turn_id}:${one.index}`} draft={one} accounts={accounts} now={now} timeZone={timeZone} phone={phone} />)}
             {pane?.after?.(turn.turn_id)}
           </Fragment>
         ))}

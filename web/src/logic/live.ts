@@ -1,5 +1,6 @@
 // What a live event refreshes (only what an event names), as paths of the API resources on screen.
-// A `mail` event names emails and accounts (one naming only a draft, a save, refreshes Drafts and that draft). The Inbox and All lists, the counts and triage's health
+// A `mail` event names emails and accounts (one naming only a draft, a save, refreshes Drafts and that draft,
+// and the cards in Alfred's answers showing a draft he wrote). The Inbox and All lists, the counts and triage's health
 // (its Unsorted count) show them, and an open email refreshes only when it's named. So does an open
 // conversation whose own summary was written or failed: the event names its emails as `conversations`,
 // and the reader holds it under whichever one it was opened at. An `items` event
@@ -44,7 +45,9 @@ export function pathsForEvent(event: LiveEvent, mounted: readonly string[]): str
         ...(event.conversations ?? []).map(id => `/mail/conversations/${id}`),
       ]);
       const draftOnly = !!event.drafts?.length && !event.messages.length && !event.commands.length;
-      return mounted.filter(path => (!draftOnly && MAIL_LISTS.some(prefix => under(prefix)(path))) || named.has(path) || (path === '/mail/drafts' && !!event.drafts?.length));
+      // A card in Alfred's answer showing a draft he wrote reads it as Drafts has it now: any draft's change refreshes them.
+      const draftCard = (path: string) => !!event.drafts?.length && /^\/alfred\/turns\/\d+\/drafts\/\d+$/.test(path);
+      return mounted.filter(path => (!draftOnly && MAIL_LISTS.some(prefix => under(prefix)(path))) || named.has(path) || (path === '/mail/drafts' && !!event.drafts?.length) || draftCard(path));
     }
     case 'items':
       return mounted.filter(path => under('/items')(path) || (event.calendars.length > 0 && (under('/calendars')(path) || under('/todoist/projects')(path))));

@@ -731,6 +731,38 @@ export function discard(draft: DraftOut) {
   }}, 'gone');
 }
 
+/**
+ * The Discard of a draft card in Alfred's answer: the draft goes at once, its composer too, as the
+ * composer's Discard does, and the toast's Undo starts it again with everything it had, `onBack`
+ * hearing the draft it now is (a new id). Answers whether it went.
+ */
+export function discardFromCard(draftId: number, onBack: (draft: DraftOut) => void): Promise<boolean> {
+  const taking = draftNow(draftId).then(draft => {
+    const taken = takeAway(draft);
+    return taken.gone.then(() => taken);
+  });
+  showToast(discardedLine(1), {label: 'Undo', run: () => {
+    void taking.then(async taken => {
+      const back = await taken.again();
+      onBack(back);
+      if (taken.open) reopen(back, {floating: taken.floating});
+    }).catch(toastFailure(broughtBackLine(0, 1)));
+  }}, 'gone');
+  return taking.then(() => true, (error: unknown) => {
+    toastFailure(discardFailedLine(1))(error);
+    return false;
+  });
+}
+
+/**
+ * A draft card's Open in Alfred's answer: the composer in a window of its own over the page, so his
+ * answer stays (on the phone, its sheet). A scheduled one opens on Scheduled.
+ */
+export function openFromCard(draftId: number, scheduled: boolean) {
+  if (isPhone() || scheduled) openDraft(draftId);
+  else popOutDrafts([draftId]);
+}
+
 /** A draft as it is now: the composer's, with what it still owes the server, else the server's. */
 function draftNow(draftId: number): Promise<DraftOut> {
   const cached = getCached<DraftOut>(draftPath(draftId));

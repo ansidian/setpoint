@@ -2,8 +2,8 @@
 // because a search, an answer and a proposal belong to the screen that asked for them. Create is
 // the one change here. It is a command: pending until its provider confirms it, failed with the
 // provider's words.
-import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput} from '@setpoint/shared';
-import {ApiFailure, getJson, sendJson, sendNow, streamJson} from './client.ts';
+import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, AnswerDraftOut, DraftRestoredInput} from '@setpoint/shared';
+import {ApiFailure, getJson, sendJson, sendNow, setCached, streamJson} from './client.ts';
 
 export const SETTINGS_PATH = '/settings';
 
@@ -127,6 +127,14 @@ export const TABS_PATH = '/alfred/tabs';
 export const openTab = (conversationId: number) => sendJson<void>('POST', TABS_PATH, {conversation_id: conversationId});
 export const closeTab = (conversationId: number) => sendJson<void>('DELETE', `${TABS_PATH}/${conversationId}`);
 export const conversationPath = (id: number) => `/alfred/conversations/${id}`;
+/** A draft Alfred wrote, as his answer's card shows it now: refreshed whenever a draft changes (logic/live.ts). */
+export const answerDraftPath = (turnId: number, index: number) => `/alfred/turns/${turnId}/drafts/${index}`;
+/** Discard's Undo started the draft again under a new id: the card follows it. */
+export async function draftRestored(turnId: number, index: number, draftId: number): Promise<AnswerDraftOut> {
+  const draft = await sendJson<AnswerDraftOut>('POST', `${answerDraftPath(turnId, index)}/restored`, {draft_id: draftId} satisfies DraftRestoredInput);
+  setCached(answerDraftPath(turnId, index), draft);
+  return draft;
+}
 export const renameChat = (id: number, name: string) => sendJson<void>('PATCH', `/alfred/conversations/${id}`, {name});
 export const archiveChat = (id: number, archived: boolean) => sendJson<void>('POST', `/alfred/conversations/${id}/${archived ? 'archive' : 'unarchive'}`);
 export const readChat = (id: number) => sendJson<void>('POST', `/alfred/conversations/${id}/read`);

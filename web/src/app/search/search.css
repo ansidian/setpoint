@@ -296,6 +296,13 @@ div.src.app:hover { background: var(--sub); }
 .fix-page.off { visibility: hidden; }
 .fix-page .chip-acts { margin-top: auto; padding-top: 12px; }
 .fix-prop.applied .fix-page:not(.off) .chip-what { color: var(--ink2); }
+/* A draft Alfred wrote (DraftCard.tsx): who it's to, the subject in ink, its first lines in ink3
+   up to two lines. The account it goes from sits at the header's end, as a source row's does. Sent
+   or deleted, the card is muted, with nothing to press. */
+.draft-prop .card-h .ac { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink3); min-width: 0; }
+.draft-prop .draft-lines { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.draft-prop.gone .card-b { opacity: .6; }
+.draft-prop.failed .card-sub { color: var(--alert); }
 .fix-done { display: inline-flex; align-items: center; gap: 6px; color: var(--ink3); font-size: 12.5px; }
 .fix-done .icon { color: var(--good); }
 .prop-foot { display: flex; align-items: center; gap: 8px; padding: 4px 0 0 30px; }
