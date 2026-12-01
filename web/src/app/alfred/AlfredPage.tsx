@@ -45,7 +45,8 @@ import {refresh, updateCached, useResource} from '../../api/client.ts';
 import {openMessage} from '../../api/mail.ts';
 import {archiveChat, CHECK_INS_PATH, chatsPath, conversationPath, deleteChat, readChat, renameChat} from '../../api/search.ts';
 import {age, fullTimestamp} from '../../logic/format.ts';
-import {closedLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {chatWordRuns, closedLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {segments} from '../../logic/search.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {isTyping, plainKey} from '../../ui/keys.ts';
@@ -59,7 +60,7 @@ import {useReadingPaneWidth} from '../readingPane.ts';
 import {navigate} from '../router.ts';
 import {AnswerCard} from '../search/AnswerCard.tsx';
 import {alfredOf, dropChat, isTabOpen, newChat, openAsTab, openChat, setChatArchived, useAlfredChat, useAlfredPage, usePageChat} from '../search/alfred.ts';
-import {Account, SearchField} from '../search/Search.tsx';
+import {Account, Marked, SearchField} from '../search/Search.tsx';
 import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
 import {showToast, toastFailure} from '../toast.ts';
@@ -96,7 +97,7 @@ export function useChats(archived: boolean, query: string) {
   const load = {path, ...useResource<ChatsOut>(path)};
   const hidden = useHiddenChats();
   const chats = load.data?.chats.filter(chat => !hidden.has(chat.conversation_id));
-  return {load, chats, archivedCount: load.data?.archived ?? 0, searching: settled.trim() !== ''};
+  return {load, chats, archivedCount: load.data?.archived ?? 0, searching: settled.trim() !== '', settled};
 }
 
 function ChatsSection({route}: {route: AlfredRoute}) {
@@ -105,7 +106,7 @@ function ChatsSection({route}: {route: AlfredRoute}) {
   const compact = useCompact();
   const [composing, setComposing] = useState(false);
   if (composing && (route.open !== null || !compact)) setComposing(false);
-  const {load, chats, archivedCount, searching} = useChats(route.archived === true, query);
+  const {load, chats, archivedCount, searching, settled} = useChats(route.archived === true, query);
   const now = useNow();
   const zone = zoneOf();
   // The header's field (App's `/` and ⌘F take it): the chats' search, or find in the open chat.
@@ -156,7 +157,7 @@ function ChatsSection({route}: {route: AlfredRoute}) {
               </div>
             </div>
           ) : chats.map(chat => (
-            <ChatRow key={chat.conversation_id} chat={chat} open={chat.conversation_id === route.open} now={now} timeZone={zone} searching={searching}
+            <ChatRow key={chat.conversation_id} chat={chat} open={chat.conversation_id === route.open} now={now} timeZone={zone} query={settled}
               onOpen={() => navigate(chatRoute(chat.conversation_id, chat.archived_at !== null && (route.archived === true || searching)))} />
           ))}
           {chats && !route.archived && !searching && archivedCount > 0 && (
@@ -173,27 +174,25 @@ function ChatsSection({route}: {route: AlfredRoute}) {
 
 /**
  * A row of Chats: its name, the clock of a check-in waiting in it, a ring when it's open as a tab in
- * Alfred's window, its age, and its last answer (or what a search matched).
+ * Alfred's window, its age, and its last answer (or what a search matched). A search's words are
+ * highlighted in its name and what it matched, as the Inbox's results mark theirs.
  */
-export function ChatRow({chat, open, now, timeZone, searching, onOpen}: {chat: ChatRowOut; open: boolean; now: number; timeZone: string; searching: boolean; onOpen: () => void}) {
+export function ChatRow({chat, open, now, timeZone, query, onOpen}: {chat: ChatRowOut; open: boolean; now: number; timeZone: string; query: string; onOpen: () => void}) {
+  const searching = query.trim() !== '';
   const classes = ['arow', 'alf-chat', chat.ready && 'unread', open && 'open'].filter(Boolean).join(' ');
   return (
     <div className={classes} data-id={chat.conversation_id} role="button" tabIndex={0} aria-current={open || undefined}
       onClick={onOpen} onKeyDown={event => event.key === 'Enter' && onOpen()}>
       <span className="ud" />
       <div className="l1">
-        <span className="from">{chat.name}</span>
+        <span className="from">{searching ? <Marked parts={segments(chat.name, chatWordRuns(chat.name, query))} /> : chat.name}</span>
         {chat.waiting && <span className="alf-waiting num" data-tip={`Check-in ${fullTimestamp(chat.waiting, timeZone)}`}><Icon name="schedule" size={14} />{snoozeWhen(chat.waiting, now, timeZone)}</span>}
         {searching && chat.archived_at && <span className="tag">Archived</span>}
       </div>
       <div className="r1">{chat.tab && <span className="alf-tab-ring" role="img" aria-label="Open as a tab" data-tip="Open in Alfred’s window" />}<span className="age" data-tip={fullTimestamp(chat.touched_at, timeZone)}>{age(chat.touched_at, now, timeZone)}</span></div>
-      <div className="l2">{chat.match ? <Matched match={chat.match} /> : chat.last_answer ?? 'Couldn’t find that in your mail or calendar'}</div>
+      <div className="l2">{chat.match ? <Marked parts={segments(chat.match.text, chatWordRuns(chat.match.text, query))} /> : chat.last_answer ?? 'Couldn’t find that in your mail or calendar'}</div>
     </div>
   );
-}
-
-function Matched({match}: {match: NonNullable<ChatRowOut['match']>}) {
-  return <>{match.text.slice(0, match.start)}<b>{match.text.slice(match.start, match.end)}</b>{match.text.slice(match.end)}</>;
 }
 
 /** The pane: the open chat, a new one, or nothing open. */

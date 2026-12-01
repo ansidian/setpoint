@@ -39,7 +39,7 @@ export function PhoneAlfredPage({route}: {route: AlfredRoute}) {
 
 function PhoneChats({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
   const [query, setQuery] = useState('');
-  const {load, chats, archivedCount, searching} = useChats(route.archived === true, query);
+  const {load, chats, archivedCount, searching, settled} = useChats(route.archived === true, query);
   const [creating, setCreating] = useState(false);
   const now = useNow();
   const zone = zoneOf();
@@ -60,7 +60,7 @@ function PhoneChats({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
           {!chats ? (load.error && !load.data ? <LoadFailed what="Chats" loads={[load]} /> : <SearchSkeleton />) : chats.length === 0 ? (
             <div className="view-empty"><div className="ve-block"><p className="ve-head">{searching ? 'No chats with those words' : route.archived ? 'Nothing archived' : 'No chats yet'}</p></div></div>
           ) : chats.map(chat => (
-            <ChatRow key={chat.conversation_id} chat={chat} open={false} now={now} timeZone={zone} searching={searching}
+            <ChatRow key={chat.conversation_id} chat={chat} open={false} now={now} timeZone={zone} query={settled}
               onOpen={() => navigate(chatRoute(chat.conversation_id, chat.archived_at !== null && (route.archived === true || searching)))} />
           ))}
           {chats && !route.archived && !searching && archivedCount > 0 && (

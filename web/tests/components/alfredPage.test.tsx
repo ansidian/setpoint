@@ -1,9 +1,9 @@
 // Alfred's page's widgets: a chat open on the page is the same thread as the window's tab, the window
 // stepping aside while the page shows and coming back on the chat last read there, opened as a tab;
 // Archive closing a chat's tab and its Undo opening it again; a chat's row, with its open-tab ring;
-// the new chat pane (its field, the check-ins it lists, a missing key); the page's keys (Esc out of
-// an open chat once whatever is open over it has taken its own, no caret on arriving, New chat's
-// field ready, `/` for Search chats);
+// a search's words highlighted in a row's name and snippet; the new chat pane (its field, the
+// check-ins it lists, a missing key); the page's keys (Esc out of an open chat once whatever is open
+// over it has taken its own, no caret on arriving, New chat's field ready, `/` for Search chats);
 // ⌘F and `/` on the page (the shell's keys, App.tsx, as selectSearch takes them): Search chats with
 // no chat open, the open chat with one, its field dimming the page around it, Esc ending find before
 // it leaves the chat, another chat opened ending it, a rename followed; the window put away by its ×
@@ -180,14 +180,19 @@ test.each([
   ['a waiting check-in: its clock and time', row({waiting: '2026-10-12T16:00:00.000Z'}), {unread: false, text: ['Mon 9:00 AM']}],
   ['nothing found yet', row({last_answer: null}), {unread: false, text: ['Couldn’t find that in your mail or calendar']}],
   ['open as a tab in Alfred\'s window: its ring', row({tab: true}), {unread: false, text: ['Lease renewal'], ring: true}],
-  ['a search\'s match, its words bold, Archived tagged', row({archived_at: SEED_NOW, match: {text: 'Sign the lease by Oct 31', start: 9, end: 14}}), {unread: false, text: ['Archived', 'Sign the lease by Oct 31'], bold: 'lease'}],
-])('a chat\'s row: %s', async (_, chatRow, {unread, text, bold, ring = false}: {unread: boolean; text: string[]; bold?: string; ring?: boolean}) => {
+  ['a search\'s match, every word highlighted in its name and snippet, Archived tagged', row({archived_at: SEED_NOW, match: {text: 'Sign the lease renewal by Oct 31, the lease says', start: 9, end: 14}}),
+    {unread: false, text: ['Archived', 'Sign the lease renewal by Oct 31'], query: 'lease oct', marks: {name: ['Lease'], snippet: ['lease', 'Oct', 'lease']}}],
+  ['a search\'s words side by side, one mark', row({match: {text: 'When do I sign the lease renewal?', start: 19, end: 24}}),
+    {unread: false, text: ['Lease renewal'], query: 'renewal lease', marks: {name: ['Lease renewal'], snippet: ['lease renewal']}}],
+])('a chat\'s row: %s', async (_, chatRow, {unread, text, query = '', marks, ring = false}: {unread: boolean; text: string[]; query?: string; marks?: {name: string[]; snippet: string[]}; ring?: boolean}) => {
   const open = vi.fn();
-  await render(<div className="list alf-chats"><ChatRow chat={chatRow} open={false} now={NOW} timeZone={SEED_TIME_ZONE} searching={chatRow.match !== null} onOpen={open} /></div>);
+  await render(<div className="list alf-chats"><ChatRow chat={chatRow} open={false} now={NOW} timeZone={SEED_TIME_ZONE} query={query} onOpen={open} /></div>);
   const element = document.querySelector('.alf-chat')!;
   expect(element.classList.contains('unread')).toBe(unread);
   for (const one of text) expect(element.textContent).toContain(one);
-  if (bold) expect(element.querySelector('.l2 b')?.textContent).toBe(bold);
+  const marked = (part: string) => [...element.querySelectorAll(`${part} mark.hl`)].map(mark => mark.textContent);
+  expect(marked('.l1 .from')).toEqual(marks?.name ?? []);
+  expect(marked('.l2')).toEqual(marks?.snippet ?? []);
   expect(page.getByRole('img', {name: 'Open as a tab'}).query() !== null).toBe(ring);
   await userEvent.click(page.getByRole('button', {name: /Lease renewal/}));
   expect(open).toHaveBeenCalledOnce();

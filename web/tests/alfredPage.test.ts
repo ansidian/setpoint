@@ -1,11 +1,13 @@
 // Alfred's page's words and small rules (logic/alfredPage.ts), as
 // tables: a run's moment, an Earlier row's day and how it closed, what the editor may save, how
 // long chats are kept, what a check-in's card in Alfred's answer says, and which waiting result the
-// band (and the phone's card) shows, with its count and its finding's parts.
+// band (and the phone's card) shows, with its count and its finding's parts, and where a search of
+// the chats marks a row's text.
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import type {CheckInOut} from '@setpoint/shared';
-import {bandCheckIn, checkInCardLine, checkInProblem, closedLine, findingParts, keptLine, pastDay, pastWhen} from '../src/logic/alfredPage.ts';
+import {bandCheckIn, chatWordRuns, checkInCardLine, checkInProblem, closedLine, findingParts, keptLine, pastDay, pastWhen} from '../src/logic/alfredPage.ts';
+import {segments} from '../src/logic/search.ts';
 import {instantAt} from '../src/logic/format.ts';
 
 /** A wall-clock time in the seed's zone as an instant. */
@@ -105,5 +107,20 @@ describe('a finding as the band shows it: its first sentence bold, then the rest
     ['a run that couldn\'t go: why', {finding: null, result: null, error: 'Alfred needs an Anthropic key in Settings › AI.'}, {lead: 'Couldn’t check.', rest: 'Alfred needs an Anthropic key in Settings › AI.'}],
   ])('%s', (_, given, parts) => {
     expect(findingParts(given)).toEqual(parts);
+  });
+});
+
+describe('where a search of the chats marks a row\'s text: every place each word falls', () => {
+  const marked = (text: string, query: string) => segments(text, chatWordRuns(text, query)).filter(part => part.mark).map(part => part.text);
+  test.each([
+    ['one word, each time, any case', 'Lease renewal: sign the lease', 'LEASE', ['Lease', 'lease']],
+    ['each of several words', 'Contoso Coffee order', 'contoso order', ['Contoso', 'order']],
+    ['words side by side, one mark', 'Contoso Coffee order', 'coffee contoso', ['Contoso Coffee']],
+    ['inside a longer word, as the server matches', 'Renters policy renews', 'renew', ['renew']],
+    ['quotes around the words aside', 'Has Parkside confirmed?', '“parkside”', ['Parkside']],
+    ['a word not there', 'Lease renewal', 'cabin', []],
+    ['no words', 'Lease renewal', '   ', []],
+  ])('%s', (_, text, query, marks) => {
+    expect(marked(text, query)).toEqual(marks);
   });
 });

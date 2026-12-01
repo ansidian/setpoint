@@ -120,11 +120,11 @@ test('Alfred\'s page: an archived chat is read-only until unarchived, Delete hol
     await setpoint.idle();
     assert.equal((await setpoint.api<{name: string}>('GET', `/alfred/conversations/${id}`)).name, 'Dinner with Sam');
 
-    // Search: anything said, Archived included and tagged, the words bold.
+    // Search: anything said, Archived included and tagged, the words highlighted.
     await page.getByLabel('Search chats').fill('renew');
     await row(page, 'Renters policy').waitFor();
     assert.equal(await row(page, 'Renters policy').locator('.tag').textContent(), 'Archived');
-    assert.equal(await row(page, 'Renters policy').locator('.l2 b').textContent(), 'renew');
+    assert.equal(await row(page, 'Renters policy').locator('.l2 mark.hl').first().textContent(), 'renew');
     assert.equal(await row(page, 'Dinner with Sam').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {

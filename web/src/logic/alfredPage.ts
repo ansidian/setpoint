@@ -1,7 +1,22 @@
 // Alfred's page's words and small rules, tested as tables: when a check-in ran or runs, how one
-// closed, and what its editor may save.
+// closed, what its editor may save, and where a search's words fall in a chat's row.
 import type {AnswerCheckInOut, CheckInOut} from '@setpoint/shared';
 import {clockTime, daysBetween, localDate} from './format.ts';
+import type {Run} from './search.ts';
+
+/**
+ * Where a search of the chats marks a row's text: every place each of its words falls, any case, as
+ * the server matches them (server/src/domain/alfredChats.ts › searchWords: inside a word too).
+ */
+export function chatWordRuns(text: string, query: string): Run[] {
+  const words = query.toLowerCase().replace(/["“”]/g, ' ').split(/\s+/).filter(Boolean);
+  const lower = text.toLowerCase();
+  const runs: Run[] = [];
+  for (const word of words) {
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) runs.push({start: at, end: at + word.length});
+  }
+  return runs;
+}
 
 const onDay = (date: string, options: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', {...options, timeZone: 'UTC'});
 
