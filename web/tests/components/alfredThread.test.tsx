@@ -2,10 +2,11 @@
 // where it was asked while that place is on screen, in Alfred's window otherwise, the same turns
 // either way. A new question opens a new tab; several answer at once, each question belonging to
 // its tab, and one landing while another is selected is marked. The bar's tabs select, close (×,
-// a middle click, Esc), move with the keys, and + is New chat, one empty tab at most; folded, the
-// tabs have no ×. The window's own × puts it away on this device, its tabs left open, until a tab is chosen here. The server's
-// list brings tabs in (folded, a skeleton while each is read) and takes them away, and a tab whose
-// chat grew elsewhere is read again. An answer to a tab since closed is dropped here (the server keeps
+// a middle click, Esc), move with the keys, and + is New chat, one empty tab at most, Alfred's day in
+// short with its field ready; folded, the tabs have no ×. The window's own × puts it away on this
+// device, its tabs left open, until a tab is chosen here. The server's list brings tabs in (folded,
+// a skeleton while each is read) and takes them away, and a tab whose chat grew elsewhere is read
+// again. An answer to a tab since closed is dropped here (the server keeps
 // it, and its tab closes there too). An archived chat is read-only. The server is faked at fetch,
 // each answer held until the check lets it go.
 import type {AnswerOut, ConversationOut, TabOut} from '@setpoint/shared';
@@ -79,6 +80,7 @@ beforeEach(() => {
       reads.set(Number(conversation[1]), (status, body) => resolve(new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}})));
     });
     if (url.pathname.endsWith('/accounts')) return json([]);
+    if (url.pathname.endsWith('/alfred/check-ins')) return json({ready: [], upcoming: [], earlier: []});
     return json({keys: {anthropic: true}});
   });
 });
@@ -235,21 +237,25 @@ test('the title bar: a tab\'s × closes it on the server and selects its neighbo
   expect(tabsSent.at(-1)).toBe('DELETE /alfred/tabs/5');
 });
 
-test('+ is New chat: an empty tab, its field ready; pressed again it\'s the same tab, so there\'s one empty tab at most', async () => {
+test('+ is New chat: an empty tab, Alfred\'s day with its field ready; pressed again it\'s the same tab, so there\'s one empty tab at most', async () => {
   syncTabs({tabs: [tabOf(3)]});
   await render(<Shell place={false} />);
   await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
   await userEvent.click(windowed().getByRole('button', {name: 'New chat'}));
   await expect.poll(tabNames).toEqual(['Chat 3', 'New chat *']);
-  await expect.element(windowed().getByLabelText('Ask a follow-up')).toHaveFocus();
+  await expect.element(windowed().getByLabelText('Ask Alfred')).toHaveFocus();
+  await expect.element(windowed().getByText('No check-ins waiting')).toBeVisible();
   await userEvent.click(strip().getByRole('tab', {name: 'Chat 3'}));
   await userEvent.click(windowed().getByRole('button', {name: 'New chat'}));
   await expect.poll(tabNames).toEqual(['Chat 3', 'New chat *']);
   // Asked, it's a chat like the others, and + opens another.
-  await userEvent.type(windowed().getByLabelText('Ask a follow-up'), 'Lunch?{Enter}');
+  await userEvent.type(windowed().getByLabelText('Ask Alfred'), 'Lunch?{Enter}');
   await expect.poll(() => asked.length).toBe(1);
   await userEvent.click(windowed().getByRole('button', {name: 'New chat'}));
   await expect.poll(tabNames).toEqual(['Chat 3', 'Lunch?', 'New chat *']);
+  // Esc in its empty field closes the empty tab, as Esc in the window does.
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Lunch? *']);
 });
 
 test('the window\'s × puts it away on this device, its tabs left open; tabs arriving leave it away, and choosing a tab here brings it back', async () => {

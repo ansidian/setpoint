@@ -126,11 +126,15 @@ mark.hl { background: var(--hl); color: var(--ink); border-radius: 3px; padding:
 .pane .answer { margin: 16px 20px 0; }
 .answer .card-h > .icon { color: var(--ink); }
 /* Alfred's window (AlfredWindow.tsx): the card at the right end of the composer windows' row, over
-   any page, scrolling within its height when the thread is long. Its `edgeOn` ring sits outside it,
-   where the opaque title bar can't cover it, so the window reads as one in Light too. */
+   any page. Open, it fits its tab up to the room it has, scrolling within it when the thread is long,
+   and glides between tabs' heights. Its `edgeOn` ring sits outside it, where the opaque title bar
+   can't cover it, so the window reads as one in Light too. */
 .alf-window { position: absolute; right: 0; bottom: 0; max-height: 100%; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto;
   border-radius: var(--r-popover); background: var(--cardOn); box-shadow: 0 0 0 1px var(--edgeOn), var(--shadow-pop); transform-origin: bottom right; animation: cmp-pop var(--dur-medium) var(--ease); }
 .alf-window .answer { margin: 0; background: transparent; box-shadow: none; border-radius: 0 0 var(--r-popover) var(--r-popover); }
+/* An empty tab: Alfred's day in short, his mark, the field and the check-ins waiting (alfred.css). */
+.alf-window .alf-empty { flex: none; display: flex; padding: 24px 16px 20px; }
+.alf-window.min .alf-empty { display: none; }
 /* Its title bar is drawn as a composer window's is: tinted, ruled off, and darker on hover. Its
    empty part and Alfred's mark fold the window to the bar, and it stays on top as the thread
    scrolls. The tabs sit along it: each up to 168 px, shrinking to 72 px before the strip scrolls

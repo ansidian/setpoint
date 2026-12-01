@@ -47,9 +47,11 @@ export function AlfredDay({onAsk, onClose}: {onAsk: (question: string) => void; 
 
 /**
  * The block itself: the mark, the field and the check-ins. The phone's New chat sheet holds it alone,
- * its field taking the keys at once so the keyboard rises, and says there when there's no key.
+ * its field taking the keys at once so the keyboard rises, and says there when there's no key. An
+ * empty tab in Alfred's window holds it compact (`windowed`), its field taking the keys when `focus`
+ * says, as New chat's + does.
  */
-export function AlfredDayBlock({onAsk, onClose, phone = false}: {onAsk: (question: string) => void; onClose?: () => void; phone?: boolean}) {
+export function AlfredDayBlock({onAsk, onClose, phone = false, windowed = false, focus = false}: {onAsk: (question: string) => void; onClose?: () => void; phone?: boolean; windowed?: boolean; focus?: boolean}) {
   const {data: checkIns} = useResource<CheckInsOut>(CHECK_INS_PATH);
   const {data: ai} = useResource<AiOut>(AI_PATH);
   const now = useNow();
@@ -69,10 +71,10 @@ export function AlfredDayBlock({onAsk, onClose, phone = false}: {onAsk: (questio
     setDraft('');
   };
   return (
-      <div className={phone ? 'mail-day alf-day phone' : 'mail-day alf-day'}>
-        <span className="alf-day-mark"><Icon name="auto_awesome" size={36} alfred /></span>
+      <div className={['mail-day alf-day', phone && 'phone', windowed && 'win'].filter(Boolean).join(' ')}>
+        <span className="alf-day-mark"><Icon name="auto_awesome" size={windowed ? 26 : 36} alfred /></span>
         <label className="alf-ask">
-          <input ref={field} className="grow" aria-label="Ask Alfred" placeholder="Ask about your mail or calendar…" value={draft}
+          <input ref={field} className="grow" aria-label="Ask Alfred" autoFocus={focus} placeholder="Ask about your mail or calendar…" value={draft}
             onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
               if (event.key === 'Enter') {

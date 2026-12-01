@@ -112,6 +112,13 @@
 .alf-ask-go:disabled { background: var(--sub2); color: var(--ink3); }
 .alf-day-groups { width: min(100%, 460px); display: flex; flex-direction: column; gap: 16px; }
 .alf-day-groups .nd-recap { width: 100%; }
+/* In Alfred's window (an empty tab): the same block, compact and from the top, the field and the
+   check-ins across the window. */
+.alf-day.win { gap: 14px; }
+.alf-day.win::before, .alf-day.win::after { content: none; }
+.alf-day.win .alf-day-mark { width: 44px; height: 44px; border-radius: 14px; }
+.alf-day.win :is(.alf-ask, .alf-day-groups) { width: 100%; }
+.alf-day.win .alf-day-groups { gap: 12px; }
 .alf-day-n { color: var(--ink2); font-weight: 500; }
 /* Its rows keep the list's gutter for the unread dot (an .arow's 12 px .ud column and its gap), so
    the dot sits clear of the edge and every row's words line up, dot or not. */

@@ -11,9 +11,13 @@
 // list: ← and → move between them, Home and End go to the first and the last, the focus staying on
 // the tabs.
 //
-// Under the bar, the selected tab is the Answer card: a follow-up continues it, an email's row opens
-// it in the Inbox's reader, and an item's row opens its detail card beside the window. Beside a
-// composer window on a narrow desktop, the window narrows so the composer keeps its toolbar whole.
+// Open, the window fits its tab, up to the room it has, and choosing another tab glides it from the
+// last tab's height to the new one's (motion.medium), so the window never jumps. An empty tab (New
+// chat's) is Alfred's day in short: his mark, the field, and the check-ins Ready to read and Coming
+// up (alfred/AlfredDay.tsx). Under the bar, any other tab is the Answer card: a follow-up continues
+// it, an email's row opens it in the Inbox's reader, and an item's row opens its detail card beside
+// the window. Beside a composer window on a narrow desktop, the window narrows so the composer keeps
+// its toolbar whole.
 // Esc in the window closes the selected tab; elsewhere it leaves the window alone, as with composer
 // windows.
 import {useLayoutEffect, useRef, useState} from 'react';
@@ -29,6 +33,8 @@ import {navigate, useRoute} from '../router.ts';
 import {toastFailure} from '../toast.ts';
 import {alfredOf, closeTab, hideAlfredWindow, newTab, scopedEmail, selectTab, toggleAlfredMinimized, useAlfredMinimized, useAlfredTabs, useAlfredThread, useAlfredWindowed, useSelectedTab} from './alfred.ts';
 import {AnswerCard} from './AnswerCard.tsx';
+import {motion} from '../../tokens.ts';
+import {AlfredDayBlock} from '../alfred/AlfredDay.tsx';
 import {goToAlfred} from '../alfred/chats.ts';
 import './search.css';
 
@@ -53,8 +59,43 @@ export function AlfredWindow() {
     observer.observe(element);
     return () => observer.disconnect();
   }, [shown]);
+  // The window's height as last laid out, and the tab it was for: choosing another glides from it.
+  const box = useRef<HTMLElement>(null);
+  const last = useRef<{key: string; height: number} | null>(null);
+  const glide = useRef<Animation | null>(null);
+  const key = shown ? thread.key : null;
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element || key === null) {
+      last.current = null;
+      return;
+    }
+    const height = element.offsetHeight;
+    const was = last.current;
+    if (was && was.key !== key && !minimized && Math.abs(was.height - height) > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // A glide under way gives way to the new one, which starts from where it had got to.
+      glide.current?.cancel();
+      // No scrollbar while it glides: the content is taller than the window until the glide ends,
+      // and a scrollbar coming and going would rewrap its lines.
+      element.style.overflowY = 'hidden';
+      const animation = element.animate([{height: `${was.height}px`}, {height: `${height}px`}], {duration: motion.medium, easing: motion.ease});
+      const done = () => {
+        if (glide.current === animation) element.style.overflowY = '';
+      };
+      animation.onfinish = done;
+      animation.oncancel = done;
+      glide.current = animation;
+    }
+    const observer = new ResizeObserver(() => {
+      last.current = {key, height: element.offsetHeight};
+    });
+    last.current = {key, height};
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [key, minimized]);
   if (!thread || !windowed) return null;
   const alfred = alfredOf(thread);
+  const empty = !thread.turns.length && thread.waiting === null && !thread.restoring && thread.error === null;
   const close = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.stopPropagation();
@@ -62,15 +103,19 @@ export function AlfredWindow() {
   };
   return (
     <div ref={row} className="cmp-windows alf-windows">
-      <section className={minimized ? 'alf-window min' : 'alf-window'} aria-label="Alfred's window" onKeyDown={close}
+      <section ref={box} className={minimized ? 'alf-window min' : 'alf-window'} aria-label="Alfred's window" onKeyDown={close}
         style={room ? {width: alfredWindowWidth(room, beside, minimized)} : {visibility: 'hidden'}}>
         <TitleBar minimized={minimized} />
         {/* Each tab its own card, so a field's words and a card's folds stay with their tab. */}
-        <AnswerCard key={thread.key} alfred={alfred} scoped={scopedEmail(thread.origin) !== null} openId={route.page === 'inbox' ? route.open : null} accounts={accounts} now={now} timeZone={timeZone()}
+        {empty ? (
+          <div key={thread.key} className="alf-empty">
+            <AlfredDayBlock windowed focus={!minimized} onAsk={question => alfred.ask(question)} onClose={alfred.close} />
+          </div>
+        ) : <AnswerCard key={thread.key} alfred={alfred} scoped={scopedEmail(thread.origin) !== null} openId={route.page === 'inbox' ? route.open : null} accounts={accounts} now={now} timeZone={timeZone()}
           windowed focusField={!thread.turns.length && thread.waiting === null && !thread.restoring} onOpen={id => {
             navigate({page: 'inbox', open: id});
             void openMessage(id).catch(toastFailure('Failed to mark read'));
-          }} />
+          }} />}
       </section>
     </div>
   );
@@ -112,7 +157,7 @@ function TitleBar({minimized}: {minimized: boolean}) {
                 event.stopPropagation();
                 selectTab(tab.key);
                 // Chosen with the pointer, its field takes the keys, as the card's own would.
-                requestAnimationFrame(() => strip.current?.closest('.alf-window')?.querySelector<HTMLInputElement>('input[aria-label="Ask a follow-up"]:not(:disabled)')?.focus({preventScroll: true}));
+                requestAnimationFrame(() => strip.current?.closest('.alf-window')?.querySelector<HTMLInputElement>(':is(input[aria-label="Ask a follow-up"], input[aria-label="Ask Alfred"]):not(:disabled)')?.focus({preventScroll: true}));
               }}
               onAuxClick={event => {
                 if (event.button !== 1) return;
