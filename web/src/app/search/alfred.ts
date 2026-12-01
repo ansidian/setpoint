@@ -1,47 +1,50 @@
-// Alfred's chats in this tab, one store for the whole app, so a chat outlives the page it was asked
-// on. Every chat is kept on the server until the user deletes it (Alfred's page lists them). Here
-// a chat is a thread by its own key: the one in Alfred's window (the window's chat), and the one
-// open on Alfred's page. They're the same thread when it's the same conversation, so a question
-// streaming in one shows in the other.
+// Alfred's chats in this browser tab, one store for the whole app, so a chat outlives the page it
+// was asked on. Every chat is kept on the server until the user deletes it (Alfred's page lists them).
+// Here a chat is a thread by its own key.
 //
-// The window's chat: a question from Inbox search, Ask about this email, or from any page (⌘K on the
-// desktop, the phone's Alfred button), which carries what was on screen with its first question.
-// A new question there replaces it in the window (the chat it held stays on Alfred's page). A
-// follow-up continues it. Only × (or the card's Esc) closes it in the window; clearing the search
-// doesn't.
+// Alfred's window holds the chats open as tabs (logic/alfredTabs.ts has their rules). The server keeps
+// which chats are open, so every device shows the same tabs, and a tab opened or closed on one reaches
+// the others on the live feed (the tabs' list is under /alfred). Each device keeps its own selected
+// tab (localStorage). A new chat is a tab on this device only until its first answer is kept: the
+// question carries `tab`, so the server opens it as one then. Closing a tab keeps its chat; archiving
+// or deleting the chat closes its tab.
 //
-// Where the window's chat shows: inline, where it was asked, while that place is on screen and
-// claims it (Inbox search while it's active, the reader on that email). Anywhere else on the desktop
-// it's in Alfred's window (AlfredWindow.tsx), at the right of the composer windows' row. The phone
-// has no windows: there it waits as a pill above the tab bar that opens it in a full-screen sheet
-// (PhoneAlfred.tsx). The window's title folds it to its bar and back, as a composer window's does;
-// it opens unfolded each time it comes to the window. While Alfred's page shows, the page claims
-// every chat, so the window steps aside; leaving the page brings the window back on the chat last
-// read there.
+// A question from Inbox search or ⌘K opens a new tab and selects it. New chat (+, the phone's menu
+// and its Alfred button) opens an empty tab, or selects the one already open: there's one at most.
+// Ask about this email goes to the tab already about that email, else opens one. A follow-up continues its own tab. Several tabs can be answering at once: a question in flight
+// belongs to its tab, and switching tabs neither stops nor loses it. A tab whose answer lands while
+// another is selected is marked until it's selected.
 //
-// A question in flight lands in its own chat wherever the user has gone. It streams: each step of
-// Alfred's trail and his answer's words come as he writes them. Stop stops it on the server, and the
-// answer comes back as a stopped turn, kept with its trail and any words written; the question
-// doesn't go back to the field. An answer to a chat since closed here is dropped (the server keeps
-// it all the same).
+// Where the selected tab shows: inline, where it was asked, while that place is on screen and claims
+// it (Inbox search while it's active, the reader on its email). Anywhere else on the desktop it's in
+// Alfred's window (AlfredWindow.tsx), at the right of the composer windows' row. The phone has no
+// windows: there the selected tab waits as a pill above the tab bar that opens it in a full-screen
+// sheet (PhoneAlfred.tsx). The window's title folds it to its bar and back, as a composer window's
+// does. It comes folded when its tabs arrive from the server rather than from a question asked here
+// (at boot, or opened on another device), and unfolds for a question or a tab chosen here. While
+// Alfred's page shows, the page claims every chat, so the window steps aside; leaving the page brings
+// the window back on the chat last read there, opening it as a tab if it wasn't one.
 //
-// A reload: the tab keeps the window's chat's id and origin (sessionStorage), and boot reads it back
-// from the server, with no model call. The card shows at once, a skeleton holding its place until
-// the read lands. One the server no longer has closes quietly. An archived chat is read-only: its
-// field is disabled, and a follow-up the server refuses as archived says so.
-import {ASK_PAGES} from '@setpoint/shared';
-import type {AnswerOut, AskContext, AskStep, ConversationOut} from '@setpoint/shared';
-import {useLayoutEffect, useSyncExternalStore} from 'react';
-import {ApiFailure, getCached} from '../../api/client.ts';
-import {alfredConversation, askAlfred as sendQuestion, conversationPath, stopAlfred as sendStop} from '../../api/search.ts';
+// A question streams: each step of Alfred's trail and his answer's words come as he writes them.
+// Stop stops it on the server, and the answer comes back as a stopped turn, kept with its trail and
+// any words written. An answer to a tab since closed here is dropped (the server keeps it all the
+// same). A tab's turns come from the server once, a skeleton holding their place, and again when the
+// server's list says it has more (a follow-up asked on another device). An archived chat is
+// read-only: its field is disabled, and a follow-up the server refuses as archived says so.
+import type {AnswerOut, AskContext, AskStep, ConversationOut, TabsOut} from '@setpoint/shared';
+import {useEffect, useLayoutEffect, useSyncExternalStore} from 'react';
+import {ApiFailure, getCached, useResource} from '../../api/client.ts';
+import {alfredConversation, askAlfred as sendQuestion, closeTab as sendClose, conversationPath, openTab as sendOpen, stopAlfred as sendStop, TABS_PATH} from '../../api/search.ts';
 import type {ShownFix} from '../../api/search.ts';
+import {followServer, selectedAfterChange, selectedAfterClose, tabFor} from '../../logic/alfredTabs.ts';
+import type {TabAsk, TabRef} from '../../logic/alfredTabs.ts';
 import {withStep} from '../../logic/search.ts';
-import {showToast} from '../toast.ts';
+import {showToast, toastFailure} from '../toast.ts';
 import type {Alfred} from './state.ts';
 
-const STORAGE_KEY = 'alfred.thread';
+const SELECTED_KEY = 'alfred.tab';
 
-/** Where a thread was asked: Inbox search, Ask about this email, or a page (⌘K, the phone's button, Alfred's page) with what was on screen. */
+/** Where a thread was asked: Inbox search, Ask about this email, or a page (⌘K, the phone's button, +, Alfred's page) with what was on screen. */
 export type AlfredOrigin = {kind: 'search'} | {kind: 'email'; id: number} | {kind: 'page'; context: AskContext};
 
 /** The email a thread is about: Ask about this email's, or the one open where ⌘K asked. */
@@ -49,7 +52,6 @@ export const scopedEmail = (origin: AlfredOrigin): number | null =>
   origin.kind === 'email' ? origin.id : origin.kind === 'page' ? origin.context.email_id ?? null : null;
 
 export interface AlfredThread {
-  // This tab's own key for it, kept once the server gives it a conversation.
   key: string;
   origin: AlfredOrigin;
   turns: AnswerOut[];
@@ -67,79 +69,124 @@ export interface AlfredThread {
   error: string | null;
   failed: string | null;
   conversation: number | null;
-  // Being read back from the server (a reload, or opened on Alfred's page).
+  // Its name, as its read gave it (the tabs' list's comes first).
+  name: string | null;
+  // Being read from the server (a tab from the list, or a chat opened on Alfred's page).
   restoring: boolean;
   // Archived: read-only, the field disabled.
   archived: boolean;
+  // An answer landed while another tab was selected.
+  unseen: boolean;
+}
+
+/** A tab as the window and the phone's menu show it. */
+export interface AlfredTab {
+  key: string;
+  name: string;
+  answering: boolean;
+  unseen: boolean;
+  // Nothing asked in it yet: New chat's tab.
+  empty: boolean;
 }
 
 const threads = new Map<string, AlfredThread>();
-// The window's chat, and the chat open on Alfred's page.
-let windowKey: string | null = null;
+// The tabs, in their order, and this device's selected one.
+let order: string[] = [];
+let selected: string | null = null;
+// The server's names for the chats open as tabs.
+let names = new Map<number, string>();
+// Opens and closes on their way to the server.
+const opening = new Set<number>();
+const closing = new Set<number>();
+// Whether the server's list has come yet.
+let listed = false;
+// The chat open on Alfred's page, and whether the page is on screen (it claims every chat).
 let pageKey: string | null = null;
-// Alfred's page on screen: it claims every chat.
 let pageShown = 0;
 let nextKey = 1;
-// The places on screen that show the window's chat inline, by origin.
+// The places on screen that show the selected tab inline, by what they show.
 const claims = new Map<string, number>();
 // Alfred's window folded to its title bar.
 let minimized = false;
+// What the hooks read, rebuilt on each change so they see the same value until the next.
+let tabsView: AlfredTab[] = [];
 
 const listeners = new Set<() => void>();
-const notify = () => listeners.forEach(listener => listener());
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+function notify() {
+  const next = order.map(key => tabOf(threads.get(key)!));
+  if (next.length !== tabsView.length || next.some((tab, index) => !sameTab(tab, tabsView[index]!))) tabsView = next;
+  listeners.forEach(listener => listener());
+}
+const sameTab = (a: AlfredTab, b: AlfredTab) => a.key === b.key && a.name === b.name && a.answering === b.answering && a.unseen === b.unseen && a.empty === b.empty;
 
-/** The window's chat, or null. */
-const windowThread = () => (windowKey === null ? null : threads.get(windowKey) ?? null);
+function tabOf(thread: AlfredThread): AlfredTab {
+  const named = thread.conversation === null ? null : names.get(thread.conversation) ?? null;
+  return {key: thread.key, name: named ?? thread.name ?? thread.turns[0]?.question ?? thread.waiting ?? 'New chat', answering: thread.waiting !== null, unseen: thread.unseen, empty: isEmpty(thread)};
+}
 
-/** Puts a thread in (or, with `next` null, takes it out of this tab: the server keeps it). */
-function put(key: string, next: AlfredThread | null) {
-  if (next) threads.set(key, next);
-  else {
-    threads.delete(key);
-    if (windowKey === key) {
-      windowKey = null;
-      minimized = false;
-    }
-    if (pageKey === key) pageKey = null;
-  }
+/** The selected tab's thread, or null. */
+const selectedThread = () => (selected === null ? null : threads.get(selected) ?? null);
+
+function put(key: string, next: AlfredThread) {
+  threads.set(key, next);
   notify();
 }
 
-/** Takes a thread out unless the window or the page still shows it. */
+/** Takes a thread out unless it's a tab or the page shows it. */
 function dropUnlessShown(key: string | null) {
-  if (key !== null && key !== windowKey && key !== pageKey) threads.delete(key);
+  if (key !== null && !order.includes(key) && key !== pageKey) threads.delete(key);
 }
 
-// A page's thread is never shown inline: it's in the window or the phone's sheet.
-const originKey = (origin: AlfredOrigin) => (origin.kind === 'email' ? `email:${origin.id}` : origin.kind);
+/** What a place shows inline: Inbox search's chats, or an email's. */
+const claimKey = (origin: AlfredOrigin) => {
+  if (origin.kind === 'search') return 'search';
+  const email = scopedEmail(origin);
+  return email === null ? null : `email:${email}`;
+};
 const claimed = () => {
-  const open = windowThread();
-  return open !== null && (pageShown > 0 || (claims.get(originKey(open.origin)) ?? 0) > 0);
+  const open = selectedThread();
+  if (!open) return false;
+  const key = claimKey(open.origin);
+  return pageShown > 0 || (key !== null && (claims.get(key) ?? 0) > 0);
 };
 const fresh = (key: string, origin: AlfredOrigin): AlfredThread => ({
-  key, origin, turns: [], waiting: null, asking: null, step: null, trail: [], words: null, stopping: false, error: null, failed: null, conversation: null, restoring: false, archived: false,
+  key, origin, turns: [], waiting: null, asking: null, step: null, trail: [], words: null, stopping: false, error: null, failed: null,
+  conversation: null, name: null, restoring: false, archived: false, unseen: false,
 });
 const newKey = () => `chat-${nextKey++}`;
+const refs = (): TabRef[] => order.map(key => {
+  const thread = threads.get(key)!;
+  return {key, conversation: thread.conversation, email: scopedEmail(thread.origin), empty: isEmpty(thread)};
+});
 
-/** The window's chat, or null. */
-export const useAlfredThread = () => useSyncExternalStore(subscribe, windowThread);
-/** Whether a place on screen shows the window's chat (inline, or Alfred's page). */
+/** Nothing asked in it yet, nor on its way. */
+const isEmpty = (thread: AlfredThread) => thread.conversation === null && !thread.turns.length && thread.waiting === null && thread.error === null;
+
+/** The selected tab's thread, or null. */
+export const useAlfredThread = () => useSyncExternalStore(subscribe, selectedThread);
+/** Whether a place on screen shows the selected tab (inline, or Alfred's page). */
 export const useAlfredClaimed = () => useSyncExternalStore(subscribe, claimed);
-/** Whether the window's chat is in Alfred's window: open, and no place shows it. */
-export const useAlfredWindowed = () => useSyncExternalStore(subscribe, () => windowThread() !== null && !claimed());
-export const alfredThread = windowThread;
-/** Whether the window's chat is in Alfred's window now, as the store has it. */
-export const alfredWindowed = () => windowThread() !== null && !claimed();
+/** Whether the selected tab is in Alfred's window: there's one, and no place shows it. */
+export const useAlfredWindowed = () => useSyncExternalStore(subscribe, () => selectedThread() !== null && !claimed());
+export const alfredThread = selectedThread;
+/** Whether the selected tab is in Alfred's window now, as the store has it. */
+export const alfredWindowed = () => selectedThread() !== null && !claimed();
 /** Whether Alfred's window is folded to its title bar. */
 export const useAlfredMinimized = () => useSyncExternalStore(subscribe, () => minimized);
 /** A chat by its key, as it changes. */
 export const useAlfredChat = (key: string | null) => useSyncExternalStore(subscribe, () => (key === null ? null : threads.get(key) ?? null));
-/** The conversation the window's chat is, for All chats and the page's way in. */
-export const windowConversation = () => windowThread()?.conversation ?? null;
+/** The tabs, in their order. */
+export const useAlfredTabs = () => useSyncExternalStore(subscribe, () => tabsView);
+/** The selected tab's key. */
+export const useSelectedTab = () => useSyncExternalStore(subscribe, () => selected);
+/** The chat the selected tab is, for All chats and the page's way in. */
+export const windowConversation = () => selectedThread()?.conversation ?? null;
+/** Whether a chat is open as a tab here. */
+export const isTabOpen = (conversation: number) => order.some(key => threads.get(key)?.conversation === conversation);
 
 /** Folds Alfred's window to its title bar, or brings it back. */
 export function toggleAlfredMinimized() {
@@ -147,9 +194,9 @@ export function toggleAlfredMinimized() {
   notify();
 }
 
-/** While mounted with an origin, this place shows the window's chat inline when it's that origin's. */
+/** While mounted with an origin, this place shows the selected tab inline when it's that origin's. */
 export function useClaim(origin: AlfredOrigin | null) {
-  const key = origin ? originKey(origin) : null;
+  const key = origin ? claimKey(origin) : null;
   useLayoutEffect(() => {
     if (key === null) return;
     claims.set(key, (claims.get(key) ?? 0) + 1);
@@ -167,7 +214,8 @@ export function useClaim(origin: AlfredOrigin | null) {
 
 /**
  * While Alfred's page is mounted: it claims every chat, so the window steps aside. Leaving it brings
- * the window back on the chat last read there (one asked nothing yet is dropped), unfolded.
+ * the window back on the chat last read there (one asked nothing yet is dropped), unfolded, opening it
+ * as a tab if it wasn't one.
  */
 export function useAlfredPage() {
   useLayoutEffect(() => {
@@ -178,12 +226,18 @@ export function useAlfredPage() {
       const read = pageKey === null ? null : threads.get(pageKey) ?? null;
       const left = pageKey;
       pageKey = null;
-      if (read && (read.turns.length || read.waiting !== null || read.restoring)) {
-        const was = windowKey;
-        windowKey = read.key;
-        minimized = false;
-        if (read.conversation !== null) remember(read.conversation, read.origin);
-        dropUnlessShown(was);
+      if (read && (read.turns.length || read.waiting !== null || read.restoring) && !read.archived) {
+        const held = order.find(key => threads.get(key)?.conversation === read.conversation && read.conversation !== null);
+        if (held !== undefined && held !== read.key) {
+          threads.delete(read.key);
+          choose(held);
+        } else {
+          if (!order.includes(read.key)) {
+            order = [...order, read.key];
+            if (read.conversation !== null) openOnServer(read.conversation);
+          }
+          choose(read.key);
+        }
       } else {
         dropUnlessShown(left);
       }
@@ -192,71 +246,206 @@ export function useAlfredPage() {
   }, []);
 }
 
-// ---- The tab's copy (sessionStorage) ----
+// ---- The device's selected tab (localStorage) ----
 
-function remember(conversation: number, origin: AlfredOrigin) {
+function remember() {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({conversation, origin}));
+    const conversation = selectedThread()?.conversation ?? null;
+    if (conversation === null) localStorage.removeItem(SELECTED_KEY);
+    else localStorage.setItem(SELECTED_KEY, String(conversation));
   } catch {
-    // Without storage the thread just doesn't survive a reload.
+    // Without storage the selection just doesn't survive a reload.
   }
 }
 
-function forget() {
+function remembered(): number | null {
   try {
-    sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // As above.
-  }
-}
-
-function remembered(): {conversation: number; origin: AlfredOrigin} | null {
-  try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null');
-    if (!saved || typeof saved !== 'object') return null;
-    const {conversation, origin} = saved as {conversation?: unknown; origin?: {kind?: unknown; id?: unknown; context?: {page?: unknown; email_id?: unknown}}};
-    if (!Number.isSafeInteger(conversation) || !origin) return null;
-    if (origin.kind === 'search') return {conversation: conversation as number, origin: {kind: 'search'}};
-    if (origin.kind === 'email' && Number.isSafeInteger(origin.id)) return {conversation: conversation as number, origin: {kind: 'email', id: origin.id as number}};
-    // A page's: only its page and open email matter once asked (the scope, and Back's page).
-    const context = origin.context;
-    if (origin.kind === 'page' && context && (ASK_PAGES as readonly unknown[]).includes(context.page)) {
-      const email = Number.isSafeInteger(context.email_id) ? {email_id: context.email_id as number} : {};
-      return {conversation: conversation as number, origin: {kind: 'page', context: {page: context.page as AskContext['page'], ...email}}};
-    }
-    return null;
+    const saved = Number(localStorage.getItem(SELECTED_KEY));
+    return Number.isSafeInteger(saved) && saved > 0 ? saved : null;
   } catch {
     return null;
   }
 }
 
-/** A chat read back from the server into its thread. Gone (404), it closes here; otherwise (offline) it waits. */
+// ---- The server's list ----
+
+/** A chat read from the server into its thread. Gone (404), it closes here; otherwise (offline) it waits. */
 function load(key: string, conversation: number, onGone: () => void) {
   const loaded = (out: ConversationOut) => {
     const now = threads.get(key);
-    if (!now?.restoring) return;
-    put(key, {...now, turns: out.turns, conversation: out.conversation_id, archived: out.archived_at !== null, restoring: false});
+    if (!now || now.asking !== null || now.conversation !== conversation) return;
+    const origin: AlfredOrigin = now.origin.kind === 'page' && !now.origin.context.email_id && out.message_id !== null ? {kind: 'email', id: out.message_id} : now.origin;
+    put(key, {...now, origin, turns: out.turns, name: out.name, archived: out.archived_at !== null, restoring: false});
   };
   const cached = getCached<ConversationOut>(conversationPath(conversation));
-  if (cached) return loaded(cached);
+  if (cached && threads.get(key)?.restoring) return loaded(cached);
   alfredConversation(conversation).then(loaded, (failure: Error) => {
-    if (!threads.get(key)?.restoring) return;
+    if (!threads.get(key)) return;
     if (failure instanceof ApiFailure && failure.status === 404) onGone();
-    else put(key, null);
+    else if (threads.get(key)?.restoring) put(key, {...threads.get(key)!, restoring: false, error: failure.message});
   });
 }
 
-/** At boot: the window's chat the tab had open, read back from the server. Gone, it closes quietly. */
-export function restoreAlfred() {
-  const saved = remembered();
-  if (!saved) return;
-  const key = newKey();
-  windowKey = key;
-  put(key, {...fresh(key, saved.origin), conversation: saved.conversation, restoring: true});
-  load(key, saved.conversation, () => {
-    forget();
-    put(key, null);
+/** Opens a chat as a tab on the server, the list keeping it until it says so. */
+function openOnServer(conversation: number) {
+  opening.add(conversation);
+  closing.delete(conversation);
+  sendOpen(conversation).catch((failure: Error) => {
+    opening.delete(conversation);
+    toastFailure('Failed to open the chat as a tab')(failure);
   });
+}
+
+/** Closes a chat's tab on the server, the list leaving it out until it says so. */
+function closeOnServer(conversation: number) {
+  closing.add(conversation);
+  opening.delete(conversation);
+  sendClose(conversation).catch((failure: Error) => {
+    closing.delete(conversation);
+    toastFailure('Failed to close the tab')(failure);
+  });
+}
+
+/** The server's tabs (GET /alfred/tabs, again on each `alfred` event): this device's follow them. */
+export function syncTabs(out: TabsOut) {
+  const first = !listed;
+  listed = true;
+  names = new Map(out.tabs.map(tab => [tab.conversation_id, tab.name]));
+  const before = order;
+  const result = followServer(refs(), out.tabs.map(tab => ({conversation: tab.conversation_id, email: tab.message_id})), {opening, closing});
+  result.opened.forEach(id => opening.delete(id));
+  result.closed.forEach(id => closing.delete(id));
+  const turns = new Map(out.tabs.map(tab => [tab.conversation_id, tab.turns]));
+  order = result.tabs.map(tab => {
+    if (tab.key !== null) {
+      // A follow-up asked on another device: read again, unless a question of this one's is on its way.
+      const thread = threads.get(tab.key)!;
+      if (tab.conversation !== null && !thread.restoring && thread.asking === null && (turns.get(tab.conversation) ?? 0) > thread.turns.length) {
+        load(tab.key, tab.conversation, () => closeTabHere(tab.key!));
+      }
+      return tab.key;
+    }
+    // A chat this device holds already (Alfred's page's), or a new tab from the list.
+    const conversation = tab.conversation!;
+    const had = [...threads.values()].find(one => one.conversation === conversation);
+    if (had) return had.key;
+    const key = newKey();
+    const origin: AlfredOrigin = tab.email !== null ? {kind: 'email', id: tab.email} : {kind: 'page', context: {page: 'alfred'}};
+    threads.set(key, {...fresh(key, origin), conversation, restoring: true});
+    load(key, conversation, () => closeTabHere(key));
+    return key;
+  });
+  for (const key of before) dropUnlessShown(key);
+  const savedKey = first ? order.find(key => threads.get(key)?.conversation === remembered()) ?? null : null;
+  const was = selected;
+  selected = selectedAfterChange(before, order, selected, savedKey);
+  // Tabs that came from the list, not from a question asked here, come folded.
+  if (!before.length && order.length) minimized = true;
+  if (selected !== was) {
+    const now = selectedThread();
+    if (now?.unseen) threads.set(now.key, {...now, unseen: false});
+    remember();
+  }
+  notify();
+}
+
+/** While the app is signed in: the server's tabs, read again on each `alfred` event. */
+export function useServerTabs() {
+  const {data, error} = useResource<TabsOut>(TABS_PATH);
+  useEffect(() => {
+    if (data) syncTabs(data);
+  }, [data]);
+  // Unreachable, this device goes on with its own tabs.
+  useEffect(() => {
+    if (error && !listed) {
+      listed = true;
+      notify();
+    }
+  }, [error]);
+}
+
+/** Whether the server's tabs have come (or can't): until then the phone shows neither its button nor its pill. */
+export const useTabsListed = () => useSyncExternalStore(subscribe, () => listed);
+
+/** A tab's chat gone from the server: it closes here. */
+function closeTabHere(key: string) {
+  const next = selectedAfterClose(order, key, selected);
+  order = order.filter(one => one !== key);
+  if (selected === key) selected = next;
+  if (!order.length) minimized = false;
+  if (pageKey !== key) threads.delete(key);
+  remember();
+  notify();
+}
+
+// ---- Tabs ----
+
+/** Selects a tab: it's seen, the window unfolds, and this device remembers it. */
+function choose(key: string) {
+  selected = key;
+  minimized = false;
+  const thread = threads.get(key);
+  if (thread?.unseen) threads.set(key, {...thread, unseen: false});
+  remember();
+}
+
+/** Selects a tab by its key (a tab clicked, the phone's menu). */
+export function selectTab(key: string) {
+  if (!order.includes(key)) return;
+  choose(key);
+  notify();
+}
+
+/** Closes a tab (its ×, Esc, the phone's menu): its chat stays in Chats. */
+export function closeTab(key: string) {
+  const thread = threads.get(key);
+  if (!thread || !order.includes(key)) return;
+  if (thread.conversation !== null) closeOnServer(thread.conversation);
+  closeTabHere(key);
+}
+
+/** Opens a new tab at `origin` and selects it: empty, or with a first question. Its key. */
+function openNew(origin: AlfredOrigin, question?: string): string {
+  const key = newKey();
+  threads.set(key, fresh(key, origin));
+  order = [...order, key];
+  choose(key);
+  notify();
+  if (question) send(key, question);
+  return key;
+}
+
+/**
+ * A question from somewhere in the app: Ask about this email goes to the tab about that email when
+ * one is open (with no question it's just selected), and anything else opens a new tab. Its key.
+ */
+export function startAlfred(origin: AlfredOrigin, question?: string): string {
+  const ask: TabAsk = origin.kind === 'email' ? {kind: 'email', id: origin.id} : question ? {kind: 'new'} : {kind: 'blank'};
+  const held = tabFor(refs(), ask);
+  if (held === null) return openNew(origin, question);
+  choose(held);
+  notify();
+  if (question) send(held, question);
+  return held;
+}
+
+/** New chat: the + on the tab bar, and the phone's menu. The empty tab, opened if there's none. */
+export const newTab = () => startAlfred({kind: 'page', context: {page: 'alfred'}});
+
+/** Opens a chat as a tab (Undo of an archive that closed it). */
+export function openAsTab(conversation: number) {
+  if (isTabOpen(conversation)) return;
+  const key = newKey();
+  threads.set(key, {...fresh(key, {kind: 'page', context: {page: 'alfred'}}), conversation, restoring: true});
+  order = [...order, key];
+  openOnServer(conversation);
+  load(key, conversation, () => closeTabHere(key));
+  notify();
+}
+
+/** Closes the selected tab: the inline card's × and Esc. */
+export function closeAlfred() {
+  if (selected !== null) closeTab(selected);
 }
 
 // ---- Alfred's page ----
@@ -264,17 +453,22 @@ export function restoreAlfred() {
 /** The chat open on Alfred's page, as it changes. */
 export const usePageChat = () => useSyncExternalStore(subscribe, () => (pageKey === null ? null : threads.get(pageKey) ?? null));
 
-/** Opens a chat on Alfred's page: the thread already here for it (the window's, say), or read from the server. Its key. */
+/** Opens a chat on Alfred's page: the thread already here for it (a tab's, say), or read from the server. Its key. */
 export function openChat(conversation: number): string {
   const had = [...threads.values()].find(one => one.conversation === conversation);
   const before = pageKey;
   if (had) {
     pageKey = had.key;
+    if (had.unseen) threads.set(had.key, {...had, unseen: false});
   } else {
     const key = newKey();
     pageKey = key;
     threads.set(key, {...fresh(key, {kind: 'page', context: {page: 'alfred'}}), conversation, restoring: true});
-    load(key, conversation, () => put(key, null));
+    load(key, conversation, () => {
+      if (pageKey === key) pageKey = null;
+      threads.delete(key);
+      notify();
+    });
   }
   if (before !== pageKey) dropUnlessShown(before);
   notify();
@@ -299,29 +493,43 @@ export function closePageChat() {
   notify();
 }
 
-/** A chat archived or unarchived from its tools: read-only or not, wherever it shows. */
+/** A chat archived or unarchived from its tools: read-only or not, wherever it shows. Archived, its tab closes (the server closes it too). */
 export function setChatArchived(conversation: number, archived: boolean) {
-  for (const one of threads.values()) if (one.conversation === conversation) put(one.key, {...one, archived});
+  for (const one of [...threads.values()]) {
+    if (one.conversation !== conversation) continue;
+    threads.set(one.key, {...one, archived});
+    if (archived && order.includes(one.key)) {
+      closing.add(conversation);
+      closeTabHere(one.key);
+    }
+  }
+  notify();
 }
 
-/** A chat deleted: it closes here, the window's too. */
+/** A chat deleted: it closes here, its tab too (the server closes it with the chat). */
 export function dropChat(conversation: number) {
   for (const one of [...threads.values()]) {
     if (one.conversation !== conversation) continue;
-    if (one.key === windowKey) forget();
-    put(one.key, null);
+    if (order.includes(one.key)) {
+      closing.add(conversation);
+      closeTabHere(one.key);
+    }
+    if (pageKey === one.key) pageKey = null;
+    threads.delete(one.key);
   }
+  notify();
 }
 
 // ---- Asking ----
 
-function send(key: string, question: string, anew: boolean, fix: ShownFix | null = null) {
+function send(key: string, question: string, fix: ShownFix | null = null) {
   const thread = threads.get(key);
   const asked = question.trim();
-  if (!thread || !asked || thread.restoring || thread.archived || (thread.waiting !== null && !anew)) return;
+  if (!thread || !asked || thread.restoring || thread.archived || thread.waiting !== null) return;
   const askId = `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  const {origin} = thread;
-  const conversation = anew ? null : thread.conversation;
+  const {origin, conversation} = thread;
+  // A new chat asked in a tab opens as a tab on the server with its first answer.
+  const asTab = conversation === null && order.includes(key);
   put(key, {...thread, waiting: asked, asking: askId, step: null, trail: [], words: null, stopping: false, error: null, failed: null});
   // What's heard while it streams belongs to this question only, while its chat is still here.
   const current = () => {
@@ -330,7 +538,7 @@ function send(key: string, question: string, anew: boolean, fix: ShownFix | null
   };
   // A thread's first question carries what was on screen where it was asked.
   const context = conversation === null && origin.kind === 'page' ? origin.context : null;
-  sendQuestion(asked, {conversation, message: scopedEmail(origin), context, fix, ask: askId}, {
+  sendQuestion(asked, {conversation, message: scopedEmail(origin), context, fix, ask: askId, tab: asTab}, {
     step: step => {
       const open = current();
       if (open) put(key, {...open, step, trail: withStep(open.trail, step)});
@@ -341,9 +549,18 @@ function send(key: string, question: string, anew: boolean, fix: ShownFix | null
     },
   }).then(answer => {
     const open = current();
+    const isTab = order.includes(key);
+    if (conversation === null) {
+      // The server opened it as a tab: one closed here meanwhile closes there too; one that became a
+      // tab meanwhile (Alfred's page left mid-answer) opens there.
+      if (asTab && !(open && isTab)) closeOnServer(answer.conversation_id);
+      else if (!asTab && open && isTab) openOnServer(answer.conversation_id);
+      else if (asTab) opening.add(answer.conversation_id);
+    }
     if (!open) return;
-    if (key === windowKey) remember(answer.conversation_id, origin);
-    put(key, {...open, conversation: answer.conversation_id, turns: [...open.turns, answer], waiting: null, asking: null, step: null, words: null, stopping: false});
+    const unseen = isTab && selected !== key && pageKey !== key;
+    put(key, {...open, conversation: answer.conversation_id, turns: [...open.turns, answer], waiting: null, asking: null, step: null, words: null, stopping: false, unseen});
+    if (selected === key) remember();
   }, (failure: Error) => {
     const open = current();
     if (!open) return;
@@ -356,8 +573,8 @@ function send(key: string, question: string, anew: boolean, fix: ShownFix | null
   });
 }
 
-/** Stop: the question on its way in that chat (the window's by default) stops where it is, and comes back as a stopped turn. */
-export function stopAlfred(key: string | null = windowKey) {
+/** Stop: the question on its way in that chat (the selected tab's by default) stops where it is, and comes back as a stopped turn. */
+export function stopAlfred(key: string | null = selected) {
   const thread = key === null ? null : threads.get(key);
   if (!thread?.asking || thread.stopping) return;
   const askId = thread.asking;
@@ -370,60 +587,45 @@ export function stopAlfred(key: string | null = windowKey) {
   });
 }
 
-/** Opens a chat in the window at `origin`, in place of the one it held: empty (Ask about this email, the phone's button), or with a first question. */
-export function startAlfred(origin: AlfredOrigin, question?: string) {
-  forget();
-  minimized = false;
-  const was = windowKey;
-  const key = newKey();
-  windowKey = key;
-  threads.set(key, fresh(key, origin));
-  dropUnlessShown(was);
-  notify();
-  if (question) send(key, question, true);
-}
-
-/** A follow-up in the window's chat (or the chat named), with the fix on screen when one is. */
-export const askAlfred = (question: string, fix: ShownFix | null = null, key: string | null = windowKey) => {
-  if (key !== null) send(key, question, false, fix);
+/** A follow-up in the selected tab (or the chat named), with the fix on screen when one is. */
+export const askAlfred = (question: string, fix: ShownFix | null = null, key: string | null = selected) => {
+  if (key !== null) send(key, question, fix);
 };
 
-/** Closes the window's chat: × or Esc. It stays on Alfred's page. */
-export function closeAlfred() {
-  if (windowKey === null) return;
-  const key = windowKey;
-  forget();
-  windowKey = null;
-  minimized = false;
-  dropUnlessShown(key);
-  notify();
-}
-
 /**
- * The thread as the Answer card takes it. Null, it's closed. `key` names a chat on Alfred's page,
- * whose first question starts it there rather than in the window, and which has no × to close.
+ * The thread as the Answer card takes it. Null, it's closed. A tab's × closes its tab; a chat on
+ * Alfred's page that isn't one has no × to close.
  */
 export function alfredOf(open: AlfredThread | null): Alfred {
-  const onPage = open !== null && open.key !== windowKey;
+  const isTab = open !== null && order.includes(open.key);
   return {
     open: open !== null, loading: open?.restoring ?? false, turns: open?.turns ?? [], waiting: open?.waiting ?? null, step: open?.step ?? null, trail: open?.trail ?? [],
     words: open?.words ?? null, stopping: open?.stopping ?? false, readOnly: open?.archived ?? false,
     error: open?.error ?? null, failed: open?.failed ?? null,
-    start: question => (onPage ? send(open.key, question ?? '', true) : startAlfred(open?.origin ?? {kind: 'search'}, question)),
-    ask: (question, fix) => (open ? send(open.key, question, false, fix ?? null) : undefined),
+    start: question => (open ? send(open.key, question ?? '') : startAlfred({kind: 'search'}, question)),
+    ask: (question, fix) => (open ? send(open.key, question, fix ?? null) : undefined),
     stop: () => stopAlfred(open?.key ?? null),
-    close: onPage ? closePageChat : closeAlfred,
+    close: () => (isTab ? closeTab(open.key) : closePageChat()),
   };
 }
 
-/** For component tests: no chats, no claims, nothing remembered. */
+/** For component tests: no chats, no tabs, no claims, nothing remembered. */
 export function resetAlfred() {
   threads.clear();
-  windowKey = null;
+  order = [];
+  selected = null;
+  names = new Map();
+  opening.clear();
+  closing.clear();
+  listed = false;
   pageKey = null;
   pageShown = 0;
   minimized = false;
   claims.clear();
-  forget();
+  try {
+    localStorage.removeItem(SELECTED_KEY);
+  } catch {
+    // As above.
+  }
   notify();
 }

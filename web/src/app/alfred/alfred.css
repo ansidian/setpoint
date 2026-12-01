@@ -129,3 +129,5 @@
   .alf-day.phone .alf-day-row { min-height: 56px; }
   .alf-day-trouble { color: var(--alert); text-align: center; }
 }
+/* A chat open as a tab in Alfred's window: a 6 px ring in the age's ink, before the age. */
+.alf-tab-ring { width: 6px; height: 6px; flex: none; border-radius: 999px; box-shadow: inset 0 0 0 1.5px currentColor; color: var(--ink3); }

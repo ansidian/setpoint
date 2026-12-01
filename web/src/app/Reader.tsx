@@ -64,7 +64,7 @@ import {LoadFailed, useArrival, useLoadFailed} from './states/Loading.tsx';
 import type {Load} from './states/Loading.tsx';
 import {BodySkeleton, HeadSkeleton} from './states/Skeletons.tsx';
 import {SummaryTile} from './SummaryTile.tsx';
-import {alfredOf, closeAlfred, startAlfred, useAlfredThread, useClaim} from './search/alfred.ts';
+import {alfredOf, closeAlfred, scopedEmail, startAlfred, useAlfredThread, useClaim} from './search/alfred.ts';
 import {SnoozeMenu} from './SnoozeMenu.tsx';
 import {FindBar} from './search/FindBar.tsx';
 import {openFind, useFind, useFindIn, useFindTarget} from './search/find.ts';
@@ -523,7 +523,7 @@ function useCards(id: number) {
   const free = panel === null;
   useClaim(free ? {kind: 'email', id} : null);
   const thread = useAlfredThread();
-  const mine = thread?.origin.kind === 'email' && thread.origin.id === id;
+  const mine = thread !== null && scopedEmail(thread.origin) === id;
   const asking = mine && free;
   const alfred = alfredOf(asking ? thread : null);
   // Its button again closes the card: it folds away as its own × does (app/fold.ts).
@@ -570,7 +570,8 @@ function useCards(id: number) {
         closeAlfred();
         return show(null);
       }
-      // This email's thread, in the window while a proposal had the place, comes back here.
+      // This email's tab comes here (in the window while a proposal had the place, or another tab
+      // selected), or a new one opens.
       if (!mine) startAlfred({kind: 'email', id});
       show(null);
     },

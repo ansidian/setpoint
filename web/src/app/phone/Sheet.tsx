@@ -78,10 +78,11 @@ function revealCaret(element: HTMLElement) {
  * for a sheet pushed from another. `action` is the top bar's one solid button (Send, Save). `onCancel`,
  * when given, is Cancel's own tap (the composer asks what to do with its draft); Esc still closes.
  * `menu`, in the action's place, is a More button whose menu holds its rows (Alfred's chat: Rename,
- * Archive, Delete; his sheet: All chats).
+ * Archive, Delete). `titleMenu` takes the title's place with a title menu (Alfred's open chats).
  */
-export function Sheet({title, onClose, onCancel, back, action, menu, children}: {
+export function Sheet({title, titleMenu, onClose, onCancel, back, action, menu, children}: {
   title: string;
+  titleMenu?: ReactNode;
   onClose: () => void;
   onCancel?: () => void;
   back?: string;
@@ -130,7 +131,7 @@ export function Sheet({title, onClose, onCancel, back, action, menu, children}: 
         {back === undefined
           ? <button className="btn quiet ph-sheet-lead" type="button" onClick={onCancel ?? onClose}>Cancel</button>
           : <button className="btn quiet ph-sheet-lead ph-back" type="button" onClick={onClose}><Icon name="chevron_left" size={20} />{back}</button>}
-        <h2 className="ph-sheet-title ell">{title}</h2>
+        {titleMenu ?? <h2 className="ph-sheet-title ell">{title}</h2>}
         {action && <button className="btn ph-sheet-act" type="button" disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}
         {!action && menu && (
           <span className="menu-host ph-sheet-more">

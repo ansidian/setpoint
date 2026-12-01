@@ -1,7 +1,9 @@
 // Alfred's page against the fake Anthropic (fakeAlfred.ts), on the seed's chats and check-ins:
 // Chats listed and a chat continued there; archive and unarchive, a delete's Undo and search across
-// Archived; the window stepping aside on the page and back on the chat last read, and `5` landing
-// on it; a check-in running at its time and showing in Ready to read; and the phone's Alfred tab.
+// Archived; the window stepping aside on the page and back on the chat last read, opened as a tab
+// that Chats then marks, and `5` landing on it; the same tabs on two devices, ⌘K opening them and a
+// close on one reaching the other; a check-in running at its time and showing in Ready to read; and
+// the phone's Alfred tab.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
@@ -127,7 +129,7 @@ test('Alfred\'s page: an archived chat is read-only until unarchived, Delete hol
   }
 });
 
-test('Alfred\'s window steps aside on the page and comes back on the chat last read there; 5 lands on the chat it has', async () => {
+test('Alfred\'s window steps aside on the page and comes back on the chat last read there, opened as a tab that Chats marks; 5 lands on the chat it has', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await chatsPage(setpoint);
@@ -136,15 +138,61 @@ test('Alfred\'s window steps aside on the page and comes back on the chat last r
     await page.keyboard.press('1');
     await page.locator('.list .row').first().waitFor();
     await alfredWindow(page).locator('.ans', {hasText: 'Thu, Dec 10 at 8:00 AM'}).waitFor();
+    await alfredWindow(page).getByRole('tab', {name: 'CS 101 final', selected: true}).waitFor();
 
     // All chats in the window's title, or 5: the page, on that chat, and the window steps aside.
     await page.keyboard.press('5');
     await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
     assert.equal(await alfredWindow(page).count(), 0);
+    // Chats marks it open as a tab, and only it.
+    await row(page, 'CS 101 final').getByRole('img', {name: 'Open as a tab'}).waitFor();
+    assert.equal(await list(page).getByRole('img', {name: 'Open as a tab'}).count(), 1);
     await page.keyboard.press('1');
     await alfredWindow(page).getByRole('button', {name: 'All chats'}).click();
     await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
     assert.equal(await alfredWindow(page).count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('the same tabs on two devices: ⌘K on the desktop opens a tab per question, the phone shows them, and a chat closed on the phone closes on the desktop', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const desk = await setpoint.page({width: 1677, height: 1050});
+    await desk.goto(`${setpoint.base}/calendar`);
+    const phone = await setpoint.page('iphone');
+    await phone.goto(`${setpoint.base}/inbox`);
+    await phone.locator('.list .row').first().waitFor();
+    await phone.getByRole('button', {name: 'Ask Alfred'}).waitFor();
+
+    // Two questions from ⌘K: a tab each, the second selected.
+    for (const question of ['When is the dentist?', 'Where is dinner on Friday?']) {
+      await desk.keyboard.press('Meta+k');
+      await desk.getByRole('dialog', {name: 'Command palette'}).waitFor();
+      await desk.keyboard.type(question);
+      await desk.locator('.palette .item.ask').waitFor();
+      await desk.keyboard.press('Meta+Enter');
+      await alfredWindow(desk).locator('.ans', {hasText: `Noted: ${question}`}).waitFor();
+    }
+    const deskTabs = alfredWindow(desk).getByRole('tab');
+    await until('two tabs on the desktop', () => deskTabs.count(), count => count === 2);
+    // Named by Alfred once the tabs' list comes again on the live feed (the question stands in until then).
+    await alfredWindow(desk).getByRole('tab', {name: 'A new chat', selected: true}).waitFor();
+
+    // The phone shows the same tabs, on the live feed: the pill counts them, the sheet's menu lists them.
+    await phone.getByRole('button', {name: 'Open Alfred, 2 chats open'}).tap();
+    const sheet = phone.getByRole('dialog', {name: 'Alfred'});
+    await sheet.locator('.ans').first().waitFor();
+    await sheet.getByRole('button', {name: 'Alfred', exact: true}).tap();
+    const menu = phone.getByRole('menu', {name: 'Alfred'});
+    assert.deepEqual(await menu.locator('[role^="menuitem"]').allTextContents(), ['New chat', 'A new chat', 'A new chat', 'All chats']);
+
+    // Closed on the phone: gone from the desktop's window too, its chat kept.
+    await menu.getByRole('button', {name: 'Close A new chat'}).first().tap();
+    await until('one tab on the desktop', () => deskTabs.count(), count => count === 1);
+    assert.equal((await setpoint.api<ChatsOut>('GET', '/alfred/chats')).chats.filter(chat => chat.name === 'A new chat').length, 2);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

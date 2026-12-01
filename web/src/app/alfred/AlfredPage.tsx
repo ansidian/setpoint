@@ -40,7 +40,7 @@ import {PaneEdge} from '../Reader.tsx';
 import {useReadingPaneWidth} from '../readingPane.ts';
 import {navigate} from '../router.ts';
 import {AnswerCard} from '../search/AnswerCard.tsx';
-import {alfredOf, dropChat, newChat, openChat, setChatArchived, useAlfredChat, useAlfredPage, usePageChat} from '../search/alfred.ts';
+import {alfredOf, dropChat, isTabOpen, newChat, openAsTab, openChat, setChatArchived, useAlfredChat, useAlfredPage, usePageChat} from '../search/alfred.ts';
 import {Account} from '../search/Search.tsx';
 import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
@@ -156,7 +156,10 @@ function ChatsSection({route}: {route: AlfredRoute}) {
   );
 }
 
-/** A row of Chats: its name, the clock of a check-in waiting in it, its age, and its last answer (or what a search matched). */
+/**
+ * A row of Chats: its name, the clock of a check-in waiting in it, a ring when it's open as a tab in
+ * Alfred's window, its age, and its last answer (or what a search matched).
+ */
 export function ChatRow({chat, open, now, timeZone, searching, onOpen}: {chat: ChatRowOut; open: boolean; now: number; timeZone: string; searching: boolean; onOpen: () => void}) {
   const classes = ['arow', 'alf-chat', chat.ready && 'unread', open && 'open'].filter(Boolean).join(' ');
   return (
@@ -168,7 +171,7 @@ export function ChatRow({chat, open, now, timeZone, searching, onOpen}: {chat: C
         {chat.waiting && <span className="alf-waiting num" data-tip={`Check-in ${fullTimestamp(chat.waiting, timeZone)}`}><Icon name="schedule" size={14} />{snoozeWhen(chat.waiting, now, timeZone)}</span>}
         {searching && chat.archived_at && <span className="tag">Archived</span>}
       </div>
-      <div className="r1"><span className="age" data-tip={fullTimestamp(chat.touched_at, timeZone)}>{age(chat.touched_at, now, timeZone)}</span></div>
+      <div className="r1">{chat.tab && <span className="alf-tab-ring" role="img" aria-label="Open as a tab" data-tip="Open in Alfred’s window" />}<span className="age" data-tip={fullTimestamp(chat.touched_at, timeZone)}>{age(chat.touched_at, now, timeZone)}</span></div>
       <div className="l2">{chat.match ? <Matched match={chat.match} /> : chat.last_answer ?? 'Couldn’t find that in your mail or calendar'}</div>
     </div>
   );
@@ -395,6 +398,8 @@ export function useChatActions(conversationId: number, name: string | null, arch
     rename: () => (onRename ? onRename() : setRenaming(conversationId)),
     archive: () => {
       const to = !archived;
+      // Archiving closes its tab: Undo, or a refused archive, opens it again.
+      const hadTab = to && isTabOpen(conversationId);
       setChatArchived(conversationId, to);
       updateCached<ConversationOut>(conversationPath(conversationId), data => ({...data, archived_at: to ? new Date().toISOString() : null}));
       archiveChat(conversationId, to).then(() => {
@@ -403,12 +408,14 @@ export function useChatActions(conversationId: number, name: string | null, arch
         showToast(to ? 'Archived' : 'Unarchived', {label: 'Undo', run: () => {
           void archiveChat(conversationId, !to).then(() => {
             setChatArchived(conversationId, !to);
+            if (hadTab) openAsTab(conversationId);
             refreshChats();
             void refresh(conversationPath(conversationId));
           }, toastFailure(to ? 'Failed to unarchive' : 'Failed to archive'));
         }});
       }, (failure: Error) => {
         setChatArchived(conversationId, archived);
+        if (hadTab) openAsTab(conversationId);
         void refresh(conversationPath(conversationId));
         toastFailure(to ? 'Failed to archive' : 'Failed to unarchive')(failure);
       });

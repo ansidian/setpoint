@@ -1,9 +1,13 @@
-// Alfred's thread in its store (search/alfred.ts): inline where it was asked while that place is on
-// screen, in Alfred's window otherwise, the same turns either way. A new question replaces the
-// window's thread, and an answer to a thread since closed or replaced is dropped here (the server
-// keeps it). An archived chat is read-only. The server is faked at fetch, each answer held until
-// the check lets it go.
-import type {AnswerOut} from '@setpoint/shared';
+// Alfred's tabs in their store (search/alfred.ts) and his window's title bar: the selected tab inline
+// where it was asked while that place is on screen, in Alfred's window otherwise, the same turns
+// either way. A new question opens a new tab; several answer at once, each question belonging to
+// its tab, and one landing while another is selected is marked. The bar's tabs select, close (×,
+// a middle click, Esc), move with the keys, and + is New chat, one empty tab at most. The server's
+// list brings tabs in (folded, a skeleton while each is read) and takes them away, and a tab whose
+// chat grew elsewhere is read again. An answer to a tab since closed is dropped here (the server keeps
+// it, and its tab closes there too). An archived chat is read-only. The server is faked at fetch,
+// each answer held until the check lets it go.
+import type {AnswerOut, ConversationOut, TabOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
@@ -12,7 +16,7 @@ import {heldAsk} from './askStream.ts';
 import {clearCache} from '../../src/api/client.ts';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
 import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
-import {alfredOf, alfredThread, closeAlfred, resetAlfred, restoreAlfred, startAlfred, useAlfredThread, useClaim} from '../../src/app/search/alfred.ts';
+import {alfredOf, alfredThread, closeAlfred, resetAlfred, startAlfred, syncTabs, useAlfredThread, useClaim} from '../../src/app/search/alfred.ts';
 import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
 import type {AlfredOrigin} from '../../src/app/search/alfred.ts';
@@ -23,20 +27,23 @@ const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200,
 
 // Each question sent, and its answer (or the server's refusal), held until the check lets it go.
 // `stream` opens its stream, for events the check sends before the answer.
-let asked: {question: string; conversation: number | null; ask: string; stream: () => ReturnType<typeof heldAsk>; answer: (text: string, fields?: Partial<AnswerOut>) => void; refuse: (code: string) => void}[] = [];
-// Each ask id Stop was pressed for.
+let asked: {question: string; conversation: number | null; tab: boolean; ask: string; stream: () => ReturnType<typeof heldAsk>; answer: (text: string, fields?: Partial<AnswerOut>) => void; refuse: (code: string) => void}[] = [];
+// Each ask id Stop was pressed for, and each tab opened or closed on the server.
 let stops: string[] = [];
+let tabsSent: string[] = [];
 let turnIds = 0;
-// The conversation's read after a reload, held until the check answers it.
-let read: (status: number, body: unknown) => void = () => {};
+// Each chat's read, held until the check answers it.
+let reads = new Map<number, (status: number, body: unknown) => void>();
 
 beforeEach(() => {
   asked = [];
   stops = [];
+  tabsSent = [];
+  reads = new Map();
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
     if (url.pathname.endsWith('/alfred/ask')) {
-      const body = JSON.parse(String(init?.body)) as {question: string; conversation_id?: number; ask_id: string};
+      const body = JSON.parse(String(init?.body)) as {question: string; conversation_id?: number; ask_id: string; tab?: boolean};
       return new Promise<Response>(resolve => {
         let held: ReturnType<typeof heldAsk> | null = null;
         const stream = () => {
@@ -47,10 +54,10 @@ beforeEach(() => {
           return held;
         };
         asked.push({
-          question: body.question, conversation: body.conversation_id ?? null, ask: body.ask_id, stream,
+          question: body.question, conversation: body.conversation_id ?? null, tab: body.tab ?? false, ask: body.ask_id, stream,
           answer: (text, fields = {}) => {
             const open = stream();
-            open.send({type: 'answer', answer: {conversation_id: 5, turn_id: ++turnIds, at: new Date().toISOString(), question: body.question, answer: text, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false, ...fields} satisfies AnswerOut});
+            open.send({type: 'answer', answer: {conversation_id: body.conversation_id ?? 5, turn_id: ++turnIds, at: new Date().toISOString(), question: body.question, answer: text, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false, ...fields} satisfies AnswerOut});
             open.end();
           },
           refuse: code => resolve(new Response(JSON.stringify({error: {code, message: 'This chat is archived; unarchive it to ask more.'}}), {status: 409, headers: {'content-type': 'application/json'}})),
@@ -62,8 +69,13 @@ beforeEach(() => {
       stops.push(stopped[1]!);
       return new Response(null, {status: 204});
     }
-    if (url.pathname.includes('/alfred/conversations/')) return new Promise<Response>(resolve => {
-      read = (status, body) => resolve(new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}}));
+    if (url.pathname.includes('/alfred/tabs')) {
+      tabsSent.push(`${init?.method} ${url.pathname.replace(/^\/api/, '')}${init?.body ? ` ${String(init.body)}` : ''}`);
+      return new Response(null, {status: 204});
+    }
+    const conversation = /\/alfred\/conversations\/(\d+)$/.exec(url.pathname);
+    if (conversation) return new Promise<Response>(resolve => {
+      reads.set(Number(conversation[1]), (status, body) => resolve(new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}})));
     });
     if (url.pathname.endsWith('/accounts')) return json([]);
     return json({keys: {anthropic: true}});
@@ -77,7 +89,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Where a thread from search shows inline: it claims the thread while it's mounted. */
+/** Where a tab from search shows inline: it claims the selected tab while it's mounted. */
 function Place() {
   const thread = useAlfredThread();
   useClaim(SEARCH);
@@ -102,8 +114,25 @@ function Shell({place}: {place: boolean}) {
 
 const inline = () => page.getByRole('region', {name: 'Search'}).getByLabelText('Alfred\'s answer');
 const windowed = () => page.getByRole('region', {name: 'Alfred\'s window'});
+const card = () => windowed().getByLabelText('Alfred\'s answer');
+const strip = () => windowed().getByRole('tablist', {name: 'Alfred\'s chats'});
+const tabNames = () => [...document.querySelectorAll('.alf-window [role="tab"]')].map(tab => `${tab.textContent}${tab.getAttribute('aria-selected') === 'true' ? ' *' : ''}`);
 
-test('a thread asked inline moves to the window when its place goes, with the same turns, and back when it returns', async () => {
+const chatOf = (id: number, turns: AnswerOut[], archived = false): ConversationOut => ({
+  conversation_id: id, name: `Chat ${id}`, message_id: null, created_at: SEED_NOW, touched_at: SEED_NOW, archived_at: archived ? SEED_NOW : null, ended: false, turns, check_in: null, ran: [],
+});
+const turnOf = (id: number, question: string, answer: string, turn = id): AnswerOut => ({
+  conversation_id: id, turn_id: turn, at: SEED_NOW, question, answer, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false,
+});
+const tabOf = (id: number, turns = 1): TabOut => ({conversation_id: id, name: `Chat ${id}`, message_id: null, turns});
+/** Chat `id`'s read answered with one turn. */
+const answerRead = async (id: number, turns = [turnOf(id, `About ${id}?`, `Answer ${id}.`)]) => {
+  await expect.poll(() => reads.has(id)).toBe(true);
+  reads.get(id)!(200, chatOf(id, turns));
+  reads.delete(id);
+};
+
+test('a tab asked inline moves to the window when its place goes, with the same turns, and back when it returns', async () => {
   const screen = await render(<Shell place />);
   startAlfred(SEARCH, 'When is dinner?');
   await expect.poll(() => asked.length).toBe(1);
@@ -150,34 +179,116 @@ test('a question streams in: each step and his words as they come; Stop stops it
   expect(inline().getByRole('button', {name: 'Stop'}).query()).toBeNull();
 });
 
-test('the window\'s title folds it to its bar and back, and it opens unfolded each time it comes to the window', async () => {
-  const screen = await render(<Shell place={false} />);
+test('each new question opens a tab of its own, its first question asking the server to keep it as one; two answer at once, switching neither stops nor loses either, and one landing unselected is marked', async () => {
+  await render(<Shell place={false} />);
   startAlfred(SEARCH, 'When is dinner?');
-  await expect.poll(() => asked.length).toBe(1);
-  asked[0]!.answer('Friday at 7.');
-  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
+  startAlfred(SEARCH, 'And lunch?');
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked.map(one => [one.question, one.conversation, one.tab])).toEqual([['When is dinner?', null, true], ['And lunch?', null, true]]);
+  await expect.poll(tabNames).toEqual(['When is dinner?', 'And lunch? *']);
+  // Both answering: each tab's mark twinkles.
+  expect(document.querySelectorAll('.alf-window .alf-tab-asking')).toHaveLength(2);
 
-  await userEvent.click(windowed().getByRole('button', {name: 'Minimize the window'}));
-  await expect.element(windowed().getByRole('button', {name: 'Open the window'})).toHaveAttribute('aria-expanded', 'false');
-  await expect.element(windowed().getByText('Friday at 7.')).not.toBeVisible();
-  await expect.element(windowed().getByLabelText('Ask a follow-up')).not.toBeVisible();
+  // The first one's words arrive while the second is selected; switching shows them, and back.
+  asked[0]!.stream().send({type: 'words', text: 'Friday'});
+  await userEvent.click(strip().getByRole('tab', {name: 'When is dinner?'}));
+  await expect.element(windowed().getByText('Friday', {exact: true})).toBeVisible();
+  await userEvent.click(strip().getByRole('tab', {name: 'And lunch?'}));
+  expect(stops).toEqual([]);
+  asked[1]!.answer('Noon.', {conversation_id: 6});
+  await expect.element(windowed().getByText('Noon.')).toBeVisible();
+
+  // The first lands while the second is selected: marked until it's chosen.
+  asked[0]!.answer('Friday at 7.', {conversation_id: 7});
+  await expect.element(strip().getByRole('img', {name: 'New answer'})).toBeVisible();
+  await userEvent.click(strip().getByRole('tab', {name: /When is dinner/}));
+  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
+  expect(strip().getByRole('img', {name: 'New answer'}).query()).toBeNull();
+});
+
+test('the title bar: a tab\'s × closes it on the server and selects its neighbour; a middle click too; ← → Home End move between them; Esc closes the selected one', async () => {
+  syncTabs({tabs: [tabOf(3), tabOf(4), tabOf(5), tabOf(6)]});
+  await render(<Shell place={false} />);
   await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
-  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 4', 'Chat 5', 'Chat 6 *']);
+  await answerRead(6);
 
-  // Shown inline meanwhile, it comes back to the window unfolded.
-  await userEvent.click(windowed().getByRole('button', {name: 'Minimize the window'}));
-  await screen.rerender(<Shell place />);
-  await expect.element(inline().getByText('Friday at 7.')).toBeVisible();
-  await screen.rerender(<Shell place={false} />);
-  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
+  await userEvent.click(strip().getByRole('tab', {name: 'Chat 4'}));
+  await userEvent.click(strip().getByRole('button', {name: 'Close Chat 4'}));
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 5 *', 'Chat 6']);
+  await userEvent.click(strip().getByRole('tab', {name: 'Chat 3'}), {button: 'middle'} as never);
+  await expect.poll(tabNames).toEqual(['Chat 5 *', 'Chat 6']);
+  expect(tabsSent).toEqual(['DELETE /alfred/tabs/4', 'DELETE /alfred/tabs/3']);
 
-  // So does a new thread after this one closes.
+  strip().getByRole('tab', {name: 'Chat 5'}).element().focus();
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.poll(tabNames).toEqual(['Chat 5', 'Chat 6 *']);
+  await expect.element(strip().getByRole('tab', {name: 'Chat 6'})).toHaveFocus();
+  await userEvent.keyboard('{Home}');
+  await expect.poll(tabNames).toEqual(['Chat 5 *', 'Chat 6']);
+  await userEvent.keyboard('{End}{ArrowLeft}');
+  await expect.poll(tabNames).toEqual(['Chat 5 *', 'Chat 6']);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(tabNames).toEqual(['Chat 6 *']);
+  expect(tabsSent.at(-1)).toBe('DELETE /alfred/tabs/5');
+});
+
+test('+ is New chat: an empty tab, its field ready; pressed again it\'s the same tab, so there\'s one empty tab at most', async () => {
+  syncTabs({tabs: [tabOf(3)]});
+  await render(<Shell place={false} />);
+  await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
+  await userEvent.click(windowed().getByRole('button', {name: 'New chat'}));
+  await expect.poll(tabNames).toEqual(['Chat 3', 'New chat *']);
+  await expect.element(windowed().getByLabelText('Ask a follow-up')).toHaveFocus();
+  await userEvent.click(strip().getByRole('tab', {name: 'Chat 3'}));
+  await userEvent.click(windowed().getByRole('button', {name: 'New chat'}));
+  await expect.poll(tabNames).toEqual(['Chat 3', 'New chat *']);
+  // Asked, it's a chat like the others, and + opens another.
+  await userEvent.type(windowed().getByLabelText('Ask a follow-up'), 'Lunch?{Enter}');
+  await expect.poll(() => asked.length).toBe(1);
+  await userEvent.click(windowed().getByRole('button', {name: 'New chat'}));
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Lunch?', 'New chat *']);
+});
+
+test('the window\'s title folds it to its bar and back; tabs from the server come folded, and a question asked here unfolds it', async () => {
+  syncTabs({tabs: [tabOf(3)]});
+  await render(<Shell place={false} />);
+  await expect.element(windowed().getByRole('button', {name: 'Open the window'})).toHaveAttribute('aria-expanded', 'false');
+  await expect.element(strip().getByRole('tab', {name: 'Chat 3'})).toBeVisible();
+  await answerRead(3);
+  await expect.element(windowed().getByText('Answer 3.')).not.toBeVisible();
+  await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
+  await expect.element(windowed().getByText('Answer 3.')).toBeVisible();
   await userEvent.click(windowed().getByRole('button', {name: 'Minimize the window'}));
-  closeAlfred();
-  await expect.element(windowed()).not.toBeInTheDocument();
+  await expect.element(windowed().getByLabelText('Ask a follow-up')).not.toBeVisible();
+
   startAlfred(SEARCH, 'Where?');
-  await expect.element(windowed().getByText('Where?')).toBeVisible();
+  await expect.element(card().getByText('Where?', {exact: true})).toBeVisible();
   await expect.element(windowed().getByRole('button', {name: 'Minimize the window'})).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('the server\'s list: a tab shows a skeleton until its chat is read; one closed elsewhere goes, the selection moving to its neighbour; one that grew elsewhere is read again', async () => {
+  localStorage.setItem('alfred.tab', '4');
+  syncTabs({tabs: [tabOf(3), tabOf(4), tabOf(5)]});
+  await render(<Shell place={false} />);
+  // This device's remembered tab is selected.
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 4 *', 'Chat 5']);
+  await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
+  expect(windowed().element().querySelector('[data-skeleton="thread"]')).not.toBeNull();
+  await answerRead(4);
+  await expect.element(windowed().getByText('Answer 4.')).toBeVisible();
+  expect(windowed().element().querySelector('[data-skeleton="thread"]')).toBeNull();
+
+  // A follow-up asked on another device: the list counts two turns, so it's read again.
+  syncTabs({tabs: [tabOf(3), tabOf(4, 2), tabOf(5)]});
+  await answerRead(4, [turnOf(4, 'About 4?', 'Answer 4.'), turnOf(4, 'And then?', 'Then this.', 40)]);
+  await expect.element(windowed().getByText('Then this.')).toBeVisible();
+
+  // Closed on another device: it goes here, and its neighbour to the right is selected.
+  syncTabs({tabs: [tabOf(3), tabOf(5)]});
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 5 *']);
+  expect(localStorage.getItem('alfred.tab')).toBe('5');
 });
 
 test('a question in flight when its place goes lands in the window', async () => {
@@ -185,46 +296,29 @@ test('a question in flight when its place goes lands in the window', async () =>
   startAlfred(SEARCH, 'When is dinner?');
   await expect.poll(() => asked.length).toBe(1);
   await screen.rerender(<Shell place={false} />);
-  await expect.element(windowed().getByText('When is dinner?')).toBeVisible();
+  await expect.element(card().getByText('When is dinner?', {exact: true})).toBeVisible();
   asked[0]!.answer('Friday at 7.');
   await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
 });
 
-test('a new question replaces the open thread, and the earlier one\'s late answer is dropped', async () => {
-  await render(<Shell place />);
-  startAlfred(SEARCH, 'First?');
-  startAlfred(SEARCH, 'Second?');
-  await expect.poll(() => asked.length).toBe(2);
-  expect(asked[1]!.conversation).toBeNull();
-  asked[1]!.answer('The second.');
-  await expect.element(inline().getByText('The second.')).toBeVisible();
-  asked[0]!.answer('The first.');
-  startAlfred(SEARCH, 'Third?');
-  await expect.poll(() => asked.length).toBe(3);
-  asked[2]!.answer('The third.');
-  await expect.element(inline().getByText('The third.')).toBeVisible();
-  expect(document.body.textContent).not.toContain('The first.');
-  expect(document.body.textContent).not.toContain('The second.');
-});
-
-test('an answer arriving after × is dropped: it doesn\'t land in the next thread', async () => {
+test('an answer arriving after its tab closed is dropped here, and the tab the server opened for it closes there too', async () => {
   await render(<Shell place={false} />);
   startAlfred(SEARCH, 'When is dinner?');
-  await expect.element(windowed().getByText('When is dinner?')).toBeVisible();
+  await expect.element(card().getByText('When is dinner?', {exact: true})).toBeVisible();
   await expect.poll(() => asked.length).toBe(1);
-  await userEvent.click(windowed().getByRole('button', {name: 'Close answer'}));
+  await userEvent.click(strip().getByRole('button', {name: 'Close When is dinner?'}));
   await expect.element(windowed()).not.toBeInTheDocument();
-  startAlfred(SEARCH);
-  asked[0]!.answer('Friday at 7.');
-  await userEvent.type(windowed().getByLabelText('Ask a follow-up'), 'Lunch?{Enter}');
+  startAlfred(SEARCH, 'Lunch?');
+  asked[0]!.answer('Friday at 7.', {conversation_id: 9});
+  await expect.poll(() => tabsSent).toEqual(['DELETE /alfred/tabs/9']);
   await expect.poll(() => asked.length).toBe(2);
-  expect(asked[1]!.conversation).toBeNull();
-  asked[1]!.answer('Noon.');
+  asked[1]!.answer('Noon.', {conversation_id: 10});
   await expect.element(windowed().getByText('Noon.')).toBeVisible();
   expect(windowed().element().textContent).not.toContain('Friday at 7.');
+  await expect.poll(tabNames).toEqual(['Lunch? *']);
 });
 
-test('a thread asked where its place is already on screen never shows in the window, not even for a frame', async () => {
+test('a tab asked where its place is already on screen never shows in the window, not even for a frame', async () => {
   await render(<Shell place />);
   let seen = false;
   const watch = new MutationObserver(() => {
@@ -237,6 +331,17 @@ test('a thread asked where its place is already on screen never shows in the win
   await expect.element(inline().getByText('Friday at 7.')).toBeVisible();
   watch.disconnect();
   expect(seen).toBe(false);
+});
+
+test('Ask about this email goes to that email\'s tab when one is open, else opens one', async () => {
+  syncTabs({tabs: [tabOf(3), {...tabOf(4), message_id: 40}]});
+  await render(<Shell place={false} />);
+  startAlfred({kind: 'email', id: 40});
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 4 *']);
+  startAlfred({kind: 'email', id: 41});
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 4', 'New chat *']);
+  closeAlfred();
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 4 *']);
 });
 
 test('a follow-up the server refuses as archived leaves the chat read-only, its field disabled, with a toast', async () => {
@@ -253,42 +358,10 @@ test('a follow-up the server refuses as archived leaves the chat read-only, its 
   expect(alfredThread()?.archived).toBe(true);
 });
 
-const remembered = () => sessionStorage.getItem('alfred.thread');
-const reloaded = () => sessionStorage.setItem('alfred.thread', JSON.stringify({conversation: 5, origin: {kind: 'search'}}));
-const chatOf = (turns: AnswerOut[], archived = false) => ({
-  conversation_id: 5, name: 'Dinner', message_id: null, created_at: SEED_NOW, touched_at: SEED_NOW, archived_at: archived ? SEED_NOW : null, ended: false, turns, check_in: null, ran: [],
-});
-const turnOf = (question: string, answer: string): AnswerOut => ({
-  conversation_id: 5, turn_id: 1, at: SEED_NOW, question, answer, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false,
-});
-
-test('after a reload the window shows at once with a skeleton while the thread is read back, then fills with its turns', async () => {
-  reloaded();
+test('a tab whose chat the server no longer has closes quietly once its read says so', async () => {
+  syncTabs({tabs: [tabOf(3), tabOf(4)]});
   await render(<Shell place={false} />);
-  restoreAlfred();
-  await expect.element(windowed()).toBeVisible();
-  expect(windowed().element().querySelector('[data-skeleton="thread"]')).not.toBeNull();
-  read(200, chatOf([turnOf('When is dinner?', 'Friday at 7.')]));
-  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
-  expect(windowed().element().querySelector('[data-skeleton="thread"]')).toBeNull();
-  expect(remembered()).not.toBeNull();
-});
-
-test('after a reload, when the server no longer has it, the skeleton goes quietly and the tab forgets the thread', async () => {
-  reloaded();
-  await render(<Shell place={false} />);
-  restoreAlfred();
-  await expect.element(windowed()).toBeVisible();
-  read(404, {error: {code: 'not_found', message: 'No such conversation.'}});
-  await expect.element(windowed()).not.toBeInTheDocument();
-  expect(remembered()).toBeNull();
-});
-
-test('after a reload an archived chat comes back read-only, its field disabled', async () => {
-  reloaded();
-  await render(<Shell place={false} />);
-  restoreAlfred();
-  read(200, chatOf([turnOf('When is dinner?', 'Friday at 7.')], true));
-  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
-  await expect.element(windowed().getByLabelText('Ask a follow-up')).toBeDisabled();
+  await expect.poll(() => reads.has(4)).toBe(true);
+  reads.get(4)!(404, {error: {code: 'not_found', message: 'No such conversation.'}});
+  await expect.poll(tabNames).toEqual(['Chat 3 *']);
 });

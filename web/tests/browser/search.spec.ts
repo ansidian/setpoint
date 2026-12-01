@@ -6,7 +6,7 @@
 //   overtaken, no results, and Esc back to the Inbox
 // - Alfred's Answer card from ⌘Enter with a follow-up, and from the reader (Ask about this email),
 //   against a fake Anthropic on 127.0.0.1, and its error in the server's words with no key; its
-//   window once the user leaves the place it was asked, across pages and a reload, until ×
+//   window once the user leaves the place it was asked, as a tab, across pages and a reload, until ×
 // - the proposal card (Calendar's editor) and its Create through the command layer, and the More
 //   menu on Security mail; Alfred's proposal chip from ⌘K, a new event from the words and a change
 //   to one, made only by Create and Save.
@@ -1280,7 +1280,7 @@ async function askFromSearch(page: Page) {
   await page.locator('.search-list .answer .ans', {hasText: 'By Oct 31, 2026'}).waitFor();
 }
 
-test('Alfred\'s window: cleared, the search\'s answer stays in the window; on Calendar a follow-up there continues the conversation; a reload brings it back with no question asked; × closes it for good', async () => {
+test('Alfred\'s window: cleared, the search\'s answer stays in the window; on Calendar a follow-up there continues the conversation; a reload brings its tab back, folded, with no question asked; its × closes it for good', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await load(setpoint);
@@ -1302,15 +1302,17 @@ test('Alfred\'s window: cleared, the search\'s answer stays in the window; on Ca
     assert.equal(asks.length, 2);
     assert.ok(asks[1]!.conversation_id, 'the follow-up names its conversation');
 
-    // A reload: the window comes back with both turns, read from the server, nothing asked.
+    // A reload: the window comes back folded with its tab, both turns read from the server, nothing asked.
     await page.reload();
+    await alfredWindow(page).getByRole('button', {name: 'Open the window'}).click();
     await alfredWindow(page).locator('.ans', {hasText: '$2,140 a month'}).waitFor();
     assert.equal(await alfredWindow(page).locator('.ans').count(), 2);
     await setpoint.idle();
     assert.equal(asks.length, 2, 'no question went to Alfred');
 
-    // × closes it, and a reload doesn't bring it back.
-    await alfredWindow(page).getByRole('button', {name: 'Close answer'}).click();
+    // Its tab's × closes it, and a reload doesn't bring it back.
+    assert.equal(await alfredWindow(page).getByRole('tab').count(), 1);
+    await alfredWindow(page).locator('.alf-tab.on').getByRole('button', {name: /^Close /}).click();
     await until('the window closes', () => alfredWindow(page).count(), count => count === 0);
     await page.reload();
     await setpoint.idle();
@@ -1463,8 +1465,9 @@ test('Alfred\'s follow-up re-proposes with what it adds, replacing the card not 
     assert.equal(await proposals.count(), 1, 'the first card is replaced');
     assert.equal(await proposals.getByText('Classes').count(), 1);
 
-    // A reload reads the thread back the same: both lines, one card.
+    // A reload reads the thread back the same, its tab folded until opened: both lines, one card.
     await page.reload();
+    await alfredWindow(page).getByRole('button', {name: 'Open the window'}).click();
     await proposals.getByText('Weekly on Tuesday · 30 min before').waitFor();
     assert.equal(await alfredWindow(page).locator('.ans').count(), 2);
     assert.equal(await proposals.count(), 1);
@@ -1477,6 +1480,7 @@ test('Alfred\'s follow-up re-proposes with what it adds, replacing the card not 
 
     // Made, it stays made: a reload doesn't bring its card back.
     await page.reload();
+    await alfredWindow(page).getByRole('button', {name: 'Open the window'}).click();
     await alfredWindow(page).locator('.ans', {hasText: 'Added a 30 min reminder'}).waitFor();
     await setpoint.idle();
     assert.equal(await proposals.count(), 0);
@@ -1486,7 +1490,7 @@ test('Alfred\'s follow-up re-proposes with what it adds, replacing the card not 
   }
 });
 
-test('Alfred\'s window: Ask about this email moves to the window when another email opens, back on its own, and Ask about this email on the other replaces it', async () => {
+test('Alfred\'s window: Ask about this email moves to the window as a tab when another email opens, and Ask about this email on the other opens a tab of its own there', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await load(setpoint);
@@ -1499,18 +1503,21 @@ test('Alfred\'s window: Ask about this email moves to the window when another em
     await page.keyboard.press('Enter');
     await page.locator('.pane .answer .ans', {hasText: 'By Oct 31, 2026'}).waitFor();
 
-    // Another email: the card leaves the reader for the window.
+    // Another email (a new page load, so the window comes folded): the card leaves the reader for the window.
     await page.goto(`${setpoint.base}/inbox/${dinner}`);
     await page.locator('.rd-subj', {hasText: 'Dinner Friday?'}).waitFor();
+    await alfredWindow(page).getByRole('button', {name: 'Open the window'}).click();
     await alfredWindow(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
     assert.equal(await page.locator('.pane .answer').count(), 0);
     assert.equal(await page.locator('.rd-acts .btn.ghost').count(), 0, 'Ask about this email isn\'t held on the other email');
 
-    // Ask about this email here replaces it: one card, in the reader, empty.
+    // Ask about this email here opens its own tab: its card in the reader, empty, the window stepping
+    // aside while the reader shows it; the first email's tab stays open.
     await page.locator('.rd-acts button', {hasText: 'Ask about this email'}).click();
     await page.locator('.pane .answer input[placeholder="Ask about this email…"]').waitFor();
     assert.equal(await alfredWindow(page).count(), 0);
     assert.equal(await page.locator('.answer .ans').count(), 0);
+    assert.equal((await setpoint.api<{tabs: {message_id: number | null}[]}>('GET', '/alfred/tabs')).tabs.map(tab => tab.message_id).join(), String(lease));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();
@@ -1529,8 +1536,9 @@ test('Alfred\'s window: a chat idle past four hours is kept, and comes back afte
     database.prepare('UPDATE alfred_conversations SET touched_at = ?').run(new Date(Date.parse(String((database.prepare('SELECT max(touched_at) AS touched_at FROM alfred_conversations').get() as {touched_at: string}).touched_at)) - 5 * 60 * 60_000).toISOString());
     database.close();
     await page.reload();
+    await alfredWindow(page).getByRole('button', {name: 'Open the window'}).click();
     await alfredWindow(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
-    assert.notEqual(await page.evaluate(() => sessionStorage.getItem('alfred.thread')), null, 'the tab keeps it');
+    assert.notEqual(await page.evaluate(() => localStorage.getItem('alfred.tab')), null, 'this device keeps it selected');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

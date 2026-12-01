@@ -105,7 +105,7 @@ export function BodySkeleton({attachment = false}: {attachment?: boolean}) {
 }
 
 /**
- * Alfred's thread while it's read back after a reload (search/alfred.ts): the question at the
+ * Alfred's chat while it's read from the server (a tab, search/alfred.ts): the question at the
  * right, as the card shows it, and the answer's two lines under it.
  */
 export function ThreadSkeleton() {

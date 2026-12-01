@@ -49,7 +49,7 @@ import {HomeScreenTip} from './HomeScreenTip.tsx';
 import {ComposerRoot, ComposerWindows, SendWatch} from './compose/Composer.tsx';
 import {AlfredWindow} from './search/AlfredWindow.tsx';
 import {PhoneAlfred} from './search/PhoneAlfred.tsx';
-import {restoreAlfred} from './search/alfred.ts';
+import {useServerTabs} from './search/alfred.ts';
 import {DraftsPage} from './compose/DraftsPage.tsx';
 import {AlfredPage} from './alfred/AlfredPage.tsx';
 import {goToAlfred} from './alfred/chats.ts';
@@ -71,10 +71,8 @@ export function App({arrive = false}: {arrive?: boolean}) {
   // A mail page's focused field dims what's outside its scope (styles.css › Find's dim).
   const dim = dimScope(useFind());
 
-  // Alfred's conversation from before a reload comes back (search/alfred.ts).
-  useEffect(() => {
-    restoreAlfred();
-  }, []);
+  // Alfred's tabs, the same on every device (search/alfred.ts).
+  useServerTabs();
 
   // An address for a Settings page opens the modal over the Inbox (Settings' own on Accounts), and the address becomes the Inbox's.
   const settingsLink = route.page === 'settings' && !phone ? route.section ?? 'accounts' : null;

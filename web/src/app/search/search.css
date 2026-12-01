@@ -129,15 +129,34 @@ mark.hl { background: var(--hl); color: var(--ink); border-radius: 3px; padding:
    any page, scrolling within its height when the thread is long. */
 .alf-window { position: absolute; right: 0; bottom: 0; max-height: 100%; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto;
   border-radius: var(--r-popover); box-shadow: var(--shadow-pop); transform-origin: bottom right; animation: cmp-pop var(--dur-medium) var(--ease); }
-.alf-window .answer { margin: 0; }
-/* Its header is the window's title bar, drawn as a composer window's is: tinted, ruled off, and
-   darker on hover. It folds the window to the bar and stays on top as the thread scrolls. */
-.alf-window .alf-title { min-height: 40px; padding: 0 8px 0 16px; position: sticky; top: 0; z-index: 3; cursor: pointer; border-bottom: 1px solid var(--hair);
+.alf-window { background: var(--cardOn); box-shadow: inset 0 0 0 1px var(--edgeOn), var(--shadow-pop); }
+.alf-window .answer { margin: 0; background: transparent; box-shadow: none; border-radius: 0 0 var(--r-popover) var(--r-popover); }
+/* Its title bar is drawn as a composer window's is: tinted, ruled off, and darker on hover. Its
+   empty part and Alfred's mark fold the window to the bar, and it stays on top as the thread
+   scrolls. The tabs sit along it: each up to 168 px, shrinking to 72 px before the strip scrolls
+   (with no scrollbar), the selected one on the card's own ground as if part of it. */
+.alf-window .alf-title { height: 40px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 6px; position: sticky; top: 0; z-index: 3; cursor: pointer; border-bottom: 1px solid var(--hair);
   border-radius: var(--r-popover) var(--r-popover) 0 0; background: color-mix(in srgb, var(--ink) 4%, var(--cardOn)); transition: background var(--dur-fast) var(--ease); }
 @media (hover: hover) { .alf-window .alf-title:hover { background: color-mix(in srgb, var(--ink) 8%, var(--cardOn)); } }
-.alf-window .alf-title-text { flex: 1 1 auto; min-width: 0; height: 40px; text-align: left; font-size: inherit; color: var(--ink); cursor: pointer; }
+.alf-window .alf-fold { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 999px; cursor: pointer; }
+.alf-window .alf-tabs { flex: 0 1 auto; min-width: 0; height: 40px; display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.alf-window .alf-tabs::-webkit-scrollbar { display: none; }
+.alf-window .alf-tab { flex: 0 1 168px; min-width: 72px; max-width: 168px; height: 32px; display: flex; align-items: center; border-radius: var(--r-row) var(--r-row) 0 0; color: var(--ink3);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+@media (hover: hover) { .alf-window .alf-tab:not(.on):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink2); } }
+.alf-window .alf-tab.on { background: var(--cardOn); color: var(--ink); box-shadow: inset 1px 0 0 var(--hair), inset -1px 0 0 var(--hair), inset 0 1px 0 var(--hair); margin-bottom: -1px; height: 33px; }
+.alf-window .alf-tab.unseen { color: var(--ink); }
+.alf-window .alf-tab-name { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 2px 0 10px; font-size: 12.5px; font-weight: 500; color: inherit; text-align: left; cursor: pointer; }
+.alf-window .alf-tab-asking { flex: none; animation: twinkle 1.2s ease-in-out infinite alternate; }
+.alf-window .alf-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 999px; background: var(--ink); }
+/* A tab's ×: on the selected tab, and on any other while the pointer is on it. */
+.alf-window .alf-tab-x { flex: none; width: 22px; height: 22px; margin-right: 4px; display: grid; place-items: center; border-radius: 999px; color: var(--ink3); visibility: hidden; cursor: pointer; }
+.alf-window .alf-tab.on .alf-tab-x, .alf-window .alf-tab:hover .alf-tab-x, .alf-window .alf-tab-x:focus-visible { visibility: visible; }
+@media (hover: hover) { .alf-window .alf-tab-x:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); } }
+.alf-window .alf-new { flex: none; }
+.alf-window .alf-title-room { flex: 1 0 12px; }
 .alf-window .answer .card-b { padding-top: 14px; }
-.alf-window.min .answer > :not(.alf-title) { display: none; }
+.alf-window.min .answer { display: none; }
 /* In the window a source row takes two lines, so neither the sender nor the subject is cut to a few
    letters: the sender, then its account's dot and age, then the subject under them. An event or
    task the same: its glyph and title, then its day and time under the title. */
@@ -156,6 +175,7 @@ mark.hl { background: var(--hl); color: var(--ink); border-radius: 3px; padding:
 .alf-window .src.item .line > .grow { grid-area: title; }
 .alf-window .src.item .when { grid-area: when; grid-column: auto; text-align: left; }
 .alf-window.min .alf-title { border-bottom: none; border-radius: var(--r-popover); }
+.alf-window.min .alf-tab.on { background: transparent; box-shadow: none; margin-bottom: 0; height: 32px; }
 .ans { margin: 0; max-width: 620px; font-size: 15px; line-height: 1.45; color: var(--ink); user-select: text; -webkit-user-select: text; }
 .ans b { font-weight: 500; }
 /* A line whose card a later answer replaced: past, so muted. */
@@ -332,6 +352,8 @@ div.src.app:hover { background: var(--sub); }
   .alf-pill-x { width: var(--ph-tap); height: 36px; margin-right: 2px; border-radius: 999px; display: grid; place-items: center; color: var(--ink3); }
   .alf-pill-x:active { background: var(--sub2); color: var(--ink); }
   .alf-pill.asking .alf-pill-open .icon { animation: twinkle 1.2s ease-in-out infinite alternate; }
+  /* How many chats are open, when more than one: the quiet count, as the sidebar's. */
+  .alf-pill-n { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; display: grid; place-items: center; border-radius: 999px; background: var(--sub2); color: var(--ink2); font-size: 12px; font-weight: 500; }
   /* With no conversation, the round button in the pill's place: Alfred's sparkle, 44 px to tap. */
   .alf-fab { position: absolute; right: 12px; bottom: 12px; z-index: 4; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; background: var(--cardOn);
     box-shadow: inset 0 0 0 1px var(--edgeOn), var(--shadow-pill); animation: ph-rise var(--dur-medium) var(--ease); }

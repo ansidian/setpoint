@@ -13,8 +13,8 @@
 // fades up. A stopped turn keeps its trail and the words written, and says Stopped.
 // A long list of sources shows its first five and Show all. Proposals in an answer show as the
 // proposal chip, and a registered module's fixes (Jobs') one at a time, each a chip with its evidence emails. While the thread is read back after a reload, a skeleton holds its place and the
-// field is dimmed. In Alfred's window the header is the window's title: it folds the window to its
-// bar and back. On the phone an item's row opens its detail on the Agenda instead, and the follow-up
+// field is dimmed. In Alfred's window the card has no header of its own: the window's title bar,
+// with its tabs, is it (AlfredWindow.tsx). On the phone an item's row opens its detail on the Agenda instead, and the follow-up
 // field takes the keys only when tapped, so no keyboard rises on its own. In the phone's sheet the
 // sheet's top bar is the card's header. On Alfred's page (`pane`) the card is the chat's pane: no
 // header of its own (the page's tools and name lead it, `pane.head`), every question shows, a run
@@ -60,7 +60,7 @@ export interface ChatPaneParts {
   after?: (turnId: number | null) => ReactNode;
 }
 
-export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, windowed = false, minimized = false, onMinimize, onAllChats, sheet = false, pane, focusField = false, onItem, onOpen}: {
+export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, windowed = false, sheet = false, pane, focusField = false, onItem, onOpen}: {
   alfred: Alfred;
   // Ask about this email: the card is about one email, and shows every question.
   scoped: boolean;
@@ -68,14 +68,10 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   accounts: Map<number, AccountOut>;
   now: number;
   timeZone: string;
-  // In Alfred's window, over another page: every question shows (the search field isn't there), and
-  // the field takes the keys only while they're already in the card.
+  // In Alfred's window, over another page: no header of its own (the window's title bar is it), every
+  // question shows (the search field isn't there), and the field takes the keys only while they're
+  // already in the card.
   windowed?: boolean;
-  // In Alfred's window: folded to its title bar, and the title's click.
-  minimized?: boolean;
-  onMinimize?: () => void;
-  // In Alfred's window: his page, on this chat.
-  onAllChats?: () => void;
   // In the phone's sheet: no header of its own (the sheet's top bar is it), and every question shows.
   sheet?: boolean;
   // On Alfred's page: the chat's pane.
@@ -270,22 +266,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   }
   return (
     <div ref={card} className={asking ? 'card answer asking' : 'card answer'} aria-label="Alfred's answer">
-      {sheet ? null : onMinimize ? (
-        <div className="card-h alf-title" onMouseDown={event => event.preventDefault()} onClick={onMinimize}>
-          <Icon name="auto_awesome" size={16} alfred />
-          <button className="card-title alf-title-text" type="button" aria-expanded={!minimized} aria-label={minimized ? 'Open the window' : 'Minimize the window'}>Alfred</button>
-          {onAllChats && (
-            <button className="ibtn sm" type="button" aria-label="All chats" data-tip="All chats · 5" onClick={event => {
-              event.stopPropagation();
-              onAllChats();
-            }}><Icon name="forum" size={16} /></button>
-          )}
-          <button className="ibtn sm" type="button" aria-label="Close answer" onClick={event => {
-            event.stopPropagation();
-            close();
-          }}><Icon name="close" size={16} /></button>
-        </div>
-      ) : (
+      {sheet || windowed ? null : (
         <div className="card-h">
           <Icon name="auto_awesome" size={16} alfred />
           <span className="card-title">Alfred</span>

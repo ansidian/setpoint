@@ -1,5 +1,6 @@
-// Alfred's page's widgets: a chat open on the page is the same thread as the window's, the window
-// stepping aside while the page shows and coming back on the chat last read there; a chat's row;
+// Alfred's page's widgets: a chat open on the page is the same thread as the window's tab, the window
+// stepping aside while the page shows and coming back on the chat last read there, opened as a tab;
+// Archive closing a chat's tab and its Undo opening it again; a chat's row, with its open-tab ring;
 // the new chat pane (its field, the check-ins it lists, a missing key); and a check-in's editor (a
 // time past refused, Save sending only what changed, Delete held for its Undo). The server is faked
 // at fetch.
@@ -14,7 +15,7 @@ import {ChatRow, OpenChat} from '../../src/app/alfred/AlfredPage.tsx';
 import {CheckInEditor} from '../../src/app/alfred/CheckInEditor.tsx';
 import '../../src/app/alfred/alfred.css';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
-import {alfredThread, resetAlfred, restoreAlfred, useAlfredPage} from '../../src/app/search/alfred.ts';
+import {alfredThread, resetAlfred, syncTabs, useAlfredPage} from '../../src/app/search/alfred.ts';
 import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
 
@@ -35,11 +36,14 @@ const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
 });
 
 let sent: {method: string; path: string; body: unknown}[] = [];
+// The chats archived on the fake server.
+let archived = new Set<number>();
 let keys = true;
 let checkIns: {ready: CheckInOut[]; upcoming: CheckInOut[]; earlier: CheckInOut[]} = {ready: [], upcoming: [], earlier: []};
 
 beforeEach(() => {
   sent = [];
+  archived = new Set();
   keys = true;
   checkIns = {ready: [], upcoming: [], earlier: []};
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
@@ -48,10 +52,16 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     if (method !== 'GET') {
       sent.push({method, path, body: init?.body ? JSON.parse(String(init.body)) : null});
+      const archiving = /^\/alfred\/conversations\/(\d+)\/(archive|unarchive)$/.exec(path);
+      if (archiving?.[2] === 'archive') archived.add(Number(archiving[1]));
+      else if (archiving) archived.delete(Number(archiving[1]));
       return path.startsWith('/alfred/check-ins/') && method === 'PATCH' ? json(checkIn()) : new Response(null, {status: 204});
     }
     const conversation = /^\/alfred\/conversations\/(\d+)$/.exec(path);
-    if (conversation) return json(chat(Number(conversation[1]), `Chat ${conversation[1]}`, `Answer ${conversation[1]}.`));
+    if (conversation) {
+      const id = Number(conversation[1]);
+      return json({...chat(id, `Chat ${id}`, `Answer ${id}.`), archived_at: archived.has(id) ? SEED_NOW : null});
+    }
     if (path === '/alfred/check-ins') return json(checkIns);
     if (path === '/settings') return json({alfred: {archive_after_days: 30}});
     if (path === '/accounts') return json([]);
@@ -88,11 +98,13 @@ function Shell({show}: {show: number | null}) {
 const windowed = () => page.getByRole('region', {name: 'Alfred\'s window'});
 const onPage = () => page.getByRole('region', {name: 'Page'});
 
-test('the page claims the chats: the window steps aside while it shows, and comes back on the chat last read there', async () => {
-  // The window has chat 5, read back after a reload.
-  sessionStorage.setItem('alfred.thread', JSON.stringify({conversation: 5, origin: {kind: 'search'}}));
+const tabOf = (id: number) => ({conversation_id: id, name: `Chat ${id}`, message_id: null, turns: 1});
+
+test('the page claims the chats: the window steps aside while it shows, and comes back on the chat last read there, opened as a tab', async () => {
+  // The window has chat 5 as a tab, from the server's list (it comes folded).
   const screen = await render(<Shell show={null} />);
-  restoreAlfred();
+  syncTabs({tabs: [tabOf(5)]});
+  await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
   await expect.element(windowed().getByText('Answer 5.')).toBeVisible();
 
   // The page opens the same chat: one thread, shown there, not in the window.
@@ -108,11 +120,35 @@ test('the page claims the chats: the window steps aside while it shows, and come
   await screen.rerender(<Shell show={null} />);
   await expect.element(windowed().getByText('Answer 6.')).toBeVisible();
   expect(alfredThread()?.conversation).toBe(6);
-  expect(JSON.parse(sessionStorage.getItem('alfred.thread')!)).toMatchObject({conversation: 6});
+  await expect.element(windowed().getByRole('tab', {name: 'Chat 6'})).toHaveAttribute('aria-selected', 'true');
+  await expect.element(windowed().getByRole('tab', {name: 'Chat 5'})).toBeVisible();
+  expect(sent).toEqual([{method: 'POST', path: '/alfred/tabs', body: {conversation_id: 6}}]);
+  // This device remembers it as its selected tab.
+  expect(localStorage.getItem('alfred.tab')).toBe('6');
+});
+
+test('archiving a chat closes its tab, and Undo opens it again', async () => {
+  const screen = await render(<Shell show={null} />);
+  syncTabs({tabs: [tabOf(5), tabOf(7)]});
+  await screen.rerender(<Shell show={5} />);
+  await expect.element(onPage().getByText('Answer 5.')).toBeVisible();
+  await userEvent.click(onPage().getByRole('button', {name: 'Archive'}));
+  await expect.element(page.getByText('Archived', {exact: true})).toBeVisible();
+  await screen.rerender(<Shell show={null} />);
+  await expect.element(windowed().getByRole('tab', {name: 'Chat 7'})).toBeVisible();
+  await expect.element(windowed().getByRole('tab', {name: 'Chat 5'})).not.toBeInTheDocument();
+
+  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
+  await expect.element(windowed().getByRole('tab', {name: 'Chat 5'})).toBeVisible();
+  expect(sent).toEqual([
+    {method: 'POST', path: '/alfred/conversations/5/archive', body: null},
+    {method: 'POST', path: '/alfred/conversations/5/unarchive', body: null},
+    {method: 'POST', path: '/alfred/tabs', body: {conversation_id: 5}},
+  ]);
 });
 
 const row = (fields: Partial<ChatRowOut> = {}): ChatRowOut => ({
-  conversation_id: 3, name: 'Lease renewal', touched_at: SEED_NOW, last_answer: 'By Oct 31, 2026.', archived_at: null, ready: false, waiting: null, match: null, ...fields,
+  conversation_id: 3, name: 'Lease renewal', touched_at: SEED_NOW, last_answer: 'By Oct 31, 2026.', archived_at: null, ready: false, waiting: null, match: null, tab: false, ...fields,
 });
 
 test.each([
@@ -120,14 +156,16 @@ test.each([
   ['a result waiting to be read: unread', row({ready: true}), {unread: true, text: ['Lease renewal']}],
   ['a waiting check-in: its clock and time', row({waiting: '2026-10-12T16:00:00.000Z'}), {unread: false, text: ['Mon 9:00 AM']}],
   ['nothing found yet', row({last_answer: null}), {unread: false, text: ['Couldn’t find that in your mail or calendar']}],
+  ['open as a tab in Alfred\'s window: its ring', row({tab: true}), {unread: false, text: ['Lease renewal'], ring: true}],
   ['a search\'s match, its words bold, Archived tagged', row({archived_at: SEED_NOW, match: {text: 'Sign the lease by Oct 31', start: 9, end: 14}}), {unread: false, text: ['Archived', 'Sign the lease by Oct 31'], bold: 'lease'}],
-])('a chat\'s row: %s', async (_, chatRow, {unread, text, bold}: {unread: boolean; text: string[]; bold?: string}) => {
+])('a chat\'s row: %s', async (_, chatRow, {unread, text, bold, ring = false}: {unread: boolean; text: string[]; bold?: string; ring?: boolean}) => {
   const open = vi.fn();
   await render(<div className="list alf-chats"><ChatRow chat={chatRow} open={false} now={NOW} timeZone={SEED_TIME_ZONE} searching={chatRow.match !== null} onOpen={open} /></div>);
   const element = document.querySelector('.alf-chat')!;
   expect(element.classList.contains('unread')).toBe(unread);
   for (const one of text) expect(element.textContent).toContain(one);
   if (bold) expect(element.querySelector('.l2 b')?.textContent).toBe(bold);
+  expect(page.getByRole('img', {name: 'Open as a tab'}).query() !== null).toBe(ring);
   await userEvent.click(page.getByRole('button', {name: /Lease renewal/}));
   expect(open).toHaveBeenCalledOnce();
 });

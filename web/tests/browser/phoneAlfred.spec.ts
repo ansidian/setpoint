@@ -1,7 +1,7 @@
 // Alfred at the iPhone size, against the fake Anthropic (fakeAlfred.ts): asked from mail search by
 // its Ask Alfred row, his answer above the results and a follow-up under it. Away from search the
 // conversation waits as a pill above the tab bar, which opens it in the full-screen sheet; Back folds
-// it again and the pill's × closes it. His email rows open the phone's reader and his item rows the
+// it again and the pill's × closes its tab. His email rows open the phone's reader and his item rows the
 // item's detail on the Agenda, whose Back (the system's too) comes back to the sheet. A reload brings
 // the pill back, a chat idle for hours too: chats are kept.
 // His proposal is a compact card that fits 375 px, whose Add opens the phone's editor sheet. His Jobs
@@ -185,8 +185,8 @@ test('phone Alfred: away from search he waits as a pill; it opens the sheet, Bac
     await pill(page).waitFor();
     assert.equal(await page.locator('.pane').count(), 0);
 
-    // × closes the conversation, and a reload doesn't bring it back.
-    await page.getByRole('button', {name: 'Close Alfred'}).tap();
+    // × closes its tab, and a reload doesn't bring it back.
+    await page.getByRole('button', {name: 'Close this chat'}).tap();
     await until('the pill goes', () => pill(page).count(), count => count === 0);
     await page.reload();
     await page.locator('.list .row').first().waitFor();
@@ -250,7 +250,7 @@ test('phone Alfred on the Agenda: a reload keeps the pill with no question asked
     await page.reload();
     // The sheet's own entry was showing, so the sheet comes back over the Agenda, with the chat.
     await sheet(page).locator('.ans', {hasText: 'Today at 2:30 PM'}).waitFor();
-    assert.notEqual(await page.evaluate(() => sessionStorage.getItem('alfred.thread')), null, 'the tab keeps it');
+    assert.notEqual(await page.evaluate(() => localStorage.getItem('alfred.tab')), null, 'this device keeps it selected');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

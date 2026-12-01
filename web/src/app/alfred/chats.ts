@@ -38,7 +38,7 @@ export function showChat(id: number) {
 }
 
 /**
- * Alfred's way in (`5`, the sidebar's row, All chats from his window): the chat his window has, or
+ * Alfred's way in (`5`, the sidebar's row, All chats from his window): the chat his window has selected, or
  * with none, the page's kept place.
  */
 export function goToAlfred() {
