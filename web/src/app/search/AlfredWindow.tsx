@@ -4,8 +4,9 @@
 // back as the bar's own empty part does, then the tabs, each named by its chat and closed by its ×
 // (or a middle click), and + for New chat, then All chats, his page on the selected chat, and × to
 // put the window away on this device, its tabs left open, until a tab is chosen here
-// (search/alfred.ts). A tab shows Alfred's mark twinkling while it's answering, and the unread dot
-// when an answer landed while another was selected. The tabs shrink to fit the bar, down to a few words each, then the strip
+// (search/alfred.ts). Folded, the tabs have no ×, so reaching to open the window can't close one. A
+// tab shows Alfred's mark twinkling while it's answering, and the unread dot when an answer landed
+// while another was selected. The tabs shrink to fit the bar, down to a few words each, then the strip
 // scrolls, keeping the selected tab in sight. A tab clicked gives its field the keys. They're a tab
 // list: ← and → move between them, Home and End go to the first and the last, the focus staying on
 // the tabs.
@@ -97,7 +98,7 @@ function TitleBar({minimized}: {minimized: boolean}) {
   };
   return (
     <div className="alf-title" onMouseDown={event => event.preventDefault()} onClick={toggleAlfredMinimized}>
-      <button className="alf-fold" type="button" aria-expanded={!minimized} aria-label={minimized ? 'Open the window' : 'Minimize the window'}
+      <button className="ibtn alf-mark" type="button" aria-expanded={!minimized} aria-label={minimized ? 'Open the window' : 'Minimize the window'}
         onClick={event => {
           event.stopPropagation();
           toggleAlfredMinimized();
