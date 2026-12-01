@@ -113,12 +113,14 @@
 .alf-day-groups { width: min(100%, 460px); display: flex; flex-direction: column; gap: 16px; }
 .alf-day-groups .nd-recap { width: 100%; }
 .alf-day-n { color: var(--ink2); font-weight: 500; }
-.alf-day-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: center; padding: 10px 14px 9px; text-align: left; position: relative; }
+/* Its rows keep the list's gutter for the unread dot (an .arow's 12 px .ud column and its gap), so
+   the dot sits clear of the edge and every row's words line up, dot or not. */
+.alf-day-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: center; padding: 10px 14px 9px 34px; text-align: left; position: relative; }
 .alf-day-row .what { color: var(--ink); font-size: 13.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .alf-day-row.unread .what { font-weight: 500; color: var(--inkUnread); }
 .alf-day-row .when { color: var(--ink3); font-size: 12px; white-space: nowrap; }
 .alf-day-row .chat { grid-column: 1 / -1; color: var(--ink3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.alf-day-row .dot { position: absolute; left: 5px; top: 16px; width: 6px; height: 6px; border-radius: 999px; background: var(--ink); }
+.alf-day-row .dot { position: absolute; left: 15px; top: 16px; width: 6px; height: 6px; border-radius: 999px; background: var(--ink); }
 @media (hover: hover) { .alf-day-row:hover { background: var(--sub); } }
 @media (max-width: 639px) {
   .alf-phone-chat > .alf-day.phone { padding: 0 16px 16px; }
