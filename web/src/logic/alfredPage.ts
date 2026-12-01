@@ -1,0 +1,54 @@
+// Alfred's page's words and small rules, tested as tables: when a check-in ran or runs, how one
+// closed, and what its editor may save.
+import type {CheckInOut} from '@setpoint/shared';
+import {clockTime, daysBetween, localDate} from './format.ts';
+
+const onDay = (date: string, options: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', {...options, timeZone: 'UTC'});
+
+/**
+ * A moment just past, as a run's line says it: "9:00 AM" today, "Yesterday 9:00 AM", "Fri 9:00 AM"
+ * within the week, then "Oct 3, 9:00 AM" (with the year when it isn't this one).
+ */
+export function pastWhen(at: string, now: number, timeZone: string): string {
+  const day = localDate(at, timeZone);
+  const today = localDate(now, timeZone);
+  const days = daysBetween(day, today);
+  const time = clockTime(at, timeZone);
+  if (days === 0) return time;
+  if (days === 1) return `Yesterday ${time}`;
+  if (days > 1 && days < 7) return `${onDay(day, {weekday: 'short'})} ${time}`;
+  return `${onDay(day, day.slice(0, 4) === today.slice(0, 4) ? {month: 'short', day: 'numeric'} : {month: 'short', day: 'numeric', year: 'numeric'})}, ${time}`;
+}
+
+/** A day only, for Earlier's rows: "Today", "Yesterday", "Fri", "Oct 3". */
+export function pastDay(at: string, now: number, timeZone: string): string {
+  const day = localDate(at, timeZone);
+  const today = localDate(now, timeZone);
+  const days = daysBetween(day, today);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days > 1 && days < 7) return onDay(day, {weekday: 'short'});
+  return onDay(day, day.slice(0, 4) === today.slice(0, 4) ? {month: 'short', day: 'numeric'} : {month: 'short', day: 'numeric', year: 'numeric'});
+}
+
+/** How an Earlier check-in closed: "Closed quietly · Nothing new from Sam.", "Done Oct 3", "Read today". */
+export function closedLine(checkIn: Pick<CheckInOut, 'closed_as' | 'closed_at' | 'finding'>, now: number, timeZone: string): string {
+  const when = checkIn.closed_at ? pastDay(checkIn.closed_at, now, timeZone) : '';
+  if (checkIn.closed_as === 'quiet') return checkIn.finding ? `Closed quietly · ${checkIn.finding}` : 'Closed quietly';
+  const day = when === 'Today' || when === 'Yesterday' ? when.toLowerCase() : when;
+  return `${checkIn.closed_as === 'read' ? 'Read' : 'Done'}${day ? ` ${day}` : ''}`;
+}
+
+/** The editor's Save: refused with its reason, or null when it can go. A time past runs it at once, so it's refused. */
+export function checkInProblem(what: string, dueAt: string, now: number): string | null {
+  if (!what.trim()) return 'Say what Alfred will check';
+  if (what.trim().length > 500) return 'At most 500 characters';
+  if (Date.parse(dueAt) <= now) return 'Pick a time still to come';
+  return null;
+}
+
+/** How long chats stay in Chats, as the new chat pane's foot says it (Settings › Alfred). */
+export function keptLine(days: number | null): string {
+  if (days === null) return 'Chats are kept until you delete them';
+  return `Chats are kept until you delete them, and archived after ${days === 1 ? 'a day' : `${days} days`} untouched`;
+}

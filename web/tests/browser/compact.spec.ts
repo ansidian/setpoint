@@ -23,8 +23,8 @@ test('the rail, and an email or a story over the list, at 640 and 1099 px; at 11
       const page = await setpoint.page({width, height: HEIGHT});
       await page.goto(`${setpoint.base}/inbox`);
       await page.locator('.list .row').first().waitFor();
-      // The rail: Inbox, Calendar, News, Jobs and Settings, named in their tooltips. Of Today, only the next-up slot.
-      assert.deepEqual(await page.locator('.sb .nav').evaluateAll(links => links.map(link => link.getAttribute('data-tip'))), ['Inbox', 'Calendar', 'News', 'Jobs · 3 need you', 'Settings · ⌘,'], `${width}: the rail's items`);
+      // The rail: Inbox, Calendar, News, Jobs, Alfred and Settings, named in their tooltips. Of Today, only the next-up slot.
+      assert.deepEqual(await page.locator('.sb .nav').evaluateAll(links => links.map(link => link.getAttribute('data-tip'))), ['Inbox', 'Calendar', 'News', 'Jobs · 3 need you', 'Alfred · 5', 'Settings · ⌘,'], `${width}: the rail's items`);
       assert.equal(await page.locator('.sb .today-row:not(.next), .sb .sb-sec:not(.next-up), .sb .sb-name').count(), 0);
 
       // An email covers the list, under the header: Back leads its tools.

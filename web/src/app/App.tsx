@@ -2,7 +2,7 @@
 // Setpoint's live stream is down. The one toast (ToastPill.tsx) sits above it all, Settings included.
 // The keys that work everywhere: `1` Inbox, `2` Calendar, `3` News, `/` search (⌘F the open email
 // on the Inbox, Sent and Snoozed, search/find.ts), ⌘K the palette,
-// ⌘, Settings, ⌘J Light or Night, `4` Jobs while it's on (jobs/, a wiring point),
+// ⌘, Settings, ⌘J Light or Night, `4` Jobs while it's on (jobs/, a wiring point), `5` Alfred's page,
 // and `` ` `` to open or fold the sidebar from 1100 px (sidebarRail.ts). Settings is a modal over
 // the page, not in the address bar: /settings/<page> opens it over the Inbox. Below 640 px the
 // phone's shell (Phone.tsx) takes the sidebar's place and Calendar is the agenda. Settings is a page
@@ -51,6 +51,8 @@ import {AlfredWindow} from './search/AlfredWindow.tsx';
 import {PhoneAlfred} from './search/PhoneAlfred.tsx';
 import {restoreAlfred} from './search/alfred.ts';
 import {DraftsPage} from './compose/DraftsPage.tsx';
+import {AlfredPage} from './alfred/AlfredPage.tsx';
+import {goToAlfred} from './alfred/chats.ts';
 import {SnoozedPage} from './SnoozedPage.tsx';
 import {ScheduledPage} from './compose/ScheduledPage.tsx';
 
@@ -127,6 +129,9 @@ export function App({arrive = false}: {arrive?: boolean}) {
         goTo('news');
       } else if (plainKey(event, '4') && !isPhone()) {
         if (goToJobs()) event.preventDefault();
+      } else if (plainKey(event, '5') && !isPhone()) {
+        event.preventDefault();
+        goToAlfred();
       } else if (plainKey(event, '`') && !isPhone() && toggleSidebar()) {
         event.preventDefault();
       } else if (plainKey(event, '/') && selectSearch()) {
@@ -150,6 +155,7 @@ export function App({arrive = false}: {arrive?: boolean}) {
           : route.page === 'calendar' ? (phone ? <Agenda route={route} /> : <CalendarPage route={route} />)
             : route.page === 'news' ? <NewsPage route={route} />
               : route.page === 'jobs' ? (phone ? null : <JobsPage route={route} />)
+              : route.page === 'alfred' ? <AlfredPage route={route} />
               : phone ? <PhoneSettings page={route.section} /> : null}
         </KeptPlace>
         {!phone && <ComposerWindows />}

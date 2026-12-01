@@ -62,8 +62,9 @@ test('Jobs under News with its Needs you count, `4`, the two numbers, Needs you 
   try {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/inbox`);
-    // The shell: Jobs under News, its count the Needs you count.
-    assert.deepEqual(await page.locator('aside.sb .nav').allTextContents(), ['Inbox19', 'Sent', 'Calendar', 'News', 'Jobs3', 'Settings⌘,']);
+    // The shell: Jobs under News, its count the Needs you count, then Alfred once his count is in.
+    await page.locator('aside.sb .nav.sub', {hasText: 'Check-ins'}).locator('.cnt').waitFor();
+    assert.deepEqual(await page.locator('aside.sb .nav').allTextContents(), ['Inbox19', 'Sent', 'Calendar', 'News', 'Jobs3', 'Alfred', 'Chats', 'Check-ins1', 'Settings⌘,']);
 
     await page.keyboard.press('4');
     await page.locator('.jb-scroll .jb-tr').first().waitFor();
@@ -629,7 +630,7 @@ test('the phone has no Jobs: its address opens the Inbox, and its tabs don\'t na
     await page.goto(`${setpoint.base}/jobs`);
     await until('the Inbox', () => Promise.resolve(new URL(page.url()).pathname), pathname => pathname === '/inbox');
     await page.locator('.list .row').first().waitFor();
-    assert.deepEqual(await page.locator('.ph-tabs .ph-tab').evaluateAll(tabs => tabs.map(tab => tab.textContent!.replace(/\d+/g, ''))), ['Inbox', 'Agenda', 'News']);
+    assert.deepEqual(await page.locator('.ph-tabs .ph-tab').evaluateAll(tabs => tabs.map(tab => tab.textContent!.replace(/\d+/g, ''))), ['Inbox', 'Agenda', 'News', 'Alfred']);
     assert.equal(await page.locator('.jb-col, .nav.jobs').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {

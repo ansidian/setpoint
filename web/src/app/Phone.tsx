@@ -1,5 +1,5 @@
 // The phone's shell (board 21): below 640 px the same pages and routes in one
-// column, with Inbox, Agenda and News in a tab bar at the bottom in place of the sidebar. Settings is
+// column, with Inbox, Agenda, News and Alfred in a tab bar at the bottom in place of the sidebar. Settings is
 // a page of its own (settings/PhoneSettings.tsx), and News is its own page's (news/NewsPage.tsx), in
 // one column.
 import type {MailCountsOut} from '@setpoint/shared';
@@ -43,10 +43,12 @@ export const inSafariTab = () => (navigator as {standalone?: boolean}).standalon
 export const useCompact = () => useSyncExternalStore(onCompact, () => COMPACT.matches);
 
 // Each tab's glyph, and its filled one for the current tab. Material's newspaper is the same path filled.
-const TABS: {label: string; icon: IconName; on: IconName; page: PlacePage; to: Route; scroller: string}[] = [
+// Alfred's is his sparkle in ink3, in his ink while current, with no badge.
+const TABS: {label: string; icon: IconName; on: IconName; page: PlacePage; to: Route; scroller: string; alfred?: true}[] = [
   {label: 'Inbox', icon: 'inbox', on: 'inbox-fill', page: 'inbox', to: {page: 'inbox', open: null}, scroller: '.content > .list'},
   {label: 'Agenda', icon: 'calendar_today', on: 'calendar_today-fill', page: 'calendar', to: {page: 'calendar', date: null, item: null, at: null}, scroller: '.ph-agenda'},
   {label: 'News', icon: 'newspaper', on: 'newspaper', page: 'news', to: {page: 'news', view: 'all', story: null, article: null}, scroller: '.ph-news'},
+  {label: 'Alfred', icon: 'auto_awesome', on: 'auto_awesome', page: 'alfred', to: {page: 'alfred', section: 'chats', open: null}, scroller: '.content > .list', alfred: true},
 ];
 
 /**
@@ -79,7 +81,7 @@ export function PhoneTabs({route}: {route: Route}) {
             goTo(tab.page);
             if (was === tab.page) document.querySelector(tab.scroller)?.scrollTo({top: 0, behavior: 'smooth'});
           }}>
-            <Icon name={on ? tab.on : tab.icon} size={22} />{tab.label}
+            <Icon name={on ? tab.on : tab.icon} size={22} alfred={tab.alfred && on} />{tab.label}
             {tab.page === 'inbox' && waiting > 0 && <span className="ph-badge num" data-tip="Attention, not Done">{waiting}</span>}
             {tab.page === 'calendar' && late > 0 && <span className="ph-badge num" data-tip="Overdue">{late}</span>}
           </a>

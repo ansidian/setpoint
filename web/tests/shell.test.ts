@@ -249,6 +249,14 @@ describe('routes', () => {
     ['/scheduled', '', {page: 'scheduled', open: null}],
     ['/scheduled/4', '', {page: 'scheduled', open: 4}],
     ['/scheduled/nope', '', {page: 'scheduled', open: null}],
+    // Alfred: Chats, a chat open, Archived, Check-ins and a check-in's editor.
+    ['/alfred', '', {page: 'alfred', section: 'chats', open: null}],
+    ['/alfred/12', '', {page: 'alfred', section: 'chats', open: 12}],
+    ['/alfred/nope', '', {page: 'alfred', section: 'chats', open: null}],
+    ['/alfred/archived', '', {page: 'alfred', section: 'chats', open: null, archived: true}],
+    ['/alfred/archived/12', '', {page: 'alfred', section: 'chats', open: 12, archived: true}],
+    ['/alfred/check-ins', '', {page: 'alfred', section: 'check-ins', open: null}],
+    ['/alfred/check-ins/4', '', {page: 'alfred', section: 'check-ins', open: 4}],
     ['/somewhere', '', {page: 'inbox', open: null}],
   ] as const)('%s%s', (path, search, expected) => {
     const route = parseRoute(path, search);

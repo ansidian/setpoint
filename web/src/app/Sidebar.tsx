@@ -3,7 +3,7 @@
 // its own header. Drafts sits under Sent, as small, only while a draft waits, with its count, and
 // Snoozed under it only while an email is snoozed, with its count, then Scheduled only while an email waits to send later,
 // with its count (Drafts counts the others). Then come Calendar, News with no count ever, and Jobs while it's on
-// (jobs/, a wiring point). Then the page's section: Today, under the mini-month on Calendar.
+// (jobs/, a wiring point), then Alfred with Chats and Check-ins under him. Then the page's section: Today, under the mini-month on Calendar.
 // Settings is pinned to the bottom.
 //
 // Folded it's a 56 px rail: the mark, then Inbox, Calendar, News, Jobs and Settings as icons, each
@@ -13,12 +13,14 @@
 // compact tier). From 1100 it starts as the rail below 1600 px, and `` ` `` or a click on its edge
 // opens and folds it, kept by this browser (sidebarRail.ts). The pointer resting on the rail brings
 // the whole sidebar out over the page until it leaves.
-import type {DraftsOut, MailCountsOut, SnoozedOut} from '@setpoint/shared';
+import type {CheckInsOut, DraftsOut, MailCountsOut, SnoozedOut} from '@setpoint/shared';
 import {useEffect, useRef, useState} from 'react';
 import type {CSSProperties, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode} from 'react';
 import {useResource} from '../api/client.ts';
 import {DRAFTS_PATH} from '../api/drafts.ts';
 import {COUNTS_PATH, markAllRead, SNOOZED_PATH} from '../api/mail.ts';
+import {CHECK_INS_PATH} from '../api/search.ts';
+import {goToAlfred} from './alfred/chats.ts';
 import {Count} from './Count.tsx';
 import {freshRoute} from '../logic/keptPlace.ts';
 import type {PlacePage} from '../logic/keptPlace.ts';
@@ -33,7 +35,7 @@ import {TodayBlock} from './TodayBlock.tsx';
 import {UnreadBadge} from './UnreadBadge.tsx';
 import {JobsNavItem} from './jobs/index.ts';
 import {offered} from './palette/commands.ts';
-import {currentRoute, goTo} from './router.ts';
+import {currentRoute, goTo, navigate} from './router.ts';
 import {openSettings} from './settings/store.ts';
 import {toggleSidebar, useRail, useSidebarFoldable} from './sidebarRail.ts';
 import {toastFailure} from './toast.ts';
@@ -131,6 +133,45 @@ function usePeek(enabled: boolean) {
   return {peek: enabled && peek, onPointerOver, onPointerLeave: stopOpening};
 }
 
+/**
+ * Alfred, after Jobs: his row (`auto_awesome` in his ink), then Chats and Check-ins as smaller rows
+ * under it, as Sent sits under Inbox. Only the current sub-row is lit, never his own row. Check-ins
+ * counts the results waiting to be read in the quiet count. On the rail he's his mark alone, lit on
+ * his page.
+ */
+function AlfredNav({route, rail}: {route: Route; rail: boolean}) {
+  const {data} = useResource<CheckInsOut>(CHECK_INS_PATH);
+  const ready = data?.ready.length ?? 0;
+  const here = route.page === 'alfred' ? route.section : null;
+  const go = (event: MouseEvent, run: () => void) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    run();
+  };
+  const alfred = (
+    <a className={rail && here ? 'nav alfred on' : 'nav alfred'} href="/alfred" aria-label={rail ? 'Alfred' : undefined} data-tip={rail ? 'Alfred · 5' : undefined} onClick={event => go(event, goToAlfred)}>
+      <Icon name="auto_awesome" alfred />
+      <span className="grow">Alfred</span>
+      {rail && ready > 0 && <span className="cnt num"><Count value={ready} /></span>}
+    </a>
+  );
+  if (rail) return alfred;
+  return (
+    <>
+      {alfred}
+      <a className={here === 'chats' ? 'nav sub on' : 'nav sub'} href="/alfred" onClick={event => go(event, () => navigate({page: 'alfred', section: 'chats', open: null}))}>
+        <Icon name="forum" size={16} />
+        <span className="grow">Chats</span>
+      </a>
+      <a className={here === 'check-ins' ? 'nav sub on' : 'nav sub'} href="/alfred/check-ins" onClick={event => go(event, () => navigate({page: 'alfred', section: 'check-ins', open: null}))}>
+        <Icon name="schedule" size={16} />
+        <span className="grow">Check-ins</span>
+        {ready > 0 && <span className="cnt num" data-tip="Ready to read"><Count value={ready} /></span>}
+      </a>
+    </>
+  );
+}
+
 /** The sidebar. */
 export function Sidebar({route}: {route: Route}) {
   const {data: counts} = useResource<MailCountsOut>(COUNTS_PATH);
@@ -197,6 +238,7 @@ export function Sidebar({route}: {route: Route}) {
           <span className="grow">News</span>
         </Link>
         <JobsNavItem current={route.page === 'jobs'} />
+        <AlfredNav route={route} rail={rail} />
         {rail ? <TodayBlock rail /> : <>{route.page === 'calendar' && <CalendarSidebar route={route} />}<TodayBlock /></>}
         <div className="sb-foot">
           {/* Settings opens over the page (settings/store.ts). Its address still works in a new tab. */}

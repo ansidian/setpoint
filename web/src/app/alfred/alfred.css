@@ -1,0 +1,129 @@
+/* Alfred's page (AlfredPage.tsx): Chats as a list card beside the chat's pane, as the Inbox's list
+   beside the reader, and Check-ins in bands as Jobs's Needs you. */
+
+/* ---------- Chats ---------- */
+.alf-chats .arow { cursor: default; }
+.alf-chats .arow .l2 { color: var(--ink3); }
+.alf-chats .arow.unread .l2 { color: var(--inkUnread); }
+.alf-chats .arow .l2 b { font-weight: 500; color: var(--ink); }
+.alf-chats .arow:focus-visible { outline: 2px solid var(--edgeFocus); outline-offset: -2px; }
+@media (hover: hover) { .alf-chats .arow:not(.open):hover { background: var(--sub2); } }
+.alf-waiting { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink3); font-size: 12px; white-space: nowrap; }
+.alf-chats .arow .tag { flex: none; }
+/* Archived, after the last chat: a fold-style row. */
+.alf-fold { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 24px; font-size: 12px; color: var(--ink3); text-align: left; }
+.alf-fold .icon { margin-left: auto; }
+@media (hover: hover) { .alf-fold:hover { color: var(--ink); background: var(--sub2); } }
+
+/* ---------- The chat's pane: the reader's shell holding the Answer card's parts ---------- */
+.alf-pane { display: flex; flex-direction: column; }
+.pane .card.answer.chat { margin: 0; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: none; box-shadow: none; border-radius: 0; }
+.card.answer.chat .chat-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.card.answer.chat .rd-head { padding-bottom: 4px; }
+.card.answer.chat .card-b { padding: 12px 28px 24px; }
+.card.answer.chat .chat-foot { flex: none; padding: 12px 16px 16px 20px; border-top: 1px solid var(--hair); }
+.card.answer.chat .chat-foot .field.asking { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge) 50%, transparent); background: color-mix(in srgb, var(--chip) 50%, transparent); }
+.card.answer.chat .chat-foot .field.asking input { opacity: .5; }
+.answer .field.read-only { opacity: .5; }
+.answer .field.read-only input { cursor: not-allowed; }
+.alf-archived { color: var(--ink3); font-size: 12.5px; margin-top: -6px; }
+.alf-rename { width: 100%; padding: 2px 8px; margin: -3px -9px; border-radius: var(--r-row); background: var(--chip); box-shadow: inset 0 0 0 1px var(--edgeFocus); color: var(--ink); }
+/* Where a check-in ran, as a trail's step: in a run chat before its finding, in its source chat after the turn it followed. */
+.alf-ran { height: 20px; display: flex; align-items: center; gap: 9px; padding-left: 1px; color: var(--ink3); font-size: 12.5px; white-space: nowrap; min-width: 0; text-align: left; }
+.alf-ran.link { align-self: flex-start; max-width: 100%; height: 26px; margin: 2px 0 0 -6px; padding: 0 8px 0 7px; border-radius: 999px; }
+.alf-ran .sep { color: var(--ink3); }
+.alf-ran .ell { color: var(--ink2); }
+@media (hover: hover) { .alf-ran.link:hover { background: var(--sub2); color: var(--ink2); } }
+.card.answer.chat .facts-card .ink3 { color: var(--ink3); }
+
+/* ---------- Check-ins: rows shaped as Jobs's Needs you ---------- */
+.alf-checkins .alf-group { display: contents; }
+.alf-ci { display: grid; grid-template-columns: 12px 18px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 7px; padding: 10px 16px 11px 12px; border-bottom: 1px solid var(--hair); color: var(--ink2); flex: none; position: relative; }
+.alf-ci .ud { grid-row: 1; height: 18px; display: grid; place-items: center; }
+.alf-ci.unread .ud::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: var(--ink); }
+.alf-ci .g { grid-column: 2; grid-row: 1; height: 18px; display: grid; place-items: center; color: var(--ink3); }
+.alf-ci.closed .g { color: var(--good); }
+.alf-ci .l1 { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; }
+.alf-ci .what { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.alf-ci.unread .what { color: var(--inkUnread); font-weight: 500; }
+.alf-ci.closed .what { color: var(--inkReadSubj); }
+.alf-ci .chat { color: var(--ink3); white-space: nowrap; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.alf-ci .when { grid-column: 4; grid-row: 1; height: 18px; display: flex; align-items: center; color: var(--ink3); font-size: 12px; white-space: nowrap; }
+.alf-ci .l2 { grid-column: 3 / 5; min-width: 0; }
+.alf-ci .acts { display: flex; align-items: center; gap: 6px; }
+.alf-ci .finding { color: var(--ink2); font-size: 12.5px; margin-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.alf-ci .finding.failed { color: var(--alert); }
+.alf-ci .acts .btn { flex: none; }
+.alf-ci .how { color: var(--ink3); font-size: 12.5px; margin-top: -5px; }
+.alf-ci.open { z-index: 1; background: color-mix(in srgb, var(--accent) var(--liftTint), var(--card)); box-shadow: inset 3px 0 0 var(--accent), var(--shadow-lift); }
+@media (hover: hover) { .alf-ci:not(.open):hover { background: var(--sub2); } }
+.alf-ci:focus-visible { outline: 2px solid var(--edgeFocus); outline-offset: -2px; }
+
+/* ---------- The check-in's editor ---------- */
+.alf-editor .flabel { font-size: 12px; color: var(--ink3); }
+.alf-editor .alf-eg > .icon { align-self: start; margin-top: 8px; }
+.alf-editor .field.area { height: auto; padding: 8px 10px; }
+.alf-editor .field.area textarea { width: 100%; border: 0; padding: 0; min-height: 64px; resize: none; color: var(--ink); line-height: 1.45; outline: none; background: none; font: inherit; }
+.alf-editor .alf-chat-link { width: 100%; text-align: left; background: var(--sub2); box-shadow: none; color: var(--ink); }
+.alf-editor .alf-chat-link .icon { color: var(--ink3); }
+@media (hover: hover) { .alf-editor .alf-chat-link:hover { background: var(--sub3); } }
+.alf-editor .alf-asked { color: var(--ink2); font-size: 12.5px; line-height: 18px; align-self: start; }
+.alf-editor .ink3 { color: var(--ink3); }
+.alf-editor .eg > .field-note { grid-column: 2; }
+
+/* ---------- The phone ---------- */
+@media (max-width: 639px) {
+  .alf-page { padding: 0; }
+  .alf-chats .arow .l2 { -webkit-line-clamp: 2; line-clamp: 2; }
+  .alf-fold { height: 44px; }
+  .ph-sheet-top > .ph-sheet-more { grid-column: 3; justify-self: end; }
+  /* A chat's name can be long: it takes the room between Back and More, cut with "…". */
+  .ph-sheet-top:has(> .ph-sheet-more) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .alf-phone-chat .facts { grid-template-columns: 96px minmax(0, 1fr); font-size: 14px; }
+  .ph-sheet-top > .ph-sheet-more > .ibtn { width: 40px; height: 40px; }
+  .alf-phone-chat { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .alf-phone-chat .card.answer.chat { margin: 0; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: none; box-shadow: none; border-radius: 0; }
+  .alf-phone-chat .card.answer.chat .card-b { padding: 14px 16px 20px; }
+  .alf-phone-chat .card.answer.chat .rd-head { padding: 14px 16px 0; }
+  .alf-phone-chat .card.answer.chat .rd-head:empty { display: none; }
+  .alf-phone-chat .card.answer.chat .chat-foot { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
+  .alf-phone-chat .card.answer.chat .chat-foot .field { height: 40px; }
+  .alf-phone-chat .card.answer.chat .chat-foot .field input { font-size: 16px; }
+  .alf-phone-chat .alf-rename { font-size: 17px; margin: 0; }
+  .alf-ci-ph .l2 .ink3 { color: var(--ink3); }
+  .alf-ci-ph .alf-how { display: inline-flex; align-items: center; gap: 4px; }
+  .alf-ci-ph .alf-how .icon { color: var(--good); flex: none; }
+  .alf-ci-ph.closed .from { color: var(--inkReadSubj); }
+  .alf-ci-ph .l3.alf-ph-acts { grid-column: 2 / 4; display: flex; gap: 8px; padding-top: 6px; white-space: normal; }
+  .alf-ci-ph .alf-ph-acts .btn { flex: 1 1 0; height: 44px; justify-content: center; }
+  .alf-editor.ph-editor .ed-foot { border-top: 0; }
+}
+
+/* ---------- The pane with no chat open (AlfredDay.tsx), in the Inbox's mail day's shape ---------- */
+.alf-day { gap: 20px; }
+.alf-day-mark { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; background: var(--cardOn); box-shadow: inset 0 0 0 1px var(--edgeOn), var(--shadow-lift); }
+.alf-ask { width: min(100%, 460px); height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 14px; border-radius: 14px; background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink);
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.alf-ask:focus-within { background: var(--cardOn); box-shadow: inset 0 0 0 1px var(--edgeFocus), var(--shadow-lift); }
+@media (hover: hover) { .alf-ask:not(:focus-within):hover { box-shadow: inset 0 0 0 1px var(--edgeHover); } }
+.alf-ask input { min-width: 0; font-size: 14px; text-align: left; }
+.alf-ask input::placeholder { color: var(--ink3); opacity: 1; }
+.alf-ask-go { width: 32px; height: 32px; flex: none; border-radius: 10px; display: grid; place-items: center; background: var(--ink); color: var(--cardOn); transition: opacity var(--dur-fast) var(--ease); }
+.alf-ask-go:disabled { background: var(--sub2); color: var(--ink3); }
+.alf-day-groups { width: min(100%, 460px); display: flex; flex-direction: column; gap: 16px; }
+.alf-day-groups .nd-recap { width: 100%; }
+.alf-day-n { color: var(--ink2); font-weight: 500; }
+.alf-day-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: center; padding: 10px 14px 9px; text-align: left; position: relative; }
+.alf-day-row .what { color: var(--ink); font-size: 13.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alf-day-row.unread .what { font-weight: 500; color: var(--inkUnread); }
+.alf-day-row .when { color: var(--ink3); font-size: 12px; white-space: nowrap; }
+.alf-day-row .chat { grid-column: 1 / -1; color: var(--ink3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alf-day-row .dot { position: absolute; left: 5px; top: 16px; width: 6px; height: 6px; border-radius: 999px; background: var(--ink); }
+@media (hover: hover) { .alf-day-row:hover { background: var(--sub); } }
+@media (max-width: 639px) {
+  .alf-phone-chat > .alf-day.phone { padding: 0 16px 16px; }
+  .alf-day.phone .alf-ask { height: 48px; }
+  .alf-day.phone .alf-ask input { font-size: 16px; }
+  .alf-day.phone .alf-day-row { min-height: 56px; }
+  .alf-day-trouble { color: var(--alert); text-align: center; }
+}

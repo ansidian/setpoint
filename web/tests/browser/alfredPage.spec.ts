@@ -1,0 +1,217 @@
+// Alfred's page against the fake Anthropic (fakeAlfred.ts), on the seed's chats and check-ins:
+// Chats listed and a chat continued there; archive and unarchive, a delete's Undo and search across
+// Archived; the window stepping aside on the page and back on the chat last read, and `5` landing
+// on it; a check-in running at its time and showing in Ready to read; and the phone's Alfred tab.
+// Settings › Alfred is settings.spec.ts's.
+import assert from 'node:assert/strict';
+import {after} from 'node:test';
+import type {ChatsOut, CheckInsOut} from '@setpoint/shared';
+import {SEED_NOW} from '@setpoint/shared';
+import type {Page} from 'playwright-core';
+import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
+import type {AlfredTurn, Call} from './fakeAlfred.ts';
+import {cleanUp, holdToast, startSetpoint, test, until} from './harness.ts';
+
+after(cleanUp);
+
+/** Any question: an answer naming it; a check-in's run: what it found. */
+function pageAlfred({question}: AlfredTurn): Call {
+  if (question.includes('Check-in. The user asked')) return {name: 'answer', input: {found: true, text: 'Parkside hasn’t confirmed it yet. Nothing new since Sep 30.', source_ids: []}};
+  const asked = question.split('The user\'s question: ').at(-1)!.trim();
+  return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
+}
+
+async function withAlfred(clock: 'seed' | 'frozen' = 'frozen') {
+  const fake = await fakeAlfred(pageAlfred);
+  const setpoint = await startSetpoint({clock, env: {SETPOINT_DEV_AI_URL: fake.url}}).catch(async (error: unknown) => {
+    await fake.close();
+    throw error;
+  });
+  await setpoint.api('PUT', '/secrets/anthropic_api_key', {value: FAKE_ANTHROPIC_KEY});
+  return {setpoint, stop: async () => {
+    await setpoint.stop();
+    await fake.close();
+  }};
+}
+
+const list = (page: Page) => page.locator('.list.alf-chats');
+const row = (page: Page, name: string) => list(page).locator('.alf-chat', {has: page.locator('.l1 .from', {hasText: new RegExp(`^${name}$`)})});
+const pane = (page: Page) => page.locator('.pane.alf-pane');
+const alfredWindow = (page: Page) => page.getByRole('region', {name: 'Alfred\'s window'});
+
+async function chatsPage(setpoint: Awaited<ReturnType<typeof withAlfred>>['setpoint'], width = 1677) {
+  const page = await setpoint.page({width, height: 1050});
+  await page.goto(`${setpoint.base}/alfred`);
+  await list(page).locator('.alf-chat').first().waitFor();
+  return page;
+}
+
+test('Alfred\'s page: the sidebar\'s Alfred with Chats and Check-ins, every chat newest first, one opened beside the list and continued there', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await chatsPage(setpoint);
+    // The sidebar: Alfred after Jobs, Chats lit under him, Check-ins counting what's ready to read.
+    assert.deepEqual(await page.locator('aside.sb .nav .grow').allTextContents(), ['Inbox', 'Sent', 'Calendar', 'News', 'Jobs', 'Alfred', 'Chats', 'Check-ins', 'Settings']);
+    assert.equal(await page.locator('aside.sb .nav.on .grow').textContent(), 'Chats');
+    assert.equal(await page.locator('aside.sb .nav.sub', {hasText: 'Check-ins'}).locator('.cnt').textContent(), '1');
+    const chats = await setpoint.api<ChatsOut>('GET', '/alfred/chats');
+    assert.deepEqual(await list(page).locator('.alf-chat .l1 .from').allTextContents(), chats.chats.map(chat => chat.name));
+    // The result to read is unread; a waiting check-in shows its clock.
+    assert.equal(await row(page, 'Check-in · Contoso Coffee’s reply').getAttribute('class'), 'arow alf-chat unread');
+    assert.equal(await row(page, 'Lease renewal').locator('.alf-waiting').textContent(), 'Mon 9:00 AM');
+    assert.equal(await list(page).locator('.alf-fold').textContent(), 'Archived 2');
+    // With nothing open, the pane starts a new chat.
+    await page.getByLabel('Ask Alfred').waitFor();
+
+    await row(page, 'Lease renewal').click();
+    await pane(page).locator('.rd-subj', {hasText: 'Lease renewal'}).waitFor();
+    await pane(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
+    assert.equal(await row(page, 'Lease renewal').getAttribute('aria-current'), 'true');
+    await pane(page).getByLabel('Ask a follow-up').fill('Has Parkside written since?');
+    await page.keyboard.press('Enter');
+    await pane(page).locator('.ans', {hasText: 'Noted: Has Parkside written since?'}).waitFor();
+    // The chat continued, kept its name, and leads the list.
+    await until('it leads the list', () => list(page).locator('.alf-chat .l1 .from').first().textContent(), name => name === 'Lease renewal');
+    assert.equal(await pane(page).locator('.rd-subj').textContent(), 'Lease renewal');
+    assert.equal(await alfredWindow(page).count(), 0, 'the page has the chat, not the window');
+
+    // A new chat from the pane: asked, it's open as its own, named by Alfred.
+    await page.getByRole('button', {name: 'New chat'}).click();
+    await page.getByLabel('Ask Alfred').fill('Where is dinner on Friday?');
+    await page.keyboard.press('Enter');
+    await pane(page).locator('.ans', {hasText: 'Noted: Where is dinner on Friday?'}).waitFor();
+    await until('open by its id', () => Promise.resolve(new URL(page.url()).pathname), pathname => /^\/alfred\/\d+$/.test(pathname));
+    await row(page, 'A new chat').waitFor();
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page: an archived chat is read-only until unarchived, Delete holds for its Undo, and search finds chats in Archived too', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await chatsPage(setpoint);
+    await row(page, 'Dinner with Sam').click();
+    await pane(page).locator('.rd-subj', {hasText: 'Dinner with Sam'}).waitFor();
+    await pane(page).getByRole('button', {name: 'Archive'}).click();
+    await pane(page).locator('.alf-archived', {hasText: 'read-only'}).waitFor();
+    assert.equal(await pane(page).getByLabel('Ask a follow-up').isDisabled(), true);
+    await until('it leaves Chats', () => row(page, 'Dinner with Sam').count(), count => count === 0);
+    await list(page).locator('.alf-fold', {hasText: 'Archived 3'}).waitFor();
+    // Unarchived, it's back in Chats and takes a follow-up.
+    await pane(page).getByRole('button', {name: 'Unarchive'}).click();
+    await row(page, 'Dinner with Sam').waitFor();
+    await until('the field takes questions again', () => pane(page).getByLabel('Ask a follow-up').isDisabled(), disabled => !disabled);
+
+    // Delete leaves the list at once; Undo keeps it, on the server too.
+    const id = (await setpoint.api<ChatsOut>('GET', '/alfred/chats')).chats.find(chat => chat.name === 'Dinner with Sam')!.conversation_id;
+    await pane(page).getByRole('button', {name: 'Delete'}).click();
+    await until('it leaves the list', () => row(page, 'Dinner with Sam').count(), count => count === 0);
+    const toast = await holdToast(page);
+    await toast.getByText('Deleted Dinner with Sam').waitFor();
+    await toast.getByRole('button', {name: 'Undo'}).click();
+    await row(page, 'Dinner with Sam').waitFor();
+    await setpoint.idle();
+    assert.equal((await setpoint.api<{name: string}>('GET', `/alfred/conversations/${id}`)).name, 'Dinner with Sam');
+
+    // Search: anything said, Archived included and tagged, the words bold.
+    await page.getByLabel('Search chats').fill('renew');
+    await row(page, 'Renters policy').waitFor();
+    assert.equal(await row(page, 'Renters policy').locator('.tag').textContent(), 'Archived');
+    assert.equal(await row(page, 'Renters policy').locator('.l2 b').textContent(), 'renew');
+    assert.equal(await row(page, 'Dinner with Sam').count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s window steps aside on the page and comes back on the chat last read there; 5 lands on the chat it has', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await chatsPage(setpoint);
+    await row(page, 'CS 101 final').click();
+    await pane(page).locator('.ans', {hasText: 'Thu, Dec 10 at 8:00 AM'}).waitFor();
+    await page.keyboard.press('1');
+    await page.locator('.list .row').first().waitFor();
+    await alfredWindow(page).locator('.ans', {hasText: 'Thu, Dec 10 at 8:00 AM'}).waitFor();
+
+    // All chats in the window's title, or 5: the page, on that chat, and the window steps aside.
+    await page.keyboard.press('5');
+    await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
+    assert.equal(await alfredWindow(page).count(), 0);
+    await page.keyboard.press('1');
+    await alfredWindow(page).getByRole('button', {name: 'All chats'}).click();
+    await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
+    assert.equal(await alfredWindow(page).count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('a check-in runs at its time in a chat of its own, and shows in Ready to read; opening its chat reads it', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/alfred/check-ins`);
+    const group = (name: string) => page.getByRole('group', {name});
+    await group('Upcoming').locator('.alf-ci', {hasText: 'Has Parkside confirmed'}).waitFor();
+    assert.equal(await group('Ready to read').locator('.alf-ci').count(), 1);
+    assert.deepEqual(await page.locator('.alf-checkins .gh').allTextContents(), ['Ready to read1', 'Upcoming2', 'Earlier']);
+
+    // Its time comes (the server's clock holds at the seed's moment).
+    const parkside = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.find(one => one.what.startsWith('Has Parkside'))!;
+    await setpoint.api('PATCH', `/alfred/check-ins/${parkside.check_in_id}`, {due_at: SEED_NOW});
+    const ran = group('Ready to read').locator('.alf-ci', {hasText: 'Has Parkside confirmed'});
+    await ran.waitFor({timeout: 10_000});
+    assert.equal(await ran.locator('.finding').textContent(), 'Parkside hasn’t confirmed it yet.');
+    assert.equal(await ran.locator('.chat').textContent(), 'Check-in · Parkside’s confirmation');
+    await page.locator('aside.sb .nav.sub', {hasText: 'Check-ins'}).locator('.cnt', {hasText: '2'}).waitFor();
+
+    await ran.getByRole('button', {name: 'Open conversation'}).click();
+    const chat = page.locator('.pane.alf-pane');
+    await chat.locator('.rd-subj', {hasText: 'Check-in · Parkside’s confirmation'}).waitFor();
+    await chat.locator('.facts', {hasText: 'Check Monday that Parkside has my signed renewal'}).waitFor();
+    await chat.locator('.alf-ran', {hasText: 'Ran'}).waitFor();
+    await chat.getByRole('button', {name: 'From Lease renewal'}).waitFor();
+    await until('read', async () => (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).earlier.some(one => one.check_in_id === parkside.check_in_id && one.closed_as === 'read'), done => done);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('the phone\'s Alfred tab: its title menu switches Chats and Check-ins, a chat opens full screen with Back to Chats, and no pill shows', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await setpoint.page('iphone');
+    await page.goto(`${setpoint.base}/inbox`);
+    await page.locator('.list .row').first().waitFor();
+    assert.deepEqual(await page.locator('.ph-tab').allTextContents(), ['Inbox', 'Agenda', 'News', 'Alfred']);
+    await page.locator('.ph-tab', {hasText: 'Alfred'}).tap();
+    await list(page).locator('.alf-chat').first().waitFor();
+    assert.equal(await page.locator('.ph-tab.on').textContent(), 'Alfred');
+    assert.equal(await page.locator('.ph-title-btn').textContent(), 'Chats');
+    assert.equal(await page.locator('.alf-fab, .alf-pill').count(), 0, 'his tab is his page');
+
+    await row(page, 'Lease renewal').tap();
+    const sheet = page.getByRole('dialog', {name: 'Lease renewal'});
+    await sheet.locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
+    assert.equal(await sheet.locator('.ph-sheet-lead').textContent(), 'Chats');
+    await sheet.getByRole('button', {name: 'More'}).tap();
+    assert.deepEqual(await sheet.getByRole('menuitem').allTextContents(), ['Rename', 'Archive', 'Delete']);
+    await page.keyboard.press('Escape');
+    await sheet.locator('.ph-sheet-lead').tap();
+    await until('the sheet goes', () => sheet.count(), count => count === 0);
+
+    await page.locator('.ph-title-btn').tap();
+    await page.getByRole('menuitemradio', {name: 'Check-ins'}).tap();
+    await page.getByRole('group', {name: 'Upcoming'}).waitFor();
+    assert.equal(await page.locator('.ph-title-btn').textContent(), 'Check-ins');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});

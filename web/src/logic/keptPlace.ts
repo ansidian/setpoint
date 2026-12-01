@@ -14,6 +14,8 @@ export function freshRoute(page: PlacePage): Route {
       return {page, date: null, item: null, at: null};
     case 'news':
       return {page, view: 'all', story: null, article: null};
+    case 'alfred':
+      return {page, section: 'chats', open: null};
     default:
       return {page, open: null};
   }

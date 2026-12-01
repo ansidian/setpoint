@@ -18,6 +18,8 @@
 // Jobs (after News): /jobs is the page, /jobs/12 with application 12 open in its detail. From mail,
 // /jobs/12/posting arrives with its full posting unfolded, and /jobs?q=contoso searched. From
 // Settings › Jobs's Show, /jobs/from-history arrives with From history unfolded.
+// Alfred (after Jobs): /alfred is Chats, /alfred/12 with chat 12 open, /alfred/archived Archived (and
+// /alfred/archived/12), /alfred/check-ins Check-ins, and /alfred/check-ins/4 with check-in 4's editor.
 import {ITEM_KINDS, NEWS_SECTIONS} from '@setpoint/shared';
 import type {ItemKind, NewsSection} from '@setpoint/shared';
 
@@ -30,6 +32,9 @@ export type Compose = {kind: ItemKind; message: number | null; upcoming?: number
 /** The Inbox's views: All, then Unread, Attention, FYI and Noise. */
 export const INBOX_VIEWS = ['all', 'unread', 'attention', 'fyi', 'noise'] as const;
 export type InboxView = (typeof INBOX_VIEWS)[number];
+
+/** Alfred's page: its two sections. */
+export type AlfredSection = 'chats' | 'check-ins';
 
 /** News's list: All or a section. */
 export type NewsView = 'all' | NewsSection;
@@ -45,7 +50,8 @@ export type Route =
   | {page: 'calendar'; date: string | null; item: number | null; at: string | null; compose?: Compose; edit?: true; view?: CalendarMode}
   | {page: 'settings'; section: SettingsPage | null}
   | {page: 'news'; view: NewsView; story: number | null; article: number | null}
-  | {page: 'jobs'; open: number | null; posting?: true; q?: string; history?: true};
+  | {page: 'jobs'; open: number | null; posting?: true; q?: string; history?: true}
+  | {page: 'alfred'; section: AlfredSection; open: number | null; archived?: true};
 
 const positive = (value: string | null | undefined) => (value && /^[1-9]\d{0,9}$/.test(value) ? Number(value) : null);
 
@@ -77,6 +83,11 @@ export function parseRoute(pathname: string, search = ''): Route {
     const q = query.get('q')?.trim();
     if (second === 'from-history') return {page: 'jobs', open: null, history: true};
     return {page: 'jobs', open, ...(open && third === 'posting' ? {posting: true} as const : {}), ...(q ? {q} : {})};
+  }
+  if (first === 'alfred') {
+    if (second === 'check-ins') return {page: 'alfred', section: 'check-ins', open: positive(third)};
+    if (second === 'archived') return {page: 'alfred', section: 'chats', open: positive(third), archived: true};
+    return {page: 'alfred', section: 'chats', open: positive(second)};
   }
   if (first === 'sent') {
     const account = positive(query.get('account'));
@@ -123,6 +134,11 @@ export function routePath(route: Route): string {
     case 'jobs':
       if (route.history && !route.open) return '/jobs/from-history';
       return `/jobs${route.open ? `/${route.open}${route.posting ? '/posting' : ''}` : ''}${route.q?.trim() ? `?q=${encodeURIComponent(route.q.trim())}` : ''}`;
+    case 'alfred': {
+      const open = route.open ? `/${route.open}` : '';
+      if (route.section === 'check-ins') return `/alfred/check-ins${open}`;
+      return `/alfred${route.archived ? '/archived' : ''}${open}`;
+    }
     case 'news':
       return `/news${route.view === 'all' ? '' : `/${route.view}`}${route.story ? `/story/${route.story}${route.article ? `/article/${route.article}` : ''}` : ''}`;
   }

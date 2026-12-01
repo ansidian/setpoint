@@ -4,7 +4,8 @@
 // composer window on a narrow desktop, it narrows so the composer keeps its toolbar whole. It's the same
 // Answer card: a follow-up continues the thread, an email's row opens it in the Inbox's reader, and
 // an item's row opens its detail card beside the window. × and Esc in the window close it; Esc
-// elsewhere leaves it alone, as with composer windows.
+// elsewhere leaves it alone, as with composer windows. All chats in its title goes to Alfred's page,
+// on this chat.
 import {useLayoutEffect, useRef, useState} from 'react';
 import type {KeyboardEvent} from 'react';
 import {timeZone} from '../../api/auth.ts';
@@ -17,6 +18,7 @@ import {navigate, useRoute} from '../router.ts';
 import {toastFailure} from '../toast.ts';
 import {alfredOf, scopedEmail, toggleAlfredMinimized, useAlfredMinimized, useAlfredThread, useAlfredWindowed} from './alfred.ts';
 import {AnswerCard} from './AnswerCard.tsx';
+import {goToAlfred} from '../alfred/chats.ts';
 import './search.css';
 
 export function AlfredWindow() {
@@ -52,7 +54,7 @@ export function AlfredWindow() {
       <section className={minimized ? 'alf-window min' : 'alf-window'} aria-label="Alfred's window" onKeyDown={close}
         style={room ? {width: alfredWindowWidth(room, beside, minimized)} : {visibility: 'hidden'}}>
         <AnswerCard alfred={alfred} scoped={scopedEmail(thread.origin) !== null} openId={route.page === 'inbox' ? route.open : null} accounts={accounts} now={now} timeZone={timeZone()}
-          windowed minimized={minimized} onMinimize={toggleAlfredMinimized} onOpen={id => {
+          windowed minimized={minimized} onMinimize={toggleAlfredMinimized} onAllChats={goToAlfred} onOpen={id => {
             navigate({page: 'inbox', open: id});
             void openMessage(id).catch(toastFailure('Failed to mark read'));
           }} />

@@ -1,0 +1,574 @@
+// Alfred's page, beside Inbox, Calendar, News and Jobs: his Chats and his Check-ins.
+//
+// Chats: every conversation, kept until deleted, newest first, a chat opening beside the list as an
+// email opens beside the Inbox's, and continued there. A row shows the chat's name, when it was last
+// used and the start of its last answer, with the unread dot and weight while a check-in's result
+// in it waits to be read, and the clock and time of the next check-in set up in it. Archived (the
+// fold row after the last chat) lists the chats untouched past Settings › Alfred's time or archived
+// by hand: each opens read-only until Unarchive. Search chats (`/`) finds chats by anything said in
+// them, Archived included, the matching words under each name.
+//
+// The open chat is the reader's shell holding the Answer card's parts: Rename (its name becomes a
+// field in place: Enter or leaving it saves, Esc keeps the old one), Archive or Unarchive, and
+// Delete, whose toast's Undo keeps the chat (it's deleted once the toast goes). A run chat leads
+// with its check-in's saved context and a button to the chat it came from; the chat it came from
+// has a line where it ran and a button to the run. Opening a run chat whose result waits reads it.
+//
+// While the page shows, it claims every chat (search/alfred.ts), so Alfred's window steps aside;
+// leaving it brings the window back on the chat last read here.
+//
+// Check-ins: Ready to read, Upcoming and Earlier. A ready row has Open conversation and Done; an
+// Upcoming row opens its editor in the right pane (what Alfred will check, its day and time, its
+// chat, and the user's words); an Earlier row says how it closed. On the phone (PhoneAlfredPage.tsx)
+// the same lists sit under the title menu.
+import type {AccountOut, ChatRowOut, ChatsOut, CheckInOut, CheckInsOut, ConversationOut} from '@setpoint/shared';
+import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
+import type {CSSProperties, ReactNode} from 'react';
+import {timeZone as zoneOf} from '../../api/auth.ts';
+import {refresh, updateCached, useResource} from '../../api/client.ts';
+import {openMessage} from '../../api/mail.ts';
+import {archiveChat, CHECK_INS_PATH, chatsPath, checkInDone, conversationPath, deleteChat, readChat, renameChat} from '../../api/search.ts';
+import {age, fullTimestamp} from '../../logic/format.ts';
+import {closedLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {snoozeWhen} from '../../logic/snooze.ts';
+import {Icon} from '../../ui/Icon.tsx';
+import {isTyping, plainKey} from '../../ui/keys.ts';
+import {useAccounts} from '../accounts.ts';
+import {useNow} from '../clock.ts';
+import {useCompact, usePhone} from '../Phone.tsx';
+import {PaneEdge} from '../Reader.tsx';
+import {useReadingPaneWidth} from '../readingPane.ts';
+import {navigate} from '../router.ts';
+import {AnswerCard} from '../search/AnswerCard.tsx';
+import {alfredOf, dropChat, newChat, openChat, setChatArchived, useAlfredChat, useAlfredPage, usePageChat} from '../search/alfred.ts';
+import {Account} from '../search/Search.tsx';
+import {LoadFailed} from '../states/Loading.tsx';
+import {SearchSkeleton} from '../states/Skeletons.tsx';
+import {showToast, toastFailure} from '../toast.ts';
+import {AlfredDay, AlfredDayBlock} from './AlfredDay.tsx';
+import {CheckInEditor} from './CheckInEditor.tsx';
+import {PhoneAlfredPage} from './PhoneAlfredPage.tsx';
+import {chatRoute, hideChat, refreshChats, showChat, useHiddenChats} from './chats.ts';
+import type {AlfredRoute} from './chats.ts';
+import './alfred.css';
+
+export function AlfredPage({route}: {route: AlfredRoute}) {
+  useAlfredPage();
+  const phone = usePhone();
+  if (phone) return <PhoneAlfredPage route={route} />;
+  return route.section === 'check-ins' ? <CheckInsSection route={route} /> : <ChatsSection route={route} />;
+}
+
+/** The search field's words, settled a moment after the last key so each keystroke doesn't ask. */
+export function useSettled(text: string, ms = 200): string {
+  const [settled, setSettled] = useState(text);
+  useEffect(() => {
+    if (!text.trim()) return;
+    const timer = window.setTimeout(() => setSettled(text), ms);
+    return () => window.clearTimeout(timer);
+  }, [text, ms]);
+  // An empty field is empty at once.
+  return text.trim() ? settled : '';
+}
+
+/** The chats listed (Chats, Archived or a search's), less those whose delete is held. */
+export function useChats(archived: boolean, query: string) {
+  const settled = useSettled(query);
+  const path = chatsPath({archived, q: settled});
+  const load = {path, ...useResource<ChatsOut>(path)};
+  const hidden = useHiddenChats();
+  const chats = load.data?.chats.filter(chat => !hidden.has(chat.conversation_id));
+  return {load, chats, archivedCount: load.data?.archived ?? 0, searching: settled.trim() !== ''};
+}
+
+function ChatsSection({route}: {route: AlfredRoute}) {
+  const [query, setQuery] = useState('');
+  // In the compact tier the pane covers the list, so with no chat open it comes only from New chat, as the Inbox's empty pane comes from its button.
+  const compact = useCompact();
+  const [composing, setComposing] = useState(false);
+  if (composing && (route.open !== null || !compact)) setComposing(false);
+  const field = useRef<HTMLInputElement>(null);
+  const {load, chats, archivedCount, searching} = useChats(route.archived === true, query);
+  const now = useNow();
+  const zone = zoneOf();
+  // `/` takes the search field, from anywhere on the page.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTyping(event) || !plainKey(event, '/')) return;
+      event.preventDefault();
+      field.current?.focus();
+      field.current?.select();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  const title = route.archived ? 'Archived' : 'Chats';
+  return (
+    <>
+      <header data-theme="night" className="hd">
+        {route.archived && !searching && (
+          <button className="ibtn" type="button" aria-label="Back to Chats" data-tip="Chats" onClick={() => navigate({page: 'alfred', section: 'chats', open: null})}><Icon name="arrow_back" /></button>
+        )}
+        <h1 className="hd-title">{searching ? 'Search chats' : title}</h1>
+        <span className="grow" />
+        <button className="btn" type="button" onClick={() => {
+          navigate({page: 'alfred', section: 'chats', open: null});
+          if (compact) setComposing(true);
+          window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.alf-page .alf-ask input')?.focus());
+        }}>New chat</button>
+        <label className="search">
+          <Icon name="search" size={16} />
+          <input ref={field} className="grow" aria-label="Search chats" placeholder="Search chats" value={query}
+            onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                if (query) setQuery('');
+                else event.currentTarget.blur();
+              }
+            }} />
+          {query ? (
+            <button className="ibtn sm" type="button" aria-label="Clear search" onClick={() => setQuery('')}><Icon name="close" size={16} /></button>
+          ) : <span className="kbd">/</span>}
+        </label>
+      </header>
+      <div className="content alf-page">
+        <section className="list alf-chats" aria-label={searching ? 'Chats found' : title}>
+          {!chats ? (load.error && !load.data ? <LoadFailed what={title} loads={[load]} /> : <SearchSkeleton />) : chats.length === 0 ? (
+            <div className="view-empty">
+              <div className="ve-block">
+                <p className="ve-head">{searching ? 'No chats with those words' : route.archived ? 'Nothing archived' : 'No chats yet'}</p>
+              </div>
+            </div>
+          ) : chats.map(chat => (
+            <ChatRow key={chat.conversation_id} chat={chat} open={chat.conversation_id === route.open} now={now} timeZone={zone} searching={searching}
+              onOpen={() => navigate(chatRoute(chat.conversation_id, chat.archived_at !== null && (route.archived === true || searching)))} />
+          ))}
+          {chats && !route.archived && !searching && archivedCount > 0 && (
+            <button className="alf-fold" type="button" onClick={() => navigate({page: 'alfred', section: 'chats', open: null, archived: true})}>
+              Archived <span className="num">{archivedCount}</span><Icon name="chevron_right" size={16} />
+            </button>
+          )}
+        </section>
+        {(!compact || route.open !== null || composing) && <ChatPane route={route} onClose={() => setComposing(false)} />}
+      </div>
+    </>
+  );
+}
+
+/** A row of Chats: its name, the clock of a check-in waiting in it, its age, and its last answer (or what a search matched). */
+export function ChatRow({chat, open, now, timeZone, searching, onOpen}: {chat: ChatRowOut; open: boolean; now: number; timeZone: string; searching: boolean; onOpen: () => void}) {
+  const classes = ['arow', 'alf-chat', chat.ready && 'unread', open && 'open'].filter(Boolean).join(' ');
+  return (
+    <div className={classes} data-id={chat.conversation_id} role="button" tabIndex={0} aria-current={open || undefined}
+      onClick={onOpen} onKeyDown={event => event.key === 'Enter' && onOpen()}>
+      <span className="ud" />
+      <div className="l1">
+        <span className="from">{chat.name}</span>
+        {chat.waiting && <span className="alf-waiting num" data-tip={`Check-in ${fullTimestamp(chat.waiting, timeZone)}`}><Icon name="schedule" size={14} />{snoozeWhen(chat.waiting, now, timeZone)}</span>}
+        {searching && chat.archived_at && <span className="tag">Archived</span>}
+      </div>
+      <div className="r1"><span className="age" data-tip={fullTimestamp(chat.touched_at, timeZone)}>{age(chat.touched_at, now, timeZone)}</span></div>
+      <div className="l2">{chat.match ? <Matched match={chat.match} /> : chat.last_answer ?? 'Couldn’t find that in your mail or calendar'}</div>
+    </div>
+  );
+}
+
+function Matched({match}: {match: NonNullable<ChatRowOut['match']>}) {
+  return <>{match.text.slice(0, match.start)}<b>{match.text.slice(match.start, match.end)}</b>{match.text.slice(match.end)}</>;
+}
+
+/** The pane: the open chat, a new one, or nothing open. */
+function ChatPane({route, onClose}: {route: AlfredRoute; onClose: () => void}) {
+  const width = useReadingPaneWidth();
+  const style = {'--readingPane': `${width}px`} as CSSProperties;
+  if (route.open === null) return <NewChatPane key={route.archived ? 'archived' : 'chats'} onClose={onClose} />;
+  return (
+    <section className="pane alf-pane" aria-label="Chat" style={style}>
+      <PaneEdge width={width} />
+      <OpenChat key={route.open} conversationId={route.open} />
+    </section>
+  );
+}
+
+/**
+ * The pane with no chat open: Alfred's day (AlfredDay.tsx), whose field starts a new chat. Asked,
+ * the pane is that chat as he answers, and once answered it's open by its id.
+ */
+function NewChatPane({onClose}: {onClose: () => void}) {
+  const width = useReadingPaneWidth();
+  // The chat's key is this component's own; the store makes the chat once it's mounted.
+  const key = useId();
+  useLayoutEffect(() => {
+    newChat(key);
+  }, [key]);
+  const thread = useAlfredChat(key);
+  const {byId: accounts} = useAccounts();
+  const now = useNow(null);
+  const asked = thread?.conversation ?? null;
+  useEffect(() => {
+    if (asked !== null) navigate(chatRoute(asked), {replace: true});
+  }, [asked]);
+  if (!thread) return null;
+  const alfred = alfredOf(thread);
+  if (!thread.turns.length && thread.waiting === null && !thread.error) return <AlfredDay onAsk={question => alfred.ask(question)} onClose={onClose} />;
+  return (
+    <section className="pane alf-pane" aria-label="New chat" style={{'--readingPane': `${width}px`} as CSSProperties}>
+      <PaneEdge width={width} />
+      <AnswerCard alfred={alfred} scoped={false} openId={null} accounts={accounts} now={now} timeZone={zoneOf()}
+        pane={{head: <div className="rd-head"><h1 className="rd-subj">New chat</h1></div>}} onOpen={openEmail} />
+    </section>
+  );
+}
+
+/** New chat on the phone: an empty card whose first question starts it; once answered it opens as its own chat (`onAsked`). */
+export function NewChatCard({phone = false, onAsked}: {phone?: boolean; onAsked: (conversationId: number) => void}) {
+  // The chat's key is this component's own; the store makes the chat once it's mounted.
+  const key = useId();
+  useLayoutEffect(() => {
+    newChat(key);
+  }, [key]);
+  const thread = useAlfredChat(key);
+  const {byId: accounts} = useAccounts();
+  const now = useNow(null);
+  const asked = thread?.conversation ?? null;
+  useEffect(() => {
+    if (asked !== null) onAsked(asked);
+  }, [asked, onAsked]);
+  if (!thread) return null;
+  const alfred = alfredOf(thread);
+  if (!thread.turns.length && thread.waiting === null && !thread.error) return <AlfredDayBlock phone={phone} onAsk={question => alfred.ask(question)} />;
+  return (
+    <AnswerCard alfred={alfred} scoped={false} openId={null} accounts={accounts} now={now} timeZone={zoneOf()} sheet={phone}
+      pane={{head: phone ? null : <div className="rd-head"><h1 className="rd-subj">New chat</h1></div>}} onOpen={openEmail} />
+  );
+}
+
+const openEmail = (id: number) => {
+  navigate({page: 'inbox', open: id});
+  void openMessage(id).catch(toastFailure('Failed to mark read'));
+};
+
+/** The open chat: its tools, its name and links, its turns, and the follow-up field. */
+export function OpenChat({conversationId, phone = false, onGone}: {conversationId: number; phone?: boolean; onGone?: () => void}) {
+  // The page's chat: this one's thread, the window's own when it's the same conversation.
+  useLayoutEffect(() => {
+    openChat(conversationId);
+  }, [conversationId]);
+  const opened = usePageChat();
+  const thread = opened?.conversation === conversationId ? opened : null;
+  const path = conversationPath(conversationId);
+  const meta = useResource<ConversationOut>(path);
+  const {byId: accounts} = useAccounts();
+  const now = useNow(null);
+  const zone = zoneOf();
+  const checkIn = meta.data?.check_in ?? null;
+  // A run chat whose result waits: opened, it's read.
+  const ready = checkIn?.status === 'ready';
+  useEffect(() => {
+    if (ready) void readChat(conversationId).catch(() => {});
+  }, [ready, conversationId]);
+  // The thread's archived state follows the chat's, changed here or elsewhere.
+  const archived = meta.data ? meta.data.archived_at !== null : null;
+  useEffect(() => {
+    if (archived !== null) setChatArchived(conversationId, archived);
+  }, [archived, conversationId]);
+  const gone = meta.error && !meta.data;
+  useEffect(() => {
+    if (gone) onGone?.();
+  }, [gone, onGone]);
+  if (gone) return <div className="pane-empty"><p className="ve-head">This chat is gone</p></div>;
+  const name = meta.data?.name ?? null;
+  const tools = <ChatTools conversationId={conversationId} name={name} archived={archived === true} phone={phone} />;
+  const head = (
+    <div className="rd-head">
+      <ChatName conversationId={conversationId} name={name} phone={phone} />
+      {meta.data?.archived_at && <span className="alf-archived">Archived {pastDayShort(meta.data.archived_at, now, zone)}, read-only</span>}
+      <ChatLinks conversation={meta.data ?? null} />
+    </div>
+  );
+  return (
+    <>
+      {!phone && tools}
+      {thread && (
+        <AnswerCard alfred={alfredOf(thread)} scoped={false} openId={null} accounts={accounts} now={now} timeZone={zone} sheet={phone}
+          onOpen={openEmail}
+          pane={{
+            head,
+            lead: checkIn ? <RunContext checkIn={checkIn} accounts={accounts} now={now} timeZone={zone} /> : undefined,
+            ranLine: checkIn?.ran_at ? <div className="alf-ran num"><Icon name="schedule" size={14} />Ran {pastWhen(checkIn.ran_at, now, zone)}</div> : undefined,
+            after: turnId => (meta.data?.ran ?? []).filter(one => one.after_turn_id === turnId).map(one => (
+              <button key={one.check_in_id} type="button" className="alf-ran link num" onClick={() => navigate(chatRoute(one.run.conversation_id, one.run.archived))}>
+                <Icon name="schedule" size={14} />Check-in ran {pastWhen(one.ran_at, now, zone)}<span className="sep">·</span><span className="ell">{one.run.name}</span><Icon name="chevron_right" size={14} />
+              </button>
+            )),
+          }} />
+      )}
+    </>
+  );
+}
+
+const pastDayShort = (at: string, now: number, timeZone: string) => {
+  const line = closedLine({closed_as: 'done', closed_at: at, finding: null}, now, timeZone);
+  return line.replace(/^Done /, '');
+};
+
+/** The chat's name, in place: Rename makes it a field (Enter or leaving saves, Esc keeps the old one). */
+function ChatName({conversationId, name, phone}: {conversationId: number; name: string | null; phone: boolean}) {
+  const editing = useRenaming(conversationId);
+  // What's typed, once typing starts; until then the name as it is.
+  const [typed, setTyped] = useState<string | null>(null);
+  const text = typed ?? name ?? '';
+  const input = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (editing) window.requestAnimationFrame(() => input.current?.select());
+  }, [editing]);
+  // On the phone the sheet's top bar names it, and the field shows only while renaming.
+  if (!editing && phone) return null;
+  if (name === null) return <h1 className="rd-subj"><span className="sk-line" /></h1>;
+  if (!editing) return <h1 className="rd-subj">{name}</h1>;
+  const save = () => {
+    setRenaming(null);
+    setTyped(null);
+    const next = text.trim();
+    if (!next || next === name) return;
+    updateCached<ConversationOut>(conversationPath(conversationId), data => ({...data, name: next}));
+    renameChat(conversationId, next).then(() => refreshChats(), (failure: Error) => {
+      void refresh(conversationPath(conversationId));
+      toastFailure('Failed to rename')(failure);
+    });
+  };
+  return (
+    <input ref={input} className="rd-subj alf-rename" aria-label="Chat name" value={text} maxLength={80} onChange={event => setTyped(event.target.value)}
+      onBlur={save} onKeyDown={event => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          save();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          setRenaming(null);
+          setTyped(null);
+        }
+      }} />
+  );
+}
+
+// The chat whose name is being edited (only one at a time).
+let renaming: number | null = null;
+/** Rename from the phone's More: the chat's name becomes a field. */
+export const startRenaming = (id: number) => setRenaming(id);
+const renameListeners = new Set<() => void>();
+function setRenaming(id: number | null) {
+  renaming = id;
+  renameListeners.forEach(listener => listener());
+}
+function useRenaming(id: number): boolean {
+  const [on, setOn] = useState(renaming === id);
+  useEffect(() => {
+    const listener = () => setOn(renaming === id);
+    renameListeners.add(listener);
+    return () => void renameListeners.delete(listener);
+  }, [id]);
+  return on;
+}
+
+/** The chat's tools: Rename, Archive or Unarchive, and Delete (with Undo). */
+function ChatTools({conversationId, name, archived, phone}: {conversationId: number; name: string | null; archived: boolean; phone: boolean}) {
+  const actions = useChatActions(conversationId, name, archived);
+  if (phone) return null;
+  return (
+    <div className="rd-tools">
+      {/* Only in the compact tier, where the pane covers the list. */}
+      <button className="ibtn rd-back" type="button" aria-label="Back to the list" data-tip="Back · Esc"
+        onClick={() => navigate({page: 'alfred', section: 'chats', open: null, ...(archived ? {archived: true} as const : {})})}><Icon name="arrow_back" /></button>
+      {!archived && <button className="tool" type="button" disabled={name === null} onClick={actions.rename}><Icon name="edit" /><span className="lbl">Rename</span></button>}
+      <button className="tool" type="button" onClick={actions.archive}><Icon name={archived ? 'unarchive' : 'archive'} /><span className="lbl">{archived ? 'Unarchive' : 'Archive'}</span></button>
+      <button className="tool trash" type="button" onClick={actions.remove}><Icon name="delete" /><span className="lbl">Delete</span></button>
+    </div>
+  );
+}
+
+/** What a chat's tools (and the phone's More) do. */
+export function useChatActions(conversationId: number, name: string | null, archived: boolean, onRename?: () => void) {
+  return {
+    rename: () => (onRename ? onRename() : setRenaming(conversationId)),
+    archive: () => {
+      const to = !archived;
+      setChatArchived(conversationId, to);
+      updateCached<ConversationOut>(conversationPath(conversationId), data => ({...data, archived_at: to ? new Date().toISOString() : null}));
+      archiveChat(conversationId, to).then(() => {
+        refreshChats();
+        void refresh(conversationPath(conversationId));
+        showToast(to ? 'Archived' : 'Unarchived', {label: 'Undo', run: () => {
+          void archiveChat(conversationId, !to).then(() => {
+            setChatArchived(conversationId, !to);
+            refreshChats();
+            void refresh(conversationPath(conversationId));
+          }, toastFailure(to ? 'Failed to unarchive' : 'Failed to archive'));
+        }});
+      }, (failure: Error) => {
+        setChatArchived(conversationId, archived);
+        void refresh(conversationPath(conversationId));
+        toastFailure(to ? 'Failed to archive' : 'Failed to unarchive')(failure);
+      });
+    },
+    remove: () => {
+      // It leaves the list at once and is deleted once the toast goes; Undo keeps it.
+      hideChat(conversationId);
+      let undone = false;
+      const back = window.location.pathname;
+      navigate({page: 'alfred', section: 'chats', open: null, ...(archived ? {archived: true} as const : {})});
+      showToast(`Deleted ${name ?? 'chat'}`, {label: 'Undo', run: () => {
+        undone = true;
+        showChat(conversationId);
+        if (window.location.pathname !== back) navigate(chatRoute(conversationId, archived));
+      }}, null, () => {
+        if (undone) return;
+        dropChat(conversationId);
+        deleteChat(conversationId).then(() => {
+          showChat(conversationId);
+          refreshChats();
+          void refresh(CHECK_INS_PATH);
+        }, (failure: Error) => {
+          showChat(conversationId);
+          toastFailure('Failed to delete')(failure);
+        });
+      });
+    },
+  };
+}
+
+/** A run chat's head links to the chat it came from; a source chat's to each chat its check-ins ran in. */
+function ChatLinks({conversation}: {conversation: ConversationOut | null}) {
+  if (!conversation) return null;
+  const links = [
+    ...(conversation.check_in?.chat ? [{id: conversation.check_in.chat.conversation_id, label: `From ${conversation.check_in.chat.name}`, archived: conversation.check_in.chat.archived}] : []),
+    ...conversation.ran.map(one => ({id: one.run.conversation_id, label: one.run.name, archived: one.run.archived})),
+  ];
+  if (!links.length) return null;
+  return (
+    <div className="rd-acts">
+      {links.map(link => (
+        <button key={link.id} type="button" className="btn out" onClick={() => navigate(chatRoute(link.id, link.archived))}><Icon name="forum" size={16} />{link.label}</button>
+      ))}
+    </div>
+  );
+}
+
+/** A run chat's lead: what the check-in saved (You asked, Checks, Note), and the emails it rests on. */
+function RunContext({checkIn, accounts, now, timeZone}: {checkIn: CheckInOut; accounts: Map<number, AccountOut>; now: number; timeZone: string}) {
+  return (
+    <>
+      <div className="facts-card">
+        <dl className="facts">
+          <dt><Icon name="person" size={17} />You asked</dt>
+          <dd>“{checkIn.asked}” <span className="ink3">· {pastWhen(checkIn.asked_at, now, timeZone)}</span></dd>
+          <dt><Icon name="schedule" size={17} />Checks</dt>
+          <dd>{checkIn.what}</dd>
+          <dt><Icon name="edit_note" size={17} />Note</dt>
+          <dd>{checkIn.note}</dd>
+        </dl>
+      </div>
+      {checkIn.sources.length > 0 && (
+        <div className="srcs">
+          {checkIn.sources.map(source => (
+            <button key={source.message_id} type="button" className="src" onClick={() => openEmail(source.message_id)}>
+              <span className="line">
+                <span className="who">{source.organisation ?? source.from_name}</span>
+                <span className="grow ell">{source.subject}</span>
+              </span>
+              <span className="ac"><Account account={accounts.get(source.account_id)} /></span>
+              <span className="age num" data-tip={fullTimestamp(source.received_at, timeZone)}>{age(source.received_at, now, timeZone)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="turn-sep" />
+    </>
+  );
+}
+
+// ---- Check-ins ----
+
+const GROUPS = [['ready', 'Ready to read'], ['upcoming', 'Upcoming'], ['earlier', 'Earlier']] as const;
+
+function CheckInsSection({route}: {route: AlfredRoute}) {
+  const load = {path: CHECK_INS_PATH, ...useResource<CheckInsOut>(CHECK_INS_PATH)};
+  const now = useNow();
+  const zone = zoneOf();
+  const data = load.data;
+  const open = data && route.open !== null ? data.upcoming.find(one => one.check_in_id === route.open) ?? null : null;
+  const empty = data && !data.ready.length && !data.upcoming.length && !data.earlier.length;
+  return (
+    <>
+      <header data-theme="night" className="hd"><h1 className="hd-title">Check-ins</h1></header>
+      <div className="content alf-page">
+        <section className="list alf-checkins" aria-label="Check-ins">
+          {!data ? (load.error ? <LoadFailed what="Check-ins" loads={[load]} /> : <SearchSkeleton />) : empty ? (
+            <div className="view-empty"><div className="ve-block"><p className="ve-head">No check-ins</p><p className="ve-sub">Ask Alfred to check on something later, and it waits here.</p></div></div>
+          ) : GROUPS.map(([group, label]) => data[group].length > 0 && (
+            <div key={group} className="alf-group" role="group" aria-label={label}>
+              <div className="gh">{label}{group !== 'earlier' && <span className="n">{data[group].length}</span>}</div>
+              {data[group].map(checkIn => (
+                <CheckInRow key={checkIn.check_in_id} checkIn={checkIn} open={checkIn.check_in_id === route.open} now={now} timeZone={zone}
+                  onOpen={() => (group === 'upcoming' ? navigate({page: 'alfred', section: 'check-ins', open: checkIn.check_in_id}) : checkIn.run && navigate(chatRoute(checkIn.run.conversation_id, checkIn.run.archived)))} />
+              ))}
+            </div>
+          ))}
+        </section>
+        {open && <CheckInEditor key={open.check_in_id} checkIn={open} onClose={() => navigate({page: 'alfred', section: 'check-ins', open: null})} />}
+      </div>
+    </>
+  );
+}
+
+/** Done on a check-in whose result waits: it closes, into Earlier. */
+export function markDone(checkIn: CheckInOut) {
+  updateCached<CheckInsOut>(CHECK_INS_PATH, data => ({
+    ...data, ready: data.ready.filter(one => one.check_in_id !== checkIn.check_in_id),
+    earlier: [{...checkIn, status: 'closed', closed_as: 'done', closed_at: new Date().toISOString()}, ...data.earlier],
+  }));
+  checkInDone(checkIn.check_in_id).then(() => {
+    void refresh(CHECK_INS_PATH);
+    refreshChats();
+  }, (failure: Error) => {
+    void refresh(CHECK_INS_PATH);
+    toastFailure('Failed to mark done')(failure);
+  });
+}
+
+/** A row of Check-ins, shaped as Jobs's Needs you: glyph, what he'll check with its chat's name, and when. */
+function CheckInRow({checkIn, open, now, timeZone, onOpen}: {checkIn: CheckInOut; open: boolean; now: number; timeZone: string; onOpen: () => void}) {
+  const ready = checkIn.status === 'ready';
+  const closed = checkIn.status === 'closed';
+  // A result to read names the chat it's in; the others, the chat they were set up in.
+  const chatName = (ready ? checkIn.run?.name ?? checkIn.chat?.name : checkIn.chat?.name ?? checkIn.run?.name) ?? null;
+  const when = ready && checkIn.ran_at ? `Ran ${pastWhen(checkIn.ran_at, now, timeZone)}`
+    : closed ? pastDay(checkIn.closed_at ?? checkIn.ran_at ?? checkIn.due_at, now, timeZone)
+      : snoozeWhen(checkIn.due_at, now, timeZone);
+  const classes = ['alf-ci', ready && 'unread', closed && 'closed', open && 'open'].filter(Boolean).join(' ');
+  return (
+    <div className={classes} data-id={checkIn.check_in_id} role="button" tabIndex={0} onClick={onOpen} onKeyDown={event => event.key === 'Enter' && event.target === event.currentTarget && onOpen()}>
+      <span className="ud" />
+      <span className="g"><Icon name={closed ? 'check' : 'schedule'} size={18} /></span>
+      <span className="l1">
+        <span className="what">{checkIn.what}</span>
+        {chatName && <span className="chat">{chatName}</span>}
+      </span>
+      <span className="when num" data-tip={fullTimestamp(checkIn.ran_at ?? checkIn.due_at, timeZone)}>{when}</span>
+      {ready && (
+        <span className="l2 acts" onClick={event => event.stopPropagation()}>
+          <span className={checkIn.error ? 'finding failed' : 'finding'}>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding}</span>
+          {checkIn.run && <button className="btn sm" type="button" onClick={() => navigate(chatRoute(checkIn.run!.conversation_id, checkIn.run!.archived))}>Open conversation</button>}
+          <button className="btn out sm" type="button" onClick={() => markDone(checkIn)}><Icon name="check" size={16} />Done</button>
+        </span>
+      )}
+      {closed && <span className="l2 how">{closedLine(checkIn, now, timeZone)}</span>}
+    </div>
+  );
+}
+
+export function Empty({children}: {children: ReactNode}) {
+  return <div className="view-empty"><div className="ve-block">{children}</div></div>;
+}
