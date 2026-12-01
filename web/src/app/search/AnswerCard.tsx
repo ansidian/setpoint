@@ -23,7 +23,7 @@
 // archived chat's field is disabled.
 import type {AccountOut, AiOut, AnswerApplicationOut, AnswerItemOut, AnswerSourceOut, CalendarOut, ItemOut, ItemsOut} from '@setpoint/shared';
 import {Fragment, useEffect, useRef, useState} from 'react';
-import type {ReactNode} from 'react';
+import type {Dispatch, ReactNode, SetStateAction} from 'react';
 import {motion} from '../../tokens.ts';
 import {useResource} from '../../api/client.ts';
 import {CALENDARS_PATH, completeItem, itemPath, itemsPath} from '../../api/items.ts';
@@ -49,6 +49,8 @@ import {CheckInCard} from './CheckInCard.tsx';
 import {DraftCard} from './DraftCard.tsx';
 import {FixSteps} from './FixSteps.tsx';
 import {ProposalChip} from './ProposalChip.tsx';
+import {FindsChat, registerFold, useFind, useFindMark} from './find.ts';
+import {countFinds} from '../../logic/find.ts';
 import {Account} from './Search.tsx';
 import type {Alfred} from './state.ts';
 
@@ -85,6 +87,8 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   onOpen: (id: number) => void;
 }) {
   const phone = usePhone();
+  // On Alfred's page find reads the chat (search/find.ts): its parts are marked for it.
+  const mark = pane ? '' : undefined;
   const openOnAgenda = onItem ?? (phone ? (item: AnswerItemOut) => navigate(answerItemRoute(item)) : null);
   const [draft, setDraft] = useState('');
   // The fix on screen, the one last shown: a follow-up says it's the one meant.
@@ -141,8 +145,8 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   const sourceRow = (source: AnswerSourceOut) => (
     <button key={source.message_id} type="button" className={source.message_id === openId ? 'src open' : 'src'} data-id={source.message_id} onClick={() => onOpen(source.message_id)}>
       <span className="line">
-        <span className="who">{source.organisation ?? source.from_name}</span>
-        <span className="grow ell">{source.subject}</span>
+        <span className="who" data-find={mark}>{source.organisation ?? source.from_name}</span>
+        <span className="grow ell" data-find={mark}>{source.subject}</span>
         {source.pinned && <span className="pin" role="img" aria-label="Pinned" data-tip="Pinned"><Icon name="keep" size={16} /></span>}
       </span>
       <span className="ac" data-tip={accounts.get(source.account_id)?.label}><Account account={accounts.get(source.account_id)} /></span>
@@ -189,24 +193,27 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
         {turns.map((turn, index) => (
           <Fragment key={turn.turn_id}>
             {index > 0 && <div className="turn-sep" />}
-            {!(pane?.lead && index === 0) && showsQuestion(index, every) && <div className="q">{turn.question}</div>}
+            {!(pane?.lead && index === 0) && showsQuestion(index, every) && <div className="q" data-find={mark}>{turn.question}</div>}
             {pane?.lead && index === 0 && pane.ranLine}
             {folding && index === turns.length - 1 && <Trail steps={folding} folding />}
             {turn.stopped ? (
               <>
                 <Trail steps={turn.trail} />
-                {turn.answer && <p className={steady === turn.turn_id ? 'ans steady' : 'ans'}>{turn.answer}</p>}
+                {turn.answer && <p className={steady === turn.turn_id ? 'ans steady' : 'ans'} data-find={mark}>{turn.answer}</p>}
                 <div className="stopped"><Icon name="stop-fill" size={14} />Stopped</div>
               </>
-            ) : turn.answer ? <p className={['ans', replaced[index] && 'replaced', steady === turn.turn_id && 'steady'].filter(Boolean).join(' ')}><Bold text={turn} /></p> : (
+            ) : turn.answer ? <p className={['ans', replaced[index] && 'replaced', steady === turn.turn_id && 'steady'].filter(Boolean).join(' ')} data-find={mark}><Bold text={turn} /></p> : (
               <div className="ans-none">
-                <p className="ans">Couldn’t find that in your mail or calendar</p>
+                <p className="ans" data-find={mark}>Couldn’t find that in your mail or calendar</p>
                 {searchedLine(turn.searched) && <span className="searched">{searchedLine(turn.searched)}</span>}
               </div>
             )}
             {(turn.sources.length > 0 || turn.items.length > 0 || turn.applications.length > 0) && (
               <div className="srcs">
                 {shownSources(turn.sources, allSources.has(turn.turn_id)).shown.map(source => sourceRow(source))}
+                {pane && (
+                  <FoldedSources turnId={turn.turn_id} folded={turn.sources.slice(shownSources(turn.sources, false).shown.length)} open={allSources.has(turn.turn_id)} setShown={setAllSources} />
+                )}
                 <MoreSources more={shownSources(turn.sources, allSources.has(turn.turn_id)).more} onToggle={() => setAllSources(current => {
                   const next = new Set(current);
                   if (!next.delete(turn.turn_id)) next.add(turn.turn_id);
@@ -219,7 +226,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                     onClick={() => (openOnAgenda ? openOnAgenda(item) : setOpenItem(open => (open?.turn === turn.turn_id && open.item.key === item.key ? null : {turn: turn.turn_id, item})))}>
                     <span className="line">
                       <Icon name={item.kind === 'task' ? 'task_alt' : 'event'} size={16} />
-                      <span className="grow ell">{item.title}</span>
+                      <span className="grow ell" data-find={mark}>{item.title}</span>
                     </span>
                     <span className="when num">{answerItemWhen(item, now, timeZone)}</span>
                   </button>
@@ -245,7 +252,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
         {waiting !== null && (
           <>
             {turns.length > 0 && <div className="turn-sep" />}
-            {showsQuestion(turns.length, every) && <div className="q">{waiting}</div>}
+            {showsQuestion(turns.length, every) && <div className="q" data-find={mark}>{waiting}</div>}
             {/* Once his words come, every step is done: what he's doing now is writing them. */}
             {alfred.words ? <Trail steps={alfred.trail} /> : (
               <Trail steps={finished(alfred.trail, alfred.step)}>
@@ -253,7 +260,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
               </Trail>
             )}
             {/* The answer's place, held until his words come. */}
-            {alfred.words ? <p className="ans writing">{alfred.words}</p> : <Sk kind="answer" className="sk-answer on-sub"><Bar w="72%" h={10} /><Bar w="46%" h={10} /></Sk>}
+            {alfred.words ? <p className="ans writing" data-find={mark}>{alfred.words}</p> : <Sk kind="answer" className="sk-answer on-sub"><Bar w="72%" h={10} /><Bar w="46%" h={10} /></Sk>}
           </>
         )}
         {loading && <ThreadSkeleton />}
@@ -263,13 +270,15 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   );
   if (pane) {
     return (
-      <div ref={card} className={asking ? 'card answer chat asking' : 'card answer chat'} aria-label="Alfred's chat">
-        <div className="chat-scroll">
-          {pane.head}
-          <div className="card-b">{body}</div>
+      <FindsChat.Provider value>
+        <div ref={card} className={asking ? 'card answer chat asking' : 'card answer chat'} aria-label="Alfred's chat">
+          <div className="chat-scroll">
+            {pane.head}
+            <div className="card-b">{body}</div>
+          </div>
+          <div className="chat-foot">{fieldRow}</div>
         </div>
-        <div className="chat-foot">{fieldRow}</div>
-      </div>
+      </FindsChat.Provider>
     );
   }
   return (
@@ -340,13 +349,14 @@ function AnswerItemCard({turn, cited, timeZone, onClose}: {turn: number; cited: 
  * application on Jobs; on the phone, which has no Jobs, it shows but doesn't open.
  */
 function ApplicationRow({application, opens}: {application: AnswerApplicationOut; opens: boolean}) {
+  const mark = useFindMark();
   const content = (
     <>
       <span className="line">
-        <span className="who ell">{application.company}</span>
+        <span className="who ell" data-find={mark}>{application.company}</span>
         <span className="st">· {application.status}</span>
       </span>
-      <span className="role">{application.title}</span>
+      <span className="role" data-find={mark}>{application.title}</span>
     </>
   );
   if (!opens) return <div className="src app" data-application={application.application_id}>{content}</div>;
@@ -386,6 +396,27 @@ export function SettingsLink({text}: {text: string}) {
 }
 
 /** Under a long list of sources: "Show all 26", then "Show fewer". */
+/**
+ * A turn's sources behind Show all, as find reads them: their matches counted where they'd show, and
+ * shown when find steps onto one, folded back when find ends (search/find.ts › registerFold).
+ */
+function FoldedSources({turnId, folded, open, setShown}: {turnId: number; folded: AnswerSourceOut[]; open: boolean; setShown: Dispatch<SetStateAction<ReadonlySet<number>>>}) {
+  const find = useFind();
+  const key = `sources:${turnId}`;
+  useEffect(() => {
+    const show = (on: boolean) => setShown(current => {
+      const next = new Set(current);
+      if (on) next.add(turnId);
+      else next.delete(turnId);
+      return next;
+    });
+    return registerFold(key, {unfold: () => show(true), fold: () => show(false)});
+  }, [key, turnId, setShown]);
+  const count = find.open ? folded.reduce((sum, source) => sum + countFinds(source.organisation ?? source.from_name, find.text) + countFinds(source.subject, find.text), 0) : 0;
+  if (!folded.length || open) return null;
+  return <span hidden data-find-hidden={key} data-find-count={count} />;
+}
+
 function MoreSources({more, onToggle}: {more: string | null; onToggle: () => void}) {
   if (!more) return null;
   return (

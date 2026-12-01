@@ -47,7 +47,7 @@ export function Account({account}: {account: AccountOut | undefined}) {
   return <><span className="dot sm" style={dotStyle(account?.colour)} /><span className="label">{account?.label}</span></>;
 }
 
-type FieldSearch<R> = Pick<SearchFieldState<SearchChip | CalendarSearchChip, unknown, R>, 'chips' | 'text' | 'active' | 'setText' | 'settle' | 'removeChip' | 'clear'> & {pending?: boolean; suggestion?: unknown; acceptSuggestion?: () => void};
+export type FieldSearch<R> = Pick<SearchFieldState<SearchChip | CalendarSearchChip, unknown, R>, 'chips' | 'text' | 'active' | 'setText' | 'settle' | 'removeChip' | 'clear'> & {pending?: boolean; suggestion?: unknown; acceptSuggestion?: () => void};
 
 interface SearchFieldProps<R> {
   search: FieldSearch<R>;
@@ -63,8 +63,11 @@ interface SearchFieldProps<R> {
   // Mail's Inbox and Sent: Gmail-style operators are marked as the search reads them, and from:,
   // to:, has: and is: offer what they take.
   operators?: boolean;
-  // A mail page's field, which ⌘F scopes to the open email and whose focus dims the page around it.
+  // A mail page's field (or Alfred's Search chats), which ⌘F scopes to the open email (or chat) and
+  // whose focus dims the page around it.
   findable?: boolean;
+  // What the field names while it searches something open with no name: `this chat` on Alfred's page.
+  unnamed?: string;
   // Snoozed's, which has no mail search: it only ever searches the open email.
   findOnly?: boolean;
 }
@@ -173,7 +176,7 @@ export function selectSearch(scope: FindScope = 'page') {
  * on as it does anywhere. ⌘Enter asks Alfred. Esc clears the search. Backspace in an empty field
  * removes the last chip.
  */
-export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', arrowDown = false, onEscape, autoFocus, operators = false, findable = false, findOnly = false}: SearchFieldProps<R>) {
+export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', arrowDown = false, onEscape, autoFocus, operators = false, findable = false, findOnly = false, unnamed}: SearchFieldProps<R>) {
   const input = useRef<HTMLInputElement>(null);
   // Searching the open email, on the desktop. The phone's is in the reader (FindBar.tsx).
   const find = useFind();
@@ -308,7 +311,7 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
       removeChip(search.chips.length - 1);
     }
   };
-  const shownLabel = scoped ? findLabel(find.open!.subject) : label;
+  const shownLabel = scoped ? findLabel(find.open!.subject, unnamed) : label;
   const words = (
     <input ref={input} id={inputId} className={marked ? 'q-input' : 'grow'} placeholder={!scoped && search.chips.length ? '' : shownLabel} aria-label={shownLabel} value={scoped ? find.text : search.text} autoFocus={autoFocus}
       role={marked ? 'combobox' : undefined} aria-expanded={marked ? listOpen : undefined} aria-autocomplete={marked ? 'list' : undefined}

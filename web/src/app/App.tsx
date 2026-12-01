@@ -1,7 +1,7 @@
 // The shell: the sidebar, then the page under its header. The offline pill sits over the page while
 // Setpoint's live stream is down. The one toast (ToastPill.tsx) sits above it all, Settings included.
 // The keys that work everywhere: `1` Inbox, `2` Calendar, `3` News, `/` search (⌘F the open email
-// on the Inbox, Sent and Snoozed, search/find.ts), ⌘K the palette,
+// on the Inbox, Sent and Snoozed, and the open chat on Alfred's page, search/find.ts), ⌘K the palette,
 // ⌘, Settings, ⌘J Light or Night, `4` Jobs while it's on (jobs/, a wiring point), `5` Alfred's page,
 // and `` ` `` to open or fold the sidebar from 1100 px (sidebarRail.ts). Settings is a modal over
 // the page, not in the address bar: /settings/<page> opens it over the Inbox. Below 640 px the
@@ -33,7 +33,7 @@ import {usePhoneKeyboard} from './phone/keyboard.ts';
 import {currentRoute, goTo, navigate, useRoute} from './router.ts';
 import {selectSearch} from './search/Search.tsx';
 import {dimScope, useFind} from './search/find.ts';
-import {findScope} from '../logic/find.ts';
+import {findableOpen, findScope} from '../logic/find.ts';
 import {PhoneSettings} from './settings/PhoneSettings.tsx';
 import {Settings} from './settings/Settings.tsx';
 import {openSettings} from './settings/store.ts';
@@ -109,11 +109,11 @@ export function App({arrive = false}: {arrive?: boolean}) {
         return;
       }
       // ⌘F, like `/`, focuses the header's search, even from another field. It selects the query
-      // the search holds, so typing replaces it. With an email open on a mail page it searches that
-      // email instead.
+      // the search holds, so typing replaces it. With an email open on a mail page, or a chat on
+      // Alfred's page, it searches that instead.
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
         const here = currentRoute();
-        if (selectSearch(findScope(here.page, 'open' in here && here.open !== null, 'find'))) event.preventDefault();
+        if (selectSearch(findScope(here.page, findableOpen(here), 'find'))) event.preventDefault();
         return;
       }
       if (isTyping(event) || event.defaultPrevented) return;

@@ -3,9 +3,13 @@
 // Archive closing a chat's tab and its Undo opening it again; a chat's row, with its open-tab ring;
 // the new chat pane (its field, the check-ins it lists, a missing key); the page's keys (Esc out of
 // an open chat once whatever is open over it has taken its own, no caret on arriving, New chat's
-// field ready, `/` for Search chats); the window put away by its × coming back as the page is left on
-// a chat; and a check-in's editor (a time past refused, Save sending only what changed, Delete held
-// for its Undo). The server is faked at fetch.
+// field ready, `/` for Search chats);
+// ⌘F and `/` on the page (the shell's keys, App.tsx, as selectSearch takes them): Search chats with
+// no chat open, the open chat with one, its field dimming the page around it, Esc ending find before
+// it leaves the chat, another chat opened ending it, a rename followed; the window put away by its ×
+// coming back as the page is left on a chat; and a check-in's editor (a time past refused, Save
+// sending only what changed, Delete held for its Undo). The server is faked at fetch. What a chat's
+// find reads is findInChat.test.tsx's.
 import type {AnswerCheckInOut, AnswerOut, ChatRowOut, CheckInOut, ConversationOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -15,10 +19,13 @@ import {clearCache} from '../../src/api/client.ts';
 import {AlfredDay} from '../../src/app/alfred/AlfredDay.tsx';
 import {AlfredPage, ChatRow, OpenChat} from '../../src/app/alfred/AlfredPage.tsx';
 import type {AlfredRoute} from '../../src/app/alfred/chats.ts';
-import {useRoute} from '../../src/app/router.ts';
+import {currentRoute, useRoute} from '../../src/app/router.ts';
 import {CheckInEditor} from '../../src/app/alfred/CheckInEditor.tsx';
 import '../../src/app/alfred/alfred.css';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
+import {closeFind, dimScope, findState, setFindFocused} from '../../src/app/search/find.ts';
+import {selectSearch} from '../../src/app/search/Search.tsx';
+import {findableOpen, findScope} from '../../src/logic/find.ts';
 import {alfredThread, resetAlfred, syncTabs, useAlfredPage} from '../../src/app/search/alfred.ts';
 import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
@@ -84,6 +91,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  closeFind();
+  setFindFocused(false);
   resetAlfred();
   dismissToast();
   clearCache();
@@ -294,7 +303,7 @@ test('on the page, Esc with a chat open goes back to Alfred\'s day, once the fie
   await expect.element(page.getByLabelText('Ask Alfred')).not.toHaveFocus();
 });
 
-test('arriving on the page leaves the caret alone; / takes Search chats with a chat open, and New chat gives its field the keys', async () => {
+test('arriving on the page leaves the caret alone; `/` takes Search chats with a chat open, and New chat gives its field the keys', async () => {
   window.history.replaceState(null, '', '/alfred');
   await render(<Routed />);
   await expect.element(page.getByLabelText('Ask Alfred')).toBeVisible();
@@ -305,7 +314,8 @@ test('arriving on the page leaves the caret alone; / takes Search chats with a c
   await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
   expect(document.activeElement).not.toBe(page.getByLabelText('Ask a follow-up').element());
   (document.activeElement as HTMLElement | null)?.blur();
-  await userEvent.keyboard('/');
+  // The shell's `/` (App.tsx).
+  expect(selectSearch(findScope('alfred', true, 'slash'))).toBe(true);
   await expect.element(page.getByLabelText('Search chats')).toHaveFocus();
 
   await userEvent.click(page.getByRole('button', {name: 'New chat'}));
@@ -324,4 +334,97 @@ test('the window put away by its × stays away while the page shows, and comes b
   await screen.rerender(<Shell show={null} />);
   await expect.element(windowed().getByRole('tab', {name: 'Chat 6'})).toHaveAttribute('aria-selected', 'true');
   expect(localStorage.getItem('alfred.window.hidden')).toBeNull();
+});
+
+/** The shell's ⌘F (`find`) or `/` (`slash`) on the page as it is (App.tsx). */
+const press = (key: 'find' | 'slash') => {
+  const here = currentRoute();
+  return selectSearch(findScope(here.page, findableOpen(here), key));
+};
+const findField = (name: string) => page.getByRole('textbox', {name});
+const count = () => document.querySelector('.hd .search .find-count')?.textContent ?? null;
+
+test('⌘F with no chat open takes Search chats; with a chat open it searches that chat, its field dimming the page around it, and `/` goes back to the chats', async () => {
+  window.history.replaceState(null, '', '/alfred');
+  await render(<Routed />);
+  await expect.element(page.getByRole('button', {name: /Chat 6/})).toBeVisible();
+  expect(press('find')).toBe(true);
+  await expect.element(findField('Search chats')).toHaveFocus();
+  expect(dimScope(findState())).toBe('page');
+  await userEvent.keyboard('{Escape}');
+
+  await userEvent.click(page.getByRole('button', {name: /Chat 5/}));
+  await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
+  expect(press('find')).toBe(true);
+  await expect.element(findField('Search Chat 5')).toHaveFocus();
+  expect(dimScope(findState())).toBe('email');
+  await userEvent.keyboard('answer');
+  await expect.poll(count).toBe('1 of 1');
+
+  // `/` searches the chats, whether or not one is open: find ends.
+  expect(press('slash')).toBe(true);
+  await expect.element(findField('Search chats')).toHaveFocus();
+  expect(findState().open).toBeNull();
+  expect(dimScope(findState())).toBe('page');
+  expect(count()).toBeNull();
+});
+
+test('with find open in a chat, Esc ends find first and the next leaves the chat; the follow-up field and the rename field take theirs', async () => {
+  window.history.replaceState(null, '', '/alfred/5');
+  await render(<Routed />);
+  await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
+
+  // In its field, Esc ends find and leaves the field.
+  press('find');
+  await userEvent.keyboard('answer');
+  await expect.poll(count).toBe('1 of 1');
+  await userEvent.keyboard('{Escape}');
+  expect(findState().open).toBeNull();
+  await expect.element(findField('Search chats')).not.toHaveFocus();
+  expect(pathname()).toBe('/alfred/5');
+
+  // With the keys elsewhere, the follow-up field's Esc leaves the field, find staying open.
+  press('find');
+  await userEvent.keyboard('answer');
+  await userEvent.click(page.getByLabelText('Ask a follow-up'));
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByLabelText('Ask a follow-up')).not.toHaveFocus();
+  expect(count()).toBe('1 of 1');
+
+  // The rename field's Esc keeps the old name, find staying open.
+  await userEvent.click(page.getByRole('button', {name: 'Rename'}));
+  await expect.element(page.getByLabelText('Chat name')).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByLabelText('Chat name')).not.toBeInTheDocument();
+  expect(count()).toBe('1 of 1');
+  expect(pathname()).toBe('/alfred/5');
+
+  // Then Esc ends find, and the next leaves the chat.
+  await userEvent.keyboard('{Escape}');
+  expect(findState().open).toBeNull();
+  expect(pathname()).toBe('/alfred/5');
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(pathname).toBe('/alfred');
+});
+
+test('another chat opened ends find in the last one, and a chat renamed while it\'s searched is named so', async () => {
+  window.history.replaceState(null, '', '/alfred/5');
+  await render(<Routed />);
+  await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
+  press('find');
+  await userEvent.keyboard('answer');
+  await expect.poll(count).toBe('1 of 1');
+  await userEvent.click(page.getByRole('button', {name: /Chat 6/}));
+  await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 6.')).toBeVisible();
+  expect(findState().open).toBeNull();
+  await expect.element(findField('Search chats')).toBeVisible();
+
+  press('find');
+  await expect.element(findField('Search Chat 6')).toHaveFocus();
+  await userEvent.keyboard('answer');
+  await userEvent.click(page.getByRole('button', {name: 'Rename'}));
+  await userEvent.clear(page.getByLabelText('Chat name'));
+  await userEvent.type(page.getByLabelText('Chat name'), 'Dinner plans{Enter}');
+  await expect.element(findField('Search Dinner plans')).toBeVisible();
+  expect(count()).toBe('1 of 1');
 });

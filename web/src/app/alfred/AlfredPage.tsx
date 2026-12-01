@@ -5,8 +5,18 @@
 // used and the start of its last answer, with the unread dot and weight while a check-in's result
 // in it waits to be read, and the clock and time of the next check-in set up in it. Archived (the
 // fold row after the last chat) lists the chats untouched past Settings › Alfred's time or archived
-// by hand: each opens read-only until Unarchive. Search chats (`/`) finds chats by anything said in
-// them, Archived included, the matching words under each name.
+// by hand: each opens read-only until Unarchive. Search chats (`/`, and ⌘F with no chat open) finds
+// chats by anything said in them, Archived included, the matching words under each name. It is the
+// mail pages' field (search/Search.tsx), so its focus dims the page around it as theirs does.
+//
+// ⌘F with a chat open searches that chat instead, as it searches the open email on the Inbox
+// (search/find.ts): the same field names the chat and counts its matches, Enter and ⇧Enter step
+// through them, and the rest of the page dims while it has the keys. It reads everything said in the
+// chat, the questions, the answers (a stopped one's words, and his words as he writes them) and what
+// its cards hold (the emails, events and applications it rests on, a draft's recipients, subject and
+// lines, a check-in's what and finding, the fix on show), but not their labels, times or buttons; the
+// sources behind Show more aren't read until shown. Another chat opened, or none, ends it; `/` goes
+// back to searching the chats.
 //
 // The open chat is the reader's shell holding the Answer card's parts: Rename (its name becomes a
 // field in place: Enter or leaving it saves, Esc keeps the old one), Archive or Unarchive, and
@@ -16,7 +26,8 @@
 //
 // Esc with a chat open goes back to the pane with none (Alfred's day), as Esc leaves an open email
 // for the Inbox's: a field, a menu or the rename field open takes it first, and in the follow-up
-// field the first Esc leaves the field. Arriving on the page leaves the caret where it was; New
+// field the first Esc leaves the field. Find in the chat ends first: in its field Esc ends it and
+// leaves the field, and out of it the first Esc ends it. Arriving on the page leaves the caret where it was; New
 // chat gives its field the keys.
 //
 // While the page shows, it claims every chat (search/alfred.ts), so Alfred's window steps aside;
@@ -38,6 +49,8 @@ import {closedLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {isTyping, plainKey} from '../../ui/keys.ts';
+import {closeFind, findState, useFindIn, useFindMark, useFindTarget} from '../search/find.ts';
+import type {FieldSearch} from '../search/Search.tsx';
 import {useAccounts} from '../accounts.ts';
 import {useNow} from '../clock.ts';
 import {useCompact, usePhone} from '../Phone.tsx';
@@ -46,7 +59,7 @@ import {useReadingPaneWidth} from '../readingPane.ts';
 import {navigate} from '../router.ts';
 import {AnswerCard} from '../search/AnswerCard.tsx';
 import {alfredOf, dropChat, isTabOpen, newChat, openAsTab, openChat, setChatArchived, useAlfredChat, useAlfredPage, usePageChat} from '../search/alfred.ts';
-import {Account} from '../search/Search.tsx';
+import {Account, SearchField} from '../search/Search.tsx';
 import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
 import {showToast, toastFailure} from '../toast.ts';
@@ -92,24 +105,19 @@ function ChatsSection({route}: {route: AlfredRoute}) {
   const compact = useCompact();
   const [composing, setComposing] = useState(false);
   if (composing && (route.open !== null || !compact)) setComposing(false);
-  const field = useRef<HTMLInputElement>(null);
   const {load, chats, archivedCount, searching} = useChats(route.archived === true, query);
   const now = useNow();
   const zone = zoneOf();
-  // `/` takes the search field, from anywhere on the page.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTyping(event) || !plainKey(event, '/')) return;
-      event.preventDefault();
-      field.current?.focus();
-      field.current?.select();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
-  // Esc with a chat open goes back to Alfred's day, as the Back button does. On the window, so it
-  // hears the key after every document listener: whatever opened over the chat (Change time's
-  // editor, a menu) takes it first.
+  // The header's field (App's `/` and ⌘F take it): the chats' search, or find in the open chat.
+  const search: FieldSearch<never> = {
+    chips: [], text: query, active: query !== '', setText: setQuery, removeChip: () => {}, clear: () => setQuery(''),
+    // Enter leaves the words where they are: the list already shows what they found.
+    settle: () => Promise.resolve(null),
+    pending: query.trim() !== '' && !load.data,
+  };
+  // Esc with a chat open goes back to Alfred's day, as the Back button does, once find in it has
+  // ended. On the window, so it hears the key after every document listener: whatever opened over
+  // the chat (Change time's editor, a menu) takes it first.
   const open = route.open;
   const archivedList = route.archived === true;
   useEffect(() => {
@@ -117,6 +125,7 @@ function ChatsSection({route}: {route: AlfredRoute}) {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTyping(event) || !plainKey(event, 'Escape')) return;
       event.preventDefault();
+      if (findState().open) return closeFind();
       navigate({page: 'alfred', section: 'chats', open: null, ...(archivedList ? {archived: true} as const : {})});
     };
     window.addEventListener('keydown', onKey);
@@ -136,21 +145,7 @@ function ChatsSection({route}: {route: AlfredRoute}) {
           if (compact) setComposing(true);
           window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.alf-page .alf-ask input')?.focus());
         }}>New chat</button>
-        <label className="search">
-          <Icon name="search" size={16} />
-          <input ref={field} className="grow" aria-label="Search chats" placeholder="Search chats" value={query}
-            onChange={event => setQuery(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                if (query) setQuery('');
-                else event.currentTarget.blur();
-              }
-            }} />
-          {query ? (
-            <button className="ibtn sm" type="button" aria-label="Clear search" onClick={() => setQuery('')}><Icon name="close" size={16} /></button>
-          ) : <span className="kbd">/</span>}
-        </label>
+        <SearchField search={search} findable label="Search chats" unnamed="this chat" onEnter={() => {}} />
       </header>
       <div className="content alf-page">
         <section className="list alf-chats" aria-label={searching ? 'Chats found' : title}>
@@ -206,10 +201,17 @@ function ChatPane({route, onClose}: {route: AlfredRoute; onClose: () => void}) {
   const width = useReadingPaneWidth();
   const style = {'--readingPane': `${width}px`} as CSSProperties;
   if (route.open === null) return <NewChatPane key={route.archived ? 'archived' : 'chats'} onClose={onClose} />;
+  return <OpenChatPane conversationId={route.open} width={width} style={style} />;
+}
+
+/** The pane holding the open chat, which ⌘F's find runs over (search/find.ts). */
+function OpenChatPane({conversationId, width, style}: {conversationId: number; width: number; style: CSSProperties}) {
+  const pane = useRef<HTMLElement>(null);
+  useFindIn(pane, '.chat-scroll');
   return (
-    <section className="pane alf-pane" aria-label="Chat" style={style}>
+    <section ref={pane} className="pane alf-pane" aria-label="Chat" style={style}>
       <PaneEdge width={width} />
-      <OpenChat key={route.open} conversationId={route.open} />
+      <OpenChat key={conversationId} conversationId={conversationId} />
     </section>
   );
 }
@@ -296,6 +298,8 @@ export function OpenChat({conversationId, phone = false, onGone}: {conversationI
   useEffect(() => {
     if (archived !== null) setChatArchived(conversationId, archived);
   }, [archived, conversationId]);
+  // On the desktop ⌘F searches it (the phone keeps its own sheet).
+  useFindTarget(phone ? null : {id: conversationId, subject: meta.data?.name ?? ''});
   const gone = meta.error && !meta.data;
   useEffect(() => {
     if (gone) onGone?.();
@@ -349,7 +353,7 @@ function ChatName({conversationId, name, phone}: {conversationId: number; name: 
   // On the phone the sheet's top bar names it, and the field shows only while renaming.
   if (!editing && phone) return null;
   if (name === null) return <h1 className="rd-subj"><span className="sk-line" /></h1>;
-  if (!editing) return <h1 className="rd-subj">{name}</h1>;
+  if (!editing) return <h1 className="rd-subj" data-find="">{name}</h1>;
   const save = () => {
     setRenaming(null);
     setTyped(null);
@@ -485,16 +489,18 @@ function ChatLinks({conversation}: {conversation: ConversationOut | null}) {
 
 /** A run chat's lead: what the check-in saved (You asked, Checks, Note), and the emails it rests on. */
 function RunContext({checkIn, accounts, now, timeZone}: {checkIn: CheckInOut; accounts: Map<number, AccountOut>; now: number; timeZone: string}) {
+  // Find reads what the check-in saved, as it reads a question (search/find.ts).
+  const mark = useFindMark();
   return (
     <>
       <div className="facts-card">
         <dl className="facts">
           <dt><Icon name="person" size={17} />You asked</dt>
-          <dd>“{checkIn.asked}” <span className="ink3">· {pastWhen(checkIn.asked_at, now, timeZone)}</span></dd>
+          <dd><span data-find={mark}>“{checkIn.asked}”</span> <span className="ink3">· {pastWhen(checkIn.asked_at, now, timeZone)}</span></dd>
           <dt><Icon name="schedule" size={17} />Checks</dt>
-          <dd>{checkIn.what}</dd>
+          <dd data-find={mark}>{checkIn.what}</dd>
           <dt><Icon name="edit_note" size={17} />Note</dt>
-          <dd>{checkIn.note}</dd>
+          <dd data-find={mark}>{checkIn.note}</dd>
         </dl>
       </div>
       {checkIn.sources.length > 0 && (
@@ -502,8 +508,8 @@ function RunContext({checkIn, accounts, now, timeZone}: {checkIn: CheckInOut; ac
           {checkIn.sources.map(source => (
             <button key={source.message_id} type="button" className="src" onClick={() => openEmail(source.message_id)}>
               <span className="line">
-                <span className="who">{source.organisation ?? source.from_name}</span>
-                <span className="grow ell">{source.subject}</span>
+                <span className="who" data-find={mark}>{source.organisation ?? source.from_name}</span>
+                <span className="grow ell" data-find={mark}>{source.subject}</span>
               </span>
               <span className="ac"><Account account={accounts.get(source.account_id)} /></span>
               <span className="age num" data-tip={fullTimestamp(source.received_at, timeZone)}>{age(source.received_at, now, timeZone)}</span>

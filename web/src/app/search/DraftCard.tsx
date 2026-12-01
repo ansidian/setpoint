@@ -14,6 +14,7 @@ import {scheduledAt} from '../../logic/selection.ts';
 import {scheduledWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {discardFromCard, openFromCard} from '../compose/composer.ts';
+import {useFindMark} from './find.ts';
 import {Account} from './Search.tsx';
 
 /** The card's state line after "Draft", by where the draft stands. */
@@ -42,6 +43,7 @@ export function DraftCard({draft: given, accounts, now, timeZone: zone, phone = 
   const {data} = useResource<AnswerDraftOut>(answerDraftPath(given.turn_id, given.index));
   const [discarding, setDiscarding] = useState(false);
   const draft = data ?? given;
+  const mark = useFindMark();
   if (draft.replaced) return null;
   const scheduled = draft.state === 'held' && scheduledAt({send_state: 'held', send_at: draft.send_at}, now) !== null;
   const gone = draft.state === 'sent' || draft.state === 'deleted' || discarding;
@@ -71,9 +73,9 @@ export function DraftCard({draft: given, accounts, now, timeZone: zone, phone = 
         {account && <span className="ac" data-tip={`From ${account.label}`}><Account account={account} /></span>}
       </div>
       <div className="card-b">
-        <div className="chip-what ell">{toLine(draft)}</div>
-        <div className="chip-when">{draft.subject.trim() || 'No subject'}</div>
-        {draft.lines && <div className="chip-meta"><div className="draft-lines">{draft.lines}</div></div>}
+        <div className="chip-what ell" data-find={mark}>{toLine(draft)}</div>
+        <div className="chip-when" data-find={mark}>{draft.subject.trim() || 'No subject'}</div>
+        {draft.lines && <div className="chip-meta"><div className="draft-lines" data-find={mark}>{draft.lines}</div></div>}
         {(opens || discards) && (
           <div className="chip-acts">
             {opens && <button type="button" className="btn" onClick={() => openFromCard(draft.draft_id, scheduled)}>Open</button>}

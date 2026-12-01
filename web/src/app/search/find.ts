@@ -1,7 +1,8 @@
 // Find in email: the header's field searching the open email, one for the whole app so it outlives
 // the field that shows it. ⌘F with an email open on the Inbox, Sent or Snoozed opens it on that
-// email (App.tsx, logic/find.ts › findScope). The field shows "Search <subject>", the count, and
-// steps with Enter and ⇧Enter. Esc, `/`, or the email closing or changing ends it.
+// email (App.tsx, logic/find.ts › findScope), and on Alfred's page on the open chat, the same way
+// (alfred/AlfredPage.tsx). The field shows "Search <subject>", the count, and steps with Enter and
+// ⇧Enter. Esc, `/`, or the email (or chat) closing or changing ends it.
 //
 // What it matches: every part of the reader marked for it. A part on screen is `data-find` (the
 // subject, each email's sender line, its paragraphs, its files' names), and its matches are drawn with
@@ -11,7 +12,7 @@
 // through `registerFold`. Esc folds back only what find unfolded.
 //
 // The field's focus (`focused`) is what dims the page around its scope (styles.css › Find's dim).
-import {useEffect, useSyncExternalStore} from 'react';
+import {createContext, useContext, useEffect, useSyncExternalStore} from 'react';
 import type {RefObject} from 'react';
 import {findWords, foldForFind, stepFind} from '../../logic/find.ts';
 import type {FindScope} from '../../logic/find.ts';
@@ -53,6 +54,13 @@ const subscribe = (listener: () => void) => {
 export const findState = () => state;
 export const useFind = () => useSyncExternalStore(subscribe, findState);
 
+// Alfred's chat on his page (AnswerCard.tsx's pane) is searched by find; the same card elsewhere,
+// the reader's own Answer card in the email's scroller among them, isn't.
+export const FindsChat = createContext(false);
+
+/** A chat's part find reads: its `data-find` while the card is the page's chat, else none. */
+export const useFindMark = () => (useContext(FindsChat) ? '' : undefined);
+
 /** What the focused field dims around, or null while no mail page's field has focus. */
 export const dimScope = (find: FindState): FindScope | null => (find.focused ? (find.open ? 'email' : 'page') : null);
 
@@ -80,7 +88,9 @@ function foldBack() {
 /** The reader's open email, or null when it closes. Another email, or none, ends find. */
 export function setFindTarget(target: FindTarget | null) {
   if (state.open && state.open.id !== target?.id) closeFind();
-  if (state.target?.id !== target?.id || state.target?.subject !== target?.subject) set({target});
+  if (state.target?.id === target?.id && state.target?.subject === target?.subject) return;
+  // The same one renamed (a chat's name arriving or changed): the field's label follows.
+  set(state.open && target ? {target, open: target} : {target});
 }
 
 /** Find on the open email, and the keys to its field. False when no email is open. */
@@ -208,22 +218,23 @@ function paint(all: Range[], current: Range | null) {
 }
 
 /**
- * Find run over the reader's scroller: it counts the matches of every part in order, marks them,
- * tells each frame its current match, unfolds a folded part when the current match is in it, and
- * brings the current match into view after each new search or step.
+ * Find run over the reader's scroller (or the open chat's, `.chat-scroll`): it counts the matches of
+ * every part in order, marks them, tells each frame its current match, unfolds a folded part when the
+ * current match is in it, and brings the current match into view after each new search or step.
  */
-export function useFindIn(root: RefObject<HTMLElement | null>) {
+export function useFindIn(root: RefObject<HTMLElement | null>, scrolls = '.rd-scroll') {
   useEffect(() => {
     const pane = root.current;
-    const scroller = pane?.querySelector('.rd-scroll');
-    if (!pane || !scroller) return;
+    if (!pane) return;
     let queued = 0;
     let revealed = -1;
     const run = () => {
       queued = 0;
       const {open, text, current, seek} = state;
-      const words = open ? findWords(text) : '';
-      if (!words) {
+      // Looked for on each pass: a chat's scroller comes once its thread is in.
+      const scroller = pane.querySelector(scrolls);
+      const words = open && scroller ? findWords(text) : '';
+      if (!scroller || !words) {
         paint([], null);
         frames.forEach(step => step('', -1, false));
         if (state.total !== 0) set({total: 0});
@@ -231,6 +242,8 @@ export function useFindIn(root: RefObject<HTMLElement | null>) {
       }
       const entries: Entry[] = [];
       for (const part of scroller.querySelectorAll('[data-find], [data-find-frame], [data-find-hidden]')) {
+        // What's laid out but not shown (a fix not on show) isn't read.
+        if (part.closest('[inert]')) continue;
         if (part.hasAttribute('data-find')) {
           for (const range of partRanges(part, words)) entries.push({range});
         } else {
@@ -279,5 +292,5 @@ export function useFindIn(root: RefObject<HTMLElement | null>) {
       frameRevealed = () => {};
       paint([], null);
     };
-  }, [root]);
+  }, [root, scrolls]);
 }

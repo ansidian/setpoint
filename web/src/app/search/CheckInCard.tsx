@@ -21,11 +21,13 @@ import {removeCheckIn} from '../alfred/CheckInEditor.tsx';
 import {DateField, TimeField} from '../calendar/Pickers.tsx';
 import {navigate} from '../router.ts';
 import {showToast, toastFailure} from '../toast.ts';
+import {useFindMark} from './find.ts';
 
 export function CheckInCard({card: given, now, timeZone: zone, phone = false, onOpenChat}: {card: AnswerCheckInOut; now: number; timeZone: string; phone?: boolean; onOpenChat?: () => void}) {
   const path = answerCheckInPath(given.turn_id, given.index);
   const {data} = useResource<AnswerCheckInOut>(path);
   const card = data ?? given;
+  const mark = useFindMark();
   // Cancelled here, until the toast goes (Undo brings it back) and the server says so.
   const [cancelling, setCancelling] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -60,7 +62,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
         <span className="card-sub">· {shown.line}</span>
       </div>
       <div className="card-b">
-        <div className="chip-what">{checkIn?.what ?? card.what}</div>
+        <div className="chip-what" data-find={mark}>{checkIn?.what ?? card.what}</div>
         {changing && checkIn && upcoming ? (
           <ChangeTime dueAt={dueAt} now={now} timeZone={zone} onDone={() => setChanging(false)} save={async at => {
             await changeCheckIn(checkIn.check_in_id, {due_at: at});
@@ -73,7 +75,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
             {/* Once it ran, the header's "Ran …" says when. */}
             {(upcoming || gone) && <div className="chip-when num" data-tip={fullTimestamp(dueAt, zone)}>{snoozeWhen(dueAt, now, zone)}</div>}
             {checkIn && (shown.state === 'ready' || shown.state === 'closed' || shown.state === 'quiet' || shown.state === 'failed') && (
-              <div className="chip-meta"><div className="checkin-finding">{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding}</div></div>
+              <div className="chip-meta"><div className="checkin-finding" data-find={mark}>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding}</div></div>
             )}
             {upcoming && (
               <div className="chip-acts">

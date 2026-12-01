@@ -4,7 +4,9 @@
 // that Chats then marks, and `5` and All chats landing on it with no caret placed; the window put
 // away by its × staying away across a reload, its tab still open; the same tabs on two devices, ⌘K
 // opening them and a close on one reaching the other; a check-in running at its time and showing in
-// Ready to read; and the phone's Alfred tab.
+// Ready to read; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
+// open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); and the
+// phone's Alfred tab.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
@@ -131,6 +133,64 @@ test('Alfred\'s page: an archived chat is read-only until unarchived, Delete hol
 });
 
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.tagName ?? null);
+const focusedField = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
+const dim = (page: Page) => page.evaluate(() => document.querySelector('.app')?.getAttribute('data-dim') ?? null);
+const findCount = (page: Page) => page.evaluate(() => document.querySelector('.hd .search .find-count')?.textContent ?? null);
+const currentMatch = (page: Page) => page.evaluate(() => [...(CSS.highlights.get('setpoint-find-current') as Iterable<Range> | undefined) ?? []][0]?.toString() ?? null);
+const at = (page: Page) => page.evaluate(() => location.pathname);
+
+test('Alfred\'s page with the shell\'s keys: ⌘F searches the chats, or the open chat with the dim around it; Esc ends find, then leaves the chat; `/` searches the chats; Check-ins leaves ⌘F to the browser', async () => {
+  const setpoint = await startSetpoint();
+  try {
+    const page = await chatsPage(setpoint);
+    await page.keyboard.press('Meta+f');
+    await until('⌘F takes Search chats', () => focusedField(page), label => label === 'Search chats');
+    assert.equal(await dim(page), 'page');
+    await page.keyboard.press('Escape');
+    assert.equal(await dim(page), null);
+
+    await row(page, 'Lease renewal').click();
+    await pane(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
+    const chat = await at(page);
+    await page.keyboard.press('Meta+f');
+    await until('⌘F searches the chat', () => focusedField(page), label => label === 'Search Lease renewal');
+    assert.equal(await dim(page), 'email');
+    await page.keyboard.type('lease');
+    await until('the first of its matches marked', () => currentMatch(page), text => text === 'Lease');
+    assert.match((await findCount(page))!, /^1 of \d+$/);
+    await page.keyboard.press('Enter');
+    await until('Enter steps', () => findCount(page), counted => counted?.startsWith('2 of ') ?? false);
+
+    // Out of its field, the first Esc ends find, the chat staying open; the next leaves it.
+    await pane(page).locator('.rd-subj').click();
+    assert.equal(await dim(page), null);
+    await page.keyboard.press('Escape');
+    await until('find ends, its marks gone', async () => ({counted: await findCount(page), match: await currentMatch(page)}), ended => ended.counted === null && ended.match === null);
+    assert.equal(await at(page), chat);
+    await page.keyboard.press('Escape');
+    await until('the chat is left', () => at(page), path => path === '/alfred');
+
+    // `/` with a chat open searches the chats.
+    await row(page, 'Lease renewal').click();
+    await pane(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
+    await page.keyboard.press('/');
+    await until('`/` takes Search chats', () => focusedField(page), label => label === 'Search chats');
+    assert.equal(await dim(page), 'page');
+    await page.keyboard.press('Escape');
+
+    // Check-ins has no field: ⌘F is the browser's own.
+    await page.goto(`${setpoint.base}/alfred/check-ins`);
+    await page.locator('.alf-ci').first().waitFor();
+    await page.evaluate(() => window.addEventListener('keydown', event => {
+      document.body.dataset.findTaken = String(event.defaultPrevented);
+    }, {once: true}));
+    await page.keyboard.press('Meta+f');
+    assert.equal(await page.evaluate(() => document.body.dataset.findTaken), 'false');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
 
 test('Alfred\'s window steps aside on the page and comes back on the chat last read there, opened as a tab that Chats marks; 5 lands on the chat it has; its × puts it away across a reload', async () => {
   const {setpoint, stop} = await withAlfred();

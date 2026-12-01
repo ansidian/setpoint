@@ -1,23 +1,32 @@
-// Find in email: the rules under the header's field when it searches the open email instead of the
-// mail. Which scope a key opens, how a text is folded for matching (case and accents fall away,
+// Find in email: the rules under the header's field when it searches the open email (or, on Alfred's
+// page, the open chat) instead of the page's list. Which scope a key opens, how a text is folded for matching (case and accents fall away,
 // whitespace runs become one space, a line break stays a wall no match crosses), where the words
 // fall in it, how the count reads and how stepping wraps. The frame's script holds the same folding
 // for an HTML email's page (server/src/domain/emailHtml.ts › MEASURE_SCRIPT).
 import type {Route} from './route.ts';
 import type {Run} from './search.ts';
 
-/** What the header's field searches: the page's mail (its search, as before) or the open email. */
+/**
+ * What the header's field searches: the page's list (mail, or Alfred's chats: its search, as before)
+ * or what's open beside it (`email`: the open email, or on Alfred's page the open chat).
+ */
 export type FindScope = 'page' | 'email';
 
-/** The pages whose open email ⌘F searches. */
-const FIND_PAGES: ReadonlySet<Route['page']> = new Set(['inbox', 'sent', 'snoozed']);
+/** The pages whose open email, or chat, ⌘F searches. */
+const FIND_PAGES: ReadonlySet<Route['page']> = new Set(['inbox', 'sent', 'snoozed', 'alfred']);
 
 /**
- * The scope a key opens: ⌘F (`find`) with an email open on the Inbox, Sent or Snoozed searches that
- * email. `/` always searches the page, and so does ⌘F anywhere else.
+ * The scope a key opens: ⌘F (`find`) with an email open on the Inbox, Sent or Snoozed, or a chat open
+ * on Alfred's page, searches it. `/` always searches the page, and so does ⌘F anywhere else.
  */
-export function findScope(page: Route['page'], emailOpen: boolean, key: 'find' | 'slash'): FindScope {
-  return key === 'find' && emailOpen && FIND_PAGES.has(page) ? 'email' : 'page';
+export function findScope(page: Route['page'], open: boolean, key: 'find' | 'slash'): FindScope {
+  return key === 'find' && open && FIND_PAGES.has(page) ? 'email' : 'page';
+}
+
+/** Whether something ⌘F could search is open: an email, or a chat in Alfred's Chats (not a check-in). */
+export function findableOpen(route: Route): boolean {
+  if (route.page === 'alfred') return route.section === 'chats' && route.open !== null;
+  return 'open' in route && route.open !== null;
 }
 
 /** A text folded for matching, and for each of its characters the index it came from. */
@@ -110,5 +119,5 @@ export function findCount(current: number, total: number, query: string): string
   return `${Math.min(current, total - 1) + 1} of ${total}`;
 }
 
-/** The field's placeholder while it searches an email. */
-export const findLabel = (subject: string) => `Search ${subject.trim() || 'this email'}`;
+/** The field's placeholder while it searches an email (or a chat, `this chat` while it has no name). */
+export const findLabel = (subject: string, unnamed = 'this email') => `Search ${subject.trim() || unnamed}`;

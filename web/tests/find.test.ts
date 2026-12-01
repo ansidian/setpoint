@@ -2,7 +2,7 @@
 // without an email open, where the words fall in a text (case, accents and spaces aside, never
 // across a line), how stepping wraps, how the field's count reads, and whose folded quote it reads.
 import {describe, expect, test} from 'vitest';
-import {countFinds, findCount, findRuns, findScope, findsQuoted, stepFind} from '../src/logic/find.ts';
+import {countFinds, findableOpen, findCount, findLabel, findRuns, findScope, findsQuoted, stepFind} from '../src/logic/find.ts';
 import type {Route} from '../src/logic/route.ts';
 
 describe('the scope a key opens', () => {
@@ -22,6 +22,36 @@ describe('the scope a key opens', () => {
     ['news', false, 'slash', 'page'],
   ])('%s, an email open: %s, %s searches the %s', (page, open, key, scope) => {
     expect(findScope(page, open, key)).toBe(scope);
+  });
+});
+
+describe('the scope a key opens on a page as it is: Alfred\'s page searches the open chat as mail searches the open email', () => {
+  test.each<[string, Route, 'find' | 'slash', 'email' | 'page']>([
+    ['Chats, a chat open', {page: 'alfred', section: 'chats', open: 5}, 'find', 'email'],
+    ['Chats, a chat open', {page: 'alfred', section: 'chats', open: 5}, 'slash', 'page'],
+    ['Chats, none open (Alfred\'s day or New chat)', {page: 'alfred', section: 'chats', open: null}, 'find', 'page'],
+    ['Chats, none open (Alfred\'s day or New chat)', {page: 'alfred', section: 'chats', open: null}, 'slash', 'page'],
+    ['Archived, a chat open', {page: 'alfred', section: 'chats', open: 10, archived: true}, 'find', 'email'],
+    ['Archived, a chat open', {page: 'alfred', section: 'chats', open: 10, archived: true}, 'slash', 'page'],
+    ['Check-ins, a check-in open', {page: 'alfred', section: 'check-ins', open: 2}, 'find', 'page'],
+    ['Check-ins, none open', {page: 'alfred', section: 'check-ins', open: null}, 'find', 'page'],
+    ['the Inbox, an email open', {page: 'inbox', open: 12}, 'find', 'email'],
+    ['the Inbox, none open', {page: 'inbox', open: null}, 'find', 'page'],
+    ['Drafts, a draft open', {page: 'drafts', open: 4}, 'find', 'page'],
+    ['Calendar', {page: 'calendar', date: null, item: null, at: null}, 'find', 'page'],
+  ])('%s: %s searches the %s', (_, route, key, scope) => {
+    expect(findScope(route.page, findableOpen(route), key)).toBe(scope);
+  });
+});
+
+describe('the field\'s placeholder while it searches what\'s open', () => {
+  test.each([
+    ['an email, by its subject', 'Cabin weekend', undefined, 'Search Cabin weekend'],
+    ['an email with no subject', '  ', undefined, 'Search this email'],
+    ['a chat, by its name', 'Lease renewal', 'this chat', 'Search Lease renewal'],
+    ['a chat whose name hasn\'t come', '', 'this chat', 'Search this chat'],
+  ])('%s', (_, subject, unnamed, label) => {
+    expect(findLabel(subject, unnamed)).toBe(label);
   });
 });
 

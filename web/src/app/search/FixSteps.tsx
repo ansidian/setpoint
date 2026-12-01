@@ -20,6 +20,7 @@ import type {FixApplied} from '../../api/search.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {usePhone} from '../Phone.tsx';
 import {dismissToast, failureLine, showToast, toastFailure} from '../toast.ts';
+import {useFindMark} from './find.ts';
 
 // A step: still to do, skipped, or applied (here, with its route's answer for Undo; before a reload, true).
 type Step = {state: 'open'} | {state: 'skipped'} | {state: 'applied'; answer: FixApplied | true};
@@ -44,6 +45,7 @@ export function FixSteps({fixes, evidence, onActed, onShown}: {
   onShown?: (index: number) => void;
 }) {
   const phone = usePhone();
+  const mark = useFindMark();
   const [steps, setSteps] = useState<Step[]>(() => fixes.map(fix => (fix.acted ? {state: 'applied', answer: true} : {state: 'open'})));
   // The step shown: at first the first still to do.
   const [at, setAt] = useState(() => Math.max(0, fixes.findIndex(fix => !fix.acted)));
@@ -132,7 +134,7 @@ export function FixSteps({fixes, evidence, onActed, onShown}: {
           const rows = evidence(one);
           return (
             <div key={index} className={here ? 'fix-page' : 'fix-page off'} inert={!here} aria-hidden={!here}>
-              <div className="chip-what">{one.line}</div>
+              <div className="chip-what" data-find={mark}>{one.line}</div>
               {rows && <div className="srcs fix-evidence">{rows}</div>}
               {here && failed && <div className="failed-line"><Icon name="error" size={16} />{failed}</div>}
               <div className="chip-acts">
