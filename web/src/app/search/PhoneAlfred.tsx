@@ -28,7 +28,7 @@ import {toastFailure} from '../toast.ts';
 import {pageContext} from '../../logic/search.ts';
 import {TitleMenu} from '../phone/TitleMenu.tsx';
 import type {TitleMenuRow} from '../phone/TitleMenu.tsx';
-import {alfredOf, closeAlfred, closeTab, newTab, scopedEmail, selectTab, startAlfred, useAlfredClaimed, useAlfredTabs, useAlfredThread, useAlfredWindowed, useSelectedTab, useTabsListed} from './alfred.ts';
+import {alfredOf, closeAlfred, closeTab, newTab, scopedEmail, selectTab, startAlfred, useAlfredClaimed, useAlfredPilled, useAlfredTabs, useAlfredThread, useSelectedTab, useTabsListed} from './alfred.ts';
 import {AnswerCard, answerItemRoute} from './AnswerCard.tsx';
 import {PhoneCheckInCard, useWaitingResult} from '../alfred/CheckInBand.tsx';
 import './search.css';
@@ -39,7 +39,8 @@ const PAGE_NAMES: Partial<Record<Route['page'], string>> = {inbox: 'Inbox', sent
 
 export function PhoneAlfred({route}: {route: Route}) {
   const thread = useAlfredThread();
-  const windowed = useAlfredWindowed();
+  // The phone has no window to put away: the selected tab waits for the pill wherever no place shows it.
+  const windowed = useAlfredPilled();
   const now = useNow(null);
   const {byId: accounts} = useAccounts();
   const claimed = useAlfredClaimed();

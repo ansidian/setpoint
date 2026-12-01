@@ -23,7 +23,11 @@
 // does. It comes folded when its tabs arrive from the server rather than from a question asked here
 // (at boot, or opened on another device), and unfolds for a question or a tab chosen here. While
 // Alfred's page shows, the page claims every chat, so the window steps aside; leaving the page brings
-// the window back on the chat last read there, opening it as a tab if it wasn't one.
+// the window back on the chat last read there, opening it as a tab if it wasn't one. The window's ×
+// puts it away on this device, its tabs left open (they're every device's): it stays away, a reload
+// too (localStorage), until a tab is chosen here, by a question asked, Ask about this email, New
+// chat, ⌘K, or leaving Alfred's page on a chat. Tabs arriving from the server and answers landing
+// leave it away. The phone has no window, so its pill doesn't heed it.
 //
 // A question streams: each step of Alfred's trail and his answer's words come as he writes them.
 // Stop stops it on the server, and the answer comes back as a stopped turn, kept with its trail and
@@ -43,6 +47,7 @@ import {showToast, toastFailure} from '../toast.ts';
 import type {Alfred} from './state.ts';
 
 const SELECTED_KEY = 'alfred.tab';
+const HIDDEN_KEY = 'alfred.window.hidden';
 
 /** Where a thread was asked: Inbox search, Ask about this email, or a page (⌘K, the phone's button, +, Alfred's page) with what was on screen. */
 export type AlfredOrigin = {kind: 'search'} | {kind: 'email'; id: number} | {kind: 'page'; context: AskContext};
@@ -108,6 +113,8 @@ let nextKey = 1;
 const claims = new Map<string, number>();
 // Alfred's window folded to its title bar.
 let minimized = false;
+// Alfred's window put away by its × on this device.
+let hidden = readHidden();
 // What the hooks read, rebuilt on each change so they see the same value until the next.
 let tabsView: AlfredTab[] = [];
 
@@ -170,11 +177,14 @@ const isEmpty = (thread: AlfredThread) => thread.conversation === null && !threa
 export const useAlfredThread = () => useSyncExternalStore(subscribe, selectedThread);
 /** Whether a place on screen shows the selected tab (inline, or Alfred's page). */
 export const useAlfredClaimed = () => useSyncExternalStore(subscribe, claimed);
-/** Whether the selected tab is in Alfred's window: there's one, and no place shows it. */
-export const useAlfredWindowed = () => useSyncExternalStore(subscribe, () => selectedThread() !== null && !claimed());
+const windowed = () => selectedThread() !== null && !claimed() && !hidden;
+/** Whether the selected tab is in Alfred's window: there's one, no place shows it, and the window isn't put away. */
+export const useAlfredWindowed = () => useSyncExternalStore(subscribe, windowed);
+/** Whether the selected tab waits for the phone's pill: there's one and no place shows it (the phone has no × to put it away). */
+export const useAlfredPilled = () => useSyncExternalStore(subscribe, () => selectedThread() !== null && !claimed());
 export const alfredThread = selectedThread;
 /** Whether the selected tab is in Alfred's window now, as the store has it. */
-export const alfredWindowed = () => selectedThread() !== null && !claimed();
+export const alfredWindowed = windowed;
 /** Whether Alfred's window is folded to its title bar. */
 export const useAlfredMinimized = () => useSyncExternalStore(subscribe, () => minimized);
 /** A chat by its key, as it changes. */
@@ -187,6 +197,31 @@ export const useSelectedTab = () => useSyncExternalStore(subscribe, () => select
 export const windowConversation = () => selectedThread()?.conversation ?? null;
 /** Whether a chat is open as a tab here. */
 export const isTabOpen = (conversation: number) => order.some(key => threads.get(key)?.conversation === conversation);
+
+/** The window's ×: puts Alfred's window away on this device, its tabs left open, until a tab is chosen here. */
+export function hideAlfredWindow() {
+  setHidden(true);
+  notify();
+}
+
+function setHidden(next: boolean) {
+  if (hidden === next) return;
+  hidden = next;
+  try {
+    if (hidden) localStorage.setItem(HIDDEN_KEY, '1');
+    else localStorage.removeItem(HIDDEN_KEY);
+  } catch {
+    // Without storage it just comes back on a reload.
+  }
+}
+
+function readHidden(): boolean {
+  try {
+    return localStorage.getItem(HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 /** Folds Alfred's window to its title bar, or brings it back. */
 export function toggleAlfredMinimized() {
@@ -380,10 +415,11 @@ function closeTabHere(key: string) {
 
 // ---- Tabs ----
 
-/** Selects a tab: it's seen, the window unfolds, and this device remembers it. */
+/** Selects a tab: it's seen, the window comes back unfolded, and this device remembers it. */
 function choose(key: string) {
   selected = key;
   minimized = false;
+  setHidden(false);
   const thread = threads.get(key);
   if (thread?.unseen) threads.set(key, {...thread, unseen: false});
   remember();
@@ -621,9 +657,11 @@ export function resetAlfred() {
   pageKey = null;
   pageShown = 0;
   minimized = false;
+  hidden = false;
   claims.clear();
   try {
     localStorage.removeItem(SELECTED_KEY);
+    localStorage.removeItem(HIDDEN_KEY);
   } catch {
     // As above.
   }

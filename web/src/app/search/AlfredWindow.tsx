@@ -2,9 +2,10 @@
 // windows' row over any desktop page, while no place on screen shows the selected tab inline. Its
 // title bar is drawn as a composer window's: Alfred's mark, which folds the window to its bar and
 // back as the bar's own empty part does, then the tabs, each named by its chat and closed by its ×
-// (or a middle click), and + for New chat, then All chats, his page on the selected chat. A tab
-// shows Alfred's mark twinkling while it's answering, and the unread dot when an answer landed while
-// another was selected. The tabs shrink to fit the bar, down to a few words each, then the strip
+// (or a middle click), and + for New chat, then All chats, his page on the selected chat, and × to
+// put the window away on this device, its tabs left open, until a tab is chosen here
+// (search/alfred.ts). A tab shows Alfred's mark twinkling while it's answering, and the unread dot
+// when an answer landed while another was selected. The tabs shrink to fit the bar, down to a few words each, then the strip
 // scrolls, keeping the selected tab in sight. A tab clicked gives its field the keys. They're a tab
 // list: ← and → move between them, Home and End go to the first and the last, the focus staying on
 // the tabs.
@@ -25,7 +26,7 @@ import {useAccounts} from '../accounts.ts';
 import {useNow} from '../clock.ts';
 import {navigate, useRoute} from '../router.ts';
 import {toastFailure} from '../toast.ts';
-import {alfredOf, closeTab, newTab, scopedEmail, selectTab, toggleAlfredMinimized, useAlfredMinimized, useAlfredTabs, useAlfredThread, useAlfredWindowed, useSelectedTab} from './alfred.ts';
+import {alfredOf, closeTab, hideAlfredWindow, newTab, scopedEmail, selectTab, toggleAlfredMinimized, useAlfredMinimized, useAlfredTabs, useAlfredThread, useAlfredWindowed, useSelectedTab} from './alfred.ts';
 import {AnswerCard} from './AnswerCard.tsx';
 import {goToAlfred} from '../alfred/chats.ts';
 import './search.css';
@@ -139,6 +140,10 @@ function TitleBar({minimized}: {minimized: boolean}) {
         event.stopPropagation();
         goToAlfred();
       }}><Icon name="forum" size={16} /></button>
+      <button className="ibtn sm" type="button" aria-label="Close the window" data-tip="Close the window" onClick={event => {
+        event.stopPropagation();
+        hideAlfredWindow();
+      }}><Icon name="close" size={16} /></button>
     </div>
   );
 }

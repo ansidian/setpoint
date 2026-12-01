@@ -1,9 +1,10 @@
 // Alfred's page against the fake Anthropic (fakeAlfred.ts), on the seed's chats and check-ins:
 // Chats listed and a chat continued there; archive and unarchive, a delete's Undo and search across
 // Archived; the window stepping aside on the page and back on the chat last read, opened as a tab
-// that Chats then marks, and `5` and All chats landing on it with no caret placed; the same tabs on
-// two devices, ⌘K opening them and a close on one reaching the other; a check-in running at its time
-// and showing in Ready to read; and the phone's Alfred tab.
+// that Chats then marks, and `5` and All chats landing on it with no caret placed; the window put
+// away by its × staying away across a reload, its tab still open; the same tabs on two devices, ⌘K
+// opening them and a close on one reaching the other; a check-in running at its time and showing in
+// Ready to read; and the phone's Alfred tab.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
@@ -12,7 +13,7 @@ import {SEED_NOW} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
-import {cleanUp, holdToast, noResultWaiting, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, drawn, holdToast, noResultWaiting, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
@@ -131,7 +132,7 @@ test('Alfred\'s page: an archived chat is read-only until unarchived, Delete hol
 
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.tagName ?? null);
 
-test('Alfred\'s window steps aside on the page and comes back on the chat last read there, opened as a tab that Chats marks; 5 lands on the chat it has, placing no caret', async () => {
+test('Alfred\'s window steps aside on the page and comes back on the chat last read there, opened as a tab that Chats marks; 5 lands on the chat it has; its × puts it away across a reload', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await chatsPage(setpoint);
@@ -155,6 +156,17 @@ test('Alfred\'s window steps aside on the page and comes back on the chat last r
     await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
     assert.equal(await alfredWindow(page).count(), 0);
     assert.notEqual(await focused(page), 'INPUT', 'arriving by All chats places no caret');
+
+    // Its × puts it away on this device, a reload too; the tab stays open on the server.
+    await page.keyboard.press('1');
+    await alfredWindow(page).getByRole('button', {name: 'Close the window'}).click();
+    assert.equal(await alfredWindow(page).count(), 0);
+    const listed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/alfred/tabs');
+    await page.reload();
+    await drawn(page, await listed);
+    await page.locator('.list .row').first().waitFor();
+    assert.equal(await alfredWindow(page).count(), 0);
+    assert.deepEqual((await setpoint.api<{tabs: {name: string}[]}>('GET', '/alfred/tabs')).tabs.map(tab => tab.name), ['CS 101 final']);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

@@ -2,7 +2,8 @@
 // where it was asked while that place is on screen, in Alfred's window otherwise, the same turns
 // either way. A new question opens a new tab; several answer at once, each question belonging to
 // its tab, and one landing while another is selected is marked. The bar's tabs select, close (×,
-// a middle click, Esc), move with the keys, and + is New chat, one empty tab at most. The server's
+// a middle click, Esc), move with the keys, and + is New chat, one empty tab at most. The window's
+// own × puts it away on this device, its tabs left open, until a tab is chosen here. The server's
 // list brings tabs in (folded, a skeleton while each is read) and takes them away, and a tab whose
 // chat grew elsewhere is read again. An answer to a tab since closed is dropped here (the server keeps
 // it, and its tab closes there too). An archived chat is read-only. The server is faked at fetch,
@@ -16,7 +17,7 @@ import {heldAsk} from './askStream.ts';
 import {clearCache} from '../../src/api/client.ts';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
 import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
-import {alfredOf, alfredThread, closeAlfred, resetAlfred, startAlfred, syncTabs, useAlfredThread, useClaim} from '../../src/app/search/alfred.ts';
+import {alfredOf, alfredThread, closeAlfred, newTab, resetAlfred, selectTab, startAlfred, syncTabs, useAlfredThread, useClaim} from '../../src/app/search/alfred.ts';
 import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
 import type {AlfredOrigin} from '../../src/app/search/alfred.ts';
@@ -249,6 +250,34 @@ test('+ is New chat: an empty tab, its field ready; pressed again it\'s the same
   await expect.poll(() => asked.length).toBe(1);
   await userEvent.click(windowed().getByRole('button', {name: 'New chat'}));
   await expect.poll(tabNames).toEqual(['Chat 3', 'Lunch?', 'New chat *']);
+});
+
+test('the window\'s × puts it away on this device, its tabs left open; tabs arriving leave it away, and choosing a tab here brings it back', async () => {
+  syncTabs({tabs: [tabOf(3)]});
+  await render(<Shell place={false} />);
+  await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
+  await userEvent.click(windowed().getByRole('button', {name: 'Close the window'}));
+  await expect.element(windowed()).not.toBeInTheDocument();
+  expect(tabsSent).toEqual([]);
+  expect(localStorage.getItem('alfred.window.hidden')).toBe('1');
+  // A tab opened on another device leaves it away.
+  syncTabs({tabs: [tabOf(3), tabOf(4)]});
+  await expect.element(windowed()).not.toBeInTheDocument();
+
+  // A question asked here brings it back, unfolded, on the question's tab.
+  startAlfred(SEARCH, 'Where?');
+  await expect.element(card().getByText('Where?', {exact: true})).toBeVisible();
+  expect(localStorage.getItem('alfred.window.hidden')).toBeNull();
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 4', 'Where? *']);
+
+  // New chat and a tab chosen do too.
+  const first = document.querySelector<HTMLElement>('.alf-tab-name[data-key]')!.dataset.key!;
+  for (const choose of [() => newTab(), () => selectTab(first)]) {
+    await userEvent.click(windowed().getByRole('button', {name: 'Close the window'}));
+    await expect.element(windowed()).not.toBeInTheDocument();
+    choose();
+    await expect.element(windowed()).toBeVisible();
+  }
 });
 
 test('the window\'s title folds it to its bar and back; tabs from the server come folded, and a question asked here unfolds it', async () => {

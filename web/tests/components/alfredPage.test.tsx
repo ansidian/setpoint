@@ -3,7 +3,8 @@
 // Archive closing a chat's tab and its Undo opening it again; a chat's row, with its open-tab ring;
 // the new chat pane (its field, the check-ins it lists, a missing key); the page's keys (Esc out of
 // an open chat once whatever is open over it has taken its own, no caret on arriving, New chat's
-// field ready, `/` for Search chats); and a check-in's editor (a time past refused, Save sending only what changed, Delete held
+// field ready, `/` for Search chats); the window put away by its × coming back as the page is left on
+// a chat; and a check-in's editor (a time past refused, Save sending only what changed, Delete held
 // for its Undo). The server is faked at fetch.
 import type {AnswerCheckInOut, AnswerOut, ChatRowOut, CheckInOut, ConversationOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
@@ -310,4 +311,17 @@ test('arriving on the page leaves the caret alone; / takes Search chats with a c
   await userEvent.click(page.getByRole('button', {name: 'New chat'}));
   await expect.poll(pathname).toBe('/alfred');
   await expect.element(page.getByLabelText('Ask Alfred')).toHaveFocus();
+});
+
+test('the window put away by its × stays away while the page shows, and comes back as the page is left on a chat', async () => {
+  const screen = await render(<Shell show={null} />);
+  syncTabs({tabs: [tabOf(5)]});
+  await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
+  await userEvent.click(windowed().getByRole('button', {name: 'Close the window'}));
+  await expect.element(windowed()).not.toBeInTheDocument();
+  await screen.rerender(<Shell show={6} />);
+  await expect.element(onPage().getByText('Answer 6.')).toBeVisible();
+  await screen.rerender(<Shell show={null} />);
+  await expect.element(windowed().getByRole('tab', {name: 'Chat 6'})).toHaveAttribute('aria-selected', 'true');
+  expect(localStorage.getItem('alfred.window.hidden')).toBeNull();
 });
