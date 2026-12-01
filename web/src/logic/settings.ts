@@ -17,6 +17,8 @@ export const SETTINGS_NAV: Record<SettingsPage, {label: string; icon: IconName}>
   mail: {label: 'Mail', icon: 'mail'},
   news: {label: 'News', icon: 'newspaper'},
   jobs: {label: 'Jobs', icon: 'work'},
+  // In Alfred's ink (Settings.tsx), told apart from AI's plain one.
+  alfred: {label: 'Alfred', icon: 'auto_awesome'},
   ai: {label: 'AI', icon: 'auto_awesome'},
   appearance: {label: 'Appearance', icon: 'contrast'},
   security: {label: 'Security', icon: 'lock'},

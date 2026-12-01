@@ -1,5 +1,6 @@
-// Settings › AI (board 30b): the Anthropic key, write-only (set or replace, or remove). Mail's four
-// models, each changeable at will (triage's cheap and strong, the history pass, and Alfred). Default
+// Settings › AI (board 30b): the Anthropic key, write-only (set or replace, or remove). Mail's three
+// models, each changeable at will (triage's cheap and strong, and the history pass; Alfred's is on
+// Settings › Alfred, through the same row, ModelRow). Default
 // is the built-in choice for the keys that are set. News's group: its two models, fixed, the monthly
 // cap, and this month's spend on its meter, saying so at the cap. Jobs's group (board 39b, from
 // jobs/, a wiring point), its models only. Then this month's usage: Triage, Search terms, Search
@@ -19,12 +20,16 @@ import {Line, Page, Row, Section, Select, SkeletonRows, useAttempt} from './part
 
 type ModelSetting = keyof Settings['ai'];
 
-const MODELS: {setting: ModelSetting; title: string; sub: string; current: (ai: AiOut) => AiModelChoiceOut | null}[] = [
+type ModelChoice = {setting: ModelSetting; title: string; sub: string; current: (ai: AiOut) => AiModelChoiceOut | null};
+
+const MODELS: ModelChoice[] = [
   {setting: 'triage_model', title: 'Triage', sub: 'Reads each new email', current: ai => ai.triage.cheap},
   {setting: 'triage_strong_model', title: 'Triage, when unsure', sub: 'Checks every Attention answer', current: ai => ai.triage.strong},
   {setting: 'history_model', title: 'History', sub: 'Reads backfilled mail once, and mail a rule sorted', current: ai => ai.triage.history},
-  {setting: 'alfred_model', title: 'Alfred', sub: 'Answers questions about your mail', current: ai => ai.alfred},
 ];
+
+/** Alfred's model row, on Settings › Alfred. */
+export const ALFRED_MODEL: ModelChoice = {setting: 'alfred_model', title: 'Alfred', sub: 'Answers questions about your mail', current: ai => ai.alfred};
 
 const DEFAULT = '';
 
@@ -58,25 +63,8 @@ export function AiPage() {
       </Section>
 
       <Section label="Mail">
-        {!ai || !settings ? <SkeletonRows count={4} /> : <div className="set-group">
-          {MODELS.map(({setting, title, sub, current}) => {
-            const chosen = settings?.ai[setting] ?? null;
-            const inUse = ai ? current(ai) : null;
-            // Default names its model, chosen or not. A model whose key isn't set can't be picked.
-            const builtIn = ai?.defaults[setting] ?? null;
-            const defaultLabel = builtIn ? `Default (${label(builtIn)})` : 'Default';
-            const options = [
-              {value: DEFAULT, label: defaultLabel},
-              ...(ai?.models ?? []).map(model => ({value: model.id, label: `${model.label}${ai?.keys[model.provider] ? '' : ', no key'}`, disabled: !ai?.keys[model.provider]})),
-              ...(chosen && !ai?.models.some(model => model.id === chosen) ? [{value: chosen, label: chosen}] : []),
-            ];
-            return (
-              <Row key={setting} title={title} sub={inUse ? `${sub} · now ${label(inUse.model)}` : `${sub}, needs a key`} kind="ctl">
-                <Select value={chosen ?? DEFAULT} options={options} label={`${title} model`}
-                  onChange={value => void save.attempt(() => patchSettings({ai: {[setting]: value || null}}))} />
-              </Row>
-            );
-          })}
+        {!ai || !settings ? <SkeletonRows count={3} /> : <div className="set-group">
+          {MODELS.map(model => <ModelRow key={model.setting} model={model} ai={ai} settings={settings} label={label} onSave={patch => void save.attempt(patch)} />)}
         </div>}
         <Line text={save.line?.text ?? null} tone={save.line?.tone} />
       </Section>
@@ -170,5 +158,33 @@ export function KeyRow({id, title, sub, set, disabled, save, remove}: {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * A model's row: Default names its model, chosen or not, and a model whose key isn't set can't be
+ * picked. Its sub says the model now in use, or that it needs a key.
+ */
+export function ModelRow({model: {setting, title, sub, current}, ai, settings, label, onSave}: {
+  model: ModelChoice;
+  ai: AiOut;
+  settings: Settings;
+  label: (id: string) => string;
+  onSave: (patch: () => Promise<unknown>) => void;
+}) {
+  const chosen = settings.ai[setting] ?? null;
+  const inUse = current(ai);
+  const builtIn = ai.defaults[setting] ?? null;
+  const defaultLabel = builtIn ? `Default (${label(builtIn)})` : 'Default';
+  const options = [
+    {value: DEFAULT, label: defaultLabel},
+    ...ai.models.map(one => ({value: one.id, label: `${one.label}${ai.keys[one.provider] ? '' : ', no key'}`, disabled: !ai.keys[one.provider]})),
+    ...(chosen && !ai.models.some(one => one.id === chosen) ? [{value: chosen, label: chosen}] : []),
+  ];
+  return (
+    <Row title={title} sub={inUse ? `${sub} · now ${label(inUse.model)}` : `${sub}, needs a key`} kind="ctl">
+      <Select value={chosen ?? DEFAULT} options={options} label={`${title} model`}
+        onChange={value => onSave(() => patchSettings({ai: {[setting]: value || null}}))} />
+    </Row>
   );
 }

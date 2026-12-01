@@ -23,6 +23,7 @@ import {useFocusReturn} from '../../ui/focusReturn.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {AccountsPage} from './Accounts.tsx';
 import {AiPage} from './Ai.tsx';
+import {AlfredSettingsPage} from './Alfred.tsx';
 import {AppearancePage} from './Appearance.tsx';
 import {CalendarPage} from './Calendar.tsx';
 import {MailPage} from './Mail.tsx';
@@ -45,7 +46,7 @@ const PREFETCH_AFTER_MS = 250;
 
 const PAGES: Record<SettingsPage, () => JSX.Element> = {
   accounts: AccountsPage, calendar: CalendarPage, tasks: TasksPage, places: PlacesPage, notifications: NotificationsPage,
-  mail: MailPage, news: NewsSettingsPage, jobs: JobsSettingsPage, ai: AiPage, appearance: AppearancePage, security: SecurityPage,
+  mail: MailPage, news: NewsSettingsPage, jobs: JobsSettingsPage, alfred: AlfredSettingsPage, ai: AiPage, appearance: AppearancePage, security: SecurityPage,
 };
 
 export function Settings() {
@@ -102,7 +103,7 @@ function Open({page}: {page: SettingsPage}) {
           <div className="set-navtitle">Settings</div>
           {SETTINGS_GROUPS.flatMap((group, at) => group.map((name, index) => (
             <button key={name} type="button" className={['nav', name === page && 'on', at > 0 && index === 0 && 'gap'].filter(Boolean).join(' ')} aria-current={name === page ? 'page' : undefined} onClick={() => openSettings(name)}>
-              <Icon name={SETTINGS_NAV[name].icon} />
+              <Icon name={SETTINGS_NAV[name].icon} alfred={name === 'alfred'} />
               <span className="grow">{SETTINGS_NAV[name].label}</span>
               {name === 'accounts' && reconnect && <span className="warn" role="img" aria-label="An account needs sign-in" data-tip="An account needs sign-in"><Icon name="sync_problem" size={16} /></span>}
               {name === 'news' && failing && <span className="warn" role="img" aria-label="A feed is failing" data-tip="A feed is failing"><Icon name="warning" size={16} /></span>}

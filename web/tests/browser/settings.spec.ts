@@ -81,10 +81,10 @@ test('Settings › News, after Calendar, its warning glyph while FOX 11 fails; s
     const fox = page.locator('.settings .news-src', {hasText: 'FOX 11'});
     await fox.waitFor();
     // The nav in its order (Jobs's page is jobsStates.spec.ts's).
-    assert.deepEqual(await page.locator('.settings .set-nav .nav').allTextContents(), ['Accounts', 'Mail', 'Calendar', 'Tasks', 'Places', 'News', 'Jobs', 'Notifications', 'AI', 'Appearance', 'Security', 'Sign out']);
+    assert.deepEqual(await page.locator('.settings .set-nav .nav').allTextContents(), ['Accounts', 'Mail', 'Calendar', 'Tasks', 'Places', 'News', 'Jobs', 'Alfred', 'Notifications', 'AI', 'Appearance', 'Security', 'Sign out']);
     // ↑ ↓ walk the nav in its order, wrapping at the ends, all the way round to News.
     await page.locator('.settings .set-nav .nav.on').focus();
-    for (const [key, next] of [...['Jobs', 'Notifications', 'AI', 'Appearance', 'Security', 'Accounts', 'Mail', 'Calendar', 'Tasks', 'Places', 'News'].map(name => ['ArrowDown', name]), ['ArrowUp', 'Places'], ['ArrowDown', 'News']]) {
+    for (const [key, next] of [...['Jobs', 'Alfred', 'Notifications', 'AI', 'Appearance', 'Security', 'Accounts', 'Mail', 'Calendar', 'Tasks', 'Places', 'News'].map(name => ['ArrowDown', name]), ['ArrowUp', 'Places'], ['ArrowDown', 'News']]) {
       await page.keyboard.press(key!);
       await page.locator('.settings .set-nav .nav.on', {hasText: new RegExp(`^${next}$`)}).waitFor();
     }
@@ -1062,13 +1062,15 @@ test('AI: a key set write-only and removed, and each model changed at will', asy
     assert.deepEqual([ai.triage.cheap?.model, ai.triage.strong?.model, ai.triage.history?.model, ai.alfred?.model], ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5-5']);
     for (const [label, model, setting] of [
       ['Triage model', 'Claude Haiku 5.5', 'triage_model'], ['Triage, when unsure model', 'Claude Sonnet 5.5', 'triage_strong_model'],
-      ['History model', 'Claude Sonnet 4.6', 'history_model'], ['Alfred model', 'Claude Sonnet 5.5', 'alfred_model'],
+      ['History model', 'Claude Sonnet 4.6', 'history_model'],
     ] as const) {
       await choose(page, label, model);
       await settled(label, () => setpoint.api<Settings>('GET', '/settings'), value => value.ai[setting] !== null);
     }
     const changed = await setpoint.api<AiOut>('GET', '/ai');
-    assert.deepEqual([changed.triage.cheap?.model, changed.triage.strong?.model, changed.triage.history?.model, changed.alfred?.model], ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-sonnet-5-5']);
+    assert.deepEqual([changed.triage.cheap?.model, changed.triage.strong?.model, changed.triage.history?.model, changed.alfred?.model], ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-opus-5-5']);
+    // Alfred's model is chosen on Settings › Alfred, not here.
+    assert.equal(await page.locator('.settings').getByRole('button', {name: 'Alfred model', exact: true}).count(), 0);
     // With another model chosen, Default still names its own.
     assert.equal((await choices())[0]?.text, 'Default (Claude Sonnet 5.5)');
     await choose(page, 'Triage model', 0);
@@ -1081,6 +1083,36 @@ test('AI: a key set write-only and removed, and each model changed at will', asy
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
+  }
+});
+
+test('Settings › Alfred: his model and how long chats stay before they archive; Settings › AI no longer has his model', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  const stop = () => setpoint.stop();
+  await setpoint.api('PUT', '/secrets/anthropic_api_key', {value: FAKE_ANTHROPIC_KEY});
+  try {
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/settings/alfred`);
+    const settings = page.locator('.settings');
+    await settings.locator('.set-nav .nav.on', {hasText: 'Alfred'}).waitFor();
+    assert.equal(await settings.locator('.set-nav .nav', {hasText: 'Alfred'}).locator('.icon').getAttribute('class'), 'icon alfred');
+    await settings.getByRole('button', {name: 'Alfred model', exact: true}).waitFor();
+    await choose(page, 'Alfred model', 'Claude Sonnet 5.5');
+    await until('his model', () => setpoint.api<Settings>('GET', '/settings'), value => value.ai.alfred_model === 'claude-sonnet-5-5');
+
+    const archive = settings.getByRole('radiogroup', {name: 'Archive chats after'});
+    assert.equal(await archive.getByRole('radio', {checked: true}).textContent(), '30 days');
+    await archive.getByRole('radio', {name: 'Never'}).click();
+    await until('Never', () => setpoint.api<Settings>('GET', '/settings'), value => value.alfred.archive_after_days === null);
+    await archive.getByRole('radio', {name: '7 days'}).click();
+    await until('7 days', () => setpoint.api<Settings>('GET', '/settings'), value => value.alfred.archive_after_days === 7);
+
+    await settings.locator('.set-nav .nav', {hasText: /^AI$/}).click();
+    await settings.getByRole('button', {name: 'Triage model', exact: true}).waitFor();
+    assert.equal(await settings.getByRole('button', {name: 'Alfred model', exact: true}).count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
   }
 });
 
