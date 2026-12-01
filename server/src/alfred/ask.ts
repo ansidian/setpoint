@@ -6,8 +6,16 @@
 // tools. Anything Alfred would create is a proposal, and a fix a registered module offers (Jobs'
 // merge, assign, status…) is one too, applied only by the user through that module's route.
 //
-// Every model call goes in the AI usage ledger (purpose `alfred`). A failed call saves nothing: the
-// thread stays as it was before the question, so asking again works.
+// Every model call goes in the AI usage ledger (purpose `alfred`), a stopped one too. A failed call
+// saves nothing: the thread stays as it was before the question, so asking again works.
+//
+// Each model call streams. Whoever asked hears each step of the trail as it's taken and the
+// answer's words as `answer`'s input is written (`AskListener`). A question asked with an ask id can
+// be stopped by it (POST /api/alfred/asks/:id/stop): the model call ends at once, and the turn is
+// kept, marked stopped, with its trail and any words written. Every tool call the model had begun
+// is closed with a "stopped by the user" result, and the next question first tells the model the
+// user stopped that answer (and, when it had proposed something, that none of it was shown, as a
+// stopped turn shows no proposals or fixes), so the transcript a follow-up continues is whole.
 //
 // The tool loop has a step limit and one reminder when a turn ends without the expected tool call.
 // The provider and model are bound when the thread starts. A failure restores the transcript.
@@ -20,7 +28,8 @@ import {costMicros} from '../domain/aiCost.ts';
 import {localDay, localTime} from '../domain/time.ts';
 import {notFound, SetpointError} from '../errors.ts';
 import {AI_ENDPOINTS, anthropicConversation} from '../providers/ai/index.ts';
-import type {AiEndpoints, ConverseTurn, ToolResult} from '../providers/ai/index.ts';
+import type {AiEndpoints, ConverseTurn, StreamedTurn, ToolCall, ToolResult} from '../providers/ai/index.ts';
+import {partialString} from '../domain/partialJson.ts';
 import {getSettings, savedPlaces} from '../settings.ts';
 import {isoNow, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
@@ -54,17 +63,47 @@ const THREAD_IDLE_MS = 4 * 60 * 60_000;
 /** Threads are kept a week, then deleted. */
 const THREAD_KEPT_MS = 7 * 24 * 60 * 60_000;
 
-// What each question in flight is doing, by the page's ask id, while the page waits on its answer.
-const inFlight = new WeakMap<Store, Map<string, AskStep | null>>();
+// The questions in flight that can be stopped, by the page's ask id.
+const inFlight = new WeakMap<Store, Map<string, AbortController>>();
 
-function stepsOf(store: Store): Map<string, AskStep | null> {
-  let steps = inFlight.get(store);
-  if (!steps) inFlight.set(store, (steps = new Map()));
-  return steps;
+function stoppersOf(store: Store): Map<string, AbortController> {
+  let stoppers = inFlight.get(store);
+  if (!stoppers) inFlight.set(store, (stoppers = new Map()));
+  return stoppers;
 }
 
-/** GET /api/alfred/asks/:id: the tool Alfred last ran for that question; nothing before or after. */
-export const alfredStep = (store: Store, askId: string): AskStep | null => stepsOf(store).get(askId) ?? null;
+/** POST /api/alfred/asks/:id/stop: stops that question where it is. One already answered, or unknown, is left be. */
+export function stopAlfred(store: Store, askId: string) {
+  stoppersOf(store).get(askId)?.abort();
+}
+
+/** Whoever asked, hearing the question's trail and words as they come. */
+export interface AskListener {
+  // A step of the trail, as it's taken.
+  step?: (step: AskStep) => void;
+  // The answer's words so far, as `answer`'s input is written.
+  words?: (text: string) => void;
+}
+
+/** The result a tool call gets when the user stopped the answer before it ran. */
+export const STOPPED_RESULT = 'Stopped by the user.';
+/** Said before the next question after a stopped answer. */
+export const STOPPED_NOTE = 'The user stopped your last answer before you finished it.';
+/** Added when that answer had prepared a proposal or a fix: a stopped turn shows none. */
+export const STOPPED_UNSHOWN = 'Nothing you proposed in it was shown to them.';
+
+/** A call still being written whose input has all come: its JSON whole. */
+function wholeInput(call: {id: string; name: string; partialJson: string}): ToolCall | undefined {
+  try {
+    const input: unknown = JSON.parse(call.partialJson);
+    return input && typeof input === 'object' && !Array.isArray(input) ? {id: call.id, name: call.name, input: input as Record<string, unknown>} : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// As a tool's own failure says it.
+const stoppedResult = (call: {id: string}): ToolResult => ({id: call.id, output: JSON.stringify({error: STOPPED_RESULT}), error: true});
 
 /** A tool call as a step the card can say: what's searched, whose email is read. */
 function stepOf(store: Store, name: string, input: Record<string, unknown> | null, registered: AlfredRegistration[]): AskStep | null {
@@ -178,6 +217,7 @@ function present(store: Store, conversationId: number, turn: Turn, touchedAt: st
   return {
     conversation_id: conversationId, turn_id: turn.id, ends_at: endsAt(touchedAt), question: turn.question, answer: turn.answer, emphasis: turn.emphasis,
     sources: sourcesOf(store, turn.sourceIds), items: turn.itemSources, applications: turn.applicationSources, searched: turn.searched, proposals: turn.proposals, fixes,
+    trail: turn.trail, stopped: turn.stopped,
   };
 }
 
@@ -233,7 +273,7 @@ export function conversation(store: Store, conversationId: number): Conversation
   return {conversation_id: row.id, message_id: row.messageId, ended: ended(row, isoNow(store)), turns: turns.map(turn => present(store, row.id, turn, row.touchedAt))};
 }
 
-function recordUsage(store: Store, turn: ConverseTurn, messageId: number | null) {
+function recordUsage(store: Store, turn: ConverseTurn | StreamedTurn, messageId: number | null) {
   store.db.insert(t.aiUsage).values({
     at: isoNow(store), provider: turn.provider, model: turn.model, purpose: 'alfred', messageId,
     inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cachedTokens: turn.usage.cachedTokens,
@@ -265,8 +305,18 @@ function finalOf(input: Record<string, unknown> | null): Final {
   };
 }
 
+type AskInput = {question: string; conversation_id?: number; message_id?: number; context?: AskContext; fix?: {turn_id: number; index: number}; ask_id?: string};
+
 /** POST /api/alfred/ask: a question, a follow-up in a thread, or one about an email. */
-export async function askAlfred(store: Store, input: {question: string; conversation_id?: number; message_id?: number; context?: AskContext; fix?: {turn_id: number; index: number}; ask_id?: string}, options: AlfredOptions = {}): Promise<AnswerOut> {
+export const askAlfred = (store: Store, input: AskInput, options: AlfredOptions = {}, listener: AskListener = {}): Promise<AnswerOut> =>
+  beginAsk(store, input, options)(listener);
+
+/**
+ * A question, checked before anything is asked (a thread gone or ended, no key throws here), so a
+ * stream opens only for one that will be answered. Its ask id can stop it from now on. The function
+ * it gives asks it.
+ */
+export function beginAsk(store: Store, input: AskInput, options: AlfredOptions = {}): (listener?: AskListener) => Promise<AnswerOut> {
   const now = isoNow(store);
   let thread: Conversation | null = null;
   if (input.conversation_id) {
@@ -292,7 +342,7 @@ export async function askAlfred(store: Store, input: {question: string; conversa
   const client = anthropicConversation({apiKey, baseUrl: endpoints.anthropic, timeoutMs: options.timeoutMs});
 
   const earlier = thread ? store.db.select().from(t.alfredTurns).where(eq(t.alfredTurns.conversationId, thread.id)).orderBy(asc(t.alfredTurns.id)).all() : [];
-  const items = [...(thread?.transcript.items ?? [])];
+  let items = [...(thread?.transcript.items ?? [])];
   // The registered tools on for this question (Jobs', while it's on).
   const registered = enabledRegistrations(store, options.registered);
   // A thread's first question carries the email it's about, or what was on screen.
@@ -321,7 +371,9 @@ export async function askAlfred(store: Store, input: {question: string; conversa
   const firstText = thread ? (before ? `${before}\n\nThe user's question: ${input.question}` : input.question)
     : scope !== null ? aboutEmail(store, scope, input.question)
       : input.context ? `${contextLine(store, input.context, registered)}\n\nThe user's question: ${input.question}` : input.question;
-  items.push(...client.userTurn(firstText, thread?.transcript.pending ?? []));
+  // After a stopped answer, the model hears that first.
+  const opening = thread?.transcript.note ? `${thread.transcript.note}\n\n${firstText}` : firstText;
+  items = client.continueWith(items, opening, thread?.transcript.pending ?? []);
 
   const context: ToolContext = {
     store, read: [], searched: [], proposals: [], invites: new Map(), files: new Map(), documents: new Set(), items: new Map(), registered, applications: new Map(), fixes: [],
@@ -331,90 +383,163 @@ export async function askAlfred(store: Store, input: {question: string; conversa
   const system = alfredSystem(localDay(now, store.timeZone), store.timeZone, registered, savedPlaces(store));
   const tools = alfredTools(registered);
 
-  let final: Final | null = null;
-  let pending: ToolResult[] = [];
-  let nudged = false;
-  const steps = stepsOf(store);
-  if (input.ask_id) steps.set(input.ask_id, null);
-  try {
-    for (let step = 0; step < MAX_STEPS && !final; step += 1) {
-      const turn = await client.converse({
-        model, system, tools, transcript: items, maxOutputTokens: MAX_OUTPUT_TOKENS,
-      });
-      recordUsage(store, turn, scope);
-      items.push(...turn.assistant);
-      if (turn.stop === 'refusal') throw new SetpointError('alfred_declined', 'The model declined to answer that.', 422);
-      if (turn.toolCalls.length) {
-        const results: ToolResult[] = [];
-        for (const call of turn.toolCalls) {
-          if (call.name === 'answer' && !final) {
-            final = finalOf(call.input);
-            results.push({id: call.id, output: JSON.stringify({shown: true})});
-          } else {
-            const step = input.ask_id ? stepOf(store, call.name, call.input, registered) : null;
-            if (step) steps.set(input.ask_id!, step);
-            // A proposal takes what the email's invite says. It's read here because the tools don't wait.
-            const proposed = call.name === 'propose_item' ? Number(call.input?.message_id) : null;
-            if (proposed && context.seen.has(proposed) && !context.invites!.has(proposed)) context.invites!.set(proposed, await inviteOf(store, options.engine ?? null, proposed));
-            // A PDF's bytes, the same way, through the email's account. Errors leave none.
-            const pdf = call.name === 'read_attachment' ? attachmentAsked(context, call.input) : null;
-            if (pdf && 'id' in pdf && !context.files!.has(pdf.id)) {
-              context.files!.set(pdf.id, await attachmentFile(store, options.engine ?? null, pdf.messageId, pdf.id).then(file => new Uint8Array(file.content), () => null));
+  const stopper = new AbortController();
+  const stoppers = stoppersOf(store);
+  if (input.ask_id) stoppers.set(input.ask_id, stopper);
+  return listener => run(listener).finally(() => {
+    if (input.ask_id && stoppers.get(input.ask_id) === stopper) stoppers.delete(input.ask_id);
+  });
+
+  async function run(listener: AskListener = {}): Promise<AnswerOut> {
+    const signal = stopper.signal;
+    let final: Final | null = null;
+    let pending: ToolResult[] = [];
+    let nudged = false;
+    // The trail, as the card shows it: each step once, a step taken twice in a row shown once.
+    const trail: AskStep[] = [];
+    // Stopped: the answer's words written so far, null for none.
+    let stopped: {words: string | null} | null = null;
+    const took = (step: AskStep | null) => {
+      if (!step || JSON.stringify(trail.at(-1)) === JSON.stringify(step)) return;
+      trail.push(step);
+      listener.step?.(step);
+    };
+    let said = '';
+    const heard = (text: string) => {
+      if (text === said) return;
+      said = text;
+      listener.words?.(text);
+    };
+    try {
+      for (let step = 0; step < MAX_STEPS && !final && !stopped; step += 1) {
+        if (signal.aborted) {
+          stopped = {words: null};
+          break;
+        }
+        const turn: StreamedTurn = await client.converseStream({
+          model, system, tools, transcript: items, maxOutputTokens: MAX_OUTPUT_TOKENS, signal,
+        }, call => {
+          if (call.name !== 'answer') return;
+          const words = partialString(call.partialJson, 'text');
+          if (words !== null) heard(words.trimStart());
+        });
+        recordUsage(store, turn, scope);
+        items.push(...turn.assistant);
+        if (turn.stop === 'stopped') {
+          // Stopped while it wrote: an answer already whole stands (its input all come, though its
+          // block hadn't yet said it closed), else the words it had written.
+          const whole = turn.toolCalls.find(call => call.name === 'answer') ?? (turn.open?.name === 'answer' ? wholeInput(turn.open) : undefined);
+          if (whole) {
+            final = finalOf(whole.input);
+            pending = [...turn.toolCalls, ...(turn.open ? [turn.open] : [])].map(call => (call.id === whole.id ? {id: call.id, output: JSON.stringify({shown: true})} : stoppedResult(call)));
+            break;
+          }
+          const open = turn.open?.name === 'answer' ? partialString(turn.open.partialJson, 'text')?.trim() : null;
+          stopped = {words: open || null};
+          // Every call it had begun, the one still being written too, is closed as stopped.
+          pending = [...turn.toolCalls, ...(turn.open ? [turn.open] : [])].map(stoppedResult);
+          break;
+        }
+        if (turn.stop === 'refusal') throw new SetpointError('alfred_declined', 'The model declined to answer that.', 422);
+        if (turn.toolCalls.length) {
+          const results: ToolResult[] = [];
+          for (const call of turn.toolCalls) {
+            if (signal.aborted) {
+              results.push(stoppedResult(call));
+              continue;
+            }
+            if (call.name === 'answer' && !final) {
+              final = finalOf(call.input);
+              results.push({id: call.id, output: JSON.stringify({shown: true})});
+              continue;
+            }
+            took(stepOf(store, call.name, call.input, registered));
+            if (await prepared(call)) {
+              results.push(stoppedResult(call));
+              continue;
             }
             const outcome = runTool(context, call.name, call.input);
             results.push({id: call.id, output: outcome.output, ...(outcome.error ? {error: true} : {}), ...(outcome.document ? {document: outcome.document} : {})});
           }
+          if (signal.aborted && !final) {
+            stopped = {words: null};
+            pending = results;
+          } else if (final) pending = results;
+          else items.push(...client.toolResults(results));
+        } else if (!nudged) {
+          // One reminder: a turn that ends without the answer tool is asked once more.
+          nudged = true;
+          items = client.continueWith(items, ANSWER_NUDGE);
+        } else {
+          final = {found: Boolean(turn.text.trim()), text: turn.text.trim(), sourceIds: [], itemKeys: [], applicationIds: [], emphasis: []};
         }
-        if (final) pending = results;
-        else items.push(...client.toolResults(results));
-      } else if (!nudged) {
-        // One reminder: a turn that ends without the answer tool is asked once more.
-        nudged = true;
-        items.push(...client.userTurn(ANSWER_NUDGE));
-      } else {
-        final = {found: Boolean(turn.text.trim()), text: turn.text.trim(), sourceIds: [], itemKeys: [], applicationIds: [], emphasis: []};
       }
+    } catch (error) {
+      if (error instanceof ProviderError) throw new SetpointError('alfred_failed', error.message, 502);
+      throw error;
     }
-  } catch (error) {
-    if (error instanceof ProviderError) throw new SetpointError('alfred_failed', error.message, 502);
-    throw error;
-  } finally {
-    if (input.ask_id) steps.delete(input.ask_id);
-  }
-  if (!final) throw new SetpointError('alfred_step_limit', 'Alfred ran out of steps before answering. Try a narrower question.', 422);
+    if (stopped) return keepStopped(stopped.words);
+    if (!final) throw new SetpointError('alfred_step_limit', 'Alfred ran out of steps before answering. Try a narrower question.', 422);
 
-  // Sources are the emails the answer names that this thread has seen (one per mail thread), and the events and tasks it
-  // names that list_items or search_calendar gave this question. With neither, they are the email it's about, or the
-  // ones it read for this answer.
-  const found = final.found && Boolean(final.text);
-  let sourceIds = found ? onePerThread(store, [...new Set(final.sourceIds.filter(id => context.seen.has(id)))]) : [];
-  const itemSources: AnswerItemOut[] = found ? [...new Set(final.itemKeys)].flatMap(key => context.items!.get(key) ?? []) : [];
-  const applicationSources: AnswerApplicationOut[] = found ? [...new Set(final.applicationIds)].flatMap(id => context.applications!.get(id) ?? []) : [];
-  if (found && !sourceIds.length && !itemSources.length && !applicationSources.length) sourceIds = scope !== null ? [scope] : onePerThread(store, context.read);
-  // What it searched. For a question about one email that it couldn't answer without searching, that email.
-  const searched = found || context.searched.length || scope === null ? context.searched : sourcesOf(store, [scope]).map(source => source.subject);
-  const proposals: ProposalOut[] = context.proposals;
-  const fixes = context.fixes ?? [];
+    // Sources are the emails the answer names that this thread has seen (one per mail thread), and the events and tasks it
+    // names that list_items or search_calendar gave this question. With neither, they are the email it's about, or the
+    // ones it read for this answer.
+    const found = final.found && Boolean(final.text);
+    let sourceIds = found ? onePerThread(store, [...new Set(final.sourceIds.filter(id => context.seen.has(id)))]) : [];
+    const itemSources: AnswerItemOut[] = found ? [...new Set(final.itemKeys)].flatMap(key => context.items!.get(key) ?? []) : [];
+    const applicationSources: AnswerApplicationOut[] = found ? [...new Set(final.applicationIds)].flatMap(id => context.applications!.get(id) ?? []) : [];
+    if (found && !sourceIds.length && !itemSources.length && !applicationSources.length) sourceIds = scope !== null ? [scope] : onePerThread(store, context.read);
+    // What it searched. For a question about one email that it couldn't answer without searching, that email.
+    const searched = found || context.searched.length || scope === null ? context.searched : sourcesOf(store, [scope]).map(source => source.subject);
+    const proposals: ProposalOut[] = context.proposals;
+    const fixes = context.fixes ?? [];
 
-  return transaction(store, () => {
-    const unsaid = new Set(undone.map(one => one.key));
-    const kept = [...noted].filter(key => !unsaid.has(key));
-    const transcript = {items, pending, seen: [...context.seen], noted: [...kept, ...acted.map(one => one.key), ...applied.map(one => one.key)]};
-    let conversationId: number;
-    if (thread) {
-      conversationId = thread.id;
-      store.db.update(t.alfredConversations).set({transcript, touchedAt: now}).where(eq(t.alfredConversations.id, thread.id)).run();
-    } else {
-      store.db.delete(t.alfredConversations).where(lt(t.alfredConversations.touchedAt, new Date(Date.parse(now) - THREAD_KEPT_MS).toISOString())).run();
-      conversationId = store.db.insert(t.alfredConversations).values({messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now}).returning({id: t.alfredConversations.id}).get().id;
-    }
-    const turn = store.db.insert(t.alfredTurns).values({
-      conversationId, at: now, question: input.question, answer: found ? final.text : null, emphasis: found ? emphasisOf(final.text, final.emphasis) : [],
+    return save({
+      answer: found ? final.text : null, emphasis: found ? emphasisOf(final.text, final.emphasis) : [],
       sourceIds, itemSources, applicationSources, searched, proposals, fixes,
-    }).returning().get();
-    // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside
-    // the write, so a Create pressed while Alfred answered stands.
-    if (proposals.length) replaceEarlier(store, conversationId, turn.id);
-    return present(store, conversationId, turn, now);
-  });
+    }, null);
+
+    /**
+     * Readies what a tool call needs that the tools can't wait for: a proposal takes what the email's
+     * invite says, and a PDF's bytes come through the email's account (errors leave none). True when
+     * the user stopped the answer meanwhile, so the call isn't run.
+     */
+    async function prepared(call: ToolCall): Promise<boolean> {
+      const proposed = call.name === 'propose_item' ? Number(call.input?.message_id) : null;
+      if (proposed && context.seen.has(proposed) && !context.invites!.has(proposed)) context.invites!.set(proposed, await inviteOf(store, options.engine ?? null, proposed));
+      const pdf = call.name === 'read_attachment' ? attachmentAsked(context, call.input) : null;
+      if (pdf && 'id' in pdf && !context.files!.has(pdf.id)) {
+        context.files!.set(pdf.id, await attachmentFile(store, options.engine ?? null, pdf.messageId, pdf.id).then(file => new Uint8Array(file.content), () => null));
+      }
+      return signal.aborted;
+    }
+
+    /** The stopped turn, kept: its trail and the words written, and the thread ready to go on from it. */
+    function keepStopped(words: string | null): AnswerOut {
+      const proposed = context.proposals.length > 0 || (context.fixes?.length ?? 0) > 0;
+    return save({answer: words, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], stopped: true}, proposed ? `${STOPPED_NOTE} ${STOPPED_UNSHOWN}` : STOPPED_NOTE);
+    }
+
+    /** Saves the thread and its new turn; `note` is said before the next question. */
+    function save(answered: Omit<typeof t.alfredTurns.$inferInsert, 'id' | 'conversationId' | 'at' | 'question' | 'trail'>, note: string | null): AnswerOut {
+      return transaction(store, () => {
+        const unsaid = new Set(undone.map(one => one.key));
+        const kept = [...noted].filter(key => !unsaid.has(key));
+        const transcript = {items, pending, seen: [...context.seen], noted: [...kept, ...acted.map(one => one.key), ...applied.map(one => one.key)], ...(note ? {note} : {})};
+        let conversationId: number;
+        if (thread) {
+          conversationId = thread.id;
+          store.db.update(t.alfredConversations).set({transcript, touchedAt: now}).where(eq(t.alfredConversations.id, thread.id)).run();
+        } else {
+          store.db.delete(t.alfredConversations).where(lt(t.alfredConversations.touchedAt, new Date(Date.parse(now) - THREAD_KEPT_MS).toISOString())).run();
+          conversationId = store.db.insert(t.alfredConversations).values({messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now}).returning({id: t.alfredConversations.id}).get().id;
+        }
+        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, trail, ...answered}).returning().get();
+        // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside
+        // the write, so a Create pressed while Alfred answered stands.
+        if (answered.proposals?.length) replaceEarlier(store, conversationId, turn.id);
+        return present(store, conversationId, turn, now);
+      });
+    }
+  }
 }

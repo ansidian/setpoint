@@ -5,9 +5,9 @@
 //   POST /api/search/suggestion-log         SearchSuggestionLogInput 204 (the search log's "shown" and "accepted")
 //   POST /api/search/opened                 SearchOpenedInput  204 (the search log's "opened result N")
 //   POST /api/search/chip-removed           SearchChipRemovedInput 204 (the search log's "chip removed")
-//   POST /api/alfred/ask                    AskInput           AnswerOut
 //   GET  /api/alfred/conversations/:id                         ConversationOut (the thread so far)
-//   GET  /api/alfred/asks/:ask_id                              AskStepOut (what Alfred is doing for it)
+//   POST /api/alfred/ask                    AskInput           text/event-stream of AskEvent: the question answered as it's written
+//   POST /api/alfred/asks/:ask_id/stop                         204 (stops that question where it is)
 //   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, or a fix applied or undone)
 //   POST /api/proposals/from-message        ProposalInput      ProposalOut (Add to calendar / Add as task)
 //   POST /api/proposals/prefill             ProposalInput      ProposalPrefillOut (the same, filled by a model)
@@ -19,6 +19,7 @@ import {z} from 'zod';
 import {ITEM_KINDS, KINDS, MESSAGE_TYPES, SEARCH_READS} from '../enums.ts';
 import type {CalendarMatchField, EventColour, ItemKind, MatchField, RecurringScope, SearchChipKind} from '../enums.ts';
 import {id, instant, localDate} from './common.ts';
+import type {ApiError} from './common.ts';
 import type {ItemChanges, ItemOut} from './items.ts';
 import type {Recipient} from '../message.ts';
 import type {MessageRowOut} from './mail.ts';
@@ -235,7 +236,7 @@ export const askInput = z.strictObject({
   context: askContextSchema.optional(),
   // A follow-up asked while one of the thread's fixes is on screen: that fix, by its turn and place.
   fix: z.strictObject({turn_id: id, index: z.int().min(0).max(20)}).optional(),
-  // The page's own id for this question, to ask what Alfred is doing while it waits.
+  // The page's own id for this question, to stop it while Alfred works.
   ask_id: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
 });
 
@@ -253,9 +254,16 @@ export type AskStep =
   | {tool: 'jobs_for_emails'}
   | {tool: 'propose_fix'};
 
-export interface AskStepOut {
-  step: AskStep | null;
-}
+/**
+ * POST /api/alfred/ask, one server-sent event each: a step of the trail as Alfred takes it,
+ * the answer's words so far as he writes them, then the answer (a stopped one too, marked `stopped`)
+ * or the failure, with the status and code its JSON would have had.
+ */
+export type AskEvent =
+  | {type: 'step'; step: AskStep}
+  | {type: 'words'; text: string}
+  | {type: 'answer'; answer: AnswerOut}
+  | {type: 'error'; status: number; error: ApiError['error']};
 
 /** An email Alfred's answer rests on. Clicking it opens the email in the reading pane. */
 export interface AnswerSourceOut {
@@ -412,6 +420,11 @@ export interface AnswerOut {
   proposals: ProposalOut[];
   // Fixes a registered module proposed (Jobs', while it's on), after the proposals.
   fixes: FixProposalOut[];
+  // The steps Alfred took for it, in turn: the trail the card showed while he worked.
+  trail: AskStep[];
+  // The user stopped it part way. `answer` is then the words he had written, or null for none, and
+  // it has no sources, proposals or fixes.
+  stopped: boolean;
 }
 
 /**

@@ -21,7 +21,7 @@ import type {AllOut, CalendarOut, ItemsOut, JobsNavOut, SearchOut, SnoozedOut, T
 import type {Page} from 'playwright-core';
 import {SUGGESTION_PAUSE_MS} from '../../src/app/search/mailSearch.ts';
 import {TYPING_MS} from '../../src/app/search/state.ts';
-import {ADD_QUESTION, AMEND_QUESTION, calendarAlfred, FAKE_ANTHROPIC_KEY, fakeAlfred, FIX_QUESTION, jobsAlfred, KUBERNETES_QUESTION, leaseAlfred, MOVE_QUESTION, listAlfred, NEEDS_YOU_QUESTION, SEED_READINGS, WHY_QUESTION} from './fakeAlfred.ts';
+import {ADD_QUESTION, AMEND_QUESTION, calendarAlfred, FAKE_ANTHROPIC_KEY, fakeAlfred, FIX_QUESTION, jobsAlfred, KUBERNETES_QUESTION, leaseAlfred, MOVE_QUESTION, listAlfred, NEEDS_YOU_QUESTION, SEED_READINGS, streamedAnswer, WHY_QUESTION} from './fakeAlfred.ts';
 import type {FakeReading} from './fakeAlfred.ts';
 import {cleanUp, drawn, holdToast, pauseClock, point, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
@@ -73,8 +73,8 @@ async function idOf(setpoint: Setpoint, subjectStart: string): Promise<number> {
 const chips = (page: Page) => page.locator('.search .qchip:not([aria-hidden])').allTextContents();
 
 /** Setpoint with Alfred's key set and its model calls going to the fake, which reads searches too. */
-async function withAlfred({readings = SEED_READINGS, fixtures = [], answer = leaseAlfred}: {readings?: Record<string, FakeReading>; fixtures?: string[]; answer?: typeof leaseAlfred} = {}) {
-  const fake = await fakeAlfred(answer, {readings});
+async function withAlfred({readings = SEED_READINGS, fixtures = [], answer = leaseAlfred, midway}: {readings?: Record<string, FakeReading>; fixtures?: string[]; answer?: typeof leaseAlfred; midway?: number} = {}) {
+  const fake = await fakeAlfred(answer, {readings, midway});
   const setpoint = await startSetpoint({fixtures, env: {SETPOINT_DEV_AI_URL: fake.url}}).catch(async (error: unknown) => {
     await fake.close();
     throw error;
@@ -1181,6 +1181,44 @@ test('Alfred: the card says what Alfred is doing as it works, the steps it took 
   }
 });
 
+test('Alfred: his words stream in, and Stop stops him mid-answer: the turn stays, Stopped, with its trail and words, and a follow-up goes on from it', async () => {
+  // Each answer is held after its first words, "By", until the check lets it go or Stop drops it.
+  const {setpoint, fake, stop} = await withAlfred({midway: 4});
+  try {
+    const page = await load(setpoint);
+    await page.locator('.row.shelf', {hasText: 'Parkside Apartments'}).click();
+    await page.locator('.rd-subj', {hasText: 'Lease renewal terms'}).waitFor();
+    await page.locator('.rd-acts button', {hasText: 'Ask about this email'}).click();
+    const card = page.locator('.pane .answer');
+    await card.locator('input').waitFor();
+    await page.keyboard.type('When does my lease renewal need to be signed?');
+    await page.keyboard.press('Enter');
+    await card.locator('.ans', {hasText: /^By$/}).waitFor();
+    // Stop is where ↵ was, and stops him there.
+    assert.equal(await card.locator('.field .kbd').count(), 0);
+    await card.getByRole('button', {name: 'Stop'}).click();
+    await card.locator('.stopped', {hasText: 'Stopped'}).waitFor();
+    assert.deepEqual(await card.locator('.ans').allTextContents(), ['By']);
+    assert.deepEqual(await card.locator('.trail .done-step').allTextContents(), ['Searched “lease renewal”', 'Read Parkside Apartments’s email']);
+    // The question doesn't go back to the field, and ↵ is back.
+    assert.equal(await card.locator('input').inputValue(), '');
+    await card.locator('.field .kbd').waitFor();
+    assert.equal(await card.getByRole('button', {name: 'Stop'}).count(), 0);
+
+    // A follow-up goes on from the stopped turn.
+    await page.keyboard.type('what\'s the new rent?');
+    await page.keyboard.press('Enter');
+    // Held after its first words too, then let go.
+    await card.locator('.ans.writing', {hasText: /^\$2$/}).waitFor();
+    fake.release();
+    await card.locator('.ans', {hasText: '$2,140 a month, up from $2,060.'}).waitFor();
+    assert.equal(await card.locator('.stopped').count(), 1);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
 test('Alfred: Ask about this email opens the card in the reader, scoped to it; with no key, it says so as it opens and links to Settings › AI', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
@@ -1326,7 +1364,7 @@ test('Alfred fixes Needs you from ⌘K on Jobs one at a time: Apply runs Jobs\' 
     await page.locator('.palette .item.ask').waitFor();
     const answered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/alfred/ask');
     await page.keyboard.press('Meta+Enter');
-    const {turn_id: turnId} = await (await answered).json() as {turn_id: number};
+    const {turn_id: turnId} = streamedAnswer(await (await answered).text()) as {turn_id: number};
     const fix = (step: string) => alfredWindow(page).getByRole('region', {name: `Proposal: fix ${step}`});
     await fix('1 of 2').waitFor();
     assert.equal(await fix('1 of 2').locator('.fix-page:not(.off) .chip-what').textContent(), 'Assign Humongous Insurance\'s rejection to Humongous Insurance · Software Engineer II, Claims');

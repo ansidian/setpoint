@@ -11,9 +11,10 @@
 // (PhoneAlfred.tsx). The window's title folds it to its bar and back, as a composer window's does;
 // it opens unfolded each time it comes to the window.
 //
-// A question in flight lands here wherever the user has gone. Answers aren't streamed: what Alfred
-// is doing for it is asked again every STEP_POLL_MS. An answer to a thread since closed or
-// replaced is dropped.
+// A question in flight lands here wherever the user has gone. It streams: each step of Alfred's
+// trail and his answer's words come as he writes them. Stop stops it on the server, and the answer
+// comes back as a stopped turn, kept in the thread with its trail and any words written; the
+// question doesn't go back to the field. An answer to a thread since closed or replaced is dropped.
 //
 // A reload: the tab keeps the open conversation's id and origin (sessionStorage), and boot reads
 // the thread back from the server, with no model call. The card shows at once, a skeleton holding
@@ -28,13 +29,12 @@ import type {AnswerOut, AskContext, AskStep} from '@setpoint/shared';
 import {useLayoutEffect, useSyncExternalStore} from 'react';
 import {serverNow} from '../../api/auth.ts';
 import {ApiFailure} from '../../api/client.ts';
-import {alfredConversation, alfredStep, askAlfred as sendQuestion} from '../../api/search.ts';
+import {alfredConversation, askAlfred as sendQuestion, stopAlfred as sendStop} from '../../api/search.ts';
 import type {ShownFix} from '../../api/search.ts';
 import {withStep} from '../../logic/search.ts';
 import {showToast} from '../toast.ts';
 import type {Alfred} from './state.ts';
 
-const STEP_POLL_MS = 400;
 const STORAGE_KEY = 'alfred.thread';
 export const ENDED_LINE = 'This conversation ended after 4 hours idle';
 
@@ -54,6 +54,10 @@ export interface AlfredThread {
   step: AskStep | null;
   // Every step Alfred has taken for the last question, kept after its answer so the card can fold them away.
   trail: AskStep[];
+  // His answer's words so far, as he writes them; null before the first.
+  words: string | null;
+  // Stop was pressed: the question's answer comes back stopped.
+  stopping: boolean;
   // The server's words for the last question that failed, and that question, for the field again.
   error: string | null;
   failed: string | null;
@@ -67,7 +71,6 @@ let thread: AlfredThread | null = null;
 let counter = 0;
 // The places on screen that show the thread inline, by origin.
 const claims = new Map<string, number>();
-let poller: number | null = null;
 // Closes the thread when the server ends it.
 let ender: number | null = null;
 // Alfred's window folded to its title bar.
@@ -98,7 +101,7 @@ function endOnTime() {
 // A page's thread is never shown inline: it's in the window or the phone's sheet.
 const originKey = (origin: AlfredOrigin) => (origin.kind === 'email' ? `email:${origin.id}` : origin.kind);
 const claimed = () => thread !== null && (claims.get(originKey(thread.origin)) ?? 0) > 0;
-const fresh = (origin: AlfredOrigin): AlfredThread => ({origin, turns: [], waiting: null, asking: null, step: null, trail: [], error: null, failed: null, conversation: null, restoring: false});
+const fresh = (origin: AlfredOrigin): AlfredThread => ({origin, turns: [], waiting: null, asking: null, step: null, trail: [], words: null, stopping: false, error: null, failed: null, conversation: null, restoring: false});
 
 /** The open thread, or null. */
 export const useAlfredThread = () => useSyncExternalStore(subscribe, () => thread);
@@ -197,21 +200,6 @@ export function restoreAlfred() {
 
 // ---- Asking ----
 
-function stopPolling() {
-  if (poller !== null) window.clearInterval(poller);
-  poller = null;
-}
-
-function poll(askId: string) {
-  stopPolling();
-  poller = window.setInterval(() => {
-    alfredStep(askId).then(out => {
-      if (thread?.asking !== askId) return;
-      set({...thread, step: out.step, trail: withStep(thread.trail, out.step)});
-    }, () => {});
-  }, STEP_POLL_MS);
-}
-
 function send(question: string, anew: boolean, fix: ShownFix | null = null) {
   const asked = question.trim();
   if (!thread || !asked || thread.restoring || (thread.waiting !== null && !anew)) return;
@@ -219,31 +207,50 @@ function send(question: string, anew: boolean, fix: ShownFix | null = null) {
   const askId = `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   const {origin} = thread;
   const conversation = anew ? null : thread.conversation;
-  set({...thread, waiting: asked, asking: askId, step: null, trail: [], error: null, failed: null});
-  poll(askId);
+  set({...thread, waiting: asked, asking: askId, step: null, trail: [], words: null, stopping: false, error: null, failed: null});
+  // What's heard while it streams belongs to this question only.
+  const current = () => (id === counter && thread?.asking === askId ? thread : null);
   // A thread's first question carries what was on screen where it was asked.
   const context = conversation === null && origin.kind === 'page' ? origin.context : null;
-  sendQuestion(asked, {conversation, message: scopedEmail(origin), context, fix, ask: askId}).then(answer => {
+  sendQuestion(asked, {conversation, message: scopedEmail(origin), context, fix, ask: askId}, {
+    step: step => {
+      const open = current();
+      if (open) set({...open, step, trail: withStep(open.trail, step)});
+    },
+    words: text => {
+      const open = current();
+      if (open) set({...open, words: text});
+    },
+  }).then(answer => {
     if (id !== counter || !thread) return;
-    stopPolling();
     remember(answer.conversation_id, origin);
-    set({...thread, conversation: answer.conversation_id, turns: [...thread.turns, answer], waiting: null, asking: null, step: null});
+    set({...thread, conversation: answer.conversation_id, turns: [...thread.turns, answer], waiting: null, asking: null, step: null, words: null, stopping: false});
   }, (failure: Error) => {
     if (id !== counter || !thread) return;
-    stopPolling();
     if (failure instanceof ApiFailure && failure.code === 'conversation_ended') {
       closeAlfred();
       showToast(ENDED_LINE);
       return;
     }
-    set({...thread, error: failure.message, failed: asked, waiting: null, asking: null, step: null});
+    set({...thread, error: failure.message, failed: asked, waiting: null, asking: null, step: null, words: null, stopping: false});
+  });
+}
+
+/** Stop: the question on its way stops where it is, and comes back as a stopped turn. */
+export function stopAlfred() {
+  if (!thread?.asking || thread.stopping) return;
+  const askId = thread.asking;
+  set({...thread, stopping: true});
+  sendStop(askId).catch((failure: Error) => {
+    if (thread?.asking !== askId) return;
+    set({...thread, stopping: false});
+    showToast(`Failed to stop Alfred, ${failure.message}`);
   });
 }
 
 /** Opens a thread at `origin`, replacing any open one: empty (Ask about this email, the phone's button), or with a first question. */
 export function startAlfred(origin: AlfredOrigin, question?: string) {
   counter += 1;
-  stopPolling();
   forget();
   minimized = false;
   set(fresh(origin));
@@ -257,7 +264,6 @@ export const askAlfred = (question: string, fix: ShownFix | null = null) => send
 export function closeAlfred() {
   if (!thread) return;
   counter += 1;
-  stopPolling();
   forget();
   set(null);
 }
@@ -266,9 +272,11 @@ export function closeAlfred() {
 export function alfredOf(open: AlfredThread | null): Alfred {
   return {
     open: open !== null, loading: open?.restoring ?? false, turns: open?.turns ?? [], waiting: open?.waiting ?? null, step: open?.step ?? null, trail: open?.trail ?? [],
+    words: open?.words ?? null, stopping: open?.stopping ?? false,
     error: open?.error ?? null, failed: open?.failed ?? null,
     start: question => startAlfred(open?.origin ?? {kind: 'search'}, question),
     ask: askAlfred,
+    stop: stopAlfred,
     close: closeAlfred,
   };
 }
@@ -276,7 +284,6 @@ export function alfredOf(open: AlfredThread | null): Alfred {
 /** For component tests: no thread, no claims, nothing remembered. */
 export function resetAlfred() {
   counter += 1;
-  stopPolling();
   claims.clear();
   forget();
   set(null);

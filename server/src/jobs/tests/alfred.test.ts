@@ -11,7 +11,7 @@ import type {ToolContext} from '../../alfred/tools.ts';
 import {setSecret} from '../../secrets/store.ts';
 import {FAKE_KEYS, fakeModels} from '../../../tests/fakeModels.ts';
 import type {FakeRequest} from '../../../tests/fakeModels.ts';
-import {signedIn, world} from '../../../tests/helpers.ts';
+import {ask, signedIn, world} from '../../../tests/helpers.ts';
 import type {World} from '../../../tests/helpers.ts';
 import {jobsAlfred} from '../alfred.ts';
 import {jobsApi} from '../api.ts';
@@ -66,7 +66,7 @@ describe('Alfred with Jobs on', () => {
       return {calls: [{name: 'answer', input: {found: true, text: 'One: Woodgrove Bank\'s Application Developer.', source_ids: [], application_ids: search.results.map(row => row.application_id)}}]};
     });
 
-    const asked = await c.send('POST', '/api/alfred/ask', {body: {question: KUBERNETES, context: {page: 'jobs', application_id: woodgrove}}});
+    const asked = await ask(c, {question: KUBERNETES, context: {page: 'jobs', application_id: woodgrove}});
     expect(asked.status).toBe(200);
     const opening = fake.requests[0]!;
     expect(toolsOf(opening).map(tool => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'search_jobs', 'get_application', 'list_needs_you', 'jobs_for_emails', 'propose_fix', 'answer']);
@@ -90,7 +90,7 @@ describe('Alfred with Jobs on', () => {
   test('an application the tools didn\'t give isn\'t cited', async () => {
     const {w, c, fake} = await jobsWorld();
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Fabrikam.', source_ids: [], application_ids: [applicationId(w, 'Fabrikam', 'Data Analyst')]}}]}));
-    const answer = (await c.send('POST', '/api/alfred/ask', {body: {question: 'which one is at Fabrikam?'}})).body;
+    const answer = (await ask(c, {question: 'which one is at Fabrikam?'})).body;
     expect(answer.applications).toEqual([]);
   });
 
@@ -104,7 +104,7 @@ describe('Alfred with Jobs on', () => {
       if (!read) return {calls: [{name: 'get_application', input: {application_id: application.id}}]};
       return {calls: [{name: 'answer', input: {found: true, text: 'It came that day.', source_ids: [event.messageId], application_ids: [application.id]}}]};
     });
-    const answer = (await c.send('POST', '/api/alfred/ask', {body: {question: `when did ${application.company} write?`}})).body;
+    const answer = (await ask(c, {question: `when did ${application.company} write?`})).body;
     const read = resultsOf(fake.requests[1]!)[0] as {timeline: {message_id: number | null; email: string}[]};
     expect(read.timeline.map(one => one.message_id)).toContain(event.messageId);
     expect(read.timeline[0]!.email).toMatch(/^<job_content>From: /);
@@ -119,7 +119,7 @@ describe('Alfred with Jobs off', () => {
     const {w, c, fake} = await jobsWorld();
     turnOff(w);
     fake.answer(() => ({calls: [{name: 'answer', input: {found: false, text: '', source_ids: []}}]}));
-    await c.send('POST', '/api/alfred/ask', {body: {question: KUBERNETES, context: {page: 'jobs', application_id: 1}}});
+    await ask(c, {question: KUBERNETES, context: {page: 'jobs', application_id: 1}});
     const opening = fake.requests[0]!;
     expect(toolsOf(opening).map(tool => tool.name)).not.toContain('search_jobs');
     expect(toolsOf(opening).at(-1)!.input_schema.properties).not.toHaveProperty('application_ids');
@@ -186,7 +186,7 @@ describe('Alfred proposes Jobs fixes', () => {
       return {calls: [{name: 'answer', input: {found: true, text: 'Two fixes for Needs you, ready to apply.', source_ids: []}}]};
     });
 
-    const answer = (await c.send('POST', '/api/alfred/ask', {body: {question: SORT}})).body;
+    const answer = (await ask(c, {question: SORT})).body;
     expect(answer.fixes.map((fix: {line: string}) => fix.line)).toEqual([
       'Assign Humongous Insurance\'s rejection to Humongous Insurance · Software Engineer II, Claims',
       'Track Wide World Importers\' interview as a new application',
@@ -213,12 +213,12 @@ describe('Alfred proposes Jobs fixes', () => {
     expect(thread.turns[0].fixes.map((fix: {acted?: boolean}) => fix.acted ?? false)).toEqual([false, true]);
     const said = () => JSON.stringify(fake.requests.at(-1)!.body.messages.at(-1));
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Okay.', source_ids: []}}]}));
-    await c.send('POST', '/api/alfred/ask', {body: {question: 'thanks', conversation_id: answer.conversation_id}});
+    await ask(c, {question: 'thanks', conversation_id: answer.conversation_id});
     expect(said()).toContain('The user applied the proposed fix \\"Track Wide World Importers\' interview as a new application\\".');
-    await c.send('POST', '/api/alfred/ask', {body: {question: 'and now?', conversation_id: answer.conversation_id}});
+    await ask(c, {question: 'and now?', conversation_id: answer.conversation_id});
     expect(said()).not.toContain('applied the proposed fix');
     await c.send('POST', '/api/alfred/acted', {body: {turn_id: answer.turn_id, index: 1, fix: true, acted: false}});
-    await c.send('POST', '/api/alfred/ask', {body: {question: 'hm', conversation_id: answer.conversation_id}});
+    await ask(c, {question: 'hm', conversation_id: answer.conversation_id});
     expect(said()).toContain('The user undid the fix');
   });
 
@@ -227,12 +227,12 @@ describe('Alfred proposes Jobs fixes', () => {
     const fabrikam = applicationId(w, 'Fabrikam', 'Data Analyst');
     fake.answer(request => (resultsOf(request).some(result => result.ready === true) ? {calls: [{name: 'answer', input: {found: true, text: 'One fix.', source_ids: []}}]}
       : {calls: [{name: 'propose_fix', input: {owner_instruction: 'anything wrong with Fabrikam?', action: 'set_status', application_id: fabrikam, status: 'offer'}}]}));
-    const answer = (await c.send('POST', '/api/alfred/ask', {body: {question: 'anything wrong with Fabrikam?'}})).body;
+    const answer = (await ask(c, {question: 'anything wrong with Fabrikam?'})).body;
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Its offer email.', source_ids: []}}]}));
     const said = () => JSON.stringify(fake.requests.at(-1)!.body.messages.at(-1));
-    await c.send('POST', '/api/alfred/ask', {body: {question: 'why this?', conversation_id: answer.conversation_id, fix: {turn_id: answer.turn_id, index: 0}}});
+    await ask(c, {question: 'why this?', conversation_id: answer.conversation_id, fix: {turn_id: answer.turn_id, index: 0}});
     expect(said()).toContain('The user is looking at your proposed fix 1 of 1, \\"Set Fabrikam · Data Analyst to Offer\\", so \\"this\\" is that fix.');
-    await c.send('POST', '/api/alfred/ask', {body: {question: 'and this?', conversation_id: answer.conversation_id, fix: {turn_id: answer.turn_id + 99, index: 0}}});
+    await ask(c, {question: 'and this?', conversation_id: answer.conversation_id, fix: {turn_id: answer.turn_id + 99, index: 0}});
     expect(said()).not.toContain('looking at your proposed fix');
   });
 
@@ -336,7 +336,7 @@ describe('fixes with Jobs off', () => {
     turnOff(w);
     fake.answer(request => (resultsOf(request).length ? {calls: [{name: 'answer', input: {found: true, text: 'Done.', source_ids: []}}]}
       : {calls: [{name: 'propose_fix', input: {owner_instruction: SORT, action: 'set_status', application_id: applicationId(w, 'Fabrikam', 'Data Analyst'), status: 'offer'}}]}));
-    const answer = (await c.send('POST', '/api/alfred/ask', {body: {question: SORT}})).body;
+    const answer = (await ask(c, {question: SORT})).body;
     const names = toolsOf(fake.requests[0]!).map(tool => tool.name);
     for (const name of ['list_needs_you', 'jobs_for_emails', 'propose_fix']) expect(names).not.toContain(name);
     expect(resultsOf(fake.requests[1]!)[0]).toEqual({error: 'There\'s no tool called propose_fix.'});

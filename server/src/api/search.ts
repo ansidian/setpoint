@@ -3,11 +3,13 @@
 import {
   alfredActedInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
 } from '@setpoint/shared';
+import type {AskEvent} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {Hono} from 'hono';
+import {streamSSE} from 'hono/streaming';
 import type {Context} from 'hono';
 import {z} from 'zod';
-import {alfredStep, askAlfred, conversation, fixActed, proposalActed} from '../alfred/ask.ts';
+import {beginAsk, conversation, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
 import type {PrefillOptions} from '../alfred/prefill.ts';
@@ -73,9 +75,28 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     const input = parse(proposalInput, await body(c));
     return c.json(await prefillFromMessage(store, engine, input.message_id, input.kind, prefill));
   });
-  api.post('/alfred/ask', async c => c.json(await askAlfred(store, parse(askInput, await body(c)), {...alfred, engine})));
   api.get('/alfred/conversations/:id', c => c.json(conversation(store, id(c.req.param('id')))));
-  api.get('/alfred/asks/:askId', c => c.json({step: alfredStep(store, c.req.param('askId'))}));
+  // The question answered as it's written: its trail and words, then the answer or the failure. A
+  // question refused before anything is asked (no key, a thread ended) is refused as JSON. One whose
+  // page goes away is still answered and kept; only Stop stops it.
+  api.post('/alfred/ask', async c => {
+    const ask = beginAsk(store, parse(askInput, await body(c)), {...alfred, engine});
+    return streamSSE(c, async stream => {
+      const send = (event: AskEvent) => stream.writeSSE({data: JSON.stringify(event)}).catch(() => {});
+      try {
+        const answer = await ask({step: step => void send({type: 'step', step}), words: text => void send({type: 'words', text})});
+        await send({type: 'answer', answer});
+      } catch (error) {
+        const known = error instanceof SetpointError;
+        if (!known) console.error('Alfred failed:', error);
+        await send({type: 'error', status: known ? error.status : 500, error: {code: known ? error.code : 'internal', message: known ? error.message : 'Something went wrong; the server log has the details.'}});
+      }
+    });
+  });
+  api.post('/alfred/asks/:askId/stop', c => {
+    stopAlfred(store, c.req.param('askId'));
+    return c.body(null, 204);
+  });
   api.post('/alfred/acted', async c => {
     const {turn_id, index, fix, acted} = parse(alfredActedInput, await body(c));
     if (fix) fixActed(store, turn_id, index, acted);

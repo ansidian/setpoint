@@ -151,6 +151,8 @@ export const ALFRED_TOOLS: ToolSpec[] = [
   {
     name: 'answer',
     description: 'Give the user your answer. Call it exactly once, last.',
+    // Its words show as they're written.
+    streamsInput: true,
     schema: {
       type: 'object',
       properties: {

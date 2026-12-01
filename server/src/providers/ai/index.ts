@@ -35,6 +35,9 @@ export interface ToolSpec {
   description: string;
   // JSON Schema for the tool's input.
   schema: Record<string, unknown>;
+  // In a streamed conversation, the input comes as the model writes it (`eager_input_streaming`),
+  // not a whole key and value at a time. Alfred's `answer`, so its words show as they're written.
+  streamsInput?: boolean;
 }
 
 export interface ModelRequest {
@@ -209,9 +212,14 @@ export function anthropicClient({apiKey, baseUrl = AI_ENDPOINTS.anthropic, timeo
 // the one-shot call above. The tool choice is the model's own (`auto`, which every model accepts),
 // and thinking is off where the model allows it, as above.
 //
-// The transcript is the provider's own message list, kept by the caller and only ever appended to.
-// Each turn's output goes back exactly as it came (thinking blocks included), which the newest
-// models require.
+// The transcript is the provider's own message list, kept by the caller and only ever appended to
+// (a user turn it ends in takes the next words, so turns alternate). Each turn's output goes back
+// exactly as it came (thinking blocks included), which the newest models require.
+//
+// A turn can stream (Alfred's do): the blocks are rebuilt from the events, and a tool marked
+// `streamsInput` sends its input as it's written (`eager_input_streaming`). The caller's signal
+// stops it part way, and what had come back is the turn: no half thinking, and the call still being
+// written closed as it stood (its raw text under INVALID_JSON when it isn't JSON yet).
 
 export interface ToolCall {
   id: string;
@@ -249,12 +257,48 @@ export interface ConverseTurn {
   assistant: unknown[];
 }
 
+/** A tool call the model is still writing in a streamed turn: its input's JSON so far. */
+export interface OpenToolCall {
+  id: string;
+  name: string;
+  partialJson: string;
+}
+
+/** A streamed turn: the turn as `converse` gives it, or stopped by the caller's signal part way. */
+export type StreamedTurn = ConverseTurn | StoppedTurn;
+
+/**
+ * A turn the caller's signal stopped. `assistant` holds the blocks the model had finished (text
+ * written so far, tool calls whose input had closed, thinking with its signature), or nothing.
+ * `open` is the tool call it was still writing, in `assistant` as far as it got but not in
+ * `toolCalls`, which hold only the calls whose input closed. Usage is what the stream had said: the input from
+ * its start, the output estimated from what had come, as the provider bills a stopped answer's
+ * tokens and says how many only at its end.
+ */
+export interface StoppedTurn {
+  provider: AiProvider;
+  model: string;
+  stop: 'stopped';
+  text: string;
+  toolCalls: ToolCall[];
+  open: OpenToolCall | null;
+  usage: ModelUsage;
+  assistant: unknown[];
+}
+
 export interface ConversationClient {
   converse(request: ConverseRequest): Promise<ConverseTurn>;
+  // The same turn streamed: `onInput` hears each tool call's input as it's written (its JSON so
+  // far). With `request.signal` aborted part way, the turn comes back stopped rather than failing.
+  converseStream(request: ConverseRequest, onInput?: (call: OpenToolCall) => void): Promise<StreamedTurn>;
   // A user turn: the last turn's tool results (if any), then what the user said.
   userTurn(text: string, results?: ToolResult[]): unknown[];
   // Tool results on their own, to continue after tool calls.
   toolResults(results: ToolResult[]): unknown[];
+  // The transcript with what the user says next: a user turn after it, or, where it already ends in
+  // one (a question stopped before the model wrote anything), added to that turn, so turns still
+  // alternate.
+  continueWith(transcript: unknown[], text: string, results?: ToolResult[]): unknown[];
 }
 
 const anthropicResults = (results: ToolResult[]) => results.map(result => ({
@@ -265,45 +309,224 @@ const anthropicResults = (results: ToolResult[]) => results.map(result => ({
   ...(result.error ? {is_error: true} : {}),
 }));
 
+/** A conversation's request body: the tools (the last one marking the cacheable prefix), thinking off where the model allows. */
+function conversationBody(request: ConverseRequest, stream: boolean) {
+  const {thinking} = anthropicToolShape(request.model, '');
+  return {
+    model: request.model,
+    max_tokens: request.maxOutputTokens,
+    system: [{type: 'text', text: request.system, cache_control: {type: 'ephemeral'}}],
+    tools: request.tools.map((tool, index) => ({
+      name: tool.name, description: tool.description, input_schema: tool.schema,
+      ...(stream && tool.streamsInput ? {eager_input_streaming: true} : {}),
+      ...(index === request.tools.length - 1 ? {cache_control: {type: 'ephemeral'}} : {}),
+    })),
+    tool_choice: {type: 'auto'},
+    ...(thinking ? {thinking} : {}),
+    // The conversation so far is cached too, so each turn reads the last one's prefix.
+    cache_control: {type: 'ephemeral'},
+    messages: request.transcript,
+    ...(stream ? {stream: true} : {}),
+  };
+}
+
+const stopOf = (stopReason: unknown, toolCalls: ToolCall[]): ConverseTurn['stop'] =>
+  (stopReason === 'refusal' ? 'refusal' : stopReason === 'max_tokens' ? 'max_tokens' : toolCalls.length ? 'tool_use' : 'end');
+
+const callsOf = (content: Record<string, unknown>[]): ToolCall[] => content.filter(block => block.type === 'tool_use').map(block => ({
+  id: String(block.id), name: String(block.name), input: isRecord(block.input) ? block.input : null,
+}));
+
+const textOf = (content: Record<string, unknown>[]) => content.filter(block => block.type === 'text').map(block => String(block.text ?? '')).join('');
+
+/** A tool call's input as it closed: its JSON, `{}` when the model wrote none, or the raw text kept under INVALID_JSON, as Anthropic's docs advise for input that isn't JSON. */
+function closedInput(json: string): Record<string, unknown> {
+  if (!json.trim()) return {};
+  try {
+    const value: unknown = JSON.parse(json);
+    if (isRecord(value)) return value;
+  } catch {
+    // Below.
+  }
+  return {INVALID_JSON: json};
+}
+
+/** The server-sent events of a response body, one parsed `data` at a time. */
+async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Record<string, unknown>> {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      buffer += decoder.decode(value, {stream: !done});
+      let end: number;
+      while ((end = buffer.search(/\r?\n\r?\n/)) >= 0) {
+        const raw = buffer.slice(0, end);
+        buffer = buffer.slice(end).replace(/^\r?\n\r?\n/, '');
+        const data = raw.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).replace(/^ /, '')).join('\n');
+        if (!data) continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(data);
+        } catch {
+          throw new ProviderError('transient', 'Anthropic streamed something that isn\'t its API\'s JSON.');
+        }
+        if (isRecord(parsed)) yield parsed;
+      }
+      if (done) return;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** A streamed answer's `error` event as the refusal its status would be. */
+function streamError(event: Record<string, unknown>): ProviderError {
+  const error = isRecord(event.error) ? event.error : {};
+  const message = typeof error.message === 'string' ? error.message : 'request refused';
+  const status = error.type === 'overloaded_error' ? 529 : error.type === 'rate_limit_error' ? 429 : error.type === 'api_error' ? 500 : 400;
+  return new ProviderError(status === 400 ? 'permanent' : 'transient', `Anthropic: ${message} (${status})`, {status});
+}
+
+// A stopped turn's output, estimated from what it had written: about four characters a token.
+const CHARS_PER_TOKEN = 4;
+
 export function anthropicConversation({apiKey, baseUrl = AI_ENDPOINTS.anthropic, timeoutMs = DEFAULT_TIMEOUT_MS}: ClientOptions): ConversationClient {
+  const headers = {'x-api-key': apiKey, 'anthropic-version': '2023-06-01'};
   return {
     async converse(request) {
-      const {thinking} = anthropicToolShape(request.model, '');
-      const response = await post(`${baseUrl}/v1/messages`, {'x-api-key': apiKey, 'anthropic-version': '2023-06-01'}, {
-        model: request.model,
-        max_tokens: request.maxOutputTokens,
-        system: [{type: 'text', text: request.system, cache_control: {type: 'ephemeral'}}],
-        tools: request.tools.map((tool, index) => ({
-          name: tool.name, description: tool.description, input_schema: tool.schema,
-          ...(index === request.tools.length - 1 ? {cache_control: {type: 'ephemeral'}} : {}),
-        })),
-        tool_choice: {type: 'auto'},
-        ...(thinking ? {thinking} : {}),
-        // The conversation so far is cached too, so each turn reads the last one's prefix.
-        cache_control: {type: 'ephemeral'},
-        messages: request.transcript,
-      }, timeoutMs, request.signal);
+      const response = await post(`${baseUrl}/v1/messages`, headers, conversationBody(request, false), timeoutMs, request.signal);
       if (!response.ok) throw await refusal(response);
       const body = await json(response);
       const usage = isRecord(body.usage) ? body.usage : {};
       const cachedTokens = count(usage.cache_read_input_tokens);
       const cacheWriteTokens = count(usage.cache_creation_input_tokens);
       const content = Array.isArray(body.content) ? body.content.filter(isRecord) : [];
-      const toolCalls = content.filter(block => block.type === 'tool_use').map(block => ({
-        id: String(block.id), name: String(block.name), input: isRecord(block.input) ? block.input : null,
-      }));
-      const stopReason = body.stop_reason;
+      const toolCalls = callsOf(content);
       return {
         provider: 'anthropic',
         model: typeof body.model === 'string' ? body.model : request.model,
-        stop: stopReason === 'refusal' ? 'refusal' : stopReason === 'max_tokens' ? 'max_tokens' : toolCalls.length ? 'tool_use' : 'end',
-        text: content.filter(block => block.type === 'text').map(block => String(block.text ?? '')).join(''),
+        stop: stopOf(body.stop_reason, toolCalls),
+        text: textOf(content),
         toolCalls,
         usage: {inputTokens: count(usage.input_tokens) + cachedTokens + cacheWriteTokens, outputTokens: count(usage.output_tokens), cachedTokens, cacheWriteTokens},
         assistant: [{role: 'assistant', content}],
       };
     },
+    async converseStream(request, onInput) {
+      // What the stream has said so far, kept so a stop part way can still say it.
+      let model = request.model;
+      const usage = {inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0};
+      let stopReason: unknown = null;
+      // Whether the stream said it was done: one that just ends broke off.
+      let finished = false;
+      // The blocks by their index: each one's content, its tool input's JSON so far, and whether it closed.
+      const blocks: {block: Record<string, unknown>; json: string; closed: boolean}[] = [];
+      let written = 0;
+      const stopped = (): StoppedTurn => {
+        const content: Record<string, unknown>[] = [];
+        let open: OpenToolCall | null = null;
+        for (const {block, json, closed} of blocks.filter(Boolean)) {
+          if (block.type === 'tool_use') {
+            // A call still being written goes as far as it got, its input closed as it stands.
+            if (!closed && !open) open = {id: String(block.id), name: String(block.name), partialJson: json};
+            content.push({...block, input: closed ? block.input : closedInput(json)});
+          } else if (block.type === 'text') {
+            if (String(block.text ?? '').trim()) content.push(block);
+          } else if (closed && (block.type !== 'thinking' || block.signature)) {
+            content.push(block);
+          } else {
+            // Thinking cut off before its signature can't go back: nothing after it can either.
+            break;
+          }
+        }
+        // A turn can't end on thinking.
+        while (content.at(-1)?.type === 'thinking' || content.at(-1)?.type === 'redacted_thinking') content.pop();
+        // The calls whose input closed; the open one goes on its own.
+        const toolCalls = callsOf(content).filter(call => call.id !== open?.id);
+        return {
+          provider: 'anthropic', model, stop: 'stopped', text: textOf(content), toolCalls, open,
+          usage: {...usage, outputTokens: Math.max(usage.outputTokens, Math.ceil(written / CHARS_PER_TOKEN))},
+          assistant: content.length ? [{role: 'assistant', content}] : [],
+        };
+      };
+      const aborted = () => request.signal?.aborted === true;
+      let response: Response;
+      try {
+        response = await post(`${baseUrl}/v1/messages`, headers, conversationBody(request, true), timeoutMs, request.signal);
+      } catch (error) {
+        if (aborted()) return stopped();
+        throw error;
+      }
+      if (!response.ok) throw await refusal(response);
+      if (!response.body) throw new ProviderError('transient', 'Anthropic answered with no stream.');
+      try {
+        for await (const event of events(response.body)) {
+          if (event.type === 'error') throw streamError(event);
+          if (event.type === 'message_start' && isRecord(event.message)) {
+            const start = isRecord(event.message.usage) ? event.message.usage : {};
+            if (typeof event.message.model === 'string') model = event.message.model;
+            usage.cachedTokens = count(start.cache_read_input_tokens);
+            usage.cacheWriteTokens = count(start.cache_creation_input_tokens);
+            // Anthropic's input_tokens leaves out cache reads and writes. Count them all as input.
+            usage.inputTokens = count(start.input_tokens) + usage.cachedTokens + usage.cacheWriteTokens;
+            usage.outputTokens = count(start.output_tokens);
+          } else if (event.type === 'content_block_start' && isRecord(event.content_block) && typeof event.index === 'number') {
+            blocks[event.index] = {block: {...event.content_block}, json: '', closed: false};
+          } else if (event.type === 'content_block_delta' && isRecord(event.delta) && typeof event.index === 'number' && blocks[event.index]) {
+            const at = blocks[event.index]!;
+            const delta = event.delta;
+            if (delta.type === 'text_delta' && typeof delta.text === 'string') {
+              at.block.text = String(at.block.text ?? '') + delta.text;
+              written += delta.text.length;
+            } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
+              at.json += delta.partial_json;
+              written += delta.partial_json.length;
+              onInput?.({id: String(at.block.id), name: String(at.block.name), partialJson: at.json});
+            } else if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+              at.block.thinking = String(at.block.thinking ?? '') + delta.thinking;
+              written += delta.thinking.length;
+            } else if (delta.type === 'signature_delta' && typeof delta.signature === 'string') {
+              at.block.signature = String(at.block.signature ?? '') + delta.signature;
+            }
+          } else if (event.type === 'content_block_stop' && typeof event.index === 'number' && blocks[event.index]) {
+            const at = blocks[event.index]!;
+            if (at.block.type === 'tool_use') at.block.input = closedInput(at.json);
+            at.closed = true;
+          } else if (event.type === 'message_stop') {
+            finished = true;
+          } else if (event.type === 'message_delta') {
+            if (isRecord(event.delta) && event.delta.stop_reason) stopReason = event.delta.stop_reason;
+            // Cumulative, so the last one says them all.
+            const delta = isRecord(event.usage) ? event.usage : {};
+            if (typeof delta.output_tokens === 'number') usage.outputTokens = count(delta.output_tokens);
+            if (typeof delta.input_tokens === 'number') {
+              usage.cachedTokens = count(delta.cache_read_input_tokens ?? usage.cachedTokens);
+              usage.cacheWriteTokens = count(delta.cache_creation_input_tokens ?? usage.cacheWriteTokens);
+              usage.inputTokens = count(delta.input_tokens) + usage.cachedTokens + usage.cacheWriteTokens;
+            }
+          }
+        }
+      } catch (error) {
+        if (aborted()) return stopped();
+        if (error instanceof ProviderError) throw error;
+        if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) throw new ProviderError('transient', 'Anthropic didn\'t answer in time.');
+        throw new ProviderError('transient', `Anthropic's stream broke off: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (aborted()) return stopped();
+      if (!finished) throw new ProviderError('transient', 'Anthropic\'s stream broke off before the answer was done.');
+      const content = blocks.filter(Boolean).map(({block}) => block);
+      const toolCalls = callsOf(content);
+      return {provider: 'anthropic', model, stop: stopOf(stopReason, toolCalls), text: textOf(content), toolCalls, usage, assistant: [{role: 'assistant', content}]};
+    },
     userTurn: (text, results = []) => [{role: 'user', content: results.length ? [...anthropicResults(results), {type: 'text', text}] : text}],
     toolResults: results => [{role: 'user', content: anthropicResults(results)}],
+    continueWith(transcript, text, results = []) {
+      const last = transcript.at(-1);
+      if (!isRecord(last) || last.role !== 'user') return [...transcript, {role: 'user', content: results.length ? [...anthropicResults(results), {type: 'text', text}] : text}];
+      const had = typeof last.content === 'string' ? [{type: 'text', text: last.content}] : Array.isArray(last.content) ? last.content : [];
+      return [...transcript.slice(0, -1), {role: 'user', content: [...had, ...anthropicResults(results), {type: 'text', text}]}];
+    },
   };
 }

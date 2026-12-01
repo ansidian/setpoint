@@ -8,7 +8,7 @@ import type {AnswerItemOut, ProposalOut} from '@setpoint/shared';
 import {calendarSearchInput, searchInput} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
-import {alfredStep} from '../src/alfred/ask.ts';
+import {askAlfred, STOPPED_NOTE, STOPPED_RESULT, STOPPED_UNSHOWN} from '../src/alfred/ask.ts';
 import {alfredSystem, fenced} from '../src/alfred/prompt.ts';
 import {calendarNamed, colourNamed} from '../src/alfred/naming.ts';
 import {runTool} from '../src/alfred/tools.ts';
@@ -21,7 +21,7 @@ import {localDay, localTime} from '../src/domain/time.ts';
 import {isoNow} from '../src/store.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import type {FakeAnswer, FakeRequest} from './fakeModels.ts';
-import {signedIn, world} from './helpers.ts';
+import {ask, signedIn, world} from './helpers.ts';
 import type {World} from './helpers.ts';
 
 const LEASE_QUESTION = 'When does my lease renewal need to be signed?';
@@ -78,7 +78,7 @@ describe('Alfred answers the sample lease questions through its tools', () => {
     fake.answer(leaseModel);
     const lease = idOf(w, 'Lease renewal terms');
 
-    const first = await c.send('POST', '/api/alfred/ask', {body: {question: LEASE_QUESTION}});
+    const first = await ask(c, {question: LEASE_QUESTION});
     expect(first.status).toBe(200);
     expect(first.body).toMatchObject({
       question: LEASE_QUESTION, answer: 'By Oct 31, 2026, per Parkside\'s Sep 30 email.', emphasis: [{start: 3, end: 15}],
@@ -105,7 +105,7 @@ describe('Alfred answers the sample lease questions through its tools', () => {
     expect(opened).toMatchObject({message_id: lease, account: 'Personal', date: '2026-09-30', time: '14:15', key_date: '2026-10-31', attachments: [{attachment_id: expect.any(Number), filename: 'Renewal agreement.pdf', mime_type: 'application/pdf', size_bytes: expect.any(Number)}]});
     expect(opened.email).toContain('Sign by: Oct 31, 2026');
 
-    const followUp = await c.send('POST', '/api/alfred/ask', {body: {question: RENT_QUESTION, conversation_id: first.body.conversation_id}});
+    const followUp = await ask(c, {question: RENT_QUESTION, conversation_id: first.body.conversation_id});
     expect(followUp.body).toMatchObject({
       conversation_id: first.body.conversation_id, question: RENT_QUESTION, answer: '$2,140 a month, up from $2,060.', emphasis: [{start: 0, end: 6}],
       sources: [{message_id: lease}], searched: [],
@@ -125,17 +125,23 @@ describe('Alfred answers the sample lease questions through its tools', () => {
 });
 
 describe('Alfred\'s other paths', () => {
-  test('what Alfred is doing, by the ask\'s id: nothing yet, then each tool it ran, then nothing once it answers', async () => {
-    const {w, c, fake} = await alfredWorld();
-    const seen: unknown[] = [];
-    fake.answer(request => {
-      seen.push(alfredStep(w.store, 'ask-lease-0001'));
-      return leaseModel(request);
-    });
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question: LEASE_QUESTION, ask_id: 'ask-lease-0001'}});
-    expect(out.body.answer).toBe('By Oct 31, 2026, per Parkside\'s Sep 30 email.');
-    expect(seen).toEqual([null, {tool: 'search_mail', query: 'lease renewal'}, {tool: 'get_email', from: 'Parkside Apartments'}]);
-    expect((await c.send('GET', '/api/alfred/asks/ask-lease-0001')).body).toEqual({step: null});
+  test('the answer streams: each step of the trail as it\'s taken, the answer\'s words as they\'re written, then the answer with its trail', async () => {
+    const {c, fake} = await alfredWorld();
+    fake.answer(leaseModel);
+    const out = await ask(c, {question: LEASE_QUESTION, ask_id: 'ask-lease-0001'});
+    const trail = [{tool: 'search_mail', query: 'lease renewal'}, {tool: 'get_email', from: 'Parkside Apartments'}];
+    expect(out.events.filter(event => event.type === 'step').map(event => event.type === 'step' && event.step)).toEqual(trail);
+    // The words come in several deltas, each the answer so far, as `answer`'s input streams.
+    const words = out.events.flatMap(event => (event.type === 'words' ? [event.text] : []));
+    expect(words.length).toBeGreaterThan(2);
+    expect(words.every((text, index) => index === 0 || text.startsWith(words[index - 1]!))).toBe(true);
+    expect(words.at(-1)).toBe('By Oct 31, 2026, per Parkside\'s Sep 30 email.');
+    expect(out.events.at(-1)?.type).toBe('answer');
+    expect(out.body).toMatchObject({answer: 'By Oct 31, 2026, per Parkside\'s Sep 30 email.', trail, stopped: false});
+    // Asked with the tool streaming its input, and every model call streamed.
+    expect(fake.requests.every(request => request.body.stream === true)).toBe(true);
+    expect(fake.requests[0]!.body.tools.find((tool: {name: string}) => tool.name === 'answer').eager_input_streaming).toBe(true);
+    expect(fake.requests[0]!.body.tools.filter((tool: {eager_input_streaming?: boolean}) => tool.eager_input_streaming)).toHaveLength(1);
   });
 
   test('couldn\'t find it: no answer, no sources, and what it searched', async () => {
@@ -147,7 +153,7 @@ describe('Alfred\'s other paths', () => {
       expect(totals).toEqual([0, 0]);
       return {calls: [{name: 'answer', input: {found: false, text: '', source_ids: []}}]};
     });
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question: 'When does my passport expire?'}});
+    const out = await ask(c, {question: 'When does my passport expire?'});
     expect(out.body).toMatchObject({answer: null, sources: [], emphasis: [], searched: ['passport expiry', 'passport']});
   });
 
@@ -171,7 +177,7 @@ describe('Alfred\'s other paths', () => {
       return {calls: [{name: 'answer', input: {found: true, text: 'Your CS 101 final is Wed, Dec 9, 7–9 PM in Room 214; the event is ready to review.', source_ids: []}}]};
     });
     const items = w.store.db.select().from(t.items).all().length;
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question, message_id: exam}});
+    const out = await ask(c, {question, message_id: exam});
     expect(out.body.sources.map((source: {message_id: number}) => source.message_id)).toEqual([exam]);
     expect(out.body.searched).toEqual([]);
     expect(out.body.proposals).toHaveLength(1);
@@ -190,21 +196,21 @@ describe('Alfred\'s other paths', () => {
       return {calls: [{name: 'answer', input: {found: false, text: '', source_ids: []}}]};
     });
     const context = {page: 'calendar', item: {id: item.id, at: null}, dates: {from: '2026-10-04', to: '2026-10-10'}};
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question: 'when is this?', context}});
+    const out = await ask(c, {question: 'when is this?', context});
     expect(firsts[0]).toBe(`The user is on Calendar, viewing Sun 2026-10-04 to Sat 2026-10-10, with the calendar event ${JSON.stringify(item.title)} open (key ${item.id}). So "this" is what's open, and a weekday is the one in view.\n\nThe user's question: when is this?`);
     // The turn keeps the user's own words.
     expect(out.body.question).toBe('when is this?');
-    await c.send('POST', '/api/alfred/ask', {body: {question: 'and after?', conversation_id: out.body.conversation_id}});
+    await ask(c, {question: 'and after?', conversation_id: out.body.conversation_id});
     expect(firsts[1]).toBe('and after?');
     // A page with nothing open, and no dates: the page alone.
-    await c.send('POST', '/api/alfred/ask', {body: {question: 'anything new?', context: {page: 'news'}}});
+    await ask(c, {question: 'anything new?', context: {page: 'news'}});
     expect(firsts[2]).toBe('The user is on News, with nothing open.\n\nThe user\'s question: anything new?');
   });
 
   test('a turn that ends without the answer tool is reminded once, then its text is the answer', async () => {
     const {c, fake} = await alfredWorld();
     fake.answer(() => ({text: 'Probably the end of the month.'}));
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question: 'When is rent due?'}});
+    const out = await ask(c, {question: 'When is rent due?'});
     expect(out.body).toMatchObject({answer: 'Probably the end of the month.', sources: []});
     expect(fake.requests).toHaveLength(2);
     expect(fake.requests[1]!.body.messages.at(-1)).toEqual({role: 'user', content: 'Please finish by calling the answer tool, with found false if the mail doesn\'t say.'});
@@ -231,11 +237,11 @@ describe('Alfred\'s other paths', () => {
       // The follow-up cites an email nobody listed: the emails read stand in.
       return {calls: [{name: 'get_email', input: {message_id: rest[2]!.id}}, {name: 'answer', input: {found: true, text: 'Yes.', source_ids: [lease]}}]};
     });
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question: 'What did I say about the cabin?'}});
+    const out = await ask(c, {question: 'What did I say about the cabin?'});
     expect(listed.map(other => [other.message_id, other.sent])).toEqual(rest.map(row => [row.id, row.sent]));
     expect(listed[0]!.email).toMatch(new RegExp(`^<email_content message_id="${rest[0]!.id}">From: .+\nSubject: Re: Cabin weekend in November</email_content>$`));
     expect(out.body.sources.map((source: {message_id: number}) => source.message_id)).toEqual([rest[0]!.id]);
-    const followUp = await c.send('POST', '/api/alfred/ask', {body: {question: 'And the lease?', conversation_id: out.body.conversation_id}});
+    const followUp = await ask(c, {question: 'And the lease?', conversation_id: out.body.conversation_id});
     expect(followUp.body.sources.map((source: {message_id: number}) => source.message_id)).toEqual([rest[2]!.id]);
   });
 
@@ -249,7 +255,7 @@ describe('Alfred\'s other paths', () => {
       return {calls: [{name: 'answer', input: {found: true, text: 'Dinner with Sam on Friday.', source_ids: [], item_keys: [dinner.key, '9999']}}]};
     });
     const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question: 'What am I doing Friday?'}});
+    const out = await ask(c, {question: 'What am I doing Friday?'});
     const cited = {key: String(dinner.id), id: dinner.id, kind: 'event', calendar_id: dinner.calendarId, title: 'Dinner with Sam', date: '2026-10-09', start: dinner.startsAt, all_day: false, occurrence_start: null};
     // An item cited is a source: nothing falls back to the emails read.
     expect(out.body).toMatchObject({answer: 'Dinner with Sam on Friday.', sources: [], items: [cited]});
@@ -270,41 +276,41 @@ describe('Alfred\'s other paths', () => {
       if (!read(request).results.length) return {calls: [...cabin.map(row => row.id), lease].map(id => ({name: 'get_email', input: {message_id: id}}))};
       return {calls: [{name: 'answer', input: {found: true, text: 'You said you were in.', source_ids: cited}}]};
     });
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question: 'What did I say about the cabin?'}});
+    const out = await ask(c, {question: 'What did I say about the cabin?'});
     expect(out.body.sources.map((source: {message_id: number}) => source.message_id)).toEqual([received.at(-1)!.id, lease]);
     // An answer that rests only on the user's own replies keeps the newest of them.
     fake.answer(request => {
       if (!read(request).results.length) return {calls: sent.map(row => ({name: 'get_email', input: {message_id: row.id}}))};
       return {calls: [{name: 'answer', input: {found: true, text: 'You said you were in.', source_ids: sent.map(row => row.id)}}]};
     });
-    const mine = await c.send('POST', '/api/alfred/ask', {body: {question: 'What did I write about the cabin?'}});
+    const mine = await ask(c, {question: 'What did I write about the cabin?'});
     expect(mine.body.sources.map((source: {message_id: number}) => source.message_id)).toEqual([sent.at(-1)!.id]);
   });
 
   test('sources are only emails the thread has seen', async () => {
     const {w, c, fake} = await alfredWorld();
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Yes.', source_ids: [idOf(w, 'Lease renewal terms')]}}]}));
-    expect((await c.send('POST', '/api/alfred/ask', {body: {question: 'Is my lease up?'}})).body.sources).toEqual([]);
+    expect((await ask(c, {question: 'Is my lease up?'})).body.sources).toEqual([]);
   });
 
   test('failures: no key, a provider refusal, a refused question, too many steps, and an ended thread', async () => {
     const fake = await fakeModels();
     const w = world({seed: true});
     const c = await signedIn(w, {alfred: {endpoints: fake.endpoints, timeoutMs: 2000}});
-    const noKey = await c.send('POST', '/api/alfred/ask', {body: {question: 'Hi?'}});
+    const noKey = await ask(c, {question: 'Hi?'});
     expect(noKey.status).toBe(503);
     expect(noKey.body.error).toEqual({code: 'alfred_no_key', message: 'Alfred needs an Anthropic key in Settings › AI.'});
     setSecret(w.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
     updateSettings(w.store, {ai: {alfred_model: 'claude-sonnet-5-5'}});
 
     fake.answer(() => 'overloaded');
-    const overloaded = await c.send('POST', '/api/alfred/ask', {body: {question: 'Hi?'}});
+    const overloaded = await ask(c, {question: 'Hi?'});
     expect(overloaded.status).toBe(502);
     expect(overloaded.body.error).toEqual({code: 'alfred_failed', message: 'Anthropic: Overloaded (529)'});
     fake.answer(() => 'refusal');
-    expect((await c.send('POST', '/api/alfred/ask', {body: {question: 'Hi?'}})).body.error.code).toBe('alfred_declined');
+    expect((await ask(c, {question: 'Hi?'})).body.error.code).toBe('alfred_declined');
     fake.answer(() => ({calls: [{name: 'search_mail', input: {query: 'lease'}}]}));
-    expect((await c.send('POST', '/api/alfred/ask', {body: {question: 'Hi?'}})).body.error.code).toBe('alfred_step_limit');
+    expect((await ask(c, {question: 'Hi?'})).body.error.code).toBe('alfred_step_limit');
     // The failures saved nothing. The refusal and the step limit's calls are in the ledger.
     expect(w.store.db.select().from(t.alfredConversations).all()).toEqual([]);
     expect(ledger(w)).toHaveLength(11);
@@ -312,7 +318,7 @@ describe('Alfred\'s other paths', () => {
 
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Hello.', source_ids: []}}]}));
     const asked = isoNow(w.store);
-    const answered = (await c.send('POST', '/api/alfred/ask', {body: {question: 'Hi?'}})).body;
+    const answered = (await ask(c, {question: 'Hi?'})).body;
     const thread = answered.conversation_id;
     // The thread ends four idle hours after its last question, and both its answer and its read say when.
     const endsAt = new Date(Date.parse(asked) + 4 * 60 * 60_000).toISOString();
@@ -321,17 +327,17 @@ describe('Alfred\'s other paths', () => {
     expect((await c.send('GET', `/api/alfred/conversations/${thread}`)).body).toMatchObject({ended: false, turns: [{ends_at: endsAt}]});
     w.advance(1);
     expect((await c.send('GET', `/api/alfred/conversations/${thread}`)).body.ended).toBe(true);
-    expect((await c.send('POST', '/api/alfred/ask', {body: {question: 'And?', conversation_id: thread}})).status).toBe(410);
-    expect((await c.send('POST', '/api/alfred/ask', {body: {question: 'And?', conversation_id: 9999}})).status).toBe(404);
-    expect((await c.send('POST', '/api/alfred/ask', {body: {question: 'And?', message_id: 9999}})).status).toBe(404);
-    expect((await c.send('POST', '/api/alfred/ask', {body: {question: '  '}})).status).toBe(400);
+    expect((await ask(c, {question: 'And?', conversation_id: thread})).status).toBe(410);
+    expect((await ask(c, {question: 'And?', conversation_id: 9999})).status).toBe(404);
+    expect((await ask(c, {question: 'And?', message_id: 9999})).status).toBe(404);
+    expect((await ask(c, {question: '  '})).status).toBe(400);
   });
 
   test('what OpenAI left: a saved GPT model asks Claude\'s default, and a thread begun there reads but has ended', async () => {
     const {w, c, fake} = await alfredWorld();
     updateSettings(w.store, {ai: {alfred_model: 'gpt-5.5'}});
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Hello.', source_ids: []}}]}));
-    expect((await c.send('POST', '/api/alfred/ask', {body: {question: 'Hi?'}})).body.answer).toBe('Hello.');
+    expect((await ask(c, {question: 'Hi?'})).body.answer).toBe('Hello.');
     expect(fake.requests.map(request => request.model)).toEqual(['claude-opus-5-5']);
     expect(getSettings(w.store).ai.alfred_model).toBe('gpt-5.5');
 
@@ -341,9 +347,143 @@ describe('Alfred\'s other paths', () => {
     }).returning({id: t.alfredConversations.id}).get();
     w.store.db.insert(t.alfredTurns).values({conversationId: id, at: now, question: 'Before?', answer: 'Yes.', emphasis: [], sourceIds: [], searched: [], proposals: []}).run();
     expect((await c.send('GET', `/api/alfred/conversations/${id}`)).body).toMatchObject({ended: true, turns: [{question: 'Before?', answer: 'Yes.'}]});
-    const followUp = await c.send('POST', '/api/alfred/ask', {body: {question: 'And?', conversation_id: id}});
+    const followUp = await ask(c, {question: 'And?', conversation_id: id});
     expect([followUp.status, followUp.body.error.code]).toEqual([410, 'conversation_ended']);
     expect(fake.requests).toHaveLength(1);
+  });
+});
+
+describe('Stop', () => {
+  type Message = {role: string; content: string | {type: string; id?: string; tool_use_id?: string; text?: string; content?: string; is_error?: boolean}[]};
+  const blocksOf = (message: Message) => (typeof message.content === 'string' ? [{type: 'text', text: message.content}] : message.content);
+
+  /** Whether a transcript can be continued: turns alternate from the user's, and every tool call has one result in the turn after it. */
+  function whole(messages: Message[]): boolean {
+    return messages.every((message, index) => {
+      if (message.role !== (index % 2 ? 'assistant' : 'user')) return false;
+      const calls = blocksOf(message).filter(block => block.type === 'tool_use').map(block => block.id);
+      const answered = blocksOf(messages[index + 1] ?? {role: 'user', content: []}).filter(block => block.type === 'tool_result').map(block => block.tool_use_id);
+      const asked = index ? blocksOf(messages[index - 1]!).filter(block => block.type === 'tool_use').map(block => block.id) : [];
+      const results = blocksOf(message).filter(block => block.type === 'tool_result').map(block => block.tool_use_id);
+      return calls.every(id => answered.filter(one => one === id).length === 1) && results.every(id => asked.includes(id));
+    });
+  }
+
+  /**
+   * Asks with an ask id and presses Stop (its route) once Setpoint has heard `until`, the words
+   * written so far, or with none, once the model's stream is held. Gives the answer and the words heard.
+   */
+  async function askAndStop({w, c, fake}: Awaited<ReturnType<typeof alfredWorld>>, input: {question: string}, until: string | null) {
+    const words: string[] = [];
+    let heard: () => void = () => {};
+    const hearing = new Promise<void>(resolve => (heard = resolve));
+    const asking = askAlfred(w.store, {...input, ask_id: 'ask-stopped-0001'}, {endpoints: fake.endpoints, timeoutMs: 2000}, {words: text => {
+      words.push(text);
+      if (text === until) heard();
+    }});
+    await (until === null ? fake.paused() : hearing);
+    expect((await c.send('POST', '/api/alfred/asks/ask-stopped-0001/stop')).status).toBe(204);
+    return {answer: await asking, words};
+  }
+
+  const transcriptOf = (w: World) => w.store.db.select().from(t.alfredConversations).get()!.transcript;
+  const ANSWER = {name: 'answer', input: {found: true, text: 'By Oct 31, 2026, per Parkside\'s Sep 30 email.', source_ids: []}};
+
+  test('mid-answer: the turn is kept, stopped, with its trail and the words written; its call is closed and the follow-up hears it was stopped', async () => {
+    const world = await alfredWorld();
+    const {w, c, fake} = world;
+    let calls = 0;
+    // The search, then the answer, held three chunks in: {"found":true,"text":"By
+    fake.answer(() => (calls++ === 0 ? {calls: [{name: 'search_mail', input: {query: 'lease renewal'}}]} : {calls: [ANSWER], holdAfter: 5}));
+    const {answer, words} = await askAndStop(world, {question: LEASE_QUESTION}, 'By');
+    // The model's stream is dropped at once.
+    await fake.dropped();
+    expect(words).toEqual(['By']);
+    expect(answer).toMatchObject({stopped: true, answer: 'By', trail: [{tool: 'search_mail', query: 'lease renewal'}], sources: [], proposals: [], fixes: []});
+    const out = {body: answer};
+    // The stopped call is in the ledger too: its input as the stream began, its output estimated.
+    const rows = ledger(w);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({purpose: 'alfred', inputTokens: 900});
+    expect(rows[1]!.outputTokens).toBeGreaterThan(1);
+    // The half-written call is closed with the stopped result, waiting for the next question.
+    const transcript = transcriptOf(w);
+    expect(transcript.pending).toEqual([{id: 'toolu_2_0', output: JSON.stringify({error: STOPPED_RESULT}), error: true}]);
+    expect(transcript.note).toBe(STOPPED_NOTE);
+    // Read back, the thread has the stopped turn as it was.
+    expect((await c.send('GET', `/api/alfred/conversations/${out.body.conversation_id}`)).body.turns[0]).toMatchObject({stopped: true, answer: 'By', trail: [{tool: 'search_mail', query: 'lease renewal'}]});
+
+    fake.answer(() => ({calls: [ANSWER]}));
+    const next = await ask(c, {question: 'go on', conversation_id: out.body.conversation_id});
+    expect(next.body).toMatchObject({stopped: false, answer: ANSWER.input.text});
+    const sent = fake.requests.at(-1)!.body.messages as Message[];
+    expect(whole(sent)).toBe(true);
+    expect(blocksOf(sent.at(-1)!)).toEqual([
+      {type: 'tool_result', tool_use_id: 'toolu_2_0', content: JSON.stringify({error: STOPPED_RESULT}), is_error: true},
+      {type: 'text', text: `${STOPPED_NOTE}\n\ngo on`},
+    ]);
+    // Said once: the answer after it carries no note.
+    expect(transcriptOf(w).note).toBeUndefined();
+  });
+
+  test('every call begun is closed: one whose input had closed is not run, and the one still being written is closed too', async () => {
+    const world = await alfredWorld();
+    const {w, fake} = world;
+    // The search's block whole (start, four chunks, stop), then the answer begun.
+    fake.answer(() => ({calls: [{name: 'search_mail', input: {query: 'lease renewal'}}, ANSWER], holdAfter: 11}));
+    const {answer} = await askAndStop(world, {question: LEASE_QUESTION}, 'By');
+    expect(answer).toMatchObject({stopped: true, answer: 'By', trail: [], searched: []});
+    const transcript = transcriptOf(w);
+    expect(transcript.pending.map(result => [result.id, result.output])).toEqual([['toolu_1_0', JSON.stringify({error: STOPPED_RESULT})], ['toolu_1_1', JSON.stringify({error: STOPPED_RESULT})]]);
+    expect(whole([...transcript.items as Message[], {role: 'user', content: [{type: 'tool_result', tool_use_id: 'toolu_1_0'}, {type: 'tool_result', tool_use_id: 'toolu_1_1'}]}])).toBe(true);
+  });
+
+  test('before any words: no assistant turn is kept, and the follow-up joins the question\'s turn so turns still alternate', async () => {
+    const world = await alfredWorld();
+    const {w, c, fake} = world;
+    fake.answer(() => ({calls: [ANSWER], holdAfter: 1}));
+    const {answer} = await askAndStop(world, {question: LEASE_QUESTION}, null);
+    expect(answer).toMatchObject({stopped: true, answer: null, trail: []});
+    const out = {body: answer};
+    expect(transcriptOf(w).items).toHaveLength(1);
+    fake.answer(() => ({calls: [ANSWER]}));
+    await ask(c, {question: 'go on', conversation_id: out.body.conversation_id});
+    const sent = fake.requests.at(-1)!.body.messages as Message[];
+    expect(sent.map(message => message.role)).toEqual(['user']);
+    expect(blocksOf(sent[0]!).map(block => block.text)).toEqual([LEASE_QUESTION, `${STOPPED_NOTE}\n\ngo on`]);
+  });
+
+  test('a proposal made before Stop isn\'t shown, and the follow-up hears that nothing proposed was', async () => {
+    const world = await alfredWorld();
+    const {w, fake} = world;
+    const question = 'add dentist Tuesday at 3';
+    let calls = 0;
+    fake.answer(() => (calls++ === 0
+      ? {calls: [{name: 'propose_item', input: {owner_instruction: question, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'}}]}
+      : {calls: [ANSWER], holdAfter: 5}));
+    const {answer} = await askAndStop(world, {question}, 'By');
+    expect(answer).toMatchObject({stopped: true, proposals: [], trail: [{tool: 'propose_item', kind: 'event'}]});
+    expect(transcriptOf(w).note).toBe(`${STOPPED_NOTE} ${STOPPED_UNSHOWN}`);
+  });
+
+  test('an answer already whole when Stop comes stands, and an unknown ask is left be', async () => {
+    const world = await alfredWorld();
+    const {c, fake} = world;
+    // Its text last, so its input is whole once the words are; only the message's end is held.
+    const last = {name: 'answer', input: {found: true, source_ids: [], text: ANSWER.input.text}};
+    fake.answer(() => ({calls: [last], holdAfter: 3 + Math.ceil(JSON.stringify(last.input).length / 8)}));
+    const {answer} = await askAndStop(world, {question: LEASE_QUESTION}, ANSWER.input.text);
+    expect(answer).toMatchObject({stopped: false, answer: ANSWER.input.text});
+    expect((await c.send('POST', '/api/alfred/asks/ask-none-0000/stop')).status).toBe(204);
+  });
+
+  test('a stream that breaks off before its end fails the question and keeps nothing', async () => {
+    const {w, c, fake} = await alfredWorld();
+    fake.answer(() => ({calls: [ANSWER], cut: true}));
+    const out = await ask(c, {question: LEASE_QUESTION});
+    expect(out.status).toBe(502);
+    expect(out.body.error.code).toBe('alfred_failed');
+    expect(w.store.db.select().from(t.alfredConversations).all()).toEqual([]);
   });
 });
 
@@ -448,18 +588,16 @@ describe('Alfred and the calendar', () => {
     const {w, c, fake} = await alfredWorld();
     const question = 'move dinner with Sam to Saturday';
     const askId = 'change-ask-1';
-    const steps: unknown[] = [];
     fake.answer(request => {
       const {results} = read(request);
-      steps.push(alfredStep(w.store, askId));
       if (!results.length) return {calls: [{name: 'search_calendar', input: {query: 'dinner with sam'}}]};
       const found = JSON.parse(results[0]!.output);
       if (found.results) return {calls: [{name: 'propose_change', input: {owner_instruction: question, key: found.results[0].key, date: '2026-10-10'}}]};
       return {calls: [{name: 'answer', input: {found: true, text: 'Your change is ready to review.', source_ids: []}}]};
     });
     const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
-    const out = await c.send('POST', '/api/alfred/ask', {body: {question, ask_id: askId}});
-    expect(steps).toEqual([null, {tool: 'search_calendar', query: 'dinner with sam'}, {tool: 'propose_change'}]);
+    const out = await ask(c, {question, ask_id: askId});
+    expect(out.events.flatMap(event => (event.type === 'step' ? [event.step] : []))).toEqual([{tool: 'search_calendar', query: 'dinner with sam'}, {tool: 'propose_change'}]);
     expect(out.body.proposals).toEqual([expect.objectContaining({message_id: null, change: expect.objectContaining({scope: 'this', changes: expect.objectContaining({starts_at: '2026-10-11T02:00:00.000Z'})})})]);
     expect(out.body.proposals[0].change.item).toMatchObject({id: dinner.id, starts_at: dinner.startsAt});
   });
@@ -615,9 +753,9 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     const {c, fake} = await alfredWorld();
     const questions = ['add dentist Tuesday at 3', 'add a 30 min reminder'];
     fake.answer(dentistModel(questions, []));
-    const first = (await c.send('POST', '/api/alfred/ask', {body: {question: questions[0]}})).body;
+    const first = (await ask(c, {question: questions[0]})).body;
     expect(first.proposals[0]).not.toHaveProperty('replaced');
-    const second = (await c.send('POST', '/api/alfred/ask', {body: {question: questions[1], conversation_id: first.conversation_id}})).body;
+    const second = (await ask(c, {question: questions[1], conversation_id: first.conversation_id})).body;
     expect(second.proposals[0].item.reminders).toEqual([30]);
     const thread = (await c.send('GET', `/api/alfred/conversations/${first.conversation_id}`)).body;
     expect(thread.turns.map((turn: {proposals: ProposalOut[]}) => turn.proposals.map(proposal => [proposal.replaced ?? false, proposal.acted ?? false]))).toEqual([[[true, false]], [[false, false]]]);
@@ -628,10 +766,10 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     const questions = ['add dentist Tuesday at 3', 'add a 30 min reminder', 'and another at 10 min'];
     const heard: string[] = [];
     fake.answer(dentistModel(questions, heard));
-    const first = (await c.send('POST', '/api/alfred/ask', {body: {question: questions[0]}})).body;
+    const first = (await ask(c, {question: questions[0]})).body;
     expect((await c.send('POST', '/api/alfred/acted', {body: {turn_id: first.turn_id, index: 0}})).status).toBe(204);
-    await c.send('POST', '/api/alfred/ask', {body: {question: questions[1], conversation_id: first.conversation_id}});
-    await c.send('POST', '/api/alfred/ask', {body: {question: questions[2], conversation_id: first.conversation_id}});
+    await ask(c, {question: questions[1], conversation_id: first.conversation_id});
+    await ask(c, {question: questions[2], conversation_id: first.conversation_id});
     const thread = (await c.send('GET', `/api/alfred/conversations/${first.conversation_id}`)).body;
     expect(thread.turns.map((turn: {proposals: ProposalOut[]}) => turn.proposals.map(proposal => [proposal.replaced ?? false, proposal.acted ?? false]))).toEqual([[[false, true]], [[true, false]], [[false, false]]]);
     expect(heard[1]).toBe('The user created the proposed event "Dentist".\n\nThe user\'s question: add a 30 min reminder');

@@ -220,11 +220,14 @@ export interface Alfred {
   // The thread is being read back after a reload: the card holds its place with a skeleton.
   loading?: boolean;
   turns: AnswerOut[];
-  // The question on its way (answers aren't streamed), and what Alfred is doing for it.
+  // The question on its way, and what Alfred is doing for it.
   waiting: string | null;
   step: AskStep | null;
   // Every step Alfred has taken for the last question, in turn, the last its current one.
   trail: AskStep[];
+  // His answer's words so far, as he writes them (null before the first), and whether Stop was pressed.
+  words?: string | null;
+  stopping?: boolean;
   // The server's words for the last question that failed, and that question, for the field again.
   error: string | null;
   failed: string | null;
@@ -232,5 +235,7 @@ export interface Alfred {
   start: (question?: string) => void;
   // A follow-up, with the fix on screen when one is.
   ask: (question: string, fix?: ShownFix | null) => void;
+  // Stop: the question on its way stops where it is.
+  stop?: () => void;
   close: () => void;
 }

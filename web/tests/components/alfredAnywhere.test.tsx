@@ -8,6 +8,7 @@ import type {AnswerOut, AskContext} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
+import {askStream} from './askStream.ts';
 import {clearCache} from '../../src/api/client.ts';
 import {Palette} from '../../src/app/palette/Palette.tsx';
 import {useCommands} from '../../src/app/palette/commands.ts';
@@ -29,10 +30,9 @@ beforeEach(() => {
     if (url.pathname.endsWith('/alfred/ask')) {
       const body = JSON.parse(String(init?.body)) as {question: string; context?: AskContext};
       asked.push(body);
-      return json({conversation_id: 5, turn_id: asked.length, ends_at: new Date(Date.now() + 3_600_000).toISOString(), question: body.question, answer: 'Two lab reports this week.',
-        emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: []} satisfies AnswerOut);
+      return askStream({type: 'answer', answer: {conversation_id: 5, turn_id: asked.length, ends_at: new Date(Date.now() + 3_600_000).toISOString(), question: body.question, answer: 'Two lab reports this week.',
+        emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false} satisfies AnswerOut});
     }
-    if (url.pathname.includes('/alfred/asks/')) return json({step: null});
     if (url.pathname.endsWith('/accounts')) return json([]);
     return json({keys: {anthropic: true}});
   });

@@ -14,7 +14,7 @@ import {
   ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
   COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
-  DRAFT_KINDS, SEND_STATES, type AnswerApplicationOut, type AnswerItemOut, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
+  DRAFT_KINDS, SEND_STATES, type AnswerApplicationOut, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
 } from '@setpoint/shared';
 import type {Block} from '@setpoint/shared/richText';
 import type {ArticleNotes, NoiseReason} from '../domain/newsSorting.ts';
@@ -1061,9 +1061,10 @@ export const alfredConversations = sqliteTable('alfred_conversations', {
   provider: text('provider', {enum: AI_PROVIDERS}).notNull(),
   model: text('model').notNull(),
   // `items` is the provider's message list. `pending` holds the results of the last turn's tool
-  // calls (its `answer`), sent with the next question. `seen` holds the emails the thread has
-  // searched or read, which its answers may cite.
-  transcript: text('transcript', {mode: 'json'}).$type<{items: unknown[]; pending: {id: string; output: string; error?: boolean; document?: {data: string; title: string}}[]; seen: number[]; noted?: string[]}>().notNull(),
+  // calls (its `answer`, or those a stopped answer had begun), sent with the next question. `seen`
+  // holds the emails the thread has searched or read, which its answers may cite. `note` is said
+  // before the next question: that the user stopped the last answer.
+  transcript: text('transcript', {mode: 'json'}).$type<{items: unknown[]; pending: {id: string; output: string; error?: boolean; document?: {data: string; title: string}}[]; seen: number[]; noted?: string[]; note?: string}>().notNull(),
   createdAt: text('created_at').notNull(),
   touchedAt: text('touched_at').notNull(),
 }, table => [
@@ -1092,6 +1093,10 @@ export const alfredTurns = sqliteTable('alfred_turns', {
   proposals: text('proposals', {mode: 'json'}).$type<ProposalOut[]>().notNull(),
   // The fixes a registered module (Jobs) proposed, their evidence emails by id.
   fixes: text('fixes', {mode: 'json'}).$type<StoredFix[]>().notNull().default(sql`'[]'`),
+  // The steps Alfred took for it, as the card's trail showed them.
+  trail: text('trail', {mode: 'json'}).$type<AskStep[]>().notNull().default(sql`'[]'`),
+  // The user stopped it part way: `answer` is the words written by then, or null.
+  stopped: integer('stopped', {mode: 'boolean'}).notNull().default(false),
 }, table => [index('alfred_turns_conversation').on(table.conversationId)]);
 
 // ---- What the cutover import left ----

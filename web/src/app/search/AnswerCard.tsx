@@ -5,10 +5,12 @@
 // Jobs), each follow-up turn below the last, and a follow-up field.
 // "Couldn't find that in your mail or calendar" says what it searched. A failure shows the
 // server's words and puts the question back in the field. With no key, the card says so as it opens,
-// and "Settings › AI" in any of its lines opens Settings there. Answers aren't streamed, so while a
-// question waits the card shows Alfred's trail. Each step done (the search it ran, the email it
-// read) sits above what it's doing now, which shimmers. Two bars hold the answer's place, and the
-// follow-up field is dimmed until the answer is in. Then the trail folds away and the answer fades up.
+// and "Settings › AI" in any of its lines opens Settings there. While a question waits the card
+// shows Alfred's trail as he takes it. Each step done (the search it ran, the email it read) sits
+// above what it's doing now, which shimmers. Two bars hold the answer's place until his words come,
+// which then show as he writes them. The follow-up field is dimmed until the answer is in, and Stop
+// takes the place of its ↵: the answer stops where it is. Then the trail folds away and the answer
+// fades up. A stopped turn keeps its trail and the words written, and says Stopped.
 // A long list of sources shows its first five and Show all. Proposals in an answer show as the
 // proposal chip, and a registered module's fixes (Jobs') one at a time, each a chip with its evidence emails. While the thread is read back after a reload, a skeleton holds its place and the
 // field is dimmed. In Alfred's window the header is the window's title: it folds the window to its
@@ -102,11 +104,17 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   }
   const asking = waiting !== null;
   // The trail of the question just answered, folding away over 180 ms as its answer lands.
-  const [was, setWas] = useState({asking, turns: turns.length});
+  // Whether his words had begun to show for it: then the answer takes their place as it is, not fading up again.
+  const wrote = asking && Boolean(alfred.words);
+  const [was, setWas] = useState({asking, turns: turns.length, wrote});
   const [folding, setFolding] = useState<AskStep[] | null>(null);
-  if (was.asking !== asking || was.turns !== turns.length) {
-    setWas({asking, turns: turns.length});
-    if (was.asking && !asking && turns.length > was.turns) setFolding(alfred.trail);
+  const [steady, setSteady] = useState<number | null>(null);
+  if (was.asking !== asking || was.turns !== turns.length || (wrote && !was.wrote)) {
+    setWas({asking, turns: turns.length, wrote: asking && (was.wrote || wrote)});
+    const landed = was.asking && !asking && turns.length > was.turns ? turns.at(-1)! : null;
+    // A stopped turn keeps its trail, so it doesn't fold.
+    if (landed && !landed.stopped) setFolding(alfred.trail);
+    if (landed && was.wrote) setSteady(landed.turn_id);
   }
   useEffect(() => {
     if (!folding) return;
@@ -154,7 +162,13 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
             {index > 0 && <div className="turn-sep" />}
             {showsQuestion(index, scoped || windowed || sheet) && <div className="q">{turn.question}</div>}
             {folding && index === turns.length - 1 && <Trail steps={folding} folding />}
-            {turn.answer ? <p className={replaced[index] ? 'ans replaced' : 'ans'}><Bold text={turn} /></p> : (
+            {turn.stopped ? (
+              <>
+                <Trail steps={turn.trail} />
+                {turn.answer && <p className={steady === turn.turn_id ? 'ans steady' : 'ans'}>{turn.answer}</p>}
+                <div className="stopped"><Icon name="stop-fill" size={14} />Stopped</div>
+              </>
+            ) : turn.answer ? <p className={['ans', replaced[index] && 'replaced', steady === turn.turn_id && 'steady'].filter(Boolean).join(' ')}><Bold text={turn} /></p> : (
               <div className="ans-none">
                 <p className="ans">Couldn’t find that in your mail or calendar</p>
                 {searchedLine(turn.searched) && <span className="searched">{searchedLine(turn.searched)}</span>}
@@ -199,11 +213,14 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
           <>
             {turns.length > 0 && <div className="turn-sep" />}
             {showsQuestion(turns.length, scoped || windowed || sheet) && <div className="q">{waiting}</div>}
-            <Trail steps={finished(alfred.trail, alfred.step)}>
-              <div className="waiting"><span className="spin"><Icon name="progress_activity" size={16} /></span><span className="now">{alfredStepLine(alfred.step, scoped)}</span></div>
-            </Trail>
-            {/* The answer's place, held. */}
-            <Sk kind="answer" className="sk-answer on-sub"><Bar w="72%" h={10} /><Bar w="46%" h={10} /></Sk>
+            {/* Once his words come, every step is done: what he's doing now is writing them. */}
+            {alfred.words ? <Trail steps={alfred.trail} /> : (
+              <Trail steps={finished(alfred.trail, alfred.step)}>
+                <div className="waiting"><span className="spin"><Icon name="progress_activity" size={16} /></span><span className="now">{alfredStepLine(alfred.step, scoped)}</span></div>
+              </Trail>
+            )}
+            {/* The answer's place, held until his words come. */}
+            {alfred.words ? <p className="ans writing">{alfred.words}</p> : <Sk kind="answer" className="sk-answer on-sub"><Bar w="72%" h={10} /><Bar w="46%" h={10} /></Sk>}
           </>
         )}
         {loading && <ThreadSkeleton />}
@@ -224,7 +241,10 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                 setDraft('');
               }
             }} />
-          <span className="kbd">↵</span>
+          {asking && alfred.stop ? (
+            <button className="stop" type="button" aria-label="Stop" data-tip="Stop" disabled={alfred.stopping}
+              onMouseDown={event => event.preventDefault()} onClick={alfred.stop}><Icon name="stop-fill" size={16} /></button>
+          ) : <span className="kbd">↵</span>}
         </label>
       </div>
     </div>

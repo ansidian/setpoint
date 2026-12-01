@@ -7,6 +7,7 @@ import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
+import {heldAsk} from './askStream.ts';
 import {clearCache} from '../../src/api/client.ts';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
 import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
@@ -22,26 +23,48 @@ const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200,
 const HOURS_4 = 4 * 60 * 60_000;
 
 // Each question sent, and its answer (or the server's refusal), held until the check lets it go.
-let asked: {question: string; conversation: number | null; answer: (text: string) => void; refuse: (code: string) => void}[] = [];
+// `stream` opens its stream, for events the check sends before the answer.
+let asked: {question: string; conversation: number | null; ask: string; stream: () => ReturnType<typeof heldAsk>; answer: (text: string, fields?: Partial<AnswerOut>) => void; refuse: (code: string) => void}[] = [];
+// Each ask id Stop was pressed for.
+let stops: string[] = [];
 let turnIds = 0;
 // The conversation's read after a reload, held until the check answers it.
 let read: (status: number, body: unknown) => void = () => {};
 
 beforeEach(() => {
   asked = [];
+  stops = [];
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
     if (url.pathname.endsWith('/alfred/ask')) {
-      const body = JSON.parse(String(init?.body)) as {question: string; conversation_id?: number};
+      const body = JSON.parse(String(init?.body)) as {question: string; conversation_id?: number; ask_id: string};
       // The thread ends four idle hours after the question, as the server answers.
       const endsAt = new Date(Date.now() + HOURS_4).toISOString();
-      return new Promise<Response>(resolve => asked.push({
-        question: body.question, conversation: body.conversation_id ?? null,
-        answer: text => resolve(json({conversation_id: 5, turn_id: ++turnIds, ends_at: endsAt, question: body.question, answer: text, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: []} satisfies AnswerOut)),
-        refuse: code => resolve(new Response(JSON.stringify({error: {code, message: 'This conversation has ended; ask again to start a new one.'}}), {status: 410, headers: {'content-type': 'application/json'}})),
-      }));
+      return new Promise<Response>(resolve => {
+        let held: ReturnType<typeof heldAsk> | null = null;
+        const stream = () => {
+          if (!held) {
+            held = heldAsk();
+            resolve(held.response);
+          }
+          return held;
+        };
+        asked.push({
+          question: body.question, conversation: body.conversation_id ?? null, ask: body.ask_id, stream,
+          answer: (text, fields = {}) => {
+            const open = stream();
+            open.send({type: 'answer', answer: {conversation_id: 5, turn_id: ++turnIds, ends_at: endsAt, question: body.question, answer: text, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false, ...fields} satisfies AnswerOut});
+            open.end();
+          },
+          refuse: code => resolve(new Response(JSON.stringify({error: {code, message: 'This conversation has ended; ask again to start a new one.'}}), {status: 410, headers: {'content-type': 'application/json'}})),
+        });
+      });
     }
-    if (url.pathname.includes('/alfred/asks/')) return json({step: null});
+    const stopped = /\/alfred\/asks\/([^/]+)\/stop$/.exec(url.pathname);
+    if (stopped) {
+      stops.push(stopped[1]!);
+      return new Response(null, {status: 204});
+    }
     if (url.pathname.includes('/alfred/conversations/')) return new Promise<Response>(resolve => {
       read = (status, body) => resolve(new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}}));
     });
@@ -104,6 +127,30 @@ test('a thread asked inline moves to the window when its place goes, with the sa
   await expect.element(inline().getByText('Blue Door.')).toBeVisible();
   await expect.element(inline().getByText('Friday at 7.')).toBeVisible();
   await expect.element(windowed()).not.toBeInTheDocument();
+});
+
+test('a question streams in: each step and his words as they come; Stop stops it by its ask id, and the stopped answer is a turn, the question not back in the field', async () => {
+  await render(<Shell place />);
+  startAlfred(SEARCH, 'When is dinner?');
+  await expect.poll(() => asked.length).toBe(1);
+  const stream = asked[0]!.stream();
+  stream.send({type: 'step', step: {tool: 'search_mail', query: 'dinner'}});
+  await expect.element(inline().getByText('Searching “dinner”…')).toBeVisible();
+  stream.send({type: 'words', text: 'Friday'});
+  await expect.element(inline().getByText('Friday', {exact: true})).toBeVisible();
+  stream.send({type: 'words', text: 'Friday at 7'});
+  await expect.element(inline().getByText('Friday at 7', {exact: true})).toBeVisible();
+  await expect.element(inline().getByText('Searched “dinner”')).toBeVisible();
+
+  await userEvent.click(inline().getByRole('button', {name: 'Stop'}));
+  await expect.poll(() => stops).toEqual([asked[0]!.ask]);
+  await expect.element(inline().getByRole('button', {name: 'Stop'})).toBeDisabled();
+  asked[0]!.answer('Friday at 7', {stopped: true, trail: [{tool: 'search_mail', query: 'dinner'}]});
+  await expect.element(inline().getByText('Stopped')).toBeVisible();
+  await expect.element(inline().getByText('Friday at 7', {exact: true})).toBeVisible();
+  expect(alfredThread()?.turns.map(turn => turn.stopped)).toEqual([true]);
+  await expect.element(inline().getByLabelText('Ask a follow-up')).toHaveValue('');
+  expect(inline().getByRole('button', {name: 'Stop'}).query()).toBeNull();
 });
 
 test('the window\'s title folds it to its bar and back, and it opens unfolded each time it comes to the window', async () => {
@@ -241,7 +288,7 @@ test('a follow-up the server refuses as ended closes the window with a toast, th
 const remembered = () => sessionStorage.getItem('alfred.thread');
 const reloaded = () => sessionStorage.setItem('alfred.thread', JSON.stringify({conversation: 5, origin: {kind: 'search'}}));
 const turnOf = (question: string, answer: string): AnswerOut => ({
-  conversation_id: 5, turn_id: 1, ends_at: new Date(Date.now() + HOURS_4).toISOString(), question, answer, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [],
+  conversation_id: 5, turn_id: 1, ends_at: new Date(Date.now() + HOURS_4).toISOString(), question, answer, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false,
 });
 
 test('after a reload the window shows at once with a skeleton while the thread is read back, then fills with its turns', async () => {

@@ -2,8 +2,8 @@
 // because a search, an answer and a proposal belong to the screen that asked for them. Create is
 // the one change here. It is a command: pending until its provider confirms it, failed with the
 // provider's words.
-import type {AnswerOut, AskContext, AskStepOut, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut} from '@setpoint/shared';
-import {getJson, sendJson} from './client.ts';
+import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut} from '@setpoint/shared';
+import {ApiFailure, getJson, sendJson, sendNow, streamJson} from './client.ts';
 
 export const SETTINGS_PATH = '/settings';
 
@@ -52,11 +52,32 @@ export const searchCalendar = ({text, chips, offset}: {text: string; chips: Cale
 export const searchOpened = (searchId: number, messageId: number, position: number) =>
   sendJson<void>('POST', '/search/opened', {search_id: searchId, message_id: messageId, position});
 
-/** A question. A follow-up names its conversation, and Ask about this email names the email. */
-export const askAlfred = (question: string, {conversation, message, context, fix, ask}: {conversation?: number | null; message?: number | null; context?: AskContext | null; fix?: ShownFix | null; ask?: string} = {}) =>
-  sendJson<AnswerOut>('POST', '/alfred/ask', {
+/** What a question hears while Alfred works: each step of his trail, and his answer's words so far. */
+export interface AskHeard {
+  step: (step: AskStep) => void;
+  words: (text: string) => void;
+}
+
+/**
+ * A question, answered as Alfred writes it. A follow-up names its conversation, and Ask about this
+ * email names the email. It resolves to the answer, a stopped one too, or fails with the server's words.
+ */
+export async function askAlfred(question: string, {conversation, message, context, fix, ask}: {conversation?: number | null; message?: number | null; context?: AskContext | null; fix?: ShownFix | null; ask?: string} = {}, heard?: AskHeard): Promise<AnswerOut> {
+  let answer: AnswerOut | null = null;
+  await streamJson<AskEvent>('/alfred/ask', {
     question, ...(conversation ? {conversation_id: conversation} : {}), ...(message ? {message_id: message} : {}), ...(context ? {context} : {}), ...(conversation && fix ? {fix} : {}), ...(ask ? {ask_id: ask} : {}),
+  }, event => {
+    if (event.type === 'step') heard?.step(event.step);
+    else if (event.type === 'words') heard?.words(event.text);
+    else if (event.type === 'answer') answer = event.answer;
+    else throw new ApiFailure(event.status, event.error.code, event.error.message, event.error.details);
   });
+  if (!answer) throw new ApiFailure(0, 'unreachable', 'Lost Setpoint while it answered');
+  return answer;
+}
+
+/** Stops the question on its way, by the id the page gave it: the answer comes back marked stopped. */
+export const stopAlfred = (ask: string) => sendNow<void>('POST', `/alfred/asks/${ask}/stop`);
 
 /** A thread's fix on screen, by its turn and place in it. */
 export interface ShownFix {
@@ -66,9 +87,6 @@ export interface ShownFix {
 
 /** A thread so far, read back after a reload, with whether the server has ended it. No model call. */
 export const alfredConversation = (id: number) => getJson<ConversationOut>(`/alfred/conversations/${id}`);
-
-/** What Alfred is doing for a question on its way, by the id the page gave it. */
-export const alfredStep = (ask: string) => getJson<AskStepOut>(`/alfred/asks/${ask}`);
 
 /** An answer's proposal was created or saved: a later one in the thread leaves it be. */
 export const alfredActed = (turnId: number, index: number) => sendJson<void>('POST', '/alfred/acted', {turn_id: turnId, index});

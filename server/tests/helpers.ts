@@ -1,6 +1,7 @@
 // Test worlds: an ephemeral SQLite database (optionally with the seed), a clock the test moves, a
 // live feed and a key, and the app signed in as the owner, the way a browser is.
 import {SEED_NOW} from '@setpoint/shared';
+import type {AskEvent} from '@setpoint/shared';
 import {onTestFinished} from 'vitest';
 import {createApp} from '../src/api/app.ts';
 import type {AppOptions} from '../src/api/app.ts';
@@ -101,6 +102,24 @@ export function client(w: World, options: Partial<AppOptions> = {}) {
       cookie = value;
     },
   };
+}
+
+/**
+ * POST /api/alfred/ask, read to its end: its events, and its answer as the body (or the failure as
+ * `{error}` with its status), as a JSON route would give it. Refused before it streams, it's that
+ * JSON refusal.
+ */
+export async function ask(c: {send: ReturnType<typeof client>['send']}, body: unknown): Promise<Response & {events: AskEvent[]}> {
+  const response = await c.send('POST', '/api/alfred/ask', {body});
+  if (!response.headers.get('content-type')?.includes('text/event-stream')) return {...response, events: []};
+  const events = String(response.body).split('\n\n').flatMap(block => {
+    const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
+    return data ? [JSON.parse(data) as AskEvent] : [];
+  });
+  const last = events.at(-1);
+  if (last?.type === 'answer') return {status: 200, body: last.answer, headers: response.headers, events};
+  if (last?.type === 'error') return {status: last.status, body: {error: last.error}, headers: response.headers, events};
+  throw new Error(`Alfred's stream ended without an answer: ${String(response.body)}`);
 }
 
 /** Reads SSE events from a stream until `until` says stop. */

@@ -210,9 +210,20 @@ div.src.app:hover { background: var(--sub); }
 .answer .sk-answer { display: flex; flex-direction: column; gap: 10px; max-width: 620px; padding: 4px 0 2px; }
 .answer.asking .card-h > .icon { animation: twinkle 1.2s ease-in-out infinite alternate; }
 @keyframes twinkle { from { opacity: .55; } }
-.answer .card-b > .field { margin-top: 4px; transition: opacity var(--dur-fast) var(--ease); }
-/* While Alfred answers, the follow-up field waits at half strength. */
-.answer .card-b > .field.asking { opacity: .5; }
+.answer .card-b > .field input, .answer .card-b > .field .kbd { transition: opacity var(--dur-fast) var(--ease); }
+.answer .card-b > .field { margin-top: 4px; }
+/* While Alfred answers, the follow-up field waits at half strength, all but Stop. */
+.answer .card-b > .field.asking { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge) 50%, transparent); background: color-mix(in srgb, var(--chip) 50%, transparent); }
+.answer .card-b > .field.asking input { opacity: .5; }
+/* Stop, in the place of the field's ↵: a 22 px disc in ink with Stop's square knocked out of it, as
+   a chat's send turns to stop while it answers. */
+.answer .field .stop { width: 22px; height: 22px; margin-right: -4px; border-radius: 999px; display: grid; place-items: center; flex: none; background: var(--ink); color: var(--cardOn); transition: opacity var(--dur-fast) var(--ease); }
+.answer .field .stop:disabled { opacity: .5; }
+@media (hover: hover) { .answer .field .stop:not(:disabled):hover { background: var(--ink2); } }
+/* His words as he writes them, and the answer that takes their place as it is. */
+.answer .card-b > .ans.steady { animation: none; }
+/* A stopped turn's mark, under the words written: Stop's square and "Stopped", in ink3. */
+.answer .stopped { display: flex; align-items: center; gap: 8px; color: var(--ink3); font-size: 12.5px; }
 
 /* The proposal (board 08): at the top of the reading pane, or under the answer that proposed it. */
 .prop { margin: 16px 20px 0; }
@@ -307,6 +318,9 @@ div.src.app:hover { background: var(--sub); }
   .answer .src:not(.item, .app) .age { grid-area: age; min-width: 0; }
   .answer .field { height: 40px; }
   .answer .field input { font-size: 16px; }
+  /* Stop on the phone: 32 px, the most the 40 px field holds, to tap. */
+  .answer .field .stop { width: 32px; height: 32px; margin-right: -6px; }
+  .answer .field .stop .icon { width: 20px; height: 20px; }
   /* In the sheet the card is the page under its top bar, not a card on one. */
   .ph-sheet .answer { margin: 0; background: none; box-shadow: none; border-radius: 0; }
   .ph-sheet .answer .card-b { padding: 14px 16px 20px; }

@@ -3,8 +3,9 @@
 // card for that item as the calendar has it now, the answer staying where it is. The card's Open in
 // Calendar goes there. An item no longer on its day says so. A job application's row opens it on Jobs
 // (on the phone it shows but doesn't open). An answer that found nothing says it
-// looked in the mail and the calendar. The server is faked at fetch: Settings › AI's keys, the
-// calendars and the item's day.
+// looked in the mail and the calendar. While Alfred works his words show as he writes them, and Stop
+// takes the field's ↵; a stopped turn keeps its trail and words and says Stopped. The server is
+// faked at fetch: Settings › AI's keys, the calendars and the item's day.
 import type {AccountOut, AnswerOut, CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -23,7 +24,7 @@ const GYM = {key: '7@2026-10-08T14:00:00.000Z', id: 7, kind: 'event', calendar_i
 const turn = (fields: Partial<AnswerOut>): AnswerOut => ({
   conversation_id: 1, turn_id: 1, ends_at: SEED_NOW, question: 'When is dinner with Sam?', answer: 'Friday at 7:00 PM at Blue Door.', emphasis: [{start: 0, end: 6}],
   sources: [{message_id: 27, account_id: 1, subject: 'Dinner Friday?', organisation: null, from_name: 'Sam Lee', received_at: '2026-10-05T19:40:00Z', pinned: false}],
-  items: [DINNER], applications: [], searched: [], proposals: [], fixes: [], ...fields,
+  items: [DINNER], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false, ...fields,
 });
 
 const alfredWith = (turns: AnswerOut[]): Alfred => ({
@@ -66,10 +67,10 @@ afterEach(() => {
 });
 
 // The card in the shell (`.app`), where the floating detail's card is drawn, with the toast.
-async function card(turns: AnswerOut[], onOpen = vi.fn()) {
+async function card(turns: AnswerOut[], onOpen = vi.fn(), alfred: Partial<Alfred> = {}) {
   await render(
     <div className="app" style={{position: 'relative', width: 900, height: 700}}>
-      <div style={{width: 560}}><AnswerCard alfred={alfredWith(turns)} scoped={false} openId={null} accounts={ACCOUNTS} now={NOW} timeZone={SEED_TIME_ZONE} onOpen={onOpen} /></div>
+      <div style={{width: 560}}><AnswerCard alfred={{...alfredWith(turns), ...alfred}} scoped={false} openId={null} accounts={ACCOUNTS} now={NOW} timeZone={SEED_TIME_ZONE} onOpen={onOpen} /></div>
       <ToastPill />
     </div>,
   );
@@ -122,6 +123,52 @@ test('nothing found says it looked in the mail and the calendar', async () => {
   await card([turn({answer: null, emphasis: [], sources: [], items: [], searched: ['passport']})]);
   await expect.element(page.getByText('Couldn’t find that in your mail or calendar')).toBeVisible();
   expect(document.querySelector('.srcs')).toBeNull();
+});
+
+const SEARCHED = {tool: 'search_mail', query: 'dinner'} as const;
+const READ = {tool: 'get_email', from: 'Sam Lee'} as const;
+
+test('while Alfred works, Stop takes the field\'s ↵ and stops him; pressed, it waits for the stopped answer', async () => {
+  const stop = vi.fn();
+  await card([], vi.fn(), {waiting: 'When is dinner?', step: SEARCHED, trail: [SEARCHED], stop});
+  const button = page.getByRole('button', {name: 'Stop'});
+  await expect.element(button).toBeEnabled();
+  expect(document.querySelector('.answer .field .kbd')).toBeNull();
+  // The answer's place is held until his words come.
+  expect(document.querySelector('.answer .sk-answer')).not.toBeNull();
+  await userEvent.click(button);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
+test('Stop pressed: it can\'t be pressed again while the answer comes back', async () => {
+  await card([], vi.fn(), {waiting: 'When is dinner?', step: SEARCHED, trail: [SEARCHED], stop: vi.fn(), stopping: true});
+  await expect.element(page.getByRole('button', {name: 'Stop'})).toBeDisabled();
+});
+
+test('his words show as he writes them, in the answer\'s place, every step of the trail done', async () => {
+  await card([], vi.fn(), {waiting: 'When is dinner?', step: READ, trail: [SEARCHED, READ], words: 'Friday at 7', stop: vi.fn()});
+  await expect.element(page.getByText('Friday at 7')).toBeVisible();
+  expect(document.querySelector('.answer .sk-answer')).toBeNull();
+  expect([...document.querySelectorAll('.answer .done-step')].map(step => step.textContent)).toEqual(['Searched “dinner”', 'Read Sam Lee’s email']);
+  expect(document.querySelector('.answer .waiting')).toBeNull();
+});
+
+test('with nothing on its way the field has its ↵ and no Stop', async () => {
+  await card([turn({})], vi.fn(), {stop: vi.fn()});
+  await expect.element(page.getByText('Friday at 7:00 PM at Blue Door.')).toBeVisible();
+  expect(page.getByRole('button', {name: 'Stop'}).query()).toBeNull();
+  expect(document.querySelector('.answer .field .kbd')).not.toBeNull();
+});
+
+test('a stopped turn keeps its trail and the words written, and says Stopped; one stopped before any says only that', async () => {
+  await card([
+    turn({answer: 'Friday at 7', emphasis: [], sources: [], items: [], stopped: true, trail: [SEARCHED, READ]}),
+    turn({turn_id: 2, question: 'And Saturday?', answer: null, emphasis: [], sources: [], items: [], stopped: true, trail: []}),
+  ]);
+  await expect.element(page.getByText('Friday at 7', {exact: true})).toBeVisible();
+  expect([...document.querySelectorAll('.answer .done-step')].map(step => step.textContent)).toEqual(['Searched “dinner”', 'Read Sam Lee’s email']);
+  expect([...document.querySelectorAll('.answer .stopped')].map(line => line.textContent)).toEqual(['Stopped', 'Stopped']);
+  expect(page.getByText('Couldn’t find that in your mail or calendar').query()).toBeNull();
 });
 
 const WOODGROVE = {application_id: 32, company: 'Woodgrove Bank', title: 'Application Developer', status: 'Offer'};

@@ -92,8 +92,13 @@ export const SEED_READINGS: Record<string, FakeReading> = {
  * works, or the field while a reading comes, for as long as it needs rather than inside a window of
  * time. `release()` lets one go: the one held longest, or, with none held yet, the next to come.
  */
-export async function fakeAlfred(answer: (turn: AlfredTurn) => Call, {held = false, readings = SEED_READINGS, prefills = SEED_PREFILLS, prefillDelayMs = 0, writer, triage, conversation = {}}: {
+export async function fakeAlfred(answer: (turn: AlfredTurn) => Call, {held = false, midway, readings = SEED_READINGS, prefills = SEED_PREFILLS, prefillDelayMs = 0, streamDelayMs = 0, writer, triage, conversation = {}}: {
   held?: boolean;
+  // Each streamed `answer` sends this many events (its start, its block's start, then chunks of its
+  // input) and waits there until the check lets it go (`release`), or Setpoint drops it (Stop).
+  midway?: number;
+  // A dev run's pause between each streamed chunk, as a model's (checks hold instead).
+  streamDelayMs?: number;
   // Triage's summary of the email it's asked about, by subject. Without it, triage is told it's overloaded.
   triage?: Record<string, string>;
   conversation?: FakeConversation;
@@ -126,17 +131,62 @@ export async function fakeAlfred(answer: (turn: AlfredTurn) => Call, {held = fal
       if (request.url !== '/v1/messages' || request.headers['x-api-key'] !== FAKE_ANTHROPIC_KEY) {
         return send(401, {type: 'error', error: {type: 'authentication_error', message: 'invalid x-api-key'}});
       }
-      const body = JSON.parse(raw) as {model: string; tools?: {name: string}[]; messages: {role: string; content: string | Block[]}[]};
+      const body = JSON.parse(raw) as {model: string; stream?: boolean; tools?: {name: string}[]; messages: {role: string; content: string | Block[]}[]};
       const blocks = (content: string | Block[]) => (typeof content === 'string' ? [{type: 'text', text: content}] : content);
       const overloaded = () => send(529, {type: 'error', error: {type: 'overloaded_error', message: 'Overloaded'}});
+      // A streamed answer, as Anthropic streams one: its tool call's input in chunks of a few
+      // characters, so the words come in several deltas.
+      const streamed = (id: number, call: Call, usage: Record<string, number>) => {
+        response.writeHead(200, {'content-type': 'text/event-stream'});
+        const json = JSON.stringify(call.input);
+        const chunks = json.match(/[\s\S]{1,12}/g) ?? [];
+        const events: unknown[] = [
+          {type: 'message_start', message: {id: `msg_${id}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: {...usage, output_tokens: 1}}},
+          {type: 'content_block_start', index: 0, content_block: {type: 'tool_use', id: `toolu_${id}`, name: call.name, input: {}}},
+          ...chunks.map(chunk => ({type: 'content_block_delta', index: 0, delta: {type: 'input_json_delta', partial_json: chunk}})),
+          {type: 'content_block_stop', index: 0},
+          {type: 'message_delta', delta: {stop_reason: 'tool_use', stop_sequence: null}, usage: {output_tokens: usage.output_tokens}},
+          {type: 'message_stop'},
+        ];
+        const write = (event: unknown) => response.write(`event: ${(event as {type: string}).type}\ndata: ${JSON.stringify(event)}\n\n`);
+        if (midway !== undefined && call.name === 'answer') {
+          events.slice(0, midway).forEach(write);
+          const go = () => {
+            events.slice(midway).forEach(write);
+            response.end();
+          };
+          holding.push(go);
+          // Dropped by Setpoint (Stop), it's no longer held.
+          response.on('close', () => {
+            const at = holding.indexOf(go);
+            if (at >= 0) holding.splice(at, 1);
+          });
+          return;
+        }
+        if (!streamDelayMs) {
+          events.forEach(write);
+          response.end();
+          return;
+        }
+        let at = 0;
+        const next = () => {
+          if (response.destroyed) return;
+          if (at === events.length) return void response.end();
+          write(events[at]);
+          at += 1;
+          setTimeout(next, streamDelayMs);
+        };
+        next();
+      };
       const called = (call: Call, hold: boolean) => {
         ids += 1;
         const id = ids;
-        const go = () => send(200, {
+        const usage = {input_tokens: 900, output_tokens: 120, cache_read_input_tokens: 0, cache_creation_input_tokens: 0};
+        const go = () => (body.stream ? streamed(id, call, usage) : send(200, {
           id: `msg_${id}`, type: 'message', role: 'assistant', model: body.model, stop_reason: 'tool_use', stop_sequence: null,
           content: [{type: 'tool_use', id: `toolu_${id}`, name: call.name, input: call.input}],
-          usage: {input_tokens: 900, output_tokens: 120, cache_read_input_tokens: 0, cache_creation_input_tokens: 0},
-        });
+          usage,
+        }));
         if (!hold) go();
         else if (letGo > 0) {
           letGo -= 1;
@@ -196,6 +246,17 @@ export async function fakeAlfred(answer: (turn: AlfredTurn) => Call, {held = fal
     server.close(() => resolve());
     server.closeAllConnections();
   })};
+}
+
+/** The answer a streamed POST /api/alfred/ask ended with (its last event). */
+export function streamedAnswer(text: string): Record<string, unknown> {
+  const events = text.split('\n\n').flatMap(block => {
+    const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
+    return data ? [JSON.parse(data) as {type: string; answer?: Record<string, unknown>}] : [];
+  });
+  const last = events.at(-1);
+  if (last?.type !== 'answer' || !last.answer) throw new Error(`Alfred's stream ended without an answer: ${text}`);
+  return last.answer;
 }
 
 const LEASE = 'When does my lease renewal need to be signed?';

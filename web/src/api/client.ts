@@ -154,6 +154,44 @@ export async function sendJson<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', p
   return sendNow<T>(method, path, body, options);
 }
 
+/**
+ * POSTs `body` and hears the server-sent events it answers with, each event's JSON in turn, until
+ * the stream ends. Refused before it streams, it fails as a JSON request does (offline, a 401 asked
+ * again once under a new session, the server's code and words).
+ */
+export async function streamJson<E>(path: string, body: unknown, onEvent: (event: E) => void, again = false): Promise<void> {
+  if (refusal) throw new ApiFailure(0, 'offline', refusal);
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {method: 'POST', headers: {Accept: 'text/event-stream', 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  } catch {
+    throw new ApiFailure(0, 'unreachable', 'Can’t reach Setpoint');
+  }
+  if (response.status === 401 && !again && await unauthorized()) return streamJson(path, body, onEvent, true);
+  if (!response.ok || !response.body) {
+    const error = ((await response.json().catch(() => undefined)) as ApiError | undefined)?.error;
+    throw new ApiFailure(response.status, error?.code ?? 'http_error', error?.message ?? response.statusText, error?.details);
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    let read: ReadableStreamReadResult<string>;
+    try {
+      read = await reader.read();
+    } catch {
+      throw new ApiFailure(0, 'unreachable', 'Lost Setpoint while it answered');
+    }
+    if (read.value) buffer += read.value;
+    let end: number;
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      const data = buffer.slice(0, end).split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).replace(/^ /, '')).join('\n');
+      buffer = buffer.slice(end + 2);
+      if (data) onEvent(JSON.parse(data) as E);
+    }
+    if (read.done) return;
+  }
+}
+
 /** Sends a change now, offline or not: the queue's, as it sends what it kept. */
 export async function sendNow<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
   writes += 1;
