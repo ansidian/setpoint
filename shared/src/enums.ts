@@ -129,7 +129,7 @@ export const SESSION_METHODS = ['password', 'passkey', 'password_plus_passkey', 
 export type SessionMethod = (typeof SESSION_METHODS)[number];
 
 /** What a notification is for. */
-export const NOTIFICATION_KINDS = ['reminder', 'time_to_leave', 'reconnect', 'mail', 'test'] as const;
+export const NOTIFICATION_KINDS = ['reminder', 'time_to_leave', 'reconnect', 'mail', 'test', 'check_in'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /**

@@ -9,7 +9,8 @@ import * as t from '../src/db/schema.ts';
 import {updateSettings} from '../src/settings.ts';
 import {isoNow} from '../src/store.ts';
 import {claimDueJobs, requeueRunningJobs} from '../src/sync/jobs.ts';
-import {answer, chatRow, checkInRow, DAY, idOf, lastText, MINUTE, pageWorld, runDue, setUp} from './alfredWorld.ts';
+import {answer, chatRow, checkInRow, DAY, idOf, lastText, MINUTE, pageWorld, PUBLIC, runDue, setUp} from './alfredWorld.ts';
+import {pushedDevice} from './fakePush.ts';
 import {ask} from './helpers.ts';
 
 describe('a check-in runs at its time', () => {
@@ -94,6 +95,75 @@ describe('a check-in runs at its time', () => {
     expect(fake.requests).toHaveLength(1);
     expect(w.store.db.select().from(t.alfredConversations).all()).toHaveLength(1);
     expect(checkInRow(w, id).status).toBe('ready');
+  });
+});
+
+describe('a check-in with something to say sends a push', () => {
+  const log = (w: Awaited<ReturnType<typeof pageWorld>>['w']) => w.store.db.select().from(t.notifications).all();
+
+  test('a finding pushes the check-in\'s name and its first sentence, at normal urgency kept a day, its tap opening the run\'s chat', async () => {
+    const {w, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    const id = setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Parkside hasn’t confirmed it. Nothing new since Sep 30.'}));
+    await runDue(w, worker);
+    const run = checkInRow(w, id).runConversationId!;
+    expect(push.shown().map(({title, body, navigate}) => [title, body, navigate])).toEqual([['Parkside’s confirmation', 'Parkside hasn’t confirmed it.', `${PUBLIC}/alfred/${run}`]]);
+    expect(push.pushed.map(({urgency, ttl}) => [urgency, ttl])).toEqual([['normal', String(24 * 3600)]]);
+    expect(log(w)).toMatchObject([{kind: 'check_in', state: 'sent'}]);
+  });
+
+  test('a quiet close sends nothing', async () => {
+    const {w, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Parkside confirmed it Wednesday.', quiet: true}));
+    await runDue(w, worker);
+    expect(push.pushed).toEqual([]);
+    expect(log(w)).toEqual([]);
+  });
+
+  test('Alfred\'s check-ins off: skipped and logged so, and Reminders off doesn\'t silence it', async () => {
+    const {w, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    updateSettings(w.store, {notifications: {check_ins: false}});
+    setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Nothing new.'}));
+    await runDue(w, worker);
+    expect(log(w)).toMatchObject([{kind: 'check_in', state: 'skipped', error: 'Alfred’s check-ins are off.'}]);
+
+    updateSettings(w.store, {notifications: {check_ins: true, reminders: false}});
+    setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Still nothing.'}));
+    await runDue(w, worker);
+    expect(push.shown().map(shown => shown.body)).toEqual(['Still nothing.']);
+  });
+
+  test('one that couldn\'t run is waiting to be read, so it pushes why, its tap opening Check-ins; a failure still being retried doesn\'t', async () => {
+    const {w, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    setUp(w, null, 0);
+    fake.answer(() => 'overloaded');
+    await runDue(w, worker);
+    expect(push.pushed).toEqual([]);
+
+    w.store.db.delete(t.secrets).run();
+    w.advance(30_000);
+    await runDue(w, worker);
+    expect(push.shown().map(({title, body, navigate}) => [title, body, navigate])).toEqual([
+      ['Parkside’s confirmation', 'Couldn’t check: Alfred needs an Anthropic key in Settings › AI.', `${PUBLIC}/alfred/check-ins`],
+    ]);
+  });
+
+  test('a push that can\'t go leaves the finding as it was', async () => {
+    const {w, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    push.refuseWith(500);
+    const id = setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Nothing new.'}));
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'ready', finding: 'Nothing new.', error: null});
+    expect(log(w)).toMatchObject([{kind: 'check_in', state: 'failed'}]);
   });
 });
 

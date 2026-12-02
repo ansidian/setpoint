@@ -45,10 +45,11 @@ describe('notify()', () => {
     ['attention_mail', 'mail', undefined, 'Attention mail notifications are off.'],
     ['fyi_mail', 'mail', 'fyi', 'FYI mail notifications are off.'],
     ['reconnect_alerts', 'reconnect', undefined, 'Reconnect alerts are off.'],
+    ['check_ins', 'check_in', undefined, 'Alfred’s check-ins are off.'],
   ];
   test.each(kinds)('%s off keeps %s (%s) quiet, and only that', async (key, kind, lane, error) => {
     const {push, notifier, w} = await setUp();
-    const all = {reminders: true, attention_mail: true, fyi_mail: true, reconnect_alerts: true};
+    const all = {reminders: true, attention_mail: true, fyi_mail: true, reconnect_alerts: true, check_ins: true};
     updateSettings(w.store, {notifications: {...all, [key]: false}});
     expect(await notifier.notify({kind, ...lane ? {lane} : {}, title: 'Off', body: 'Not sent'})).toMatchObject({state: 'skipped', error});
     const others = kinds.filter(([other]) => other !== key);
@@ -59,12 +60,13 @@ describe('notify()', () => {
     expect(push.shown().map(shown => shown.title)).toEqual([...others.map(() => 'On'), 'Setpoint']);
   });
 
-  test('Attention and FYI mail start off, and reminders and reconnect alerts on', async () => {
+  test('Attention and FYI mail start off, and reminders, reconnect alerts and Alfred\'s check-ins on', async () => {
     const {notifier} = await setUp();
     expect(await notifier.notify({kind: 'mail', title: 'Google', body: 'Changed'})).toMatchObject({state: 'skipped'});
     expect(await notifier.notify({kind: 'mail', lane: 'fyi', title: 'Contoso', body: 'Shipped'})).toMatchObject({state: 'skipped'});
     expect(await notifier.notify({kind: 'reminder', title: 'Gym', body: '7:00 AM'})).toMatchObject({state: 'sent'});
     expect(await notifier.notify({kind: 'reconnect', title: 'Personal needs sign-in', body: 'Reconnect it.'})).toMatchObject({state: 'sent'});
+    expect(await notifier.notify({kind: 'check_in', title: 'Parkside’s confirmation', body: 'Nothing new.'})).toMatchObject({state: 'sent'});
   });
 
   test('a key sends once; a failure is logged with the push service\'s words and tried again next time', async () => {

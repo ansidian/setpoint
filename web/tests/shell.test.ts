@@ -287,6 +287,8 @@ describe('routes', () => {
     {to: 'message', id: 12},
     {to: 'item', id: 3, occurrence_start: '2026-10-07T21:30:00.000Z'},
     {to: 'day', date: '2026-10-07'},
+    {to: 'chat', id: 12},
+    {to: 'check_ins'},
     {to: 'settings', page: 'accounts'},
   ] as const)('the server\'s deep link %o lands on its page', link => {
     const [pathname, query] = deepLinkPath(link).split('?');

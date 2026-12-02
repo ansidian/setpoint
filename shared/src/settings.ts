@@ -48,6 +48,8 @@ export const settingsSchema = z.strictObject({
     fyi_mail: z.boolean(),
     // One notification per source that needs reconnecting.
     reconnect_alerts: z.boolean(),
+    // A check-in of Alfred's with something to say (Ready to read). Its own switch, apart from Reminders.
+    check_ins: z.boolean(),
   }),
   calendar: z.strictObject({
     weather: z.boolean(),
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: Settings = {
     attention_mail: false,
     fyi_mail: false,
     reconnect_alerts: true,
+    check_ins: true,
   },
   calendar: {weather: true, home: null},
   places: {saved: []},

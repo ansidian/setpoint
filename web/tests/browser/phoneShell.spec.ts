@@ -106,8 +106,10 @@ test('every control a finger needs takes a 44 px tap, and none takes its neighbo
 
     await page.goto(`${setpoint.base}/settings/notifications`);
     await page.getByRole('switch', {name: 'FYI mail'}).waitFor();
-    await fingertips([page.locator('.hd .ph-back'), page.getByRole('switch', {name: 'FYI mail'}), page.getByRole('button', {name: 'Event reminders'}),
-      page.getByRole('button', {name: 'Sign out'})]);
+    await fingertips([page.locator('.hd .ph-back'), page.getByRole('switch', {name: 'FYI mail'}), page.getByRole('button', {name: 'Event reminders'})]);
+    // Sign out is the page's last control, met at its end: scrolled only until it shows, it would sit on the tab bar's edge.
+    await page.locator('.settings.ph-set').evaluate(scroller => scroller.scrollTo({top: scroller.scrollHeight, behavior: 'instant'}));
+    await fingertips([page.getByRole('button', {name: 'Sign out'})]);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

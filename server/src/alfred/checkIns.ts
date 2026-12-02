@@ -9,11 +9,16 @@
 // nothing to read, closes it quietly. A provider failure is tried again on the engine's retry
 // policy; one past its retries, or one that can't be asked at all (no key), is Ready to read with
 // its error, and no chat. A restart while one runs runs it again (the engine requeues it).
+//
+// Ready to read sends a push (Settings › Notifications' Alfred's check-ins): the check-in's name, and
+// the finding's first sentence with a tap opening the run's chat, or "Couldn't check: …" with one
+// opening Check-ins. A quiet close, or a failure still to be tried again, sends nothing.
 import {and, eq, inArray, lte} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {firstSentence, runChatName, runOpening} from '../domain/alfredChats.ts';
 import {localDay, localTime} from '../domain/time.ts';
 import {SetpointError} from '../errors.ts';
+import type {Notification, Notifier} from '../notify/index.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import type {JobWorker, SyncEngine} from '../sync/engine.ts';
@@ -47,12 +52,14 @@ export class CheckInWorker implements JobWorker {
   private readonly alfred: AlfredOptions;
   // The engine, read when a run asks (it's built after this worker): a PDF's bytes and an invite come through it.
   private readonly engine: () => SyncEngine | null;
+  private readonly notifier: Notifier | null;
   private archivedAt = Number.NEGATIVE_INFINITY;
 
-  constructor({store, alfred = {}, engine = () => null}: {store: Store; alfred?: Omit<AlfredOptions, 'engine'>; engine?: () => SyncEngine | null}) {
+  constructor({store, alfred = {}, engine = () => null, notifier = null}: {store: Store; alfred?: Omit<AlfredOptions, 'engine'>; engine?: () => SyncEngine | null; notifier?: Notifier | null}) {
     this.store = store;
     this.alfred = alfred;
     this.engine = engine;
+    this.notifier = notifier;
   }
 
   schedule() {
@@ -77,6 +84,8 @@ export class CheckInWorker implements JobWorker {
       emails: emails.map(email => `message_id ${email.id}: ${email.sent ? 'You' : email.organisation ?? email.fromName}, ${JSON.stringify(email.subject)}, ${when(email.receivedAt, store.timeZone)}`),
       items: row.itemSources.map(item => `${item.kind} ${JSON.stringify(item.title)}${item.date ? ` on ${item.date}` : ''} (key ${item.key})`),
     });
+    // Set once the run is Ready to read, and sent after its write: a push that fails can't undo it.
+    let ready: Notification | null = null;
     try {
       await askRun(store, row.what, {
         name: runChatName(row.title), opening, seen: row.sourceIds,
@@ -86,6 +95,7 @@ export class CheckInWorker implements JobWorker {
           store.db.update(t.alfredCheckIns).set(answer.quiet
             ? {status: 'closed', closedAs: 'quiet', closedAt: ranAt, ranAt, runConversationId: conversationId, finding, error: null}
             : {status: 'ready', ranAt, runConversationId: conversationId, finding, error: null}).where(eq(t.alfredCheckIns.id, id)).run();
+          if (!answer.quiet) ready = {kind: 'check_in', title: row.title, body: finding, link: {to: 'chat', id: conversationId}, dedupe: `check_in:${id}:${ranAt}`};
           finishJob(store, job.id);
           noteLive(store, {type: 'alfred', conversations: row.conversationId ? [row.conversationId] : [], check_ins: [id]});
         },
@@ -95,11 +105,23 @@ export class CheckInWorker implements JobWorker {
       if (error instanceof SetpointError && error.code === 'alfred_failed' && failJob(store, job, new ProviderError('transient', error.message))) return;
       const message = error instanceof Error ? error.message : String(error);
       if (!(error instanceof SetpointError)) console.error('Check-in', error);
+      const ranAt = isoNow(store);
       transaction(store, () => {
-        store.db.update(t.alfredCheckIns).set({status: 'ready', ranAt: isoNow(store), error: message}).where(eq(t.alfredCheckIns.id, id)).run();
+        store.db.update(t.alfredCheckIns).set({status: 'ready', ranAt, error: message}).where(eq(t.alfredCheckIns.id, id)).run();
         finishJob(store, job.id);
         noteLive(store, {type: 'alfred', conversations: [], check_ins: [id]});
       });
+      ready = {kind: 'check_in', title: row.title, body: `Couldn’t check: ${message}`, link: {to: 'check_ins'}, dedupe: `check_in:${id}:${ranAt}`};
+    }
+    if (ready) await this.push(ready);
+  }
+
+  /** Sends a run's push. Logged by notify(); anything it throws is only logged, as the run stands. */
+  private async push(notification: Notification) {
+    try {
+      await this.notifier?.notify(notification);
+    } catch (error) {
+      console.error('Check-in push', error);
     }
   }
 }

@@ -1,7 +1,8 @@
-// The one notification outlet. Reminders, Time to Leave, mail, a source that needs reconnecting and
-// Send test all go through notify(), which logs each one and delivers it by Web Push to every device
-// Settings › Notifications set up. Nothing else sends (the lint keeps `web-push` here). Each
-// notification's tap opens the exact email, item or Settings page on the web.
+// The one notification outlet. Reminders, Time to Leave, mail, a source that needs reconnecting, a
+// check-in of Alfred's with something to say and Send test all go through notify(), which logs each
+// one and delivers it by Web Push to every device Settings › Notifications set up. Nothing else
+// sends (the lint keeps `web-push` here). Each notification's tap opens the exact email, item,
+// Alfred chat or Settings page on the web.
 import {deepLinkPath} from '@setpoint/shared';
 import type {DeepLink, Lane, NotificationKind, NotificationOut, NotifyStatusOut} from '@setpoint/shared';
 import {desc, eq} from 'drizzle-orm';
@@ -57,7 +58,8 @@ export class Notifier {
   /**
    * Logs and sends one notification. A dedupe key already sent is not sent again. One that failed
    * is tried again. It's skipped, and logged as skipped, when Settings turns its kind off
-   * (Reminders and Time to Leave; Attention or FYI mail; Reconnect alerts; never Send test), or when
+   * (Reminders and Time to Leave; Attention or FYI mail; Reconnect alerts; Alfred's check-ins; never
+   * Send test), or when
    * no device is set up. It's sent when any device took it, and failed when every one failed.
    */
   async notify(notification: Notification): Promise<NotificationOut> {
@@ -72,6 +74,7 @@ export class Notifier {
     else if (notification.kind === 'mail' && notification.lane !== 'fyi' && !settings.attention_mail) [state, error] = ['skipped', 'Attention mail notifications are off.'];
     else if ((notification.kind === 'reminder' || notification.kind === 'time_to_leave') && !settings.reminders) [state, error] = ['skipped', 'Reminders and Time to Leave are off.'];
     else if (notification.kind === 'reconnect' && !settings.reconnect_alerts) [state, error] = ['skipped', 'Reconnect alerts are off.'];
+    else if (notification.kind === 'check_in' && !settings.check_ins) [state, error] = ['skipped', 'Alfred’s check-ins are off.'];
     else {
       const push = await this.push(notification);
       if (push.result === 'sent') [state, error] = ['sent', null];

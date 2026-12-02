@@ -40,7 +40,7 @@ export function NotificationsPage() {
       <Page title="Notifications" loads={[settingsLoad, statusLoad]}>
         <Section label="This device" style={{marginTop: 0}}><SkeletonRows count={1} /></Section>
         <Section label="Devices"><SkeletonRows count={1} /></Section>
-        <Section label="Sent"><SkeletonRows count={4} /></Section>
+        <Section label="Sent"><SkeletonRows count={5} /></Section>
         <Section label="Reminder defaults"><SkeletonRows count={2} one /></Section>
       </Page>
     );
@@ -118,6 +118,7 @@ export function NotificationsPage() {
           {kind('Attention mail', notifications.attention_mail, 'attention_mail')}
           {kind('FYI mail', notifications.fyi_mail, 'fyi_mail')}
           {kind('Reconnect alerts', notifications.reconnect_alerts, 'reconnect_alerts', 'Once per source')}
+          {kind('Alfred’s check-ins', notifications.check_ins, 'check_ins', 'When one has something to say')}
         </div>
       </Section>
 

@@ -3,6 +3,7 @@
 import {eq} from 'drizzle-orm';
 import {CheckInWorker} from '../src/alfred/checkIns.ts';
 import * as t from '../src/db/schema.ts';
+import {Notifier} from '../src/notify/index.ts';
 import {setSecret} from '../src/secrets/store.ts';
 import {isoNow} from '../src/store.ts';
 import {claimDueJobs} from '../src/sync/jobs.ts';
@@ -12,6 +13,7 @@ import {signedIn, world} from './helpers.ts';
 import type {World} from './helpers.ts';
 
 export const MINUTE = 60_000;
+export const PUBLIC = 'https://setpoint.example.com';
 export const DAY = 24 * 60 * MINUTE;
 
 /** The sample's world with no chats yet, a key, and Setpoint's routes. */
@@ -23,7 +25,9 @@ export async function pageWorld() {
   setSecret(w.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
   const options = {endpoints: fake.endpoints, timeoutMs: 2000};
   const c = await signedIn(w, {alfred: options});
-  return {w, c, fake, worker: new CheckInWorker({store: w.store, alfred: options})};
+  // Pushes go to whatever device a test sets up (none until then), tapping through to this origin.
+  const notifier = new Notifier(w.store, {publicUrl: PUBLIC});
+  return {w, c, fake, worker: new CheckInWorker({store: w.store, alfred: options, notifier})};
 }
 
 /** The answer tool's call, with the fields given. */

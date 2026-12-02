@@ -626,7 +626,7 @@ test('Notifications: with no device the switches wait, off and saying what\'s mi
     await openAt(page, setpoint.base, 'notifications');
     const sent = page.locator('.settings .set-label', {hasText: 'Sent'});
     await sent.getByText('Not set up').waitFor();
-    for (const name of ['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts']) {
+    for (const name of ['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts', 'Alfred’s check-ins']) {
       const toggle = page.getByRole('switch', {name});
       assert.deepEqual([await toggle.isDisabled(), await toggle.getAttribute('aria-checked')], [true, 'false'], name);
       assert.equal(await page.locator('.settings .set-row', {has: toggle}).locator('.s').textContent(), 'Allow notifications on a device first', name);
@@ -647,14 +647,15 @@ test('Notifications: with devices, push\'s state heads what\'s sent, each switch
     await openAt(page, setpoint.base, 'notifications');
     const settings = () => setpoint.api<Settings>('GET', '/settings');
     await page.locator('.settings .set-label', {hasText: 'Sent'}).getByText('On for 2 devices · last sent 8:02 AM').waitFor();
-    // Reminders and Reconnect alerts start on, the mail lanes off; only Reconnect alerts has a second line.
-    const states = await Promise.all(['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts'].map(name => page.getByRole('switch', {name}).getAttribute('aria-checked')));
-    assert.deepEqual(states, ['true', 'false', 'false', 'true']);
+    // Reminders, Reconnect alerts and Alfred's check-ins start on, the mail lanes off; FYI mail has no second line.
+    const states = await Promise.all(['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts', 'Alfred’s check-ins'].map(name => page.getByRole('switch', {name}).getAttribute('aria-checked')));
+    assert.deepEqual(states, ['true', 'false', 'false', 'true', 'true']);
     assert.equal(await page.locator('.settings .set-row', {has: page.getByRole('switch', {name: 'Reconnect alerts'})}).locator('.s').textContent(), 'Once per source');
     assert.equal(await page.locator('.settings .set-row', {has: page.getByRole('switch', {name: 'FYI mail'})}).locator('.s').count(), 0);
+    assert.equal(await page.locator('.settings .set-row', {has: page.getByRole('switch', {name: 'Alfred’s check-ins'})}).locator('.s').textContent(), 'When one has something to say');
 
-    for (const name of ['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts']) await page.getByRole('switch', {name}).click();
-    await settled('switches', settings, value => value.notifications.attention_mail && value.notifications.fyi_mail && !value.notifications.reminders && !value.notifications.reconnect_alerts);
+    for (const name of ['Reminders and Time to Leave', 'Attention mail', 'FYI mail', 'Reconnect alerts', 'Alfred’s check-ins']) await page.getByRole('switch', {name}).click();
+    await settled('switches', settings, value => value.notifications.attention_mail && value.notifications.fyi_mail && !value.notifications.reminders && !value.notifications.reconnect_alerts && !value.notifications.check_ins);
 
     await choose(page, 'Event reminders', '30 min before');
     await choose(page, 'Task reminders', '8:00 AM on the due day');

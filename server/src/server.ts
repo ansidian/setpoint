@@ -114,7 +114,7 @@ const sender = new SendWorker({
   emailSource: (sourceId, message) => engine.emailSource(sourceId, message),
 });
 // Alfred's check-ins, each run at its time, and his chats archived once untouched past Settings › Alfred's time.
-const checkIns = new CheckInWorker({store, alfred: {endpoints: aiEndpoints, registered: [jobsAlfred]}, engine: () => engine});
+const checkIns = new CheckInWorker({store, alfred: {endpoints: aiEndpoints, registered: [jobsAlfred]}, engine: () => engine, notifier});
 const engine: SyncEngine = new SyncEngine({store, adapters, notifier, workers: [triage, history, searchTerms, news, newsSort, jobsReader, mailpiecesWorker, sender, checkIns]});
 const connectors = {gmail: google ? gmailConnector(store, google, pubsub !== null) : null, icloud: icloudConnector(store, icloud)};
 const reminders = new ReminderScheduler({store, notifier});
