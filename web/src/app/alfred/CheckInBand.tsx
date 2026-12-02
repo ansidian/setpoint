@@ -3,7 +3,10 @@
 // the user's own words and when they said them, then his finding, its first sentence at 500, with
 // Open conversation (the run's chat, which reads it) and Done. On the phone it's the card Alfred's
 // pill grows into above the tab bar (PhoneAlfred.tsx), the same words and the two actions side by
-// side. Both are neutral: the follow-up the user asked for is waiting to be read, nothing more.
+// side. Both take Alfred's one hue as the follow-up the user asked for waits: two lights in his
+// mark's gradient on the border's top-right and bottom-left corners (CornerGlow). They travel there
+// the first time this device shows that check-in and rest lit after, through page changes. One that
+// couldn't run stays plain.
 //
 // Several waiting show one at a time, the oldest first, counted ("1 of 3"); Done or Open conversation
 // brings the next. The last one chosen folds away, the cards sliding back up. It stays until one is
@@ -12,12 +15,13 @@
 // Done alone. The launch loads Check-ins before the app draws, so one waiting then is there from the
 // first paint; one that comes later folds in.
 import type {CheckInOut, CheckInsOut} from '@setpoint/shared';
-import {useLayoutEffect, useRef} from 'react';
-import type {MouseEvent} from 'react';
+import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
+import type {CSSProperties, MouseEvent} from 'react';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {CHECK_INS_PATH} from '../../api/search.ts';
 import {bandCheckIn, findingParts, pastWhen} from '../../logic/alfredPage.ts';
+import {cornerGlow, GLOW_MS, glowFor} from '../../logic/checkInGlow.ts';
 import {fullTimestamp} from '../../logic/format.ts';
 import type {Route} from '../../logic/route.ts';
 import {Icon} from '../../ui/Icon.tsx';
@@ -48,6 +52,60 @@ function actions(checkIn: CheckInOut, last: boolean) {
       markDone(checkIn);
     },
   };
+}
+
+// When each check-in's glow first played on this device.
+const started = new Map<number, number>();
+
+/**
+ * The lights on a band's or card's border, drawn for its real size: a bloom behind it, in Light a
+ * tint from its edge inward, and a hairline on its edge (alfred.css). Keyed by the check-in, so the
+ * next one coming up plays afresh.
+ */
+function CornerGlow({checkIn, tail, head}: {checkIn: CheckInOut; tail: number; head: number}) {
+  const box = useRef<HTMLDivElement>(null);
+  const ink = `ci-glow-${useId().replace(/[^\w-]/g, '')}`;
+  const [how] = useState(() => glowFor(checkIn.error !== null, started.get(checkIn.check_in_id) ?? null, performance.now()));
+  const [size, setSize] = useState<{width: number; height: number; radius: number} | null>(null);
+  useEffect(() => {
+    if (!started.has(checkIn.check_in_id)) started.set(checkIn.check_in_id, performance.now());
+  }, [checkIn.check_in_id]);
+  // Its layout size, not its drawn box: the phone's card rises and the band folds in as transforms.
+  useLayoutEffect(() => {
+    const card = box.current?.parentElement;
+    if (!card) return;
+    const measure = () => {
+      const next = {width: card.offsetWidth, height: card.offsetHeight, radius: parseFloat(getComputedStyle(card).borderTopLeftRadius) || 0};
+      setSize(last => (last && last.width === next.width && last.height === next.height && last.radius === next.radius ? last : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, []);
+  if (!how) return null;
+  const glow = size && cornerGlow(size.width, size.height, size.radius, tail, head);
+  const rects = glow?.layers.map((layer, index) => (
+    <rect key={index} x={0.5} y={0.5} width={glow.width} height={glow.height} rx={glow.radius} strokeDasharray={layer.dash} strokeOpacity={glow.alpha}
+      style={{'--o': layer.offset} as CSSProperties} />
+  ));
+  const svg = {width: size?.width ?? 0, height: size?.height ?? 0, fill: 'none', stroke: `url(#${ink})`};
+  return (
+    <div ref={box} className={how.play ? 'ci-glow play' : 'ci-glow'} aria-hidden="true"
+      style={{'--ci-travel': glow?.travel ?? 0, '--ci-ms': `${GLOW_MS}ms`, '--ci-into': `${how.play ? -how.into : 0}ms`} as CSSProperties}>
+      <svg className="ci-glow-bloom" {...svg}>{rects}</svg>
+      <div className="ci-glow-tint"><svg {...svg}>{rects}</svg></div>
+      <svg className="ci-glow-line" {...svg}>
+        <defs>
+          <linearGradient id={ink} x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" style={{stopColor: 'var(--cool)'}} />
+            <stop offset="1" style={{stopColor: 'var(--violet)'}} />
+          </linearGradient>
+        </defs>
+        {rects}
+      </svg>
+    </div>
+  );
 }
 
 /** The desktop's band, in the frame between the header and the cards. */
@@ -82,6 +140,7 @@ export function CheckInBand({route}: {route: Route}) {
       </div>
       {act.open && <button className="btn" type="button" onClick={act.open}>Open conversation</button>}
       <button className="btn out" type="button" onClick={act.done}><Icon name="check" size={17} />Done</button>
+      <CornerGlow key={checkIn.check_in_id} checkIn={checkIn} tail={280} head={70} />
     </section>
   );
 }
@@ -119,6 +178,7 @@ export function PhoneCheckInCard({waiting}: {waiting: {checkIn: CheckInOut; coun
         {act.open && <button className="btn" type="button" onClick={act.open}>Open conversation</button>}
         <button className="btn out" type="button" onClick={act.done}><Icon name="check" size={17} />Done</button>
       </div>
+      <CornerGlow key={checkIn.check_in_id} checkIn={checkIn} tail={180} head={70} />
     </section>
   );
 }

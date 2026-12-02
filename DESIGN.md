@@ -121,7 +121,8 @@ account names). The UI says "Done", never "handled".
   mail, failed changes, destructive actions, offline, the now-line, today's disc and a row's "Draft".
   **`ink`** is the primary action (New, sign-in, OK: solid ink pills), except the composer's Send,
   a solid `accent` pill at the start of its format row. The identity swatches show only as dots, chip
-  tints and bars, never as control fills, and the AI has no hue of its own.
+  tints and bars, never as control fills, and the AI has no hue of its own beyond Alfred's mark and the
+  glow of a check-in waiting to be read.
 - **Accounts** (`--a-*`): Business `warm`, Personal `cool`, Work `comf`, Jobs `violet`, iCloud `ink2`.
   An account shows as a dot and its label on Sent's, Drafts', Scheduled's, Snoozed's, search's and
   Alfred's rows, and in the reader's account band under the tools: a rounded tile 8 px in from the
@@ -231,6 +232,14 @@ the title is up; its menu offers 1 hour, 3 hours and Tomorrow, at Settings' task
 hidden task fading into the list as "and N more" counts down; it never returns to its Today line,
 and snoozing the last one closes the banner as a dismissal does.
 
+A check-in waiting to be read, an arrival, has its own. Its band and the phone's card start unlit;
+two lights in the mark's gradient fade in and travel clockwise round the border together, half a
+lap over 1400 ms, and come to rest on the top-right and bottom-left corners, where they stay: a
+hairline with a tail fading back along the edge, and a soft bloom. In Light the hairline is 2 px
+and the lights also tint the card from its edge inward, since a bloom doesn't show on white. It
+plays once per appearance (the launch, a check-in arriving, the next one coming up), never on a
+page change. A check-in that couldn't run stays plain.
+
 **Completing** a task has one moment wherever it completes (the Today block, the day pane, the
 card, the grid's chips and subtasks). It plays as the task turns done, never on reopening or Undo.
 Six 3 px dots in the ring's colour fly from 4 to 14 px out of its centre, 60° apart, fading over
@@ -325,7 +334,8 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
 - **Alfred's mark** is `auto_awesome` filled with a gradient from `cool` to `violet` (bottom left to
   top right), two of Day stack's colours, wherever Alfred shows: Ask Alfred, the Answer card's header,
   Ask about this email in the reader and ⌘K, help me write in the composer, and the summary tile in the reader's head
-  (a conversation's or one email's summary, written by a model). Nothing else about the AI takes a hue.
+  (a conversation's or one email's summary, written by a model). One more thing takes the mark's
+  gradient: the glow on a check-in waiting to be read (Motion). Nothing else about the AI takes a hue.
 - **Favicon:** `favicon.svg` (the mark on a 32 px `card` tile, radius 7, with an `edgeOn`
   border, in Night's colours), 16 and 32 px PNGs (the 16 px one redrawn on its pixel grid: the middle
   chip level, set apart by the wider gap above it) and a 180 px square `apple-touch-icon`, which the web

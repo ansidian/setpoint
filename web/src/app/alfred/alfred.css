@@ -140,16 +140,17 @@
 .alf-tab-ring { width: 6px; height: 6px; flex: none; border-radius: 999px; box-shadow: inset 0 0 0 1.5px currentColor; color: var(--ink3); }
 
 /* ---------- A check-in's result waiting to be read (CheckInBand.tsx) ---------- */
-/* The desktop's band: a plain card in the frame, its own row between the header and the cards,
-   8 px from the frame's sides and from the cards under it, radius 10, with the card's ring and top
-   highlight, no hue. Every page puts a header and its content straight in the frame, so the band
-   takes the middle row and pushes the cards down. */
+/* The desktop's band: a card in the frame, its own row between the header and the cards, 8 px
+   from the frame's sides and from the cards under it, radius 10, with the card's ring and top
+   highlight, and the glow at two corners in Alfred's gradient (below). Every page puts a header and
+   its content straight in the frame, so the band takes the middle row and pushes the cards down;
+   the cards stay over the glow's bloom. */
 .main:has(> .ci-band) { grid-template-rows: var(--header) auto minmax(0, 1fr); }
 .main:has(> .ci-band) > .hd { grid-row: 1; }
-.main:has(> .ci-band) > .content { grid-row: 3; }
+.main:has(> .ci-band) > .content { grid-row: 3; z-index: 1; }
 .main > .ci-band { grid-row: 2; }
 .ci-band { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 60px; box-sizing: border-box; margin: 0 var(--cardGap) var(--cardGap); padding: 10px 12px 10px 16px;
-  border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--cardRing), inset 0 1px 0 var(--cardTop); }
+  border-radius: 10px; --ci-face: var(--card); --ci-ring: inset 0 0 0 1px var(--cardRing), inset 0 1px 0 var(--cardTop); --ci-bloom: .85; --ci-tint-w: 16px; }
 .ci-band > .icon { flex: none; }
 .ci-lines { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .ci-l1, .ci-l2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -160,6 +161,32 @@
 .ci-l2 b { font-weight: 500; color: var(--ink); }
 .ci-band .btn { flex: none; }
 
+/* The glow on a check-in waiting to be read, the band's and the phone card's (CornerGlow): two
+   lights in Alfred's mark's gradient, `cool` at bottom left to `violet` at top right across the
+   card, resting on its top-right and bottom-left corners, each a hairline on the edge with a tail
+   fading back along it and a soft bloom behind the card. They play once per check-in on this
+   device: from unlit, half a lap clockwise over 1400 ms on the app's curve, lighting up over the
+   first half of that. In Light the card is white, where a bloom behind it barely shows, so the
+   hairline is 2 px, the lights also tint the card from its edge inward (multiplied, so its text
+   stays crisp), and they light up within the first fifth. A check-in that couldn't run has none.
+   The card's face is drawn under its own content as ::before so the bloom can sit behind it. */
+@property --ci-back { syntax: '<number>'; inherits: true; initial-value: 0; }
+:is(.ci-band, .ci-card) { position: relative; isolation: isolate; --ci-line: 1px; --ci-fade: 700ms; }
+:is(.ci-band, .ci-card)::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--ci-face); box-shadow: var(--ci-ring); pointer-events: none; }
+[data-theme="light"] :is(.ci-band, .ci-card):not([data-theme="night"] *) { --ci-line: 2px; --ci-fade: 280ms; }
+.ci-glow { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.ci-glow svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.ci-glow rect { stroke-dashoffset: calc((var(--o) + var(--ci-back)) * 1px); }
+.ci-glow-bloom { z-index: -2; stroke-width: 10px; filter: blur(10px); opacity: var(--ci-bloom); }
+.ci-glow-tint { display: none; position: absolute; inset: 0; overflow: hidden; border-radius: inherit; mix-blend-mode: multiply; opacity: .6; }
+.ci-glow-tint > svg { stroke-width: var(--ci-tint-w); filter: blur(calc(var(--ci-tint-w) / 2)); }
+[data-theme="light"] .ci-glow-tint:not([data-theme="night"] *) { display: block; }
+.ci-glow-line { stroke-width: var(--ci-line); }
+.ci-glow.play { animation: ci-travel var(--ci-ms) var(--ease) var(--ci-into) backwards; }
+.ci-glow.play :is(.ci-glow-bloom, .ci-glow-tint, .ci-glow-line) { animation: ci-light var(--ci-fade) ease-out var(--ci-into) backwards; }
+@keyframes ci-travel { from { --ci-back: var(--ci-travel); } to { --ci-back: 0; } }
+@keyframes ci-light { from { opacity: 0; } }
+
 /* A check-in Alfred set up, in his answer (search/CheckInCard.tsx): the proposal chip's pieces.
    Cancelled or deleted, it's muted, with nothing to press. */
 .checkin-prop.gone .card-b { opacity: .6; }
@@ -169,11 +196,12 @@
 
 @media (max-width: 639.98px) {
   /* The phone's card, where Alfred's pill was: cardOn, radius 18, the edgeOn ring and the popover's
-     shadow, 12 px from the screen's sides and above the tab bar. Its head is the mark and "Check-in",
+     shadow, the glow at two corners (above), 12 px from the screen's sides and above the tab bar. Its head is the mark and "Check-in",
      then the user's words with when, the finding as an answer's line, and the two actions side by
      side, each half the width and 44 px tall, as the proposal's are. */
   .ci-card { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px;
-    border-radius: var(--r-popover); background: var(--cardOn); box-shadow: inset 0 0 0 1px var(--edgeOn), var(--shadow-pop); animation: ph-rise var(--dur-medium) var(--ease); }
+    border-radius: var(--r-popover); --ci-face: var(--cardOn); --ci-ring: inset 0 0 0 1px var(--edgeOn), var(--shadow-pop); --ci-bloom: .7; --ci-tint-w: 22px;
+    animation: ph-rise var(--dur-medium) var(--ease); }
   .ci-head { display: flex; align-items: center; gap: 10px; }
   .ci-card .ci-h { font-size: 12.5px; font-weight: 500; color: var(--ink); }
   .ci-card .ci-n { margin-left: auto; font-size: 12.5px; color: var(--ink3); }
