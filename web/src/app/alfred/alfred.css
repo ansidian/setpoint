@@ -239,3 +239,12 @@
 .ask-again-pick .pop.menu[data-up] { top: auto; bottom: calc(100% + 4px); }
 .ask-again-pick .pop.menu[data-right] { left: auto; right: 0; }
 .ask-again-pick.ph { width: auto; padding: 4px 16px 16px; }
+/* On the phone its day and time, Change time's in a check-in's card and the Check-ins editor's are
+   iOS's own pickers (editorSheet.css › .native-pick), 40 px fields at 16 px, the day taking what
+   the time leaves. */
+@media (max-width: 639.98px) {
+  :is(.ask-again-pick.ph .checkin-when, .ph-prop .checkin-when, .alf-editor .prow) > .native-pick.pick-date { flex: 1 1 auto; }
+  :is(.ask-again-pick.ph .checkin-when, .ph-prop .checkin-when, .alf-editor .prow) > .native-pick.pick-time { flex: 0 0 112px; }
+  :is(.ask-again-pick.ph, .ph-prop) .checkin-when .field { height: 40px; font-size: 16px; }
+  .ask-again-pick.ph .chip-acts > .btn { flex: 1; height: 44px; justify-content: center; }
+}

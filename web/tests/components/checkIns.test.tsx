@@ -21,6 +21,7 @@ import {CheckInBand} from '../../src/app/alfred/CheckInBand.tsx';
 import '../../src/app/alfred/alfred.css';
 import {openAlfredSheet} from '../../src/app/router.ts';
 import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
+import {CheckInCard} from '../../src/app/search/CheckInCard.tsx';
 import {resetAlfred, startAlfred, syncTabs} from '../../src/app/search/alfred.ts';
 import {PhoneAlfred} from '../../src/app/search/PhoneAlfred.tsx';
 import type {Alfred} from '../../src/app/search/state.ts';
@@ -378,6 +379,52 @@ test('the phone: the pill grows into the card, Open conversation on its own row 
   await userEvent.click(phoneCard.getByRole('button', {name: 'Ask again'}));
   await userEvent.click(page.getByRole('button', {name: /^Next week/}));
   await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-14T16:00:00.000Z'}}]);
+});
+
+test('the phone: Ask again\'s Pick a time is iOS\'s own day and time pickers, the days gone by not offered, a time gone by holding Save back', async () => {
+  await page.viewport(390, 844);
+  checkIns = {ready: [ready(2, SEED_NOW)], upcoming: [], earlier: []};
+  setCached(CHECK_INS_PATH, checkIns);
+  await render(<div className="main" style={{position: 'relative', height: 844}}><PhoneAlfred route={INBOX} /><ToastPill /></div>);
+  await userEvent.click(page.getByRole('region', {name: 'Check-in ready to read'}).getByRole('button', {name: 'Ask again'}));
+  await userEvent.click(page.getByRole('button', {name: 'Pick a time…'}));
+  const sheet = page.getByRole('dialog', {name: 'Ask again at'});
+  const day = sheet.getByLabelText('Day');
+  const time = sheet.getByLabelText('Time');
+  await expect.element(day).toHaveAttribute('type', 'date');
+  await expect.element(day).toHaveAttribute('min', '2026-10-07');
+  await expect.element(day).toHaveValue('2026-10-08');
+  await expect.element(time).toHaveAttribute('type', 'time');
+  await expect.element(time).toHaveValue('09:00');
+  // Today at 8:00 AM, before the seed's 9:12.
+  await userEvent.fill(day, '2026-10-07');
+  await userEvent.fill(time, '08:00');
+  await expect.element(sheet.getByRole('alert')).toHaveTextContent('Pick a time still to come');
+  await expect.element(sheet.getByRole('button', {name: 'Save'})).toBeDisabled();
+  await userEvent.fill(day, '2026-10-12');
+  await userEvent.fill(time, '14:30');
+  await expect.element(sheet.getByText('Mon, Oct 12')).toBeVisible();
+  await expect.element(sheet.getByText('2:30 PM')).toBeVisible();
+  await userEvent.click(sheet.getByRole('button', {name: 'Save'}));
+  await expect.element(page.getByText('Asking again Mon 2:30 PM')).toBeVisible();
+  dismissToast();
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-12T21:30:00.000Z'}}]);
+});
+
+test('the phone: Change time on the card is iOS\'s own day and time pickers; Save sends the time picked', async () => {
+  await page.viewport(390, 844);
+  await render(<div style={{width: 390}}><CheckInCard card={card} now={NOW} timeZone={ZONE} phone /><ToastPill /></div>);
+  await userEvent.click(theCard().getByRole('button', {name: 'Change time'}));
+  const day = theCard().getByLabelText('Day');
+  const time = theCard().getByLabelText('Time');
+  await expect.element(day).toHaveAttribute('type', 'date');
+  await expect.element(day).toHaveValue('2026-10-09');
+  await expect.element(time).toHaveAttribute('type', 'time');
+  await expect.element(time).toHaveValue('09:00');
+  await userEvent.fill(time, '15:00');
+  card = {...card, check_in: checkIn({due_at: '2026-10-09T22:00:00.000Z'})};
+  await userEvent.click(theCard().getByRole('button', {name: 'Save'}));
+  await expect.poll(() => sent).toEqual([{method: 'PATCH', path: '/alfred/check-ins/2', body: {due_at: '2026-10-09T22:00:00.000Z'}}]);
 });
 
 test.each([

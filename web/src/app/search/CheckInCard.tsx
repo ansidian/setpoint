@@ -67,7 +67,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
       <div className="card-b">
         <div className="chip-what" data-find={mark}>{checkIn?.what ?? card.what}</div>
         {changing && checkIn && upcoming ? (
-          <CheckInTimeFields dueAt={dueAt} now={now} timeZone={zone} onDone={() => setChanging(false)} save={async at => {
+          <CheckInTimeFields dueAt={dueAt} now={now} timeZone={zone} phone={phone} onDone={() => setChanging(false)} save={async at => {
             await changeCheckIn(checkIn.check_in_id, {due_at: at});
             await Promise.all([refresh(path), refresh(CHECK_INS_PATH)]);
             refreshChats();

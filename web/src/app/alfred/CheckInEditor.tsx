@@ -12,10 +12,11 @@ import {refresh, updateCached} from '../../api/client.ts';
 import {CHECK_INS_PATH, changeCheckIn, deleteCheckIn} from '../../api/search.ts';
 import {checkInProblem, conditionLine, pastWhen} from '../../logic/alfredPage.ts';
 import {dayTitle} from '../../logic/calendar.ts';
-import {parseClock, parseDay, timeChoices} from '../../logic/compose.ts';
+import {clockLabel, parseClock, parseDay, timeChoices} from '../../logic/compose.ts';
 import {instantAt, localDate, minutesOf} from '../../logic/format.ts';
+import {inputTime, readInputTime} from '../../logic/nativeWhen.ts';
 import {Icon} from '../../ui/Icon.tsx';
-import {DateField, TimeField} from '../calendar/Pickers.tsx';
+import {DateField, NativeField, TimeField} from '../calendar/Pickers.tsx';
 import {useNow} from '../clock.ts';
 import {Sheet} from '../phone/Sheet.tsx';
 import {navigate} from '../router.ts';
@@ -111,9 +112,23 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
       </div>
       <div className="eg">
         <Icon name="schedule" size={17} className="g-when" />
+        {/* On the phone, iOS's own pickers, as the calendar editor's. */}
         <div className="prow">
-          <DateField className="date" label="Day" value={date} shown={dayTitle(date)} today={today} read={text => parseDay(text, today)} onValue={setDate} />
-          <TimeField className="time num" label="Time" value={minutes} choices={timeChoices()} read={text => parseClock(text, minutes)} onValue={setMinutes} />
+          {sheet ? (
+            <>
+              <NativeField type="date" className="date" label="Day" value={date} shown={dayTitle(date)} onValue={setDate} />
+              <NativeField type="time" className="time num" label="Time" value={inputTime(minutes)} shown={clockLabel(minutes)}
+                onValue={value => {
+                  const picked = readInputTime(value);
+                  if (picked !== null) setMinutes(picked);
+                }} />
+            </>
+          ) : (
+            <>
+              <DateField className="date" label="Day" value={date} shown={dayTitle(date)} today={today} read={text => parseDay(text, today)} onValue={setDate} />
+              <TimeField className="time num" label="Time" value={minutes} choices={timeChoices()} read={text => parseClock(text, minutes)} onValue={setMinutes} />
+            </>
+          )}
         </div>
         {problem && changed && <><span /><span className="field-note alert" role="alert">{problem}</span></>}
       </div>

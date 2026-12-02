@@ -447,3 +447,29 @@ test('another chat opened ends find in the last one, and a chat renamed while it
   await expect.element(findField('Search Dinner plans')).toBeVisible();
   expect(count()).toBe('1 of 1');
 });
+
+// The phone's, last: their viewport stays for the rest of the file.
+test('the phone\'s editor: its day and time are iOS\'s own pickers, refusing a time already past; Save sends the time picked', async () => {
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  vi.setSystemTime(NOW);
+  await page.viewport(390, 844);
+  const closed = vi.fn();
+  await render(<CheckInEditor checkIn={checkIn()} sheet onClose={closed} />);
+  const day = page.getByLabelText('Day');
+  const time = page.getByLabelText('Time');
+  await expect.element(day).toHaveAttribute('type', 'date');
+  await expect.element(day).toHaveValue('2026-10-12');
+  await expect.element(time).toHaveAttribute('type', 'time');
+  await expect.element(time).toHaveValue('09:00');
+  // Today at 8:00 AM, before the seed's 9:12.
+  await userEvent.fill(day, '2026-10-07');
+  await userEvent.fill(time, '08:00');
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Pick a time still to come');
+  await expect.element(page.getByRole('button', {name: 'Save'})).toBeDisabled();
+  await userEvent.fill(day, '2026-10-13');
+  await userEvent.fill(time, '15:30');
+  await expect.element(page.getByText('Tue, Oct 13')).toBeVisible();
+  await expect.element(page.getByText('3:30 PM')).toBeVisible();
+  await userEvent.click(page.getByRole('button', {name: 'Save'}));
+  await expect.poll(() => sent).toEqual([{method: 'PATCH', path: '/alfred/check-ins/2', body: {due_at: '2026-10-13T22:30:00.000Z'}}]);
+});

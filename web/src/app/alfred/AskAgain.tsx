@@ -11,10 +11,12 @@ import {serverNow, timeZone as zoneOf} from '../../api/auth.ts';
 import {checkInProblem} from '../../logic/alfredPage.ts';
 import {askAgainOptions, askAgainPickStart, pickFirstDay, pickTime, pickTimes, readPickDay, readPickTimeOn} from '../../logic/askAgain.ts';
 import {dayTitle} from '../../logic/calendar.ts';
+import {clockLabel} from '../../logic/compose.ts';
 import {instantAt, localDate, minutesOf} from '../../logic/format.ts';
+import {inputTime, readInputTime} from '../../logic/nativeWhen.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {placeMenu} from '../../ui/popover.ts';
-import {DateField, TimeField} from '../calendar/Pickers.tsx';
+import {DateField, NativeField, TimeField} from '../calendar/Pickers.tsx';
 import {BottomSheet, SheetChoice} from '../phone/BottomSheet.tsx';
 import {toastFailure} from '../toast.ts';
 
@@ -25,15 +27,17 @@ const keep = (event: SyntheticEvent) => event.stopPropagation();
  * They offer only moments still to come (logic/askAgain.ts): the month greys out the days gone by,
  * the list holds today's times still ahead, a typed day or time gone by goes back, and a day picked
  * whose time has passed takes its first time still ahead. Save on the moment it started at only
- * leaves, unless `always`.
+ * leaves, unless `always`. On the `phone` they're iOS's own pickers, as the editor's (NativeField):
+ * the day's offers none gone by, and a time gone by says so and holds Save back.
  */
-export function CheckInTimeFields({dueAt, now, timeZone: zone, save, onDone, always = false}: {
+export function CheckInTimeFields({dueAt, now, timeZone: zone, save, onDone, always = false, phone = false}: {
   dueAt: string;
   now: number;
   timeZone: string;
   save: (at: string) => Promise<void>;
   onDone: () => void;
   always?: boolean;
+  phone?: boolean;
 }) {
   const [date, setDate] = useState(() => localDate(dueAt, zone));
   const [minutes, setMinutes] = useState(() => minutesOf(dueAt, zone));
@@ -69,8 +73,21 @@ export function CheckInTimeFields({dueAt, now, timeZone: zone, save, onDone, alw
   return (
     <>
       <div className="prow checkin-when">
-        <DateField className="pick-date" label="Day" value={date} shown={dayTitle(date)} today={today} min={firstDay} read={text => readPickDay(text, now, zone)} onValue={pickDay} />
-        <TimeField className="pick-time num" label="Time" value={minutes} choices={pickTimes(date, now, zone)} read={text => readPickTimeOn(date, text, minutes, now, zone)} onValue={setMinutes} />
+        {phone ? (
+          <>
+            <NativeField type="date" className="pick-date" label="Day" value={date} shown={dayTitle(date)} min={firstDay} onValue={pickDay} />
+            <NativeField type="time" className="pick-time num" label="Time" value={inputTime(minutes)} shown={clockLabel(minutes)}
+              onValue={value => {
+                const picked = readInputTime(value);
+                if (picked !== null) setMinutes(picked);
+              }} />
+          </>
+        ) : (
+          <>
+            <DateField className="pick-date" label="Day" value={date} shown={dayTitle(date)} today={today} min={firstDay} read={text => readPickDay(text, now, zone)} onValue={pickDay} />
+            <TimeField className="pick-time num" label="Time" value={minutes} choices={pickTimes(date, now, zone)} read={text => readPickTimeOn(date, text, minutes, now, zone)} onValue={setMinutes} />
+          </>
+        )}
       </div>
       {problem && changed && <span className="field-note alert" role="alert">{problem}</span>}
       <div className="chip-acts">
@@ -179,7 +196,7 @@ function AskAgainSheet({dueAt, onPick, onClose}: {dueAt: string; onPick: (at: st
     return (
       <BottomSheet title="Ask again at" onClose={onClose}>
         <div className="ask-again-pick ph">
-          <CheckInTimeFields dueAt={askAgainPickStart(dueAt, now, zone)} now={now} timeZone={zone} always save={onPick} onDone={onClose} />
+          <CheckInTimeFields dueAt={askAgainPickStart(dueAt, now, zone)} now={now} timeZone={zone} always phone save={onPick} onDone={onClose} />
         </div>
       </BottomSheet>
     );
