@@ -3,7 +3,8 @@
 // Archive closing a chat's tab and its Undo opening it again; a chat's row, with its open-tab ring;
 // a search's words highlighted in a row's name and snippet; the new chat pane (its field, the
 // check-ins it lists, a missing key); the page's keys (Esc out of an open chat once whatever is open
-// over it has taken its own, no caret on arriving, New chat's field ready, `/` for Search chats);
+// over it has taken its own, the letters quiet while Change time is open, no caret on arriving, New
+// chat's field ready, `/` for Search chats);
 // ⌘F and `/` on the page (the shell's keys, App.tsx, as selectSearch takes them): Search chats with
 // no chat open, the open chat with one, its field dimming the page around it, Esc ending find before
 // it leaves the chat, another chat opened ending it, a rename followed; the window put away by its ×
@@ -321,6 +322,21 @@ test('on the page, Esc with a chat open goes back to Alfred\'s day, once the fie
   await expect.poll(pathname).toBe('/alfred');
   await expect.element(page.getByLabelText('Ask Alfred')).toBeVisible();
   await expect.element(page.getByLabelText('Ask Alfred')).not.toHaveFocus();
+});
+
+test('on the page, the letters stay quiet while Change time is open over the chat, its buttons having the keys', async () => {
+  carded = 5;
+  window.history.replaceState(null, '', '/alfred/5');
+  await render(<><Routed /><ToastPill /></>);
+  await expect.element(page.getByRole('region', {name: 'Chat', exact: true}).getByText('Answer 5.')).toBeVisible();
+  await userEvent.click(page.getByRole('button', {name: 'Change time'}));
+  await expect.element(page.getByRole('button', {name: 'Save'})).toBeVisible();
+  page.getByRole('button', {name: 'Cancel', exact: true}).element().focus();
+  await userEvent.keyboard('ear');
+  expect(pathname()).toBe('/alfred/5');
+  await expect.element(page.getByLabelText('Chat name')).not.toBeInTheDocument();
+  expect(page.getByText('Deleted Chat 5').query()).toBeNull();
+  expect(sent).toEqual([]);
 });
 
 test('arriving on the page leaves the caret alone; `/` takes Search chats with a chat open, and New chat gives its field the keys', async () => {

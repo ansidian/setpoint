@@ -30,6 +30,15 @@
 // leaves the field, and out of it the first Esc ends it. Arriving on the page leaves the caret where it was; New
 // chat gives its field the keys.
 //
+// Both lists have the other lists' row cursor: J and K move it (with a chat open too, which stays
+// open), the pointer takes it, Enter opens its row, and Esc with nothing open takes it away. A row
+// that leaves hands it to the row below, else the one above. On Chats, E deletes, A archives or
+// unarchives and R renames (not an archived chat), on the open chat or else the row under the
+// cursor; Rename from a row opens its chat with the name as a field. On Check-ins, H is Done on a
+// Ready row, E deletes an Upcoming one (the open one's editor closing with it). Each key is a hint in
+// its button's tip and in its row's right-click menu, which offers what the row's buttons and keys
+// do. An action on a row that isn't the open chat leaves the open chat as it is.
+//
 // While the page shows, it claims every chat (search/alfred.ts), so Alfred's window steps aside;
 // leaving it brings the window back on the chat last read here.
 //
@@ -39,9 +48,9 @@
 // the same lists sit under the title menu.
 import type {AccountOut, ChatRowOut, ChatsOut, CheckInOut, CheckInsOut, ConversationOut} from '@setpoint/shared';
 import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
-import type {CSSProperties, ReactNode} from 'react';
+import type {CSSProperties, MouseEvent as ReactMouseEvent, ReactNode} from 'react';
 import {timeZone as zoneOf} from '../../api/auth.ts';
-import {refresh, updateCached, useResource} from '../../api/client.ts';
+import {getCached, refresh, updateCached, useResource} from '../../api/client.ts';
 import {openMessage} from '../../api/mail.ts';
 import {archiveChat, CHECK_INS_PATH, chatsPath, conversationPath, deleteChat, readChat, renameChat} from '../../api/search.ts';
 import {age, fullTimestamp} from '../../logic/format.ts';
@@ -49,7 +58,7 @@ import {askedWords, chatWordRuns, checkInChatName, closedLine, conditionLine, pa
 import {segments} from '../../logic/search.ts';
 import {scheduledWhen, snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
-import {isTyping, plainKey} from '../../ui/keys.ts';
+import {echoKey, isTyping, plainKey} from '../../ui/keys.ts';
 import {closeFind, findState, useFindIn, useFindMark, useFindTarget} from '../search/find.ts';
 import type {FieldSearch} from '../search/Search.tsx';
 import {useAccounts} from '../accounts.ts';
@@ -57,7 +66,12 @@ import {useNow} from '../clock.ts';
 import {useCompact, usePhone} from '../Phone.tsx';
 import {PaneEdge} from '../Reader.tsx';
 import {useReadingPaneWidth} from '../readingPane.ts';
-import {navigate} from '../router.ts';
+import {currentRoute, navigate} from '../router.ts';
+import {openContextMenu} from '../ContextMenu.tsx';
+import type {MenuAction} from '../ContextMenu.tsx';
+import {useKept} from '../keptPlace.ts';
+import {keepCursor} from '../../logic/inbox.ts';
+import type {Stop} from '../../logic/inbox.ts';
 import {AnswerCard} from '../search/AnswerCard.tsx';
 import {alfredOf, dropChat, isTabOpen, newChat, openAsTab, openChat, setChatArchived, useAlfredChat, useAlfredPage, usePageChat} from '../search/alfred.ts';
 import {Account, Marked, SearchField} from '../search/Search.tsx';
@@ -66,7 +80,7 @@ import {SearchSkeleton} from '../states/Skeletons.tsx';
 import {showToast, toastFailure} from '../toast.ts';
 import {AlfredDay, AlfredDayBlock} from './AlfredDay.tsx';
 import {AskAgain} from './AskAgain.tsx';
-import {CheckInEditor} from './CheckInEditor.tsx';
+import {CheckInEditor, removeCheckIn} from './CheckInEditor.tsx';
 import {PhoneAlfredPage} from './PhoneAlfredPage.tsx';
 import {askAgainCheckIn, chatRoute, hideChat, markDone, refreshChats, showChat, useHiddenChats} from './chats.ts';
 import type {AlfredRoute} from './chats.ts';
@@ -90,6 +104,34 @@ export function useSettled(text: string, ms = 200): string {
   // An empty field is empty at once.
   return text.trim() ? settled : '';
 }
+
+/**
+ * A list's row cursor, kept with the page's place (`name`), among `keys` (the rows in order, or null
+ * while they load). As on the Inbox, when its row leaves it lands on the row that took its place:
+ * the next one below, else the one above.
+ */
+function useRowCursor(name: string, keys: string[] | null): [string | null, (key: string | null) => void] {
+  const [track, setTrack] = useKept<{keys: string[]; cursor: string | null}>(name, () => ({keys: keys ?? [], cursor: null}));
+  let cursor = track.cursor;
+  if (keys && track.keys.join('\n') !== keys.join('\n')) {
+    cursor = keepCursor(asStops(track.keys), asStops(keys), track.cursor);
+    setTrack({keys, cursor});
+  }
+  // The same from one drawing to the next, as useKept's own setter is.
+  const [setCursor] = useState(() => (key: string | null) => setTrack(current => ({...current, cursor: key})));
+  return [cursor !== null && keys?.includes(cursor) ? cursor : null, setCursor];
+}
+const asStops = (keys: string[]): Stop[] => keys.map(key => ({key, kind: 'row', group: 'all', id: 0}));
+
+/** Enter on a focused button or link presses that, not the row under the cursor (a focused row is the cursor's). */
+const pressesItself = (event: KeyboardEvent) => event.target instanceof Element && event.target.closest('button, a[href], [role="menuitem"]') !== null;
+
+/**
+ * Whether something open over the list or the chat has the keys: a popover (Ask again's choices, a
+ * menu), focus on what opens one, or Change time's day and time in a check-in's card.
+ */
+const overPage = (event: KeyboardEvent) => (event.target instanceof Element && event.target.closest('.pop, [aria-expanded="true"]') !== null)
+  || document.querySelector('.alf-page .pop, .alf-page .checkin-when') !== null;
 
 /** The chats listed (Chats, Archived or a search's), less those whose delete is held. */
 export function useChats(archived: boolean, query: string) {
@@ -122,17 +164,94 @@ function ChatsSection({route}: {route: AlfredRoute}) {
   // the chat (Change time's editor, a menu) takes it first.
   const open = route.open;
   const archivedList = route.archived === true;
+  // The row cursor: J and K move it, the pointer takes it, Enter opens its chat. A row that leaves
+  // (deleted, archived) hands it to the row below, else the one above.
+  const keys = chats?.map(chat => String(chat.conversation_id)) ?? null;
+  const [cursorKey, setCursor] = useRowCursor('chat-cursor', keys);
+  const at = cursorKey === null ? null : Number(cursorKey);
+  // A chat's route from the list, Archived's own for one archived there or found by search.
+  const routeOf = (chat: ChatRowOut) => chatRoute(chat.conversation_id, chat.archived_at !== null && (archivedList || searching));
+  /** A chat's name and archived state: its row's, else (the open chat, not listed) what its pane loaded. */
+  const chatOf = (id: number) => {
+    const row = chats?.find(chat => chat.conversation_id === id);
+    if (row) return {name: row.name, archived: row.archived_at !== null, route: routeOf(row)};
+    const loaded = getCached<ConversationOut>(conversationPath(id));
+    return loaded ? {name: loaded.name, archived: loaded.archived_at !== null, route: chatRoute(id, loaded.archived_at !== null)} : null;
+  };
+  /** What a chat's tools do, for a row that may not be open: Rename opens it with its name as a field. */
+  const actionsOn = (id: number) => {
+    const chat = chatOf(id);
+    if (!chat) return null;
+    return {chat, ...chatActions(id, chat.name, chat.archived, open === id ? undefined : () => {
+      navigate(chat.route);
+      startRenaming(id);
+    })};
+  };
+  const move = (delta: 1 | -1) => {
+    if (!keys?.length) return;
+    const index = cursorKey === null ? (delta > 0 ? -1 : keys.length) : keys.indexOf(cursorKey);
+    const next = keys[Math.min(keys.length - 1, Math.max(0, index + delta))]!;
+    setCursor(next);
+    requestAnimationFrame(() => document.querySelector(`.alf-chats [data-id="${next}"]`)?.scrollIntoView({block: 'nearest'}));
+  };
+  // J, K, Enter and the chat's letters, on the open chat or else the row under the cursor; quiet
+  // while a field, a menu or a popover has the keys.
+  useLayoutEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (isTyping(event) || event.defaultPrevented || overPage(event)) return;
+      const run = (action: () => void, hint?: string) => {
+        event.preventDefault();
+        if (hint) echoKey(hint);
+        action();
+      };
+      const target = open ?? at;
+      const on = (hint: string, act: (actions: NonNullable<ReturnType<typeof actionsOn>>) => void) => {
+        const actions = target === null ? null : actionsOn(target);
+        if (actions) run(() => act(actions), open !== null ? hint : undefined);
+      };
+      if (plainKey(event, 'j')) run(() => move(1));
+      else if (plainKey(event, 'k')) run(() => move(-1));
+      else if (plainKey(event, 'Enter') && at !== null && !pressesItself(event)) {
+        const chat = chatOf(at);
+        if (chat) run(() => navigate(chat.route));
+      } else if (plainKey(event, 'e')) on('e', actions => actions.remove());
+      else if (plainKey(event, 'a')) on('a', actions => actions.archive());
+      else if (plainKey(event, 'r')) on('r', actions => !actions.chat.archived && actions.rename());
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+  // Esc: with a chat open, find in it ends first, then the chat closes for Alfred's day, as the Back
+  // button does; with none open, the cursor goes. On the window, so it hears the key after every
+  // document listener: whatever opened over the chat (Change time's editor, a menu) takes it first.
+  const hasCursor = at !== null;
   useEffect(() => {
-    if (open === null) return;
+    if (open === null && !hasCursor) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTyping(event) || !plainKey(event, 'Escape')) return;
       event.preventDefault();
+      if (open === null) return setCursor(null);
       if (findState().open) return closeFind();
       navigate({page: 'alfred', section: 'chats', open: null, ...(archivedList ? {archived: true} as const : {})});
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, archivedList]);
+  }, [open, archivedList, hasCursor, setCursor]);
+  /** A row's right-click: Open, Rename (not archived), Archive or Unarchive, and Delete. The cursor moves to it. */
+  function onContextMenu(event: ReactMouseEvent) {
+    const element = (event.target as Element).closest<HTMLElement>('.alf-chats .arow[data-id]');
+    const id = element ? Number(element.dataset.id) : NaN;
+    const actions = element && chats?.some(chat => chat.conversation_id === id) ? actionsOn(id) : null;
+    if (!element || !actions) return;
+    const {archived} = actions.chat;
+    const offered: MenuAction[] = [
+      {id: 'open', group: 'open', label: 'Open', icon: 'forum', hint: '↵', run: () => navigate(actions.chat.route)},
+      ...(archived ? [] : [{id: 'rename', group: 'act', label: 'Rename', icon: 'edit', hint: 'R', run: actions.rename} satisfies MenuAction]),
+      {id: 'archive', group: 'act', label: archived ? 'Unarchive' : 'Archive', icon: archived ? 'unarchive' : 'archive', hint: 'A', run: actions.archive},
+      {id: 'delete', group: 'act', label: 'Delete', icon: 'delete', hint: 'E', danger: true, run: actions.remove},
+    ];
+    if (openContextMenu(event, element, offered)) setCursor(String(id));
+  }
   const title = route.archived ? 'Archived' : 'Chats';
   return (
     <>
@@ -150,7 +269,7 @@ function ChatsSection({route}: {route: AlfredRoute}) {
         <SearchField search={search} findable label="Search chats" unnamed="this chat" onEnter={() => {}} />
       </header>
       <div className="content alf-page">
-        <section className="list alf-chats" aria-label={searching ? 'Chats found' : title}>
+        <section className="list alf-chats" aria-label={searching ? 'Chats found' : title} onContextMenu={onContextMenu}>
           {!chats ? (load.error && !load.data ? <LoadFailed what={title} loads={[load]} /> : <SearchSkeleton />) : chats.length === 0 ? (
             <div className="view-empty">
               <div className="ve-block">
@@ -158,8 +277,8 @@ function ChatsSection({route}: {route: AlfredRoute}) {
               </div>
             </div>
           ) : chats.map(chat => (
-            <ChatRow key={chat.conversation_id} chat={chat} open={chat.conversation_id === route.open} now={now} timeZone={zone} query={settled}
-              onOpen={() => navigate(chatRoute(chat.conversation_id, chat.archived_at !== null && (route.archived === true || searching)))} />
+            <ChatRow key={chat.conversation_id} chat={chat} open={chat.conversation_id === route.open} cur={chat.conversation_id === at} now={now} timeZone={zone} query={settled}
+              onPoint={() => setCursor(String(chat.conversation_id))} onOpen={() => navigate(routeOf(chat))} />
           ))}
           {chats && !route.archived && !searching && archivedCount > 0 && (
             <button className="alf-fold" type="button" onClick={() => navigate({page: 'alfred', section: 'chats', open: null, archived: true})}>
@@ -178,12 +297,16 @@ function ChatsSection({route}: {route: AlfredRoute}) {
  * Alfred's window, its age, and its last answer (or what a search matched). A search's words are
  * highlighted in its name and what it matched, as the Inbox's results mark theirs.
  */
-export function ChatRow({chat, open, now, timeZone, query, onOpen}: {chat: ChatRowOut; open: boolean; now: number; timeZone: string; query: string; onOpen: () => void}) {
+export function ChatRow({chat, open, cur = false, now, timeZone, query, onPoint, onOpen}: {
+  chat: ChatRowOut; open: boolean; cur?: boolean; now: number; timeZone: string; query: string; onPoint?: () => void; onOpen: () => void;
+}) {
   const searching = query.trim() !== '';
-  const classes = ['arow', 'alf-chat', chat.ready && 'unread', open && 'open'].filter(Boolean).join(' ');
+  const classes = ['arow', 'alf-chat', chat.ready && 'unread', cur && 'cur', open && 'open'].filter(Boolean).join(' ');
   return (
     <div className={classes} data-id={chat.conversation_id} role="button" tabIndex={0} aria-current={open || undefined}
-      onClick={onOpen} onKeyDown={event => event.key === 'Enter' && onOpen()}>
+      onMouseMove={() => !cur && onPoint?.()} onFocus={event => event.target === event.currentTarget && !cur && onPoint?.()} onClick={onOpen}
+      // With a cursor (the desktop), the page's Enter opens the row under it, this one once focused.
+      onKeyDown={onPoint ? undefined : event => event.key === 'Enter' && event.target === event.currentTarget && onOpen()}>
       <span className="ud" />
       <div className="l1">
         <span className="from">{searching ? <Marked parts={segments(chat.name, chatWordRuns(chat.name, query))} /> : chat.name}</span>
@@ -379,9 +502,11 @@ function ChatName({conversationId, name, phone}: {conversationId: number; name: 
   const [typed, setTyped] = useState<string | null>(null);
   const text = typed ?? name ?? '';
   const input = useRef<HTMLInputElement>(null);
+  // Once the field shows: Rename from a row opens a chat whose name may not have loaded yet.
+  const named = name !== null;
   useLayoutEffect(() => {
-    if (editing) window.requestAnimationFrame(() => input.current?.select());
-  }, [editing]);
+    if (editing && named) window.requestAnimationFrame(() => input.current?.select());
+  }, [editing, named]);
   // On the phone the sheet's top bar names it, and the field shows only while renaming.
   if (!editing && phone) return null;
   if (name === null) return <h1 className="rd-subj"><span className="sk-line" /></h1>;
@@ -441,15 +566,24 @@ function ChatTools({conversationId, name, archived, phone}: {conversationId: num
       {/* Only in the compact tier, where the pane covers the list. */}
       <button className="ibtn rd-back" type="button" aria-label="Back to the list" data-tip="Back · Esc"
         onClick={() => navigate({page: 'alfred', section: 'chats', open: null, ...(archived ? {archived: true} as const : {})})}><Icon name="arrow_back" /></button>
-      {!archived && <button className="tool" type="button" disabled={name === null} onClick={actions.rename}><Icon name="edit" /><span className="lbl">Rename</span></button>}
-      <button className="tool" type="button" onClick={actions.archive}><Icon name={archived ? 'unarchive' : 'archive'} /><span className="lbl">{archived ? 'Unarchive' : 'Archive'}</span></button>
-      <button className="tool trash" type="button" onClick={actions.remove}><Icon name="delete" /><span className="lbl">Delete</span></button>
+      {!archived && <button className="tool" type="button" data-hint="r" data-tip="Rename · R" disabled={name === null} onClick={actions.rename}><Icon name="edit" /><span className="lbl">Rename</span></button>}
+      <button className="tool" type="button" data-hint="a" data-tip={archived ? 'Unarchive · A' : 'Archive · A'} onClick={actions.archive}><Icon name={archived ? 'unarchive' : 'archive'} /><span className="lbl">{archived ? 'Unarchive' : 'Archive'}</span></button>
+      <button className="tool trash" type="button" data-hint="e" data-tip="Delete · E" onClick={actions.remove}><Icon name="delete" /><span className="lbl">Delete</span></button>
     </div>
   );
 }
 
 /** What a chat's tools (and the phone's More) do. */
 export function useChatActions(conversationId: number, name: string | null, archived: boolean, onRename?: () => void) {
+  return chatActions(conversationId, name, archived, onRename);
+}
+
+/**
+ * What a chat's tools, keys and menu do, on the open chat or any other row. Delete on the open chat
+ * goes back to the list with none open, and its Undo to the chat; on another row the open chat (or
+ * none) stays as it is, on Delete and on its Undo.
+ */
+export function chatActions(conversationId: number, name: string | null, archived: boolean, onRename?: () => void) {
   return {
     rename: () => (onRename ? onRename() : setRenaming(conversationId)),
     archive: () => {
@@ -478,14 +612,16 @@ export function useChatActions(conversationId: number, name: string | null, arch
     },
     remove: () => {
       // It leaves the list at once and is deleted once the toast goes; Undo keeps it.
+      const route = currentRoute();
+      const wasOpen = route.page === 'alfred' && route.section === 'chats' && route.open === conversationId;
       hideChat(conversationId);
       let undone = false;
       const back = window.location.pathname;
-      navigate({page: 'alfred', section: 'chats', open: null, ...(archived ? {archived: true} as const : {})});
+      if (wasOpen) navigate({page: 'alfred', section: 'chats', open: null, ...(archived ? {archived: true} as const : {})});
       showToast(`Deleted ${name ?? 'chat'}`, {label: 'Undo', run: () => {
         undone = true;
         showChat(conversationId);
-        if (window.location.pathname !== back) navigate(chatRoute(conversationId, archived));
+        if (wasOpen && window.location.pathname !== back) navigate(chatRoute(conversationId, archived));
       }}, null, () => {
         if (undone) return;
         dropChat(conversationId);
@@ -559,6 +695,8 @@ function RunContext({checkIn, accounts, now, timeZone}: {checkIn: CheckInOut; ac
 
 const GROUPS = [['ready', 'Ready to read'], ['upcoming', 'Upcoming'], ['earlier', 'Earlier']] as const;
 
+type CheckInGroup = typeof GROUPS[number][0];
+
 function CheckInsSection({route}: {route: AlfredRoute}) {
   const load = {path: CHECK_INS_PATH, ...useResource<CheckInsOut>(CHECK_INS_PATH)};
   const now = useNow();
@@ -566,31 +704,114 @@ function CheckInsSection({route}: {route: AlfredRoute}) {
   const data = load.data;
   const open = data && route.open !== null ? data.upcoming.find(one => one.check_in_id === route.open) ?? null : null;
   const empty = data && !data.ready.length && !data.upcoming.length && !data.earlier.length;
+  // The row cursor, by group and id: a Ready row marked Done moves to Earlier, and the cursor lands
+  // on the row that took its place rather than following it.
+  const listed = data ? GROUPS.flatMap(([group]) => data[group].map(checkIn => ({key: `${group}:${checkIn.check_in_id}`, group, checkIn}))) : null;
+  const [at, setCursor] = useRowCursor('check-in-cursor', listed?.map(one => one.key) ?? null);
+  const pointed = listed?.find(one => one.key === at) ?? null;
+  const closeEditor = () => navigate({page: 'alfred', section: 'check-ins', open: null});
+  const openChat = (chat: {conversation_id: number; archived: boolean} | null) => chat && navigate(chatRoute(chat.conversation_id, chat.archived));
+  /** A row opened: an Upcoming one's editor, a Ready or Earlier one's conversation. */
+  const openRow = (group: CheckInGroup, checkIn: CheckInOut) => (group === 'upcoming' ? navigate({page: 'alfred', section: 'check-ins', open: checkIn.check_in_id}) : openChat(checkIn.run));
+  /** Delete on an Upcoming check-in, with Undo: its editor closes if it's the one open; another open one stays. */
+  const remove = (checkIn: CheckInOut) => {
+    removeCheckIn(checkIn);
+    if (open?.check_in_id === checkIn.check_in_id) closeEditor();
+  };
+  const move = (delta: 1 | -1) => {
+    if (!listed?.length) return;
+    const index = at === null ? (delta > 0 ? -1 : listed.length) : listed.findIndex(one => one.key === at);
+    const next = listed[Math.min(listed.length - 1, Math.max(0, index + delta))]!;
+    setCursor(next.key);
+    requestAnimationFrame(() => document.querySelector(`.alf-checkins [data-key="${next.key}"]`)?.scrollIntoView({block: 'nearest'}));
+  };
+  // J, K, Enter, and H and E on the open check-in (an Upcoming one's editor) or else the row under
+  // the cursor; quiet while a field, a menu or the editor has the keys.
+  useLayoutEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (isTyping(event) || event.defaultPrevented || overPage(event)) return;
+      if (event.target instanceof Element && event.target.closest('.alf-editor')) return;
+      const run = (action: () => void, hint?: string) => {
+        event.preventDefault();
+        if (hint) echoKey(hint);
+        action();
+      };
+      const target = open ? {group: 'upcoming' as const, checkIn: open} : pointed;
+      if (plainKey(event, 'j')) run(() => move(1));
+      else if (plainKey(event, 'k')) run(() => move(-1));
+      else if (plainKey(event, 'Enter') && pointed && !pressesItself(event)) {
+        if (pointed.group === 'upcoming' || pointed.checkIn.run) run(() => openRow(pointed.group, pointed.checkIn), pointed.group === 'ready' ? 'enter' : undefined);
+      } else if (plainKey(event, 'h') && target?.group === 'ready') run(() => markDone(target.checkIn), 'h');
+      else if (plainKey(event, 'e') && target?.group === 'upcoming') run(() => remove(target.checkIn), 'e');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+  // Esc with nothing open takes the cursor away; the editor's own Esc closes it first.
+  const hasCursor = at !== null;
+  const editing = open !== null;
+  useEffect(() => {
+    if (editing || !hasCursor) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTyping(event) || !plainKey(event, 'Escape')) return;
+      event.preventDefault();
+      setCursor(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editing, hasCursor, setCursor]);
+  /** A row's right-click, by its kind. The cursor moves to it. */
+  function onContextMenu(event: ReactMouseEvent) {
+    const element = (event.target as Element).closest<HTMLElement>('.alf-checkins .alf-ci[data-key]');
+    const row = element ? listed?.find(one => one.key === element.dataset.key) : undefined;
+    if (!element || !row) return;
+    const {group, checkIn} = row;
+    const chat = checkIn.chat ?? checkIn.run;
+    const offered: MenuAction[] = group === 'ready' ? [
+      ...(checkIn.run ? [{id: 'open', group: 'open', label: 'Open conversation', icon: 'forum', hint: '↵', run: () => openChat(checkIn.run)} satisfies MenuAction] : []),
+      {id: 'done', group: 'act', label: 'Done', icon: 'check', hint: 'H', run: () => markDone(checkIn)},
+    ] : group === 'upcoming' ? [
+      {id: 'edit', group: 'open', label: 'Edit', icon: 'edit', hint: '↵', run: () => openRow(group, checkIn)},
+      ...(chat ? [{id: 'chat', group: 'open', label: 'Open its chat', icon: 'forum', run: () => openChat(chat)} satisfies MenuAction] : []),
+      {id: 'delete', group: 'act', label: 'Delete', icon: 'delete', hint: 'E', danger: true, run: () => remove(checkIn)},
+    ] : checkIn.run ? [
+      {id: 'open', group: 'open', label: 'Open conversation', icon: 'forum', hint: '↵', run: () => openChat(checkIn.run)},
+    ] : [];
+    if (openContextMenu(event, element, offered)) setCursor(row.key);
+  }
   return (
     <>
       <header data-theme="night" className="hd"><h1 className="hd-title">Check-ins</h1></header>
       <div className="content alf-page">
-        <section className="list alf-checkins" aria-label="Check-ins">
+        <section className="list alf-checkins" aria-label="Check-ins" onContextMenu={onContextMenu}>
           {!data ? (load.error ? <LoadFailed what="Check-ins" loads={[load]} /> : <SearchSkeleton />) : empty ? (
             <div className="view-empty"><div className="ve-block"><p className="ve-head">No check-ins</p><p className="ve-sub">Ask Alfred to check on something later, and it waits here.</p></div></div>
           ) : GROUPS.map(([group, label]) => data[group].length > 0 && (
             <div key={group} className="alf-group" role="group" aria-label={label}>
               <div className="gh">{label}{group !== 'earlier' && <span className="n">{data[group].length}</span>}</div>
-              {data[group].map(checkIn => (
-                <CheckInRow key={checkIn.check_in_id} checkIn={checkIn} open={checkIn.check_in_id === route.open} now={now} timeZone={zone}
-                  onOpen={() => (group === 'upcoming' ? navigate({page: 'alfred', section: 'check-ins', open: checkIn.check_in_id}) : checkIn.run && navigate(chatRoute(checkIn.run.conversation_id, checkIn.run.archived)))} />
-              ))}
+              {data[group].map(checkIn => {
+                const key = `${group}:${checkIn.check_in_id}`;
+                return (
+                  <CheckInRow key={checkIn.check_in_id} rowKey={key} checkIn={checkIn} open={checkIn.check_in_id === route.open} cur={key === at} now={now} timeZone={zone}
+                    onPoint={() => setCursor(key)} onOpen={() => openRow(group, checkIn)} />
+                );
+              })}
             </div>
           ))}
         </section>
-        {open && <CheckInEditor key={open.check_in_id} checkIn={open} onClose={() => navigate({page: 'alfred', section: 'check-ins', open: null})} />}
+        {open && <CheckInEditor key={open.check_in_id} checkIn={open} onClose={closeEditor} />}
       </div>
     </>
   );
 }
 
-/** A row of Check-ins, shaped as Jobs's Needs you: glyph, what he'll check with its chat's name, and when. */
-function CheckInRow({checkIn, open, now, timeZone, onOpen}: {checkIn: CheckInOut; open: boolean; now: number; timeZone: string; onOpen: () => void}) {
+/**
+ * A row of Check-ins, shaped as Jobs's Needs you: glyph, what he'll check with its chat's name, and
+ * when. Under the cursor, a Ready row's buttons take their keys' presses (↵ and H).
+ */
+function CheckInRow({rowKey, checkIn, open, cur, now, timeZone, onPoint, onOpen}: {
+  rowKey: string; checkIn: CheckInOut; open: boolean; cur: boolean; now: number; timeZone: string; onPoint: () => void; onOpen: () => void;
+}) {
   const ready = checkIn.status === 'ready';
   const closed = checkIn.status === 'closed';
   const skipped = checkIn.held || checkIn.closed_as === 'skipped';
@@ -601,9 +822,11 @@ function CheckInRow({checkIn, open, now, timeZone, onOpen}: {checkIn: CheckInOut
   const when = ready && checkIn.ran_at ? `Ran ${pastWhen(checkIn.ran_at, now, timeZone)}`
     : closed ? pastDay(checkIn.closed_at ?? checkIn.ran_at ?? checkIn.due_at, now, timeZone)
       : snoozeWhen(checkIn.due_at, now, timeZone);
-  const classes = ['alf-ci', ready && 'unread', closed && 'closed', checkIn.held && 'held', open && 'open'].filter(Boolean).join(' ');
+  const classes = ['alf-ci', ready && 'unread', closed && 'closed', checkIn.held && 'held', cur && 'cur', open && 'open'].filter(Boolean).join(' ');
   return (
-    <div className={classes} data-id={checkIn.check_in_id} role="button" tabIndex={0} onClick={onOpen} onKeyDown={event => event.key === 'Enter' && event.target === event.currentTarget && onOpen()}>
+    // Focused, it takes the cursor, and the page's Enter opens the row under it.
+    <div className={classes} data-id={checkIn.check_in_id} data-key={rowKey} role="button" tabIndex={0} onMouseMove={() => !cur && onPoint()}
+      onFocus={event => event.target === event.currentTarget && !cur && onPoint()} onClick={onOpen}>
       <span className="ud" />
       <span className="g"><Icon name={skipped ? 'task_alt' : closed ? 'check' : 'schedule'} size={18} /></span>
       <span className="l1">
@@ -614,8 +837,8 @@ function CheckInRow({checkIn, open, now, timeZone, onOpen}: {checkIn: CheckInOut
       {ready && (
         <span className="l2 acts" onClick={event => event.stopPropagation()}>
           <span className={checkIn.error ? 'finding failed' : 'finding'}>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding}</span>
-          {checkIn.run && <button className="btn sm" type="button" onClick={() => navigate(chatRoute(checkIn.run!.conversation_id, checkIn.run!.archived))}>Open conversation</button>}
-          <button className="btn out sm" type="button" onClick={() => markDone(checkIn)}><Icon name="check" size={16} />Done</button>
+          {checkIn.run && <button className="btn sm" type="button" data-hint={cur ? 'enter' : undefined} data-tip="Open conversation · ↵" onClick={() => navigate(chatRoute(checkIn.run!.conversation_id, checkIn.run!.archived))}>Open conversation</button>}
+          <button className="btn out sm" type="button" data-hint={cur ? 'h' : undefined} data-tip="Done · H" onClick={() => markDone(checkIn)}><Icon name="check" size={16} />Done</button>
         </span>
       )}
       {closed && <span className="l2 how">{closedLine(checkIn, now, timeZone)}</span>}

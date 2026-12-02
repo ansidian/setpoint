@@ -178,7 +178,7 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
     }}>
       <div className="ed-head">
         <span className="grow ed-title">Check-in</span>
-        <button type="button" className="ibtn" aria-label="Delete check-in" data-tip="Delete" onClick={remove}><Icon name="delete" /></button>
+        <button type="button" className="ibtn" aria-label="Delete check-in" data-hint="e" data-tip="Delete · E" onClick={remove}><Icon name="delete" /></button>
         <button type="button" className="ibtn" aria-label="Close editor" data-tip="Close · Esc" onClick={onClose}><Icon name="close" /></button>
       </div>
       {fields}

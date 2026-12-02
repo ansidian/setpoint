@@ -6,8 +6,9 @@
 // opening them and a close on one reaching the other; a check-in running at its time and showing in
 // Ready to read; one asked "only if it's not done" naming its task, on hold once it's ticked and
 // skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
-// open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); and the
-// phone's Alfred tab.
+// open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
+// row cursor's keys and a row's right-click menu, an action on another row leaving the open chat
+// open; and the phone's Alfred tab.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -145,6 +146,55 @@ const dim = (page: Page) => page.evaluate(() => document.querySelector('.app')?.
 const findCount = (page: Page) => page.evaluate(() => document.querySelector('.hd .search .find-count')?.textContent ?? null);
 const currentMatch = (page: Page) => page.evaluate(() => [...(CSS.highlights.get('setpoint-find-current') as Iterable<Range> | undefined) ?? []][0]?.toString() ?? null);
 const at = (page: Page) => page.evaluate(() => location.pathname);
+
+test('Alfred\'s page with its keys and menus: J and Enter open a chat, a row\'s right-click deletes another with the open one left open and Undo keeping it, Esc, then A on the pointed row; H marks a Ready check-in Done', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await chatsPage(setpoint);
+    const names = await list(page).locator('.alf-chat .l1 .from').allTextContents();
+    const cursorRow = () => page.evaluate(() => document.querySelector('.alf-chats .arow.cur .from')?.textContent ?? null);
+    await page.keyboard.press('j');
+    await page.keyboard.press('j');
+    assert.equal(await cursorRow(), names[1]);
+    await page.keyboard.press('Enter');
+    await pane(page).locator('.rd-subj', {hasText: names[1]}).waitFor();
+    const open = await at(page);
+
+    // A right-click on another row: its menu, Delete leaving the open chat open, Undo keeping it.
+    await row(page, 'Dinner with Sam').click({button: 'right'});
+    const menu = page.getByRole('menu');
+    assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Open↵', 'RenameR', 'ArchiveA', 'DeleteE']);
+    await page.keyboard.press('e');
+    await until('it leaves the list', () => row(page, 'Dinner with Sam').count(), count => count === 0);
+    const toast = await holdToast(page);
+    await toast.getByText('Deleted Dinner with Sam').waitFor();
+    assert.equal(await at(page), open);
+    await toast.getByRole('button', {name: 'Undo'}).click();
+    await row(page, 'Dinner with Sam').waitFor();
+    assert.equal(await at(page), open);
+
+    // Esc closes the chat; A on the row under the cursor archives it, said with Undo.
+    await page.keyboard.press('Escape');
+    await until('the chat closes', () => at(page), path => path === '/alfred');
+    await row(page, 'Dinner with Sam').hover();
+    await page.keyboard.press('a');
+    await until('it leaves Chats', () => row(page, 'Dinner with Sam').count(), count => count === 0);
+    await setpoint.idle();
+    assert.ok((await setpoint.api<ChatsOut>('GET', '/alfred/chats?archived=1')).chats.some(chat => chat.name === 'Dinner with Sam'));
+
+    // Check-ins: J to the Ready row, H marks it Done.
+    await page.goto(`${setpoint.base}/alfred/check-ins`);
+    await page.getByRole('group', {name: 'Ready to read'}).waitFor();
+    await page.keyboard.press('j');
+    await page.keyboard.press('h');
+    await until('Ready to read empties', () => page.getByRole('group', {name: 'Ready to read'}).count(), count => count === 0);
+    await setpoint.idle();
+    assert.equal((await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).ready.length, 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
 
 test('Alfred\'s page with the shell\'s keys: ⌘F searches the chats, or the open chat with the dim around it; Esc ends find, then leaves the chat; `/` searches the chats; Check-ins leaves ⌘F to the browser', async () => {
   const setpoint = await startSetpoint();
