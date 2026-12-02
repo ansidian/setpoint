@@ -5,7 +5,9 @@
 // Reply all A and Forward F (on the desktop; Reply all only in ⌘K, when the email has others to reply to),
 // Add to calendar, Add as task, Ask about this email (the menu's only: ⌘K's Ask Alfred row asks about
 // the open email), Unsubscribe (where the open email has its
-// sender's unsubscribe page), Add to rule, Mark unread ⇧U. The menu leads
+// sender's unsubscribe page), Add to rule… (a list of its own), Mark unread ⇧U. They come in four
+// groups, with a hairline between, the same in ⌘K and the menu: Done to Open in Gmail, the replies,
+// the make actions, then Unsubscribe, Add to rule… and the read state. The menu leads
 // with Open ↵ and offers Mark read on an unread row in Mark unread's place. It ends with its Copy
 // items: the sender's address and a code row's code, whose copy reads the email. Sent mail has Open,
 // Trash, Open in Gmail, Reply, Forward and the make actions only: no Done, Pin, rules or read state.
@@ -14,11 +16,11 @@ import {setRuleMatch} from '../api/settings.ts';
 import {readerActions} from '../logic/reader.ts';
 import {selectionOffers} from '../logic/selection.ts';
 import {snoozeOptions} from '../logic/snooze.ts';
-import {ruleDestination, ruleLine, rulesToAddTo, ruleSender, withSender} from '../logic/settings.ts';
+import {joinLine, ruleDestination, ruleLine, rulesToAddTo, ruleSender, withSender} from '../logic/settings.ts';
 import type {RuleSender} from '../logic/settings.ts';
 import {copyText} from './ContextMenu.tsx';
 import type {MenuAction} from './ContextMenu.tsx';
-import {openRuleDraft} from './settings/store.ts';
+import {openRuleDraft, openSettings} from './settings/store.ts';
 import {openSnooze, pickAction} from './SnoozeMenu.tsx';
 import {showToast, toastFailure} from './toast.ts';
 
@@ -68,9 +70,9 @@ const snoozeCommand = (target: 'reader' | 'selection', key: boolean): MenuAction
 
 /** Reply R and Reply all A, where the composer is. */
 const replies = (on: EmailHandlers): MenuAction[] => [
-  ...(on.reply ? [{id: 'reply', group: 'act', label: 'Reply', icon: 'reply', hint: 'R', run: on.reply} satisfies MenuAction] : []),
-  ...(on.replyAll ? [{id: 'reply-all', group: 'act', label: 'Reply all', icon: 'reply_all', hint: 'A', run: on.replyAll} satisfies MenuAction] : []),
-  ...(on.forward ? [{id: 'forward', group: 'act', label: 'Forward', icon: 'forward', hint: 'F', run: on.forward} satisfies MenuAction] : []),
+  ...(on.reply ? [{id: 'reply', group: 'reply', label: 'Reply', icon: 'reply', hint: 'R', run: on.reply} satisfies MenuAction] : []),
+  ...(on.replyAll ? [{id: 'reply-all', group: 'reply', label: 'Reply all', icon: 'reply_all', hint: 'A', run: on.replyAll} satisfies MenuAction] : []),
+  ...(on.forward ? [{id: 'forward', group: 'reply', label: 'Forward', icon: 'forward', hint: 'F', run: on.forward} satisfies MenuAction] : []),
 ];
 
 // ⌘K has its own Ask Alfred row, which on an open email asks about it, so it doesn't list this too.
@@ -110,11 +112,11 @@ export function emailActions(row: MessageRowOut, gmail: boolean | null, on: Emai
     {id: 'event', group: 'make', label: 'Add to calendar', icon: 'event', run: () => on.propose('event')},
     {id: 'task', group: 'make', label: 'Add as task', icon: 'task_alt', run: () => on.propose('task')},
     ...askAction(on, menu),
-    ...(on.unsubscribe ? [{id: 'unsubscribe', group: 'make', label: 'Unsubscribe', icon: 'unsubscribe', run: on.unsubscribe} satisfies MenuAction] : []),
-    ...ruleActions(row, rules, where),
+    ...(on.unsubscribe ? [{id: 'unsubscribe', group: 'tidy', label: 'Unsubscribe', icon: 'unsubscribe', run: on.unsubscribe} satisfies MenuAction] : []),
+    ...ruleActions(row, rules),
     unread
-      ? {id: 'read', group: menu ? 'read' : 'make', label: 'Mark read', icon: 'mark_email_read', run: on.markRead!}
-      : {id: 'unread', group: menu ? 'read' : 'make', label: 'Mark unread', icon: 'mark_email_unread', hint: '⇧U', run: on.markUnread},
+      ? {id: 'read', group: 'tidy', label: 'Mark read', icon: 'mark_email_read', run: on.markRead!}
+      : {id: 'unread', group: 'tidy', label: 'Mark unread', icon: 'mark_email_unread', hint: '⇧U', run: on.markUnread},
     ...(menu ? [
       {id: 'copy-address', group: 'copy', label: 'Copy sender address', icon: 'alternate_email', run: () => copyText(row.from_address)} satisfies MenuAction,
       ...(row.code ? [{id: 'copy-code', group: 'copy', label: 'Copy code', icon: 'content_copy', run: () => copyText(row.code!.value, row.code!.value, on.codeCopied)} satisfies MenuAction] : []),
@@ -143,9 +145,9 @@ export interface SelectionHandlers extends AnswerHandlers {
 
 /** Reply R, Reply all A and Forward F on a selection, when it offers them (2 to 5 emails). */
 export const selectionAnswers = (rows: MessageRowOut[], on: AnswerHandlers): MenuAction[] => (selectionOffers(rows).answer ? [
-  {id: 'reply', group: 'act', label: 'Reply', icon: 'reply', hint: 'R', run: on.reply},
-  {id: 'reply-all', group: 'act', label: 'Reply all', icon: 'reply_all', hint: 'A', run: on.replyAll},
-  {id: 'forward', group: 'act', label: 'Forward', icon: 'forward', hint: 'F', run: on.forward},
+  {id: 'reply', group: 'reply', label: 'Reply', icon: 'reply', hint: 'R', run: on.reply},
+  {id: 'reply-all', group: 'reply', label: 'Reply all', icon: 'reply_all', hint: 'A', run: on.replyAll},
+  {id: 'forward', group: 'reply', label: 'Forward', icon: 'forward', hint: 'F', run: on.forward},
 ] : []);
 
 /**
@@ -172,23 +174,26 @@ export function selectionActions(rows: MessageRowOut[], on: SelectionHandlers, w
 }
 
 /**
- * Add to rule: New rule from the sender, which opens Settings › Mail's Add rule filled in with it
- * and where the email is now. Then comes each written rule the sender can join, which it then
- * matches too. The email itself stays where it is, because a rule sorts new mail. In the menu they're a list
- * in its place. ⌘K has no such list, so it offers each as a command of its own.
+ * Add to rule…: a list in its place, in the menu and ⌘K alike. New rule from the sender opens
+ * Settings › Mail's Add rule filled in with it and where the email is now. Then come the written
+ * rules the sender can join (rulesToAddTo: sender-only ones, those sending where the email is now
+ * first, at most 5), which it then matches too, each destination first on one line with its whole
+ * rule line as its tip. All rules… opens Settings › Mail. The email itself stays where it is,
+ * because a rule sorts new mail.
  */
-function ruleActions(row: MessageRowOut, rules: RuleOut[] | undefined, where: 'menu' | 'palette'): MenuAction[] {
+function ruleActions(row: MessageRowOut, rules: RuleOut[] | undefined): MenuAction[] {
   const sender = ruleSender(row.from_address);
   if (!sender) return [];
+  const destination = ruleDestination(row.lane, row.kind);
   const fresh: MenuAction = {
-    id: 'rule-new', group: 'rule-new', label: `New rule from ${sender.text}…`, icon: 'add', keywords: 'add to rule',
-    run: () => openRuleDraft({from: sender.text, destination: ruleDestination(row.lane, row.kind)}),
+    id: 'rule-new', group: 'rule-new', label: `New rule from ${sender.text}…`, icon: 'add',
+    run: () => openRuleDraft({from: sender.text, destination}),
   };
-  const joins = rulesToAddTo(rules, sender).map((rule): MenuAction => ({
-    id: `rule-${rule.id}`, group: 'rule', label: where === 'menu' ? ruleLine(rule) : `Add to the rule ${ruleLine(rule)}`, icon: 'rule', run: () => addToRule(rule, sender),
+  const joins = rulesToAddTo(rules, sender, destination).map((rule): MenuAction => ({
+    id: `rule-${rule.id}`, group: 'rule', label: joinLine(rule), tip: ruleLine(rule), icon: 'rule', run: () => addToRule(rule, sender),
   }));
-  if (where === 'palette') return [fresh, ...joins];
-  return [{id: 'rule', group: 'make', label: 'Add to rule', icon: 'rule', run: () => {}, items: [fresh, ...joins]}];
+  const all: MenuAction = {id: 'rule-all', group: 'rule-all', label: 'All rules…', icon: 'settings', run: () => openSettings('mail')};
+  return [{id: 'rule', group: 'tidy', label: 'Add to rule…', icon: 'rule', run: () => {}, items: [fresh, ...joins, all]}];
 }
 
 function addToRule(rule: RuleOut, sender: RuleSender) {

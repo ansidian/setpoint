@@ -4,7 +4,7 @@ import type {HealthOut, RuleMatch, RuleOut, SourceOut} from '@setpoint/shared';
 import {DEFAULT_SETTINGS} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
-  connectFailed, connectNote, DOMAINS_SHOWN, domainTools, todoistConnected, dropIndex, expiryLabel, usageLine, laneTag, matchesThisMonth, mergeSources, monthTotal, minutesBefore, moved, placed, fixedLines, ruleDestination, ruleFormStart, ruleLine, rulesToAddTo, ruleSender, ruleWords, senderMatch, sendersMatch, wordsMatch,
+  connectFailed, connectNote, DOMAINS_SHOWN, domainTools, todoistConnected, dropIndex, expiryLabel, usageLine, laneTag, matchesThisMonth, mergeSources, monthTotal, minutesBefore, moved, placed, fixedLines, ruleDestination, joinLine, ruleFormStart, ruleLine, rulesToAddTo, ruleSender, ruleWords, senderMatch, sendersMatch, wordsMatch,
   shifts, splitRules, stateTip, taskTime, typedDraft, typedStep, waitingChoices, waitingTitle, withPatch, withSender,
 } from '../src/logic/settings.ts';
 
@@ -95,21 +95,59 @@ describe('Settings', () => {
   const rule = (id: number, match: RuleMatch, fields: Partial<RuleOut> = {}): RuleOut => ({
     id, origin: 'written', match, lane: 'fyi', kind: 'money', position: id, enabled: true, mark_read: false, trash: 'never', imported: false, created_at: '2026-10-01T00:00:00Z', matches_this_month: 0, trashes_waiting: 0, ...fields,
   });
-  test('the rules an email\'s sender can join: written ones on, matching on sender, not already matching it, in their order', () => {
+  test('the rules an email\'s sender can join: written ones on, matching on sender alone, not already matching it, in their order', () => {
     const rules = [
       rule(3, {from_domains: ['news.fabrikam.com']}, {lane: 'noise', kind: null}),
-      rule(1, {from_domains: ['university.edu'], subject_includes: ['Registrar']}, {lane: 'attention', kind: null}),
       rule(2, {from_domains: ['woodgrovebank.example']}),
       rule(4, {from_addresses: ['sam@example.com']}, {enabled: false}),
       rule(5, {organisation: 'Northwind', type: 'newsletter'}, {origin: 'learned'}),
       rule(6, {subject_includes: ['invoice']}),
     ];
-    expect(rulesToAddTo(rules, ruleSender('no-reply@northwind.example')!).map(one => one.id)).toEqual([1, 2, 3]);
+    expect(rulesToAddTo(rules, ruleSender('no-reply@northwind.example')!, 'attention').map(one => one.id)).toEqual([2, 3]);
     // Already matched, by the domain or a parent of it, or by the address: not offered.
-    expect(rulesToAddTo(rules, ruleSender('alerts@mail.woodgrovebank.example')!).map(one => one.id)).toEqual([1, 3]);
-    expect(rulesToAddTo([rule(7, {from_addresses: ['sam.lee@gmail.com']})], ruleSender('sam.lee@gmail.com')!)).toEqual([]);
-    expect(rulesToAddTo(undefined, ruleSender('no-reply@northwind.example')!)).toEqual([]);
+    expect(rulesToAddTo(rules, ruleSender('alerts@mail.woodgrovebank.example')!, 'attention').map(one => one.id)).toEqual([3]);
+    expect(rulesToAddTo([rule(7, {from_addresses: ['sam.lee@gmail.com']})], ruleSender('sam.lee@gmail.com')!, 'attention')).toEqual([]);
+    expect(rulesToAddTo(undefined, ruleSender('no-reply@northwind.example')!, 'attention')).toEqual([]);
   });
+
+  // Adding a sender to a rule that also asks for words is rarely what's meant: Settings › Mail still can.
+  test.each<[string, RuleMatch, boolean]>([
+    ['senders', {from_domains: ['woodgrovebank.example'], from_addresses: ['sam@example.com']}, true],
+    ['words in the subject', {from_domains: ['university.edu'], subject_includes: ['Registrar']}, false],
+    ['no words in the subject', {from_domains: ['university.edu'], subject_excludes: ['Registrar']}, false],
+    ['a subject pattern', {from_domains: ['university.edu'], subject_regex: 'grade'}, false],
+    ['words in the body', {from_domains: ['ihss.example'], body_includes: ['XIU XIE']}, false],
+    ['a body pattern', {from_domains: ['ihss.example'], body_regex: 'timesheet'}, false],
+    ['words nowhere in the email', {from_domains: ['ihss.example'], none_includes: ['urgent']}, false],
+    ['a name', {from_domains: ['ihss.example'], from_name_includes: ['Payroll']}, false],
+    ['an organisation and type', {from_domains: ['ihss.example'], organisation: 'IHSS', type: 'statement'}, false],
+  ])('a rule matching on %s is offered: %s', (_, match, offered) =>
+    expect(rulesToAddTo([rule(1, match)], ruleSender('no-reply@northwind.example')!, 'fyi:money').length).toBe(offered ? 1 : 0));
+
+  test.each<[string, string, number[]]>([
+    // Where the email is now first, then the rest, each in their Settings order; at most 5.
+    ['fyi:money', 'FYI · Money first', [2, 5, 8, 1, 3]],
+    ['noise', 'Noise first', [3, 7, 1, 2, 4]],
+    ['attention', 'Attention first', [1, 2, 3, 4, 5]],
+    ['fyi:career', 'none there: the first 5', [1, 2, 3, 4, 5]],
+  ])('an email in %s offers %s', (destination, _, ids) => {
+    const rules = [
+      rule(1, {from_domains: ['a.example']}, {lane: 'attention', kind: null}),
+      rule(2, {from_domains: ['b.example']}),
+      rule(3, {from_domains: ['c.example']}, {lane: 'noise', kind: null}),
+      rule(4, {from_domains: ['d.example']}, {kind: 'updates'}),
+      rule(5, {from_domains: ['e.example']}),
+      rule(6, {from_domains: ['f.example']}, {kind: 'people'}),
+      rule(7, {from_domains: ['g.example']}, {lane: 'noise', kind: null}),
+      rule(8, {from_domains: ['h.example']}),
+    ];
+    expect(rulesToAddTo(rules, ruleSender('no-reply@northwind.example')!, destination).map(one => one.id)).toEqual(ids);
+  });
+
+  test.each([
+    [rule(1, {from_domains: ['keepa.com'], from_addresses: ['no-reply@email.claude.com']}, {kind: 'updates'}), 'FYI · Updates — keepa.com, no-reply@email.claude.com'],
+    [rule(2, {from_domains: ['ups.example']}, {lane: 'noise', kind: null, mark_read: true, trash: 'now'}), 'Noise — ups.example'],
+  ])('a rule to join reads destination first: %#', (one, line) => expect(joinLine(one)).toBe(line));
 
   test.each<[RuleMatch, string, RuleMatch]>([
     [{from_domains: ['woodgrovebank.example']}, 'no-reply@northwind.example', {from_domains: ['woodgrovebank.example', 'northwind.example']}],

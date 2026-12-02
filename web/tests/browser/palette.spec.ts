@@ -1,11 +1,12 @@
 // ⌘K in the browser, its commands: the open email's (Done, Add to calendar's proposal, Mark
-// unread), Go to, Appearance with the current theme ticked, typing finding the commands that only
+// unread) in the right-click menu's four groups, Add to rule…'s list with Esc going back, a wrapping
+// label kept inside its row, Go to, Appearance with the current theme ticked, typing finding the commands that only
 // have a key, the keyboard cursor, and Esc giving focus back.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {AllOut, MailCountsOut, MessageOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
-import {cleanUp, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, rested, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
@@ -98,6 +99,90 @@ test('the open email\'s commands: Done, Add to calendar and Mark unread, and Esc
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     await until('Done', () => setpoint.api<MailCountsOut>('GET', '/mail/counts'), counts => counts.attention === 2);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+// A list's rows with "---" where a hairline parts two groups.
+const grouped = (page: Page, rows: string) => page.locator(rows).evaluateAll(nodes => nodes
+  .map(node => (node.classList.contains('menu-sep') ? '---' : node.textContent!)));
+
+test('This email\'s rows come in four groups, as the right-click menu\'s do; Add to rule… lists New rule and the ranked rules, each on one line, and Esc goes back', async () => {
+  const setpoint = await startSetpoint({fixtures: ['mail-rules'], clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await openNorthwind(page, setpoint.base);
+    await page.keyboard.press('Meta+k');
+    const email = '.palette [role="group"][aria-label="This email"] > :is(.item, .menu-sep)';
+    await page.locator(email).first().waitFor();
+    assert.deepEqual(await grouped(page, email), [
+      'DoneH', 'TrashE', 'PinP', 'SnoozeS', 'Open in GmailO', '---', 'ReplyR', 'ForwardF', '---', 'Add to calendar', 'Add as task', '---', 'Add to rule…', 'Mark unread⇧U',
+    ]);
+
+    // Add to rule…: its list in This email's place. Rules sending to Attention first (none here:
+    // university.edu's asks for words in the subject), then the rest in their order.
+    await page.locator('.palette .item', {hasText: 'Add to rule…'}).click();
+    await page.locator('.palette .cmdk-label', {hasText: 'Add to rule'}).waitFor();
+    assert.deepEqual(await grouped(page, '.palette [role="group"] > :is(.item, .menu-sep)'), [
+      'New rule from northwind.example…', '---', 'FYI · Money — woodgrovebank.example', 'Noise — news.fabrikam.com', '---', 'All rules…',
+    ]);
+    // Each on one line, its whole rule line its tip.
+    const rule = page.locator('.palette .item', {hasText: 'woodgrovebank.example'});
+    assert.equal(await rule.getAttribute('data-tip'), 'From woodgrovebank.example → FYI · Money');
+    const heights = await rested(() => page.locator('.palette .item').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height)));
+    assert.ok(heights.every(height => height === heights[0]), `one line each: ${heights.join()}`);
+    // Esc goes back, the cursor on Add to rule…, and closes from there.
+    await page.keyboard.press('Escape');
+    await page.locator('.palette .cmdk-label', {hasText: 'This email'}).waitFor();
+    assert.equal(await current(page), 'Add to rule…');
+    await page.keyboard.press('Escape');
+    await page.locator('.palette').waitFor({state: 'detached'});
+    assert.equal(await page.locator('.pane:not(.idle)').count(), 1, 'the email still open');
+
+    // A lane's name finds no rule: the rules are Add to rule…'s.
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('money');
+    await page.locator('.palette .item.ask').waitFor();
+    assert.deepEqual((await items(page)).filter(text => text.includes('woodgrovebank')), []);
+    await page.keyboard.press('Escape');
+
+    // The right-click menu on its row: the same groups, with Open first and Copy last of their own.
+    await page.locator('.list .row:has(b[data-tip^="Interview availability"])').click({button: 'right'});
+    const menu = '.ctx-menu > :is(.menu-i, .menu-sep)';
+    await page.locator(menu).first().waitFor();
+    assert.deepEqual(await grouped(page, menu), [
+      'Open↵', '---', 'DoneH', 'TrashE', 'PinP', 'Snooze', 'Open in GmailO', '---', 'ReplyR', 'ForwardF', '---', 'Add to calendar', 'Add as task', 'Ask about this email',
+      '---', 'Add to rule…', 'Mark unread⇧U', '---', 'Copy sender address',
+    ]);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a label that wraps stays inside its row, clear of the next', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await openNorthwind(page, setpoint.base);
+    await page.keyboard.press('Meta+k');
+    await page.locator('.palette .item').first().waitFor();
+    // A narrow palette, so This email's longer labels wrap.
+    await page.evaluate(() => document.querySelector<HTMLElement>('.palette')!.style.setProperty('--palette', '150px'));
+    const rows = await rested(() => page.locator('.palette [role="group"][aria-label="This email"] .item').evaluateAll(nodes => nodes.map(node => {
+      const row = node.getBoundingClientRect();
+      const words = [...node.querySelectorAll(':scope > span:not(.kbd)')].map(span => span.getBoundingClientRect());
+      return {label: node.textContent, top: row.top, bottom: row.bottom, wraps: words.some(box => box.height > 24),
+        inside: words.every(box => box.top >= row.top && box.bottom <= row.bottom)};
+    })));
+    assert.ok(rows.some(row => row.wraps), 'a label wraps');
+    for (const [index, row] of rows.entries()) {
+      assert.ok(row.inside, `${row.label} inside its row`);
+      const next = rows[index + 1];
+      if (next) assert.ok(next.top >= row.bottom, `${row.label} clear of ${next.label}`);
+    }
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

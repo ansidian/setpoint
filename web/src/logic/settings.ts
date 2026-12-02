@@ -254,9 +254,27 @@ const covers = (match: RuleMatch, sender: RuleSender) => {
     || (match.from_domains ?? []).some(one => domain === one || domain?.endsWith(`.${one}`));
 };
 
-/** The rules Add to rule offers: written ones that are on and match on sender, in their order, leaving out those that already take this sender. */
-export const rulesToAddTo = (rules: RuleOut[] | undefined, sender: RuleSender): RuleOut[] => splitRules(rules ?? []).written
-  .filter(rule => rule.enabled && (rule.match.from_domains || rule.match.from_addresses) && !covers(rule.match, sender));
+// A rule's match keys that are its senders: a rule matching on these alone can take another.
+const SENDER_KEYS = new Set<string>(['from_domains', 'from_addresses']);
+
+/** How many rules Add to rule offers to join, before All rules…. */
+export const RULES_OFFERED = 5;
+
+/**
+ * The rules Add to rule offers: written ones that are on and match on sender alone, leaving out
+ * those that already take this sender. Those sending where the email is now (`destination`, as
+ * ruleDestination words it) come first, then the rest, each in their order; at most 5.
+ */
+export function rulesToAddTo(rules: RuleOut[] | undefined, sender: RuleSender, destination: string): RuleOut[] {
+  const open = splitRules(rules ?? []).written.filter(rule => rule.enabled && (rule.match.from_domains || rule.match.from_addresses)
+    && Object.keys(rule.match).every(key => SENDER_KEYS.has(key)) && !covers(rule.match, sender));
+  const here = (rule: RuleOut) => ruleDestination(rule.lane, rule.kind) === destination;
+  return [...open.filter(here), ...open.filter(rule => !here(rule))].slice(0, RULES_OFFERED);
+}
+
+/** A rule to join as Add to rule lists it, destination first: "FYI · Updates — keepa.com, no-reply@email.claude.com". */
+export const joinLine = (rule: Pick<RuleOut, 'match' | 'lane' | 'kind'>) =>
+  `${laneTag(rule.lane, rule.kind)} — ${[...rule.match.from_domains ?? [], ...rule.match.from_addresses ?? []].join(', ')}`;
 
 /** The rule's match with the sender among its senders (which are alternatives), the rest kept. */
 export function withSender(match: RuleMatch, sender: RuleSender): RuleMatch {

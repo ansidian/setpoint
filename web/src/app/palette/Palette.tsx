@@ -3,7 +3,9 @@
 // current theme ticked (and, from 1100 px, Open or Fold the sidebar). Typing finds every command,
 // the ones that only have a key too. ↑ ↓ (or the pointer) move the cursor, a `sub2` fill. Enter
 // runs. Esc closes it, and focus goes back where it was. It rises in over 180 ms and closes at once
-// (DESIGN.md › Motion).
+// (DESIGN.md › Motion). A section's commands of different groups have a hairline between them. A
+// command with items (This email's Add to rule…) shows them in the list's place under its own label,
+// typing finding among them, and Esc goes back to where the list was.
 //
 // Alfred is asked from here on any page. Once something is typed, an Ask Alfred row sits above the
 // first result, the cursor still starting on that result, so Enter does what it did. Up from it (or
@@ -11,7 +13,7 @@
 // command matching, the Ask row is the only row and has the cursor. The question carries the page
 // and what's open there (logic/search.ts › pageContext), and the thread opens in Alfred's window.
 // Asked over Settings, Settings closes first, so the window isn't under it.
-import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {Fragment, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {KeyboardEvent as ReactKeyboardEvent, ReactNode} from 'react';
 import {markAllRead} from '../../api/mail.ts';
 import {matchedRuns, paletteList, SECTION_LABELS, stepCursor} from '../../logic/palette.ts';
@@ -127,11 +129,15 @@ function Open({offer, onClose}: {offer: Offer; onClose: () => void}) {
   // Null: where it starts, on the first result.
   const [cursor, setCursor] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  // A command whose items show in the list's place, with what was typed and where the cursor was, for Esc.
+  const [nested, setNested] = useState<{command: Command; query: string; cursor: number} | null>(null);
   // A page's command stands in for the palette's own of the same id (Mark all as read on the Inbox).
-  const groups = paletteList([...offer.commands, ...ownCommands(theme).filter(own => !offer.commands.some(command => command.id === own.id))], query);
+  const groups = nested
+    ? paletteList(nested.command.items!.map(item => ({...item, section: nested.command.section})), query)
+    : paletteList([...offer.commands, ...ownCommands(theme).filter(own => !offer.commands.some(command => command.id === own.id))], query);
   const items = groups.flatMap(group => group.items);
-  // The Ask row is the list's first row once something is typed.
-  const asks = query.trim() !== '';
+  // The Ask row is the list's first row once something is typed (not in a command's items).
+  const asks = !nested && query.trim() !== '';
   const lead = asks ? 1 : 0;
   const rows = items.length + lead;
   const at = Math.min(cursor ?? (asks && items.length ? 1 : 0), Math.max(0, rows - 1));
@@ -148,6 +154,14 @@ function Open({offer, onClose}: {offer: Offer; onClose: () => void}) {
 
   function run(command: Command | undefined) {
     if (!command) return;
+    if (command.items) {
+      setNested({command, query, cursor: items.indexOf(command) + lead});
+      setQuery('');
+      setCursor(null);
+      // Picked with the pointer, the row it was took focus and is gone: the keys stay with the field.
+      input.current?.focus();
+      return;
+    }
     onClose();
     // After the palette has gone and focus is back, so the command acts on the page.
     requestAnimationFrame(command.run);
@@ -167,7 +181,10 @@ function Open({offer, onClose}: {offer: Offer; onClose: () => void}) {
     event.stopPropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
-      onClose();
+      if (!nested) return onClose();
+      setQuery(nested.query);
+      setCursor(nested.cursor);
+      setNested(null);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       setCursor(stepCursor(at, event.key === 'ArrowDown' ? 1 : -1, rows));
@@ -210,20 +227,24 @@ function Open({offer, onClose}: {offer: Offer; onClose: () => void}) {
               <span className="kbd">⌘Enter</span>
             </button>
           )}
-          {groups.map(group => (
-            <div key={group.section} role="group" aria-label={SECTION_LABELS[group.section]}>
-              <div className="cmdk-label">{SECTION_LABELS[group.section]}</div>
-              {group.items.map(command => {
+          {groups.map(group => ({group, label: nested ? nested.command.label.replace(/…$/, '') : SECTION_LABELS[group.section]})).map(({group, label}) => (
+            <div key={group.section} role="group" aria-label={label}>
+              <div className="cmdk-label">{label}</div>
+              {group.items.map((command, i) => {
                 const mine = index++;
                 return (
-                  <button key={command.id} type="button" role="option" aria-selected={mine === at} className={mine === at ? 'item cur' : 'item'}
-                    onMouseMove={() => mine !== at && setCursor(mine)} onClick={() => run(command)}>
-                    {/* Alfred's sparkle is drawn in his ink wherever it shows. */}
-                    <Icon name={command.icon} alfred={command.icon === 'auto_awesome'} />
-                    <span><Matched label={command.label} query={query} /></span>
-                    {command.hint && <span className="kbd">{command.hint}</span>}
-                    {command.ticked && <span className="tick"><Icon name="check" size={16} /></span>}
-                  </button>
+                  <Fragment key={command.id}>
+                    {i > 0 && command.group !== group.items[i - 1]!.group && <div className="menu-sep" role="separator" />}
+                    <button type="button" role="option" aria-selected={mine === at} className={mine === at ? 'item cur' : 'item'} data-tip={command.tip}
+                      onMouseMove={() => mine !== at && setCursor(mine)} onClick={() => run(command)}>
+                      {/* Alfred's sparkle is drawn in his ink wherever it shows. */}
+                      <Icon name={command.icon} alfred={command.icon === 'auto_awesome'} />
+                      {/* One with a tip is cut to one line; the tip holds the rest. */}
+                      <span className={command.tip ? 'ell' : undefined}><Matched label={command.label} query={query} /></span>
+                      {command.hint && <span className="kbd">{command.hint}</span>}
+                      {command.ticked && <span className="tick"><Icon name="check" size={16} /></span>}
+                    </button>
+                  </Fragment>
                 );
               })}
             </div>

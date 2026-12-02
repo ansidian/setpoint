@@ -10,12 +10,14 @@
 .palette .cmdk-list { margin: 0 8px 8px; border-radius: calc(var(--r-popover) - 8px); background: var(--card); box-shadow: inset 0 0 0 1px var(--cardRing), inset 0 1px 0 var(--cardTop); padding: 6px 6px 8px; display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
 .palette .cmdk-label { height: 26px; display: flex; align-items: center; margin: 6px 0 2px; padding: 0 10px; border-radius: 6px; background: var(--band); font-size: 12px; font-weight: 600; color: var(--bandInk); }
 .palette .cmdk-label:first-child { margin-top: 0; }
-/* Its items take the app's one menu item's 32 px and 10 px (styles.css). */
-.palette .item { width: 100%; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--r-row); color: var(--ink2); text-align: left; }
+/* Its items take the app's one menu item's 32 px at least and its padding (styles.css), so a label
+   that wraps sits inside its fill with a one-line row's room. */
+.palette .item { width: 100%; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--r-row); color: var(--ink2); text-align: left; }
 .palette .item .icon { color: var(--ink3); }
 .palette .item.cur { background: var(--sub2); color: var(--ink); }
 .palette .item.cur .icon { color: var(--ink); }
 .palette .item .kbd, .palette .item .tick { margin-left: auto; }
+.palette .item > .ell { min-width: 0; }
 /* What was typed, marked where it matched a word's start: `ink` at 600 with no fill, so it
    stands out of an `ink2` row and the cursor's `ink` row carries it by weight. */
 .palette .item mark { background: none; color: var(--ink); font-weight: 600; }

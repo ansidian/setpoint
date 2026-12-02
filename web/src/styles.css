@@ -972,13 +972,14 @@ input { font: inherit; color: inherit; background: none; border: 0; padding: 0; 
 .attach .open { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; text-align: left; }
 .attach .dl, .preview-head .dl { color: var(--ink2); font-size: 12.5px; height: 24px; padding: 0 10px 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; white-space: nowrap; flex: none; }
 .pop { background: var(--modal); border-radius: var(--r-popover); box-shadow: inset 0 0 0 1px var(--edgeOn), var(--shadow-pop); }
-/* Every menu is one component: a popover, 6 px inside, its 32 px items 2 px apart, each radius 10,
+/* Every menu is one component: a popover, 6 px inside, its items at least 32 px (6 px above and
+   below their words) and 2 px apart, each radius 10,
    `ink2` with a 16 px `ink3` glyph. The pointer and the keyboard's cursor both fill it `sub2` with
    its words and glyph `ink`. The checked one is `ink` with a check at its end. One that can't be
    picked is at .5. Places' two-line items are 44. ⌘K's items and News's Upcoming story take the
    same values in their own markup. */
 .pop.menu { padding: 6px; display: flex; flex-direction: column; gap: 2px; }
-.menu-i { width: 100%; height: 32px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--r-row); color: var(--ink2); text-align: left; white-space: nowrap;
+.menu-i { width: 100%; min-height: 32px; flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--r-row); color: var(--ink2); text-align: left; white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .menu-i .icon { color: var(--ink3); }
 .menu-i.cur, .menu-i:focus-visible { background: var(--sub2); color: var(--ink); }

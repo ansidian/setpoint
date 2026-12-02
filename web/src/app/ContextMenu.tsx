@@ -28,6 +28,8 @@ export interface MenuAction {
   hint?: string;
   // More words ⌘K finds it by, where it's offered there too.
   keywords?: string;
+  // Its whole wording, as its tip, where its label is cut to one line (a rule to join).
+  tip?: string;
   run: () => void;
   // Destructive: `alert` under the pointer.
   danger?: boolean;
@@ -254,7 +256,7 @@ function MenuRow({action, divided, current, onPoint, onRun}: {action: MenuAction
   return (
     <>
       {divided && <div className="menu-sep" role="separator" />}
-      <button type="button" role="menuitem" className={classes} tabIndex={-1} disabled={action.disabled || action.note} onPointerMove={onPoint} onClick={onRun}>
+      <button type="button" role="menuitem" className={classes} tabIndex={-1} data-tip={action.tip} disabled={action.disabled || action.note} onPointerMove={onPoint} onClick={onRun}>
         <Icon name={action.icon} size={16} alfred={action.icon === 'auto_awesome'} />
         <span className="ell">{action.label}</span>
         {action.hint && !action.disabled && !action.note && <span className="kbd">{action.hint}</span>}

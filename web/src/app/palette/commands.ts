@@ -14,7 +14,13 @@ export interface Command {
   // Its key, shown as a hint ("H", "⌘,").
   hint?: string;
   keywords?: string;
+  // Its whole wording, as its tip: its label is cut to one line (a rule to join).
+  tip?: string;
   ticked?: boolean;
+  // Items of different groups have a hairline between them.
+  group?: string;
+  // Picked, these take the list's place (Add to rule…'s), and Esc goes back.
+  items?: Omit<Command, 'section'>[];
   run: () => void;
 }
 

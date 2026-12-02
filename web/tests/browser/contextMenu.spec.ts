@@ -3,8 +3,8 @@
 // opens the email with the card. ⌥ or an open popover leave the browser's own. On Calendar an event's
 // menu selects it without the floating detail, and Colour's swatches take the menu's place. Empty
 // grid offers New event here (at a week slot's time) and Paste here on the day clicked. News's rows,
-// the sidebar and the Today block have theirs. Add to rule lists New rule from the sender and the
-// rules it can join in the menu's place. A task whose change waits on its provider offers Delete,
+// the sidebar and the Today block have theirs. Add to rule… lists New rule from the sender, the
+// rules it can join and All rules… in the menu's place. A task whose change waits on its provider offers Delete,
 // which takes that change's place. A repeating task's done occurrence offers neither Edit nor Delete,
 // in its menu or by its keys.
 import assert from 'node:assert/strict';
@@ -48,7 +48,7 @@ test('an email\'s right-click: its actions, the cursor there, nothing opened or 
     const row = northwind(page);
     await rightClick(row, {x: 420, y: 12});
     assert.deepEqual(await items(page), [
-      'Open↵', 'DoneH', 'TrashE', 'PinP', 'Snooze', 'Open in GmailO', 'ReplyR', 'ForwardF', 'Add to calendar', 'Add as task', 'Ask about this email', 'Add to rule', 'Mark read', 'Copy sender address',
+      'Open↵', 'DoneH', 'TrashE', 'PinP', 'Snooze', 'Open in GmailO', 'ReplyR', 'ForwardF', 'Add to calendar', 'Add as task', 'Ask about this email', 'Add to rule…', 'Mark read', 'Copy sender address',
     ]);
     assert.equal(await menu(page).locator('.menu-i.cur').textContent(), 'Open↵', 'the cursor starts on the first item');
     assert.match((await row.getAttribute('class'))!, /\bcur\b/, 'the cursor moved to the row');
@@ -170,7 +170,7 @@ test('an email\'s menu: Mark read in place with Undo, P by its key, Add as task 
   }
 });
 
-test('Add to rule: New rule from the sender and the rules it can join, in the menu\'s place; one joined with Undo, New rule opening Add rule filled in, the email staying where it is', async () => {
+test('Add to rule…: New rule from the sender, the rules it can join and All rules…, in the menu\'s place; one joined with Undo, New rule opening Add rule filled in, the email staying where it is', async () => {
   const setpoint = await startSetpoint({fixtures: ['mail-rules'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -180,14 +180,14 @@ test('Add to rule: New rule from the sender and the rules it can join, in the me
     const rules = () => setpoint.api<RuleOut[]>('GET', '/mail/rules');
     const woodgrove = (list: RuleOut[]) => list.find(rule => rule.match.from_domains?.[0] === 'woodgrovebank.example')!;
 
-    // Its list takes the menu's place, with the menu's keys: ↓ ↓ Enter joins the second rule.
+    // Its list takes the menu's place, with the menu's keys: ↓ Enter joins the first rule.
     await rightClick(row);
-    await item(page, 'Add to rule').click();
+    await item(page, 'Add to rule…').click();
     await until('the rules to join', () => items(page), list => list[0] === 'New rule from northwind.example…');
     assert.deepEqual(await items(page), [
-      'New rule from northwind.example…', 'From university.edu with “Registrar” in the subject → Attention', 'From woodgrovebank.example → FYI · Money', 'From news.fabrikam.com → Noise',
-    ], 'written rules matching on sender, in their order; no learned ones');
-    await page.keyboard.press('ArrowDown');
+      'New rule from northwind.example…', 'FYI · Money — woodgrovebank.example', 'Noise — news.fabrikam.com', 'All rules…',
+    ], 'written rules matching on sender alone, destination first, in their order; no learned ones');
+    assert.equal(await item(page, 'woodgrovebank.example').getAttribute('data-tip'), 'From woodgrovebank.example → FYI · Money');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await menu(page).waitFor({state: 'detached'});
@@ -195,7 +195,7 @@ test('Add to rule: New rule from the sender and the rules it can join, in the me
     await until('joined', rules, list => woodgrove(list).match.from_domains?.join() === 'woodgrovebank.example,northwind.example');
     // A rule that takes the sender already isn't offered again.
     await rightClick(row);
-    await item(page, 'Add to rule').click();
+    await item(page, 'Add to rule…').click();
     await until('the rules to join', () => items(page), list => list.length === 3 && !list.some(text => text.includes('woodgrovebank')));
     await page.keyboard.press('Escape');
     await menu(page).waitFor({state: 'detached'});
@@ -204,7 +204,7 @@ test('Add to rule: New rule from the sender and the rules it can join, in the me
 
     // New rule from the sender: Settings › Mail's Add rule, filled in with it and the email's lane.
     await rightClick(row);
-    await item(page, 'Add to rule').click();
+    await item(page, 'Add to rule…').click();
     await item(page, 'New rule from northwind.example…').click();
     const from = page.locator('.settings input[name="from"]');
     await until('Add rule filled in', () => from.inputValue(), value => value === 'northwind.example');
