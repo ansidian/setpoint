@@ -7,7 +7,7 @@ import {dismissToast, useToast} from './toast.ts';
 import type {Toast} from './toast.ts';
 
 // The phone's toast: these tones' glyphs alone, bare.
-const PHONE_TONES = {done: 'done', read: 'done', gone: 'gone', failed: 'failed', pinned: 'pinned'} as const;
+const PHONE_TONES = {done: 'done', read: 'done', gone: 'gone', failed: 'failed', pinned: 'pinned', snoozed: 'snoozed'} as const;
 const PHONE_GLYPHS = {done: 'check', gone: 'delete', failed: 'error', pinned: 'keep'} as const;
 // The time ring's radius in its 22 px disc, its 1.5 px stroke inside the disc's edge.
 const RING_R = 10.25;
@@ -156,7 +156,7 @@ function Pill({toast}: {toast: Toast}) {
     const className = ['toast', 'ph', phoneTone, action && 'timed', ...motionClasses].filter(Boolean).join(' ');
     return (
       <div ref={ref} className={className} role="status" style={style} onPointerDown={press}>
-        {phoneTone && <span className="tone"><Icon name={PHONE_GLYPHS[phoneTone]} size={16} /></span>}
+        {phoneTone && <span className="tone"><Icon name={phoneTone === 'snoozed' ? toast.glyph : PHONE_GLYPHS[phoneTone]} size={16} /></span>}
         <span className="txt">{toast.text}</span>
         {action && <button className="btn ghost sm" type="button" onClick={run}>{action.label}</button>}
       </div>

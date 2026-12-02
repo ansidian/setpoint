@@ -362,10 +362,7 @@ function RunAgain({checkIn, path, phone, now, timeZone}: {checkIn: CheckInOut; p
   }
   return (
     <div className="alf-run-again">
-      <AskAgain dueAt={checkIn.due_at} phone={phone} onPick={async at => {
-        await askAgainCheckIn(checkIn, at);
-        await refresh(path);
-      }} />
+      <AskAgain dueAt={checkIn.due_at} phone={phone} onPick={at => askAgainCheckIn(checkIn, at, path)} />
     </div>
   );
 }

@@ -90,10 +90,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
             {checkIn && !upcoming && !gone && (checkIn.run || shown.state === 'ready' || shown.state === 'failed') && (
               <div className="chip-acts">
                 {checkIn.run && <button type="button" className={shown.state === 'ready' ? 'btn' : 'btn quiet'} onClick={openRun}>Open conversation</button>}
-                {(shown.state === 'ready' || shown.state === 'closed' || shown.state === 'quiet') && <AskAgain dueAt={checkIn.due_at} phone={phone} onPick={async at => {
-                  await askAgainCheckIn(checkIn, at);
-                  await refresh(path);
-                }} />}
+                {(shown.state === 'ready' || shown.state === 'closed' || shown.state === 'quiet') && <AskAgain dueAt={checkIn.due_at} phone={phone} onPick={at => askAgainCheckIn(checkIn, at, path)} />}
                 {(shown.state === 'ready' || shown.state === 'failed') && <button type="button" className="btn out" onClick={() => markDone(checkIn)}><Icon name="check" size={16} />Done</button>}
               </div>
             )}

@@ -23,6 +23,16 @@ after(cleanUp);
 
 const ASKED = 'Remind me if Parkside hasn’t confirmed the renewal by Friday';
 
+/** Ask again is sent once its toast goes (Undo until then): held, then swiped away. */
+async function letAskAgainGo(page: Page) {
+  const toast = await holdToast(page);
+  const box = (await rested(() => toast.boundingBox()))!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, {steps: 6});
+  await page.mouse.up();
+}
+
 /** Asked for a check-in, he sets one up for Friday and says so; a run reports; anything else is noted. */
 function checkInAlfred({question, results}: AlfredTurn): Call {
   if (question.includes('The user asked you to check again now')) return {name: 'answer', input: {found: true, text: 'Still nothing from Contoso Coffee. It’s been over two weeks.', source_ids: []}};
@@ -142,7 +152,8 @@ test('Ask again on the band: back in Upcoming at the time picked; when it comes 
     await band(page).getByRole('button', {name: 'Ask again'}).click();
     await page.getByRole('menuitem', {name: /^In 3 days/}).click();
     await until('the band goes', () => band(page).count(), shown => shown === 0);
-    const asked = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.find(one => one.check_in_id === waiting.check_in_id);
+    await letAskAgainGo(page);
+    const asked = await until('sent once the toast goes', () => setpoint.api<CheckInsOut>('GET', '/alfred/check-ins').then(all => all.upcoming.find(one => one.check_in_id === waiting.check_in_id)), one => one !== undefined);
     assert.equal(asked?.due_at, '2026-10-10T16:00:00.000Z', 'Sat at the hour it ran');
     await page.goto(`${setpoint.base}/alfred/check-ins`);
     await page.getByRole('group', {name: 'Upcoming'}).locator('.alf-ci', {hasText: 'Contoso Coffee'}).waitFor();
@@ -163,7 +174,9 @@ test('Ask again on the band: back in Upcoming at the time picked; when it comes 
     await chat.locator('.alf-run-again').getByRole('button', {name: 'Ask again'}).click();
     await page.getByRole('menuitem', {name: /^Tomorrow/}).click();
     await chat.locator('.alf-ran', {hasText: 'Asking again tomorrow 9:12 AM'}).waitFor();
-    assert.equal(await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins').then(all => all.upcoming.find(one => one.check_in_id === waiting.check_in_id)?.due_at), '2026-10-08T16:12:00.000Z');
+    await letAskAgainGo(page);
+    await until('sent once the toast goes', () => setpoint.api<CheckInsOut>('GET', '/alfred/check-ins').then(all => all.upcoming.find(one => one.check_in_id === waiting.check_in_id)?.due_at), at => at === '2026-10-08T16:12:00.000Z');
+    await chat.locator('.alf-ran', {hasText: 'Asking again tomorrow 9:12 AM'}).waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

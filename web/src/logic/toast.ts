@@ -1,7 +1,7 @@
 // The toast's tone: what happened, said by a colour and a glyph in a disc before a word is read.
 // Done things are `good` with `check`, an email marked read `good` with `mark_email_read`, things taken
 // away `alert` with `delete`, Sending `accent` with `send`, a pin `sunGlyph` with `keep`, a snooze
-// `violet` with `snooze`, a failure
+// `violet` with `snooze` (a check-in asked again, `schedule`), a failure
 // `alert` with `error`. Any other line is plain, `ink2`, with a glyph that fits it (`content_copy` for
 // Copied, `info` otherwise). The tone follows the line's own first words, so every page's lines take
 // it without passing it along. The caller marks a failure in a provider's own words.
@@ -23,6 +23,8 @@ export function toastTone(text: string): ToastTone {
   // A pin made where the shelf can't be seen.
   if (/^Pinned( \d+)?$/.test(text)) return 'pinned';
   if (/^Snoozed (\d+ )?until /.test(text)) return 'snoozed';
+  // A check-in asked again later is put off as a snooze is.
+  if (/^Asking again /.test(text)) return 'snoozed';
   return 'plain';
 }
 
@@ -33,6 +35,7 @@ const TONE_GLYPHS: Record<ToastTone, IconName> = {
 /** The glyph in its disc: its tone's, or for a plain line one that fits its words. */
 export function toastGlyph(tone: ToastTone, text: string): IconName {
   if (tone === 'plain' && /^Copied /.test(text)) return 'content_copy';
+  if (tone === 'snoozed' && /^Asking again /.test(text)) return 'schedule';
   return TONE_GLYPHS[tone];
 }
 

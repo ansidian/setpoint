@@ -216,18 +216,34 @@ test('read: when it ran, with Open conversation and Ask again', async () => {
   await expect.element(theCard().getByRole('button', {name: 'Done'})).not.toBeInTheDocument();
 });
 
-test('Ask again on the card: Tomorrow at the hour it ran, then asking again at that time, with Change time and Cancel', async () => {
+test('Ask again on the card: Tomorrow at the hour it ran, asking again at that time at once, with Change time and Cancel, sent once the toast goes', async () => {
   card = {...card, check_in: ready(2, '2026-10-07T16:00:00.000Z')};
   checkIns = {ready: [card.check_in!], upcoming: [], earlier: []};
   await renderAnswer();
   await userEvent.click(theCard().getByRole('button', {name: 'Ask again'}));
   await userEvent.click(page.getByRole('menuitem', {name: /^Tomorrow/}));
-  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-08T16:00:00.000Z'}}]);
   await expect.poll(textOf(theCard())).toContain('Asking again');
   await expect.element(theCard().getByText('Tomorrow 9:00 AM')).toBeVisible();
   await expect.element(theCard().getByRole('button', {name: 'Change time'})).toBeVisible();
   await expect.element(theCard().getByRole('button', {name: 'Cancel'})).toBeVisible();
   await expect.element(page.getByText('Asking again tomorrow 9:00 AM')).toBeVisible();
+  expect(sent).toEqual([]);
+  dismissToast();
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-08T16:00:00.000Z'}}]);
+  await expect.poll(textOf(theCard())).toContain('Asking again');
+});
+
+test('Ask again\'s Undo: the card is as it was, and nothing is sent', async () => {
+  card = {...card, check_in: ready(2, '2026-10-07T16:00:00.000Z')};
+  checkIns = {ready: [card.check_in!], upcoming: [], earlier: []};
+  await renderAnswer();
+  await userEvent.click(theCard().getByRole('button', {name: 'Ask again'}));
+  await userEvent.click(page.getByRole('menuitem', {name: /^Tomorrow/}));
+  await expect.poll(textOf(theCard())).toContain('Asking again');
+  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
+  await expect.poll(textOf(theCard())).toContain('Ready to read');
+  await expect.element(page.getByText('Asking again tomorrow 9:00 AM')).not.toBeInTheDocument();
+  expect(sent).toEqual([]);
 });
 
 const INBOX: Route = {page: 'inbox', open: null};
@@ -256,9 +272,10 @@ test('the band: Ask again\'s choices each at the hour it ran, from today; one se
     'TomorrowThu, Oct 8, 4:30 PM', 'In 3 daysSat, Oct 10, 4:30 PM', 'Next weekWed, Oct 14, 4:30 PM', 'Pick a time…',
   ]);
   await userEvent.click(page.getByRole('menuitem', {name: /^In 3 days/}));
-  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-10T23:30:00.000Z'}}]);
   await expect.poll(textOf(band)).toContain('“Check on Sam tomorrow”');
   await expect.element(page.getByText('Asking again Sat 4:30 PM')).toBeVisible();
+  dismissToast();
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-10T23:30:00.000Z'}}]);
 });
 
 test('the band: Pick a time, the days gone by greyed out, Esc back to the choices; Save sends the time picked', async () => {
@@ -286,8 +303,9 @@ test('the band: Pick a time, the days gone by greyed out, Esc back to the choice
   await userEvent.clear(time);
   await userEvent.type(time, '2p{Enter}');
   await userEvent.click(page.getByRole('dialog', {name: 'Ask again at'}).getByRole('button', {name: 'Save'}));
-  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-08T21:00:00.000Z'}}]);
   await expect.element(band).not.toBeInTheDocument();
+  dismissToast();
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-08T21:00:00.000Z'}}]);
 });
 
 test('the band: Mark done only on a finding resting on one open task; it sends Mark done, says so with Undo, and brings the next; Undo sends the item its completion left', async () => {
@@ -378,6 +396,8 @@ test('the phone: the pill grows into the card, Open conversation on its own row 
   // Its choices in a sheet; one sends its time.
   await userEvent.click(phoneCard.getByRole('button', {name: 'Ask again'}));
   await userEvent.click(page.getByRole('button', {name: /^Next week/}));
+  await expect.element(phoneCard).not.toBeInTheDocument();
+  dismissToast();
   await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-14T16:00:00.000Z'}}]);
 });
 

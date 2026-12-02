@@ -99,20 +99,36 @@ export function markTaskDone(checkIn: CheckInOut) {
 }
 
 /**
- * Ask again: the check-in leaves Ready to read (or Earlier) for Upcoming at once, to run again at
- * `at`, said in a toast. A failure puts the list back and is said instead, and rejects.
+ * Ask again, with Undo: the check-in leaves Ready to read (or Earlier) for Upcoming at once, to run
+ * again at `at`, said in a toast, and is sent once the toast goes. Undo puts it back as the server
+ * has it; a failure does too, and is said instead. `shownAt` is another copy on screen (an answer's
+ * card, a run chat), changed and read again with the list.
  */
-export async function askAgainCheckIn(checkIn: CheckInOut, at: string) {
+export function askAgainCheckIn(checkIn: CheckInOut, at: string, shownAt: string | null = null) {
+  const asked: CheckInOut = {...checkIn, status: 'upcoming', due_at: at, closed_as: null, closed_at: null, error: null};
   const without = (list: CheckInOut[]) => list.filter(one => one.check_in_id !== checkIn.check_in_id);
   updateCached<CheckInsOut>(CHECK_INS_PATH, data => ({
     ready: without(data.ready), earlier: without(data.earlier),
-    upcoming: [...without(data.upcoming), {...checkIn, status: 'upcoming' as const, due_at: at, closed_as: null, closed_at: null, error: null}].sort((a, b) => a.due_at.localeCompare(b.due_at)),
+    upcoming: [...without(data.upcoming), asked].sort((a, b) => a.due_at.localeCompare(b.due_at)),
   }));
-  try {
-    await checkInAgain(checkIn.check_in_id, at);
-  } finally {
+  if (shownAt) updateCached<{check_in: CheckInOut | null}>(shownAt, data => (data.check_in?.check_in_id === checkIn.check_in_id ? {...data, check_in: asked} : data));
+  const settled = () => {
     void refresh(CHECK_INS_PATH);
-    refreshChats();
-  }
-  showToast(`Asking again ${scheduledWhen(at, serverNow(), zoneOf())}`);
+    if (shownAt) void refresh(shownAt);
+  };
+  let undone = false;
+  showToast(`Asking again ${scheduledWhen(at, serverNow(), zoneOf())}`, {label: 'Undo', run: () => {
+    undone = true;
+    settled();
+  }}, null, () => {
+    if (undone) return;
+    checkInAgain(checkIn.check_in_id, at).then(() => {
+      settled();
+      refreshChats();
+    }, (failure: Error) => {
+      settled();
+      toastFailure('Failed to ask again')(failure);
+    });
+  });
+  return Promise.resolve();
 }

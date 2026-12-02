@@ -361,7 +361,7 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   button with its key's hint where the page takes one (⌘Z on the Inbox's and Sent's Undo). Its
   colour and glyph say what happened: done `good` `check`, marked read `good` `mark_email_read`,
   Trash, deleted and discarded `alert` `delete`, Sending `accent` `send`, a pin `sunGlyph` `keep`,
-  a snooze `violet` `snooze` ("Snoozed until Mon 9:00 AM"), a failure `alert` `error`, any other line `ink2` with a glyph that fits (Copied `content_copy`,
+  a snooze `violet` `snooze` ("Snoozed until Mon 9:00 AM") and a check-in asked again `violet` `schedule` ("Asking again Mon 9:00 AM", with Undo), a failure `alert` `error`, any other line `ink2` with a glyph that fits (Copied `content_copy`,
   otherwise `info`). A failure stays 8 seconds as one line, wrapping at
   380 px at most, with an `alert` edge. A failure with an action (Open, Try again) waits for an
   answer, with no ring. A toast never asks a question. The phone's toast is as it was: `cardOn`, a bare
