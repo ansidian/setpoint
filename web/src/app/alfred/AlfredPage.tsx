@@ -47,7 +47,7 @@ import {archiveChat, CHECK_INS_PATH, chatsPath, conversationPath, deleteChat, re
 import {age, fullTimestamp} from '../../logic/format.ts';
 import {chatWordRuns, closedLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {segments} from '../../logic/search.ts';
-import {snoozeWhen} from '../../logic/snooze.ts';
+import {scheduledWhen, snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {isTyping, plainKey} from '../../ui/keys.ts';
 import {closeFind, findState, useFindIn, useFindMark, useFindTarget} from '../search/find.ts';
@@ -65,9 +65,10 @@ import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
 import {showToast, toastFailure} from '../toast.ts';
 import {AlfredDay, AlfredDayBlock} from './AlfredDay.tsx';
+import {AskAgain} from './AskAgain.tsx';
 import {CheckInEditor} from './CheckInEditor.tsx';
 import {PhoneAlfredPage} from './PhoneAlfredPage.tsx';
-import {chatRoute, hideChat, markDone, refreshChats, showChat, useHiddenChats} from './chats.ts';
+import {askAgainCheckIn, chatRoute, hideChat, markDone, refreshChats, showChat, useHiddenChats} from './chats.ts';
 import type {AlfredRoute} from './chats.ts';
 import './alfred.css';
 
@@ -322,15 +323,46 @@ export function OpenChat({conversationId, phone = false, onGone}: {conversationI
           pane={{
             head,
             lead: checkIn ? <RunContext checkIn={checkIn} accounts={accounts} now={now} timeZone={zone} /> : undefined,
-            ranLine: checkIn?.ran_at ? <div className="alf-ran num"><Icon name="schedule" size={14} />Ran {pastWhen(checkIn.ran_at, now, zone)}</div> : undefined,
-            after: turnId => (meta.data?.ran ?? []).filter(one => one.after_turn_id === turnId).map(one => (
+            ranLine: checkIn ? turnId => {
+              const runs = checkIn.runs;
+              const at = runs.findIndex(one => one.turn_id === turnId);
+              // A chat whose runs weren't kept: its first turn was the run.
+              const ran = at >= 0 ? runs[at]!.ran_at : !runs.length && turnId === meta.data?.turns[0]?.turn_id ? checkIn.ran_at : null;
+              return ran ? <div className="alf-ran num"><Icon name="schedule" size={14} />{at > 0 ? 'Ran again' : 'Ran'} {pastWhen(ran, now, zone)}</div> : null;
+            } : undefined,
+            after: turnId => [
+              ...(checkIn && turnId !== null && turnId === lastRun(checkIn, meta.data?.turns[0]?.turn_id) ? [<RunAgain key="again" checkIn={checkIn} path={path} phone={phone} now={now} timeZone={zone} />] : []),
+              ...(meta.data?.ran ?? []).filter(one => one.after_turn_id === turnId).map(one => (
               <button key={one.check_in_id} type="button" className="alf-ran link num" onClick={() => navigate(chatRoute(one.run.conversation_id, one.run.archived))}>
                 <Icon name="schedule" size={14} />Check-in ran {pastWhen(one.ran_at, now, zone)}<span className="sep">·</span><span className="ell">{one.run.name}</span><Icon name="chevron_right" size={14} />
               </button>
             )),
+            ],
           }} />
       )}
     </>
+  );
+}
+
+/** A run chat's latest run's turn: its last kept run, or (runs not kept) its first turn. */
+const lastRun = (checkIn: CheckInOut, firstTurn: number | undefined) => checkIn.runs.at(-1)?.turn_id ?? firstTurn;
+
+/**
+ * Under a run chat's latest finding: Ask again once it has been read (it's read as the chat opens),
+ * or, asked again, when it runs next. A run that couldn't check has none.
+ */
+function RunAgain({checkIn, path, phone, now, timeZone}: {checkIn: CheckInOut; path: string; phone: boolean; now: number; timeZone: string}) {
+  if (checkIn.error) return null;
+  if (checkIn.status === 'upcoming') {
+    return <div className="alf-ran num" data-tip={fullTimestamp(checkIn.due_at, timeZone)}><Icon name="schedule" size={14} />Asking again {scheduledWhen(checkIn.due_at, now, timeZone)}</div>;
+  }
+  return (
+    <div className="alf-run-again">
+      <AskAgain dueAt={checkIn.due_at} phone={phone} onPick={async at => {
+        await askAgainCheckIn(checkIn, at);
+        await refresh(path);
+      }} />
+    </div>
   );
 }
 

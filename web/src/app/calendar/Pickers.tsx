@@ -138,9 +138,11 @@ const MiniMarks = ({marks}: {marks: MiniMark[]}) => (
   </span>
 );
 
-export function MiniMonth({month, today, value, cursor = null, range = null, week = null, headClass = '', marks, onMonth, onPick, onHover}: {
+export function MiniMonth({month, today, value, cursor = null, range = null, week = null, headClass = '', marks, min, onMonth, onPick, onHover}: {
   month: string;
   today: string;
+  // The first day that can be picked: the days before it, and the months, are shown but can't be.
+  min?: string;
   value: string | null;
   cursor?: string | null;
   range?: {from: string; to: string} | null;
@@ -161,14 +163,14 @@ export function MiniMonth({month, today, value, cursor = null, range = null, wee
       <div className={`${headClass} mini-head`.trim()}>
         <span className="name">{monthName(`${month}-01`)}</span>
         <span className="step">
-          <button type="button" className="ibtn sm" aria-label="Previous month" onClick={() => onMonth(addMonths(month, -1))}><Icon name="chevron_left" size={16} /></button>
+          <button type="button" className="ibtn sm" aria-label="Previous month" disabled={min !== undefined && month <= monthOf(min)} onClick={() => onMonth(addMonths(month, -1))}><Icon name="chevron_left" size={16} /></button>
           <button type="button" className="ibtn sm" aria-label="Next month" onClick={() => onMonth(addMonths(month, 1))}><Icon name="chevron_right" size={16} /></button>
         </span>
       </div>
       <div className={marks ? 'mini num marked' : 'mini num'} key={month} data-dir={stepped.dir} onMouseLeave={onHover && (() => onHover(null))}>
         {HEADS.map((head, index) => <span key={index} className="h">{head}</span>)}
         {miniMonth(month, today, value, range, week).flat().map(day => (
-          <button key={day.date} type="button"
+          <button key={day.date} type="button" disabled={min !== undefined && day.date < min}
             className={[day.out && 'o', day.today && 't', day.selected && 'vis', day.date === value && !range && 'val', day.date === cursor && 'cur', day.inRange && 'in', day.rangeStart && 'rs', day.rangeEnd && 're',
               day.inWeek && 'wk', day.weekStart && 'ws', day.weekEnd && 'we'].filter(Boolean).join(' ') || undefined}
             aria-label={day.date} aria-current={day.today ? 'date' : undefined}
@@ -209,8 +211,11 @@ export interface DateRange {
  * closes. With a `range` (an event's) the month picks one end, then the other, either side of it,
  * and the days between are a band that follows the pointer. A lone day typed keeps the length.
  */
-export function DateField({className, label, value, shown, placeholder, today, read, onValue, range, onClear}: {
+export function DateField({className, label, value, shown, placeholder, today, read, onValue, range, onClear, min}: {
   className: string;
+  // The first day that can be picked: the month greys out the days before it, and the arrows and
+  // typing can't reach them (`read` refuses them as it refuses what doesn't read).
+  min?: string;
   label: string;
   value: string | null;
   // The day as the field shows it ("Fri, Oct 9"), or the days ("Fri, Oct 23 – Sun, Oct 25").
@@ -228,6 +233,7 @@ export function DateField({className, label, value, shown, placeholder, today, r
   const [open, setOpen] = useState<{month: string; cursor: string; phase: 'start' | 'end'; hover: string | null} | null>(null);
   const at = (cursor: string) => ({month: monthOf(cursor), cursor, phase: 'start' as const, hover: null});
   const pick = (date: string) => {
+    if (min !== undefined && date < min) return;
     // An empty day (an email that gave none) starts a range as a set one does.
     if (range && open) {
       const next = rangePick(open.phase, value ?? date, date);
@@ -272,7 +278,8 @@ export function DateField({className, label, value, shown, placeholder, today, r
           }}
           onKeyDown={event => pickerKeys(event, !!open, text !== null, down => {
             setText(null);
-            const cursor = addDays(open?.cursor ?? value ?? today, down ? 7 : -7);
+            const stepped = addDays(open?.cursor ?? value ?? today, down ? 7 : -7);
+            const cursor = min !== undefined && stepped < min ? open?.cursor ?? value ?? min : stepped;
             setOpen({...(open ?? at(cursor)), month: monthOf(cursor), cursor, hover: null});
           }, commit, () => pick(open!.cursor), () => setOpen(null))} />
         {onClear && value !== null && (
@@ -287,7 +294,7 @@ export function DateField({className, label, value, shown, placeholder, today, r
         // A press inside keeps the field's focus, so its blur doesn't close the month first.
         <div ref={placeMenu} className="pop menu datepop" role="dialog" aria-label={`${label}: pick ${range ? open.phase === 'end' ? 'the last day' : 'the first day' : 'a day'}`}
           onMouseDown={event => event.preventDefault()}>
-          <MiniMonth month={open.month} today={today} value={value} cursor={open.cursor} range={band} onMonth={month => setOpen({...open, month})} onPick={pick}
+          <MiniMonth month={open.month} today={today} value={value} cursor={open.cursor} range={band} min={min} onMonth={month => setOpen({...open, month})} onPick={pick}
             onHover={range ? hover => setOpen(current => current && {...current, hover}) : undefined} />
         </div>
       )}

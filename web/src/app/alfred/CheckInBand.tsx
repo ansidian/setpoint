@@ -1,15 +1,16 @@
 // A check-in's result waiting to be read, said on every page. On the desktop it's a band in the
 // frame between the page's header and its cards (App.tsx), a plain card with Alfred's mark: "Check-in",
 // the user's own words and when they said them, then his finding, its first sentence at 500, with
-// Open conversation (the run's chat, which reads it) and Done. On the phone it's the card Alfred's
-// pill grows into above the tab bar (PhoneAlfred.tsx), the same words and the two actions side by
-// side. Both take Alfred's one hue as the follow-up the user asked for waits: two lights in his
+// Open conversation (the run's chat, which reads it), Ask again (AskAgain.tsx: the same check-in back
+// in Upcoming, to run again in its chat at the time picked) and Done. On the phone it's the card
+// Alfred's pill grows into above the tab bar (PhoneAlfred.tsx), the same words and the three actions
+// side by side, Ask again's times in a bottom sheet. Both take Alfred's one hue as the follow-up the user asked for waits: two lights in his
 // mark's gradient on the border's top-right and bottom-left corners (CornerGlow). They travel there
-// the first time this device shows that check-in and rest lit after, through page changes. One that
-// couldn't run stays plain.
+// the first time this device shows that check-in's run (each run asked again too) and rest lit
+// after, through page changes. One that couldn't run stays plain, with Done alone.
 //
-// Several waiting show one at a time, the oldest first, counted ("1 of 3"); Done or Open conversation
-// brings the next. The last one chosen folds away, the cards sliding back up. It stays until one is
+// Several waiting show one at a time, the oldest first, counted ("1 of 3"); Done, Ask again or Open
+// conversation brings the next. The last one chosen folds away, the cards sliding back up. It stays until one is
 // chosen, on every device (the `alfred` live event refreshes Check-ins). On Alfred's page, the one
 // whose run chat is open isn't shown: opening it reads it. A run that couldn't go says why, with
 // Done alone. The launch loads Check-ins before the app draws, so one waiting then is there from the
@@ -28,7 +29,8 @@ import {Icon} from '../../ui/Icon.tsx';
 import {useNow} from '../clock.ts';
 import {foldAway, foldIn} from '../fold.ts';
 import {navigate} from '../router.ts';
-import {chatRoute, markDone} from './chats.ts';
+import {AskAgain} from './AskAgain.tsx';
+import {askAgainCheckIn, chatRoute, markDone} from './chats.ts';
 
 /** The result to show now, and how many wait, or null. */
 export function useWaitingResult(route: Route) {
@@ -37,13 +39,16 @@ export function useWaitingResult(route: Route) {
   return data ? bandCheckIn(data.ready, openChat) : null;
 }
 
-/** Open conversation and Done, each first folding the band or card it's on away when it's the last. */
+/**
+ * Open conversation, Ask again and Done, each first folding the band or card it's on away when it's
+ * the last (Ask again's, found by the check-in, as its pick comes from a menu or sheet).
+ */
 function actions(checkIn: CheckInOut, last: boolean) {
-  const leave = (event: MouseEvent<HTMLElement>) => {
-    if (last) foldAway(event.currentTarget.closest('.ci-band, .ci-card'));
+  const leave = (event?: MouseEvent<HTMLElement>) => {
+    if (last) foldAway(event?.currentTarget.closest('.ci-band, .ci-card') ?? document.querySelector(`:is(.ci-band, .ci-card)[data-id="${checkIn.check_in_id}"]`));
   };
   return {
-    open: checkIn.run ? (event: MouseEvent<HTMLElement>) => {
+    open: checkIn.run && !checkIn.error ? (event: MouseEvent<HTMLElement>) => {
       leave(event);
       navigate(chatRoute(checkIn.run!.conversation_id, checkIn.run!.archived));
     } : null,
@@ -51,11 +56,15 @@ function actions(checkIn: CheckInOut, last: boolean) {
       leave(event);
       markDone(checkIn);
     },
+    again: (at: string) => {
+      leave();
+      return askAgainCheckIn(checkIn, at);
+    },
   };
 }
 
-// When each check-in's glow first played on this device.
-const started = new Map<number, number>();
+// When each check-in run's glow first played on this device, by check-in and run.
+const started = new Map<string, number>();
 
 /**
  * The lights on a band's or card's border, drawn for its real size: a bloom behind it, in Light a
@@ -65,11 +74,12 @@ const started = new Map<number, number>();
 function CornerGlow({checkIn, tail, head}: {checkIn: CheckInOut; tail: number; head: number}) {
   const box = useRef<HTMLDivElement>(null);
   const ink = `ci-glow-${useId().replace(/[^\w-]/g, '')}`;
-  const [how] = useState(() => glowFor(checkIn.error !== null, started.get(checkIn.check_in_id) ?? null, performance.now()));
+  const run = `${checkIn.check_in_id}:${checkIn.ran_at}`;
+  const [how] = useState(() => glowFor(checkIn.error !== null, started.get(run) ?? null, performance.now()));
   const [size, setSize] = useState<{width: number; height: number; radius: number} | null>(null);
   useEffect(() => {
-    if (!started.has(checkIn.check_in_id)) started.set(checkIn.check_in_id, performance.now());
-  }, [checkIn.check_in_id]);
+    if (!started.has(run)) started.set(run, performance.now());
+  }, [run]);
   // Its layout size, not its drawn box: the phone's card rises and the band folds in as transforms.
   useLayoutEffect(() => {
     const card = box.current?.parentElement;
@@ -139,8 +149,9 @@ export function CheckInBand({route}: {route: Route}) {
         <span className="ci-l2"><b>{lead}</b>{rest && <> <span className="ci-rest">{rest}</span></>}</span>
       </div>
       {act.open && <button className="btn" type="button" onClick={act.open}>Open conversation</button>}
+      {!checkIn.error && <AskAgain key={checkIn.check_in_id} dueAt={checkIn.due_at} onPick={act.again} />}
       <button className="btn out" type="button" onClick={act.done}><Icon name="check" size={17} />Done</button>
-      <CornerGlow key={checkIn.check_in_id} checkIn={checkIn} tail={280} head={70} />
+      <CornerGlow key={`${checkIn.check_in_id}:${checkIn.ran_at}`} checkIn={checkIn} tail={280} head={70} />
     </section>
   );
 }
@@ -176,9 +187,10 @@ export function PhoneCheckInCard({waiting}: {waiting: {checkIn: CheckInOut; coun
       <p className="ans ci-finding"><b>{lead}</b>{rest && ` ${rest}`}</p>
       <div className="ci-acts">
         {act.open && <button className="btn" type="button" onClick={act.open}>Open conversation</button>}
+        {!checkIn.error && <AskAgain key={checkIn.check_in_id} dueAt={checkIn.due_at} phone onPick={act.again} />}
         <button className="btn out" type="button" onClick={act.done}><Icon name="check" size={17} />Done</button>
       </div>
-      <CornerGlow key={checkIn.check_in_id} checkIn={checkIn} tail={180} head={70} />
+      <CornerGlow key={`${checkIn.check_in_id}:${checkIn.ran_at}`} checkIn={checkIn} tail={180} head={70} />
     </section>
   );
 }

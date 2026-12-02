@@ -36,3 +36,6 @@
 .datepop .mini > .in.t.rs:hover, .datepop .mini > .in.t.re:hover { --band: color-mix(in oklch, var(--accent) 60%, transparent); }
 .datepop .mini > .in.t:nth-child(7n + 1), .datepop .mini > .in.t.rs { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
 .datepop .mini > .in.t:nth-child(7n), .datepop .mini > .in.t.re { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+
+/* A day before the field's first (DateField's `min`): shown, but it can't be picked. */
+.datepop .mini > button:disabled, .datepop .mini > button:disabled:hover { opacity: .35; background: transparent; cursor: default; }

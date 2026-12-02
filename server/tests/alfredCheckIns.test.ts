@@ -1,7 +1,8 @@
 // A check-in's run on a held clock with the streaming fake, against an ephemeral database: not
 // before its time, then in a new chat of its own from its saved context alone (Ready to read, linked
 // both ways), closed quietly, a provider failure tried again, no key, a restart running it again
-// once; and chats archiving themselves past Settings › Alfred's time.
+// once; Ask again running it again in the same chat; and chats archiving themselves past Settings ›
+// Alfred's time.
 import {and, eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {queueDueCheckIns} from '../src/alfred/checkIns.ts';
@@ -10,7 +11,9 @@ import {updateSettings} from '../src/settings.ts';
 import {isoNow} from '../src/store.ts';
 import {claimDueJobs, requeueRunningJobs} from '../src/sync/jobs.ts';
 import {answer, chatRow, checkInRow, DAY, idOf, lastText, MINUTE, pageWorld, PUBLIC, runDue, setUp} from './alfredWorld.ts';
+import {FAKE_KEYS} from './fakeModels.ts';
 import {pushedDevice} from './fakePush.ts';
+import {setSecret} from '../src/secrets/store.ts';
 import {ask} from './helpers.ts';
 
 describe('a check-in runs at its time', () => {
@@ -164,6 +167,136 @@ describe('a check-in with something to say sends a push', () => {
     await runDue(w, worker);
     expect(checkInRow(w, id)).toMatchObject({status: 'ready', finding: 'Nothing new.', error: null});
     expect(log(w)).toMatchObject([{kind: 'check_in', state: 'failed'}]);
+  });
+});
+
+describe('Ask again', () => {
+  const later = (w: Awaited<ReturnType<typeof pageWorld>>['w'], ms: number) => new Date(w.store.now().getTime() + ms).toISOString();
+
+  test('the same check-in goes back to Upcoming at that time and runs again in the same chat, told what was said there, and pushes again', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    const id = setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Parkside hasn’t confirmed it. Nothing new since Sep 30.'}));
+    await runDue(w, worker);
+    const run = checkInRow(w, id).runConversationId!;
+    fake.answer(() => answer({text: 'They usually reply within a week.'}));
+    expect((await ask(c, {conversation_id: run, question: 'How long do they take?'})).status).toBe(200);
+
+    const again = await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, DAY)}});
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({check_in_id: id, status: 'upcoming', due_at: later(w, DAY), closed_as: null, error: null});
+    const listed = (await c.send('GET', '/api/alfred/check-ins')).body;
+    expect([listed.ready, listed.upcoming.map((one: {check_in_id: number}) => one.check_in_id), listed.earlier]).toEqual([[], [id], []]);
+    // Its chat says it runs there again.
+    expect((await c.send('GET', '/api/alfred/chats')).body.chats).toMatchObject([{conversation_id: run, waiting: later(w, DAY)}]);
+
+    await runDue(w, worker);
+    expect(fake.requests).toHaveLength(2);
+    w.advance(DAY);
+    fake.answer(() => answer({text: 'Still nothing from Parkside. It’s been two weeks.'}));
+    await runDue(w, worker);
+
+    const ran = checkInRow(w, id);
+    expect(ran).toMatchObject({status: 'ready', runConversationId: run, ranAt: isoNow(w.store), finding: 'Still nothing from Parkside.'});
+    expect(w.store.db.select().from(t.alfredConversations).all()).toHaveLength(1);
+    // A fresh start from the saved context, told what was said in the chat before.
+    const request = fake.requests.at(-1)!;
+    expect(request.body.messages).toHaveLength(1);
+    expect(lastText(request)).toContain('What you said you would check: Has Parkside confirmed the signed renewal?');
+    expect(lastText(request)).toContain('your check found: "Parkside hasn’t confirmed it. Nothing new since Sep 30."');
+    expect(lastText(request)).toContain('the user asked: "How long do they take?" You answered: "They usually reply within a week."');
+    expect(request.system).toContain('This conversation is a check-in');
+
+    const chat = (await c.send('GET', `/api/alfred/conversations/${run}`)).body;
+    expect(chat.turns.map((turn: {answer: string}) => turn.answer)).toEqual([
+      'Parkside hasn’t confirmed it. Nothing new since Sep 30.', 'They usually reply within a week.', 'Still nothing from Parkside. It’s been two weeks.',
+    ]);
+    expect(chat.check_in).toMatchObject({result: 'Still nothing from Parkside. It’s been two weeks.', runs: [
+      {turn_id: chat.turns[0].turn_id, ran_at: expect.any(String)}, {turn_id: chat.turns[2].turn_id, ran_at: ran.ranAt},
+    ]});
+    expect(push.shown().map(shown => shown.body)).toEqual(['Parkside hasn’t confirmed it.', 'Still nothing from Parkside.']);
+  });
+
+  test('settled by then: it closes quietly and sends nothing', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    const id = setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Parkside hasn’t confirmed it.'}));
+    await runDue(w, worker);
+    expect((await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, 3 * DAY)}})).status).toBe(200);
+    w.advance(3 * DAY);
+    fake.answer(() => answer({text: 'Parkside confirmed it Wednesday.', quiet: true}));
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'closed', closedAs: 'quiet', finding: 'Parkside confirmed it Wednesday.'});
+    expect(push.shown().map(shown => shown.body)).toEqual(['Parkside hasn’t confirmed it.']);
+  });
+
+  test('from Done too, and as often as asked; one still upcoming, or gone, is refused', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const id = setUp(w, null, 0);
+    for (const text of ['One.', 'Two.']) {
+      fake.answer(() => answer({text}));
+      await runDue(w, worker);
+      expect((await c.send('POST', `/api/alfred/check-ins/${id}/done`)).status).toBe(204);
+      expect((await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, DAY)}})).status).toBe(200);
+      w.advance(DAY);
+    }
+    expect(checkInRow(w, id).status).toBe('upcoming');
+    expect((await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, DAY)}})).status).toBe(409);
+    expect((await c.send('POST', '/api/alfred/check-ins/9999/again', {body: {due_at: later(w, DAY)}})).status).toBe(404);
+    expect((await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {}})).status).toBe(400);
+  });
+
+  test('a re-run that can\'t run says why, its chat and earlier finding kept for the next Ask again', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const id = setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Parkside hasn’t confirmed it.'}));
+    await runDue(w, worker);
+    const run = checkInRow(w, id).runConversationId!;
+    await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, DAY)}});
+    w.store.db.delete(t.secrets).run();
+    w.advance(DAY);
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'ready', runConversationId: run, error: 'Alfred needs an Anthropic key in Settings › AI.'});
+    // Asked again once it can run, it goes on in the same chat, the error gone.
+    setSecret(w.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
+    await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, DAY)}});
+    w.advance(DAY);
+    fake.answer(() => answer({text: 'Still nothing.'}));
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'ready', runConversationId: run, error: null, finding: 'Still nothing.'});
+  });
+
+  test('its run chat isn\'t archived while it waits, comes back if archived by hand, and one deleted makes way for a new chat', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    updateSettings(w.store, {alfred: {archive_after_days: 1}});
+    const id = setUp(w, null, 0);
+    fake.answer(() => answer({text: 'Nothing yet.'}));
+    await runDue(w, worker);
+    const run = checkInRow(w, id).runConversationId!;
+    await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, 3 * DAY)}});
+    w.advance(2 * DAY);
+    worker.schedule();
+    expect(chatRow(w, run)!.archivedAt).toBeNull();
+    expect((await c.send('POST', `/api/alfred/conversations/${run}/archive`)).status).toBe(204);
+    w.advance(DAY);
+    fake.answer(() => answer({text: 'Still nothing.'}));
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'ready', runConversationId: run});
+    expect(chatRow(w, run)!.archivedAt).toBeNull();
+
+    await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, DAY)}});
+    expect((await c.send('DELETE', `/api/alfred/conversations/${run}`)).status).toBe(204);
+    w.advance(DAY);
+    fake.answer(() => answer({text: 'Parkside replied.'}));
+    await runDue(w, worker);
+    const fresh = checkInRow(w, id);
+    expect(fresh).toMatchObject({status: 'ready', finding: 'Parkside replied.'});
+    expect(fresh.runConversationId).not.toBe(run);
+    expect(fake.requests.at(-1)!.body.messages).toHaveLength(1);
+    expect(lastText(fake.requests.at(-1)!)).not.toContain('check again');
+    expect((await c.send('GET', `/api/alfred/conversations/${fresh.runConversationId}`)).body.check_in.runs).toHaveLength(1);
   });
 });
 

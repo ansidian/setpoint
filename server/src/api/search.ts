@@ -1,7 +1,7 @@
 // Search's routes, Alfred's and the proposals from an email, and Places' suggestions. Mounted under
 // /api behind the session (app.ts).
 import {
-  alfredActedInput, chatPatchInput, draftRestoredInput, checkInPatchInput, tabInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
+  alfredActedInput, chatPatchInput, draftRestoredInput, checkInAgainInput, checkInPatchInput, tabInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
 } from '@setpoint/shared';
 import type {AskEvent} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
@@ -12,7 +12,7 @@ import {z} from 'zod';
 import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
 import {answerDraft, draftRestored} from '../alfred/drafting.ts';
 import {answerCheckIn} from '../alfred/settingCheckIns.ts';
-import {archiveChat, changeCheckIn, closeCheckIn, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
+import {archiveChat, askAgain, changeCheckIn, closeCheckIn, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
 import type {PrefillOptions} from '../alfred/prefill.ts';
@@ -117,6 +117,7 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     closeCheckIn(store, id(c.req.param('id')), 'done');
     return c.body(null, 204);
   });
+  api.post('/alfred/check-ins/:id/again', async c => c.json(askAgain(store, id(c.req.param('id')), parse(checkInAgainInput, await body(c)).due_at)));
   api.delete('/alfred/check-ins/:id', c => {
     deleteCheckIn(store, id(c.req.param('id')));
     return c.body(null, 204);

@@ -4,10 +4,12 @@
 import {useSyncExternalStore} from 'react';
 import type {CheckInOut, CheckInsOut} from '@setpoint/shared';
 import {refresh, updateCached} from '../../api/client.ts';
-import {CHECK_INS_PATH, chatsPath, checkInDone} from '../../api/search.ts';
+import {timeZone as zoneOf, serverNow} from '../../api/auth.ts';
+import {CHECK_INS_PATH, chatsPath, checkInAgain, checkInDone} from '../../api/search.ts';
+import {scheduledWhen} from '../../logic/snooze.ts';
 import type {Route} from '../../logic/route.ts';
 import {goTo, navigate} from '../router.ts';
-import {toastFailure} from '../toast.ts';
+import {showToast, toastFailure} from '../toast.ts';
 import {windowConversation} from '../search/alfred.ts';
 
 export type AlfredRoute = Extract<Route, {page: 'alfred'}>;
@@ -62,4 +64,23 @@ export function markDone(checkIn: CheckInOut) {
     void refresh(CHECK_INS_PATH);
     toastFailure('Failed to mark done')(failure);
   });
+}
+
+/**
+ * Ask again: the check-in leaves Ready to read (or Earlier) for Upcoming at once, to run again at
+ * `at`, said in a toast. A failure puts the list back and is said instead, and rejects.
+ */
+export async function askAgainCheckIn(checkIn: CheckInOut, at: string) {
+  const without = (list: CheckInOut[]) => list.filter(one => one.check_in_id !== checkIn.check_in_id);
+  updateCached<CheckInsOut>(CHECK_INS_PATH, data => ({
+    ready: without(data.ready), earlier: without(data.earlier),
+    upcoming: [...without(data.upcoming), {...checkIn, status: 'upcoming' as const, due_at: at, closed_as: null, closed_at: null, error: null}].sort((a, b) => a.due_at.localeCompare(b.due_at)),
+  }));
+  try {
+    await checkInAgain(checkIn.check_in_id, at);
+  } finally {
+    void refresh(CHECK_INS_PATH);
+    refreshChats();
+  }
+  showToast(`Asking again ${scheduledWhen(at, serverNow(), zoneOf())}`);
 }

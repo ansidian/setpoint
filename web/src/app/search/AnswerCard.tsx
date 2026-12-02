@@ -18,9 +18,9 @@
 // field takes the keys only when tapped, so no keyboard rises on its own. In the phone's sheet the
 // sheet's top bar is the card's header. On Alfred's page (`pane`) the card is the chat's pane: no
 // header of its own (the page's tools and name lead it, `pane.head`), every question shows, a run
-// chat's saved context leads its turns (`pane.lead`) in place of its first question, a line can sit
-// after a turn (where a check-in ran), and the field is pinned in a foot under the turns. An
-// archived chat's field is disabled.
+// chat's saved context leads its turns (`pane.lead`), each run's turn says when it ran in place of
+// its question (`pane.ranLine`), a line can sit after a turn (where a check-in ran), and the field
+// is pinned in a foot under the turns. An archived chat's field is disabled.
 import type {AccountOut, AiOut, AnswerApplicationOut, AnswerItemOut, AnswerSourceOut, CalendarOut, ItemOut, ItemsOut} from '@setpoint/shared';
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {Dispatch, ReactNode, SetStateAction} from 'react';
@@ -57,9 +57,10 @@ import type {Alfred} from './state.ts';
 /** The chat's pane on Alfred's page: what leads it, a run chat's context, and the lines after turns. */
 export interface ChatPaneParts {
   head: ReactNode;
-  // A run chat's saved context, in place of its first question, and the line said before its answer.
+  // A run chat's saved context, before its turns, and the line said in place of a run turn's
+  // question (null for a turn the user asked).
   lead?: ReactNode;
-  ranLine?: ReactNode;
+  ranLine?: (turnId: number) => ReactNode | null;
   // Said after a turn (by its id): where a check-in ran.
   after?: (turnId: number | null) => ReactNode;
 }
@@ -186,6 +187,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
       ) : !readOnly && <span className="kbd">↵</span>}
     </label>
   );
+  const ranLines = turns.map(turn => pane?.ranLine?.(turn.turn_id) ?? null);
   const body = (
     <>
         {pane?.lead}
@@ -193,8 +195,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
         {turns.map((turn, index) => (
           <Fragment key={turn.turn_id}>
             {index > 0 && <div className="turn-sep" />}
-            {!(pane?.lead && index === 0) && showsQuestion(index, every) && <div className="q" data-find={mark}>{turn.question}</div>}
-            {pane?.lead && index === 0 && pane.ranLine}
+            {ranLines[index] ?? (showsQuestion(index, every) && <div className="q" data-find={mark}>{turn.question}</div>)}
             {folding && index === turns.length - 1 && <Trail steps={folding} folding />}
             {turn.stopped ? (
               <>

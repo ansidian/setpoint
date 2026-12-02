@@ -109,6 +109,33 @@ describe('a check-in\'s run starts from its saved context alone', () => {
   });
 });
 
+describe('a check-in asked again is told what was said in its chat before', () => {
+  const context = {
+    what: 'Has Jordan replied to the parking email?', asked: 'Remind me if he hasn’t replied by Friday.', askedWhen: 'Mon 2026-10-05 11:20',
+    note: 'Jordan Lee is the Northwind onboarding contact.', emails: [], items: [],
+  };
+  const earlier = [
+    {at: 'Fri 2026-10-09 09:00', run: true, question: 'Has Jordan replied to the parking email?', answer: 'Jordan hasn’t replied.'},
+    {at: 'Fri 2026-10-09 09:30', run: false, question: 'Did he read it?', answer: 'I can’t tell whether he read it.'},
+    {at: 'Fri 2026-10-09 09:40', run: false, question: 'Stopped one', answer: null},
+  ];
+
+  test.each([
+    ['the saved context still leads', 'What you said you would check: Has Jordan replied to the parking email?'],
+    ['an earlier run by what it found', '- Fri 2026-10-09 09:00, your check found: "Jordan hasn’t replied."'],
+    ['a follow-up by its question and answer', '- Fri 2026-10-09 09:30, the user asked: "Did he read it?" You answered: "I can’t tell whether he read it."'],
+    ['a follow-up with no answer by its question', '- Fri 2026-10-09 09:40, the user asked: "Stopped one"'],
+    ['to check afresh', 'The user asked you to check again now'],
+  ])('it says %s', (_, line) => {
+    expect(runOpening({...context, earlier})).toContain(line);
+  });
+
+  test('a first run says nothing of before', () => {
+    expect(runOpening(context)).not.toContain('check again');
+    expect(runOpening({...context, earlier: []})).not.toContain('check again');
+  });
+});
+
 describe('chat search', () => {
   test.each([
     ['words, lower-cased', 'Lease Renewal', ['lease', 'renewal']],

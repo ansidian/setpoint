@@ -210,6 +210,29 @@
   .ci-card .ci-finding { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
   .ci-acts { display: flex; gap: 8px; }
   .ci-acts > .btn { flex: 1; height: 44px; justify-content: center; font-size: 15px; }
+  /* Three don't fit a phone's row: Open conversation takes its own, Ask again and Done share the next. */
+  .ci-acts:has(> :nth-child(3)) { flex-wrap: wrap; }
+  .ci-acts > .btn:first-child:nth-last-child(3) { flex-basis: 100%; }
   /* The lists under it keep room at their foot for the card, so their last rows scroll clear of it. */
   .main:has(> .ci-card) :is(.list, .ph-agenda, .news-day) { padding-bottom: calc(var(--ci-card, 200px) + 24px); }
 }
+
+/* ---------- Ask again (AskAgain.tsx): its menu over the page's cards, and Pick a time's panel ---------- */
+.ci-band:has(.pop) { z-index: 2; }
+.alf-run-again { display: flex; margin-top: 4px; }
+.ask-again { position: relative; display: inline-flex; flex: none; }
+.ask-again > .pop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; transform-origin: top right; }
+.ask-again > .pop[data-up] { top: auto; bottom: calc(100% + 4px); transform-origin: bottom right; }
+.ask-again-pick { width: 320px; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ask-again-title { font-size: 13px; font-weight: 500; color: var(--ink2); line-height: 18px; }
+.ask-again-pick .chip-acts { margin-top: 4px; }
+.ask-again-pick .prow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ask-again-pick .pick-date { flex: 1 1 150px; min-width: 0; }
+.ask-again-pick .pick-time { flex: 0 1 110px; min-width: 0; }
+.ask-again-pick :is(.pick-date, .pick-time) > .field { width: 100%; }
+/* Its fields and their lists as Change time's in a check-in's card (search.css › .prop). */
+.ask-again-pick .field { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--r-row); background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); min-width: 0; }
+.ask-again-pick .pop.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 4; min-width: 100%; }
+.ask-again-pick .pop.menu[data-up] { top: auto; bottom: calc(100% + 4px); }
+.ask-again-pick .pop.menu[data-right] { left: auto; right: 0; }
+.ask-again-pick.ph { width: auto; padding: 4px 16px 16px; }

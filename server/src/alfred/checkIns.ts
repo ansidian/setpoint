@@ -6,14 +6,17 @@
 // A run is one Alfred question in a new chat of its own, named after the check-in ("Check-in ·
 // Jordan's reply"), from the context saved when it was set up and nothing else: the source chat's
 // transcript isn't read again. Its answer makes it Ready to read, or, when Alfred says there's
-// nothing to read, closes it quietly. A provider failure is tried again on the engine's retry
+// nothing to read, closes it quietly. Asked again (chats.ts › askAgain), it runs again at the new
+// time in that same chat, a new turn after what was said there: a fresh start from the saved context
+// that is also told, as words, each earlier run's finding and each follow-up the user asked there.
+// Its chat deleted meanwhile, it starts a new one. A provider failure is tried again on the engine's retry
 // policy; one past its retries, or one that can't be asked at all (no key), is Ready to read with
 // its error, and no chat. A restart while one runs runs it again (the engine requeues it).
 //
 // Ready to read sends a push (Settings › Notifications' Alfred's check-ins): the check-in's name, and
 // the finding's first sentence with a tap opening the run's chat, or "Couldn't check: …" with one
 // opening Check-ins. A quiet close, or a failure still to be tried again, sends nothing.
-import {and, eq, inArray, lte} from 'drizzle-orm';
+import {and, asc, eq, inArray, lte} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {firstSentence, runChatName, runOpening} from '../domain/alfredChats.ts';
 import {localDay, localTime} from '../domain/time.ts';
@@ -79,22 +82,31 @@ export class CheckInWorker implements JobWorker {
     const emails = row.sourceIds.length
       ? store.db.select().from(t.messages).where(inArray(t.messages.id, row.sourceIds)).all()
       : [];
+    // Asked again: its chat, if still there, and what was said in it.
+    const chat = row.runConversationId;
+    const said = chat === null ? [] : store.db.select({id: t.alfredTurns.id, at: t.alfredTurns.at, question: t.alfredTurns.question, answer: t.alfredTurns.answer})
+      .from(t.alfredTurns).where(eq(t.alfredTurns.conversationId, chat)).orderBy(asc(t.alfredTurns.id)).all();
+    // A chat whose runs weren't kept (the dev sample's): its first turn was the run.
+    const before = row.runs.length || !said[0] ? row.runs : [{turn_id: said[0].id, ran_at: row.ranAt ?? said[0].at}];
+    const runTurns = new Set(before.map(one => one.turn_id));
     const opening = runOpening({
       what: row.what, asked: row.asked, askedWhen: when(row.askedAt, store.timeZone), note: row.note,
       emails: emails.map(email => `message_id ${email.id}: ${email.sent ? 'You' : email.organisation ?? email.fromName}, ${JSON.stringify(email.subject)}, ${when(email.receivedAt, store.timeZone)}`),
       items: row.itemSources.map(item => `${item.kind} ${JSON.stringify(item.title)}${item.date ? ` on ${item.date}` : ''} (key ${item.key})`),
+      earlier: said.map(turn => ({at: when(turn.at, store.timeZone), run: runTurns.has(turn.id), question: turn.question, answer: turn.answer})),
     });
     // Set once the run is Ready to read, and sent after its write: a push that fails can't undo it.
     let ready: Notification | null = null;
     try {
       await askRun(store, row.what, {
-        name: runChatName(row.title), opening, seen: row.sourceIds,
-        settle: (conversationId, answer) => {
+        name: runChatName(row.title), opening, seen: row.sourceIds, chat: said.length ? chat : null,
+        settle: (conversationId, turnId, answer) => {
           const ranAt = isoNow(store);
           const finding = answer.text ? firstSentence(answer.text) : 'Couldn’t find it in your mail or calendar.';
+          const runs = [...(conversationId === chat ? before : []), {turn_id: turnId, ran_at: ranAt}];
           store.db.update(t.alfredCheckIns).set(answer.quiet
-            ? {status: 'closed', closedAs: 'quiet', closedAt: ranAt, ranAt, runConversationId: conversationId, finding, error: null}
-            : {status: 'ready', ranAt, runConversationId: conversationId, finding, error: null}).where(eq(t.alfredCheckIns.id, id)).run();
+            ? {status: 'closed', closedAs: 'quiet', closedAt: ranAt, ranAt, runConversationId: conversationId, finding, error: null, runs}
+            : {status: 'ready', ranAt, runConversationId: conversationId, finding, error: null, runs}).where(eq(t.alfredCheckIns.id, id)).run();
           if (!answer.quiet) ready = {kind: 'check_in', title: row.title, body: finding, link: {to: 'chat', id: conversationId}, dedupe: `check_in:${id}:${ranAt}`};
           finishJob(store, job.id);
           noteLive(store, {type: 'alfred', conversations: row.conversationId ? [row.conversationId] : [], check_ins: [id]});

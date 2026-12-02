@@ -3,8 +3,9 @@
 // held. The desktop: asked on Alfred's page, its card in his answer; the band in the frame above the
 // cards on every page from the first paint, covering and clipping nothing; one coming due counted on every open page and
 // in the sidebar without a reload; Open conversation opening its chat; Done, on one device and gone
-// on another. The phone: the card where the pill was, above the tab bar, the list's last row clear
-// of it, Open conversation and Done.
+// on another. Ask again on the band: back in Upcoming at the time picked, run again in the same chat
+// when it comes, each run said there, and Ask again under the latest once read. The phone: the card
+// where the pill was, above the tab bar, the list's last row clear of it, Open conversation and Done.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {CheckInsOut} from '@setpoint/shared';
@@ -20,6 +21,7 @@ const ASKED = 'Remind me if Parkside hasn’t confirmed the renewal by Friday';
 
 /** Asked for a check-in, he sets one up for Friday and says so; a run reports; anything else is noted. */
 function checkInAlfred({question, results}: AlfredTurn): Call {
+  if (question.includes('The user asked you to check again now')) return {name: 'answer', input: {found: true, text: 'Still nothing from Contoso Coffee. It’s been over two weeks.', source_ids: []}};
   if (question.includes('Check-in. The user asked')) return {name: 'answer', input: {found: true, text: 'Parkside hasn’t confirmed it. Nothing new since Sep 30.', source_ids: []}};
   const asked = question.split('The user\'s question: ').at(-1)!.trim();
   if (asked === ASKED) {
@@ -120,6 +122,44 @@ test('the desktop: asked for, a check-in\'s card in his answer; a result waiting
     const [header, content] = [await box(other.locator('.main > .hd')), await box(other.locator('.main > .content'))];
     assert.ok(content.y - (header.y + header.height) < 1, 'the cards are back under the header');
     assert.equal((await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).ready.length, 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Ask again on the band: back in Upcoming at the time picked; when it comes it runs again in the same chat, each run said there, and Ask again waits under the latest once read', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await setpoint.page({width: 1677, height: 1050});
+    await page.goto(`${setpoint.base}/inbox`);
+    // The seed's one waiting: Contoso Coffee's, run this morning at 9:00 AM.
+    const waiting = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).ready[0]!;
+    await band(page).getByRole('button', {name: 'Ask again'}).click();
+    await page.getByRole('menuitem', {name: /^In 3 days/}).click();
+    await until('the band goes', () => band(page).count(), shown => shown === 0);
+    const asked = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.find(one => one.check_in_id === waiting.check_in_id);
+    assert.equal(asked?.due_at, '2026-10-10T16:00:00.000Z', 'Sat at the hour it ran');
+    await page.goto(`${setpoint.base}/alfred/check-ins`);
+    await page.getByRole('group', {name: 'Upcoming'}).locator('.alf-ci', {hasText: 'Contoso Coffee'}).waitFor();
+
+    // Its time comes (the server's clock holds at the seed's moment): run again, waiting to be read.
+    await setpoint.api('PATCH', `/alfred/check-ins/${waiting.check_in_id}`, {due_at: SEED_NOW});
+    await band(page).locator('.ci-l2', {hasText: 'Still nothing from Contoso Coffee.'}).waitFor({timeout: 10_000});
+    await band(page).getByRole('button', {name: 'Open conversation'}).click();
+    const chat = page.locator('.pane.alf-pane');
+    await chat.locator('.rd-subj', {hasText: waiting.run!.name}).waitFor();
+    // The same chat: the first run's finding, then the second's, each said as a run.
+    await chat.locator('.alf-ran', {hasText: 'Ran again'}).waitFor();
+    assert.deepEqual((await chat.locator('.alf-ran').allTextContents()).map(line => line.replace(/ \d.*$/, '')), ['Ran', 'Ran again']);
+    await chat.getByText('Still nothing from Contoso Coffee. It’s been over two weeks.').waitFor();
+    await chat.getByText(waiting.result!).waitFor();
+    // Opened, it's read: Ask again under the latest, and asked, when it runs next (at 9:12 AM, the
+    // time it last ran, moved to the seed's moment above).
+    await chat.locator('.alf-run-again').getByRole('button', {name: 'Ask again'}).click();
+    await page.getByRole('menuitem', {name: /^Tomorrow/}).click();
+    await chat.locator('.alf-ran', {hasText: 'Asking again tomorrow 9:12 AM'}).waitFor();
+    assert.equal(await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins').then(all => all.upcoming.find(one => one.check_in_id === waiting.check_in_id)?.due_at), '2026-10-08T16:12:00.000Z');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

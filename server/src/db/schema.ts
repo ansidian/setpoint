@@ -1174,8 +1174,10 @@ export const alfredCheckIns = sqliteTable('alfred_check_ins', {
   closedAs: text('closed_as', {enum: CHECK_IN_CLOSINGS}),
   ranAt: text('ran_at'),
   closedAt: text('closed_at'),
-  // The run's answer, its first line, for the list's row.
+  // The run's answer, its first line, for the list's row: the latest run's, once asked again.
   finding: text('finding'),
+  // Each run's turn in the run chat, oldest first: Ask again runs it again there.
+  runs: text('runs', {mode: 'json'}).$type<{turn_id: number; ran_at: string}[]>().notNull().default(sql`'[]'`),
   error: text('error'),
   createdAt: text('created_at').notNull(),
 }, table => [

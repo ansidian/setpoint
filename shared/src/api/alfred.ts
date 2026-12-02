@@ -14,6 +14,7 @@
 //   GET    /api/alfred/check-ins                  CheckInsOut (Ready to read, Upcoming, Earlier)
 //   PATCH  /api/alfred/check-ins/:id              CheckInPatchInput  CheckInOut (what and when, while upcoming)
 //   POST   /api/alfred/check-ins/:id/done                            204 (Done)
+//   POST   /api/alfred/check-ins/:id/again        CheckInAgainInput  CheckInOut (one that ran, back in Upcoming to run again)
 //   DELETE /api/alfred/check-ins/:id                                 204
 //
 // The chat itself is GET /api/alfred/conversations/:id (api/search.ts), and a follow-up POST
@@ -105,8 +106,10 @@ export interface CheckInOut {
   closed_at: string | null;
   // The run's answer, its first sentence.
   finding: string | null;
-  // The run's whole answer (its first sentence is `finding`), or null before it ran.
+  // The latest run's whole answer (its first sentence is `finding`), or null before it ran.
   result: string | null;
+  // Each run's turn in its run chat, oldest first: more than one once asked again.
+  runs: CheckInRunOut[];
   // Why it couldn't run, when it couldn't.
   error: string | null;
   // The chat it was set up in, and the chat it ran in.
@@ -121,6 +124,16 @@ export interface CheckInsOut {
   upcoming: CheckInOut[];
   earlier: CheckInOut[];
 }
+
+/** A run's turn in its check-in's run chat, and when it ran. */
+export interface CheckInRunOut {
+  turn_id: number;
+  ran_at: string;
+}
+
+/** Ask again: when the check-in that ran runs again. A time already past runs it at once. */
+export const checkInAgainInput = z.strictObject({due_at: instant});
+export type CheckInAgainInput = z.infer<typeof checkInAgainInput>;
 
 /** An upcoming check-in's what and when, changed in its editor. A time already past runs it at once. */
 export const checkInPatchInput = z.strictObject({

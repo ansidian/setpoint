@@ -64,7 +64,7 @@ test.each([
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Parkside’s confirmation', what: 'Has Parkside confirmed?', asked: 'Remind me by Friday', asked_at: SEED_NOW, note: '',
   due_at: zoned('2026-10-09', '09:00'), status: 'upcoming', closed_as: null, ran_at: null, closed_at: null, finding: null, result: null, error: null,
-  chat: null, run: null, sources: [], items: [], ...fields,
+  chat: null, run: null, sources: [], items: [], runs: [], ...fields,
 });
 
 describe('what a check-in\'s card in his answer says', () => {
@@ -76,6 +76,7 @@ describe('what a check-in\'s card in his answer says', () => {
     ['couldn\'t run', {check_in: checkIn({status: 'ready', ran_at: due, error: 'No key.'})}, 'failed', 'Couldn’t check'],
     ['read or done: when it ran', {check_in: checkIn({status: 'closed', closed_as: 'read', ran_at: zoned('2026-10-06', '09:00')})}, 'closed', 'Ran Yesterday 9:00 AM'],
     ['closed quietly', {check_in: checkIn({status: 'closed', closed_as: 'quiet', ran_at: due})}, 'quiet', 'Closed quietly'],
+    ['asked again: back in Upcoming after it ran', {check_in: checkIn({due_at: zoned('2026-10-12', '09:00'), ran_at: due, finding: 'No reply.'})}, 'again', 'Asking again'],
     ['cancelled before it ran', {check_in: null, gone: 'cancelled' as const}, 'cancelled', 'Cancelled'],
     ['deleted after it ran', {check_in: null, gone: 'deleted' as const}, 'deleted', 'Deleted from Check-ins'],
   ])('%s', (_, card, state, line) => {

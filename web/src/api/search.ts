@@ -143,4 +143,5 @@ export const readChat = (id: number) => sendJson<void>('POST', `/alfred/conversa
 export const deleteChat = (id: number) => sendJson<void>('DELETE', `/alfred/conversations/${id}`);
 export const changeCheckIn = (id: number, patch: CheckInPatchInput) => sendJson<CheckInOut>('PATCH', `/alfred/check-ins/${id}`, patch);
 export const checkInDone = (id: number) => sendJson<void>('POST', `/alfred/check-ins/${id}/done`);
+export const checkInAgain = (id: number, dueAt: string) => sendJson<CheckInOut>('POST', `/alfred/check-ins/${id}/again`, {due_at: dueAt});
 export const deleteCheckIn = (id: number) => sendJson<void>('DELETE', `/alfred/check-ins/${id}`);

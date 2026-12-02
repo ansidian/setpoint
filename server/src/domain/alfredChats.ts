@@ -89,12 +89,30 @@ export interface RunContext {
   note: string;
   emails: string[];
   items: string[];
+  // Asked again: what was said in its chat before, oldest first, each turn's time put as askedWhen is.
+  earlier?: RunEarlier[];
 }
+
+/** A turn of a run chat, as a run asked again is told it: a run's finding, or the user's follow-up. */
+export interface RunEarlier {
+  at: string;
+  run: boolean;
+  question: string;
+  answer: string | null;
+}
+
+const said = (turn: RunEarlier) => (turn.run
+  ? `- ${turn.at}, your check found: ${JSON.stringify(turn.answer ?? '')}`
+  : `- ${turn.at}, the user asked: ${JSON.stringify(turn.question)}${turn.answer ? ` You answered: ${JSON.stringify(turn.answer)}` : ''}`);
 
 /** Said in a run's system prompt, after Alfred's own: what a check-in's run is and how it ends. */
 export const RUN_GUIDE = 'This conversation is a check-in the user asked you to make at this time. Its first message holds what they asked, what you said you would check, a note you saved on what matters, and the emails and items it rests on. Check it now with your tools: what has changed since is what matters, so search for anything newer. Then call answer once, leading with what you found ("Jordan hasn\'t replied." or "Jordan replied Wednesday: parking is in Lot C."). When there\'s nothing the user needs to read (what they were waiting for already came, and they would have seen it), set quiet true: the check-in closes quietly.';
 
-/** A check-in run's first message: its saved context alone, so the chat it came from isn't read again. */
+/**
+ * A check-in run's first message: its saved context alone, so the chat it came from isn't read again.
+ * Asked again, it also says what was said in its own chat: each run's finding and each follow-up,
+ * as words, without the tool calls that found them.
+ */
 export function runOpening(context: RunContext): string {
   return [
     `Check-in. The user asked, ${context.askedWhen}: ${JSON.stringify(context.asked)}`,
@@ -102,6 +120,10 @@ export function runOpening(context: RunContext): string {
     `Your note on what matters: ${context.note}`,
     context.emails.length ? `The emails it rests on (read them with get_email):\n${context.emails.map(line => `- ${line}`).join('\n')}` : 'It rests on no email.',
     ...(context.items.length ? [`The events and tasks it rests on:\n${context.items.map(line => `- ${line}`).join('\n')}`] : []),
+    ...(context.earlier?.length ? [
+      `You have checked this before, in this chat. What was said in it, oldest first:\n${context.earlier.map(said).join('\n')}`,
+      'The user asked you to check again now. Check afresh with your tools, as what you found before may have changed.',
+    ] : []),
   ].join('\n\n');
 }
 

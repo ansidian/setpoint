@@ -325,14 +325,17 @@ type AskInput = {question: string; conversation_id?: number; message_id?: number
 
 /**
  * A check-in's run, asked by the server (checkIns.ts): a new chat named `name`, its first message
- * the saved context, its emails already seen so the answer may cite them. `settle` runs inside the
- * write that keeps the answer, with the new chat and whether it closes quietly.
+ * the saved context, its emails already seen so the answer may cite them. Asked again, it runs in
+ * its chat (`chat`) when that's still there, archived or not: a fresh start from the opening, on
+ * Settings › AI's model, its answer a new turn after what was said there. `settle` runs inside the
+ * write that keeps the answer, with the chat, the turn and whether it closes quietly.
  */
 export interface RunAsk {
   name: string;
   opening: string;
   seen: number[];
-  settle: (conversationId: number, answer: {text: string | null; quiet: boolean}) => void;
+  chat?: number | null;
+  settle: (conversationId: number, turnId: number, answer: {text: string | null; quiet: boolean}) => void;
 }
 
 /** POST /api/alfred/ask: a question, a follow-up in a thread, or one about an email. */
@@ -351,6 +354,9 @@ export const askRun = (store: Store, question: string, run: RunAsk, options: Alf
 export function beginAsk(store: Store, input: AskInput, options: AlfredOptions = {}, checkIn: RunAsk | null = null): (listener?: AskListener) => Promise<AnswerOut> {
   const now = isoNow(store);
   let thread: Conversation | null = null;
+  // A run asked again goes on in its chat, not as a follow-up there but a fresh start (so not
+  // `thread`), whatever the chat's model or archive.
+  const runChat = checkIn?.chat ? store.db.select().from(t.alfredConversations).where(eq(t.alfredConversations.id, checkIn.chat)).get() ?? null : null;
   if (input.conversation_id) {
     thread = store.db.select().from(t.alfredConversations).where(eq(t.alfredConversations.id, input.conversation_id)).get() ?? null;
     if (!thread) throw notFound('No such conversation.');
@@ -363,7 +369,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     if (!email || email.trashedAt) throw notFound('No such email.');
   }
 
-  // The model: the thread's own, or Settings › AI's choice for a new thread.
+  // The model: the thread's own, or Settings › AI's choice for a new thread (a run's too).
   const keys = aiKeys(store);
   const chosen = thread ? {choice: {provider: thread.provider, model: thread.model}, missing: null} : chooseAlfredModel(getSettings(store).ai, keys);
   const apiKey = chosen.choice ? anthropicKey(store) : null;
@@ -591,6 +597,9 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
           // Named now if its first answer was stopped before it named it. Read inside the write, so a rename meanwhile stands.
           const unnamed = name && !checkIn && store.db.select({name: t.alfredConversations.name}).from(t.alfredConversations).where(eq(t.alfredConversations.id, thread.id)).get()?.name === null;
           store.db.update(t.alfredConversations).set({transcript, touchedAt: now, ...(unnamed ? {name} : {})}).where(eq(t.alfredConversations.id, thread.id)).run();
+        } else if (runChat) {
+          conversationId = runChat.id;
+          store.db.update(t.alfredConversations).set({transcript, provider, model, touchedAt: now, archivedAt: null}).where(eq(t.alfredConversations.id, runChat.id)).run();
         } else {
           conversationId = store.db.insert(t.alfredConversations).values({
             messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now, name: checkIn ? checkIn.name : name,
@@ -606,7 +615,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside
         // the write, so a Create pressed while Alfred answered stands.
         if (answered.proposals?.length) replaceEarlier(store, conversationId, turn.id);
-        checkIn?.settle(conversationId, {text: answered.answer ?? null, quiet});
+        checkIn?.settle(conversationId, turn.id, {text: answered.answer ?? null, quiet});
         noteLive(store, {type: 'alfred', conversations: [conversationId], check_ins: checkIns.map(one => one.check_in_id)});
         return present(store, conversationId, turn);
       });

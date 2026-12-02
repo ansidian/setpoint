@@ -1,0 +1,2 @@
+ALTER TABLE `alfred_check_ins` ADD `runs` text DEFAULT '[]' NOT NULL;--> statement-breakpoint
+UPDATE `alfred_check_ins` SET `runs` = json_array(json_object('turn_id', (SELECT min(`id`) FROM `alfred_turns` WHERE `alfred_turns`.`conversation_id` = `alfred_check_ins`.`run_conversation_id`), 'ran_at', `ran_at`)) WHERE `run_conversation_id` IS NOT NULL AND `ran_at` IS NOT NULL AND EXISTS (SELECT 1 FROM `alfred_turns` WHERE `alfred_turns`.`conversation_id` = `alfred_check_ins`.`run_conversation_id`);

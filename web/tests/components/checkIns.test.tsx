@@ -1,10 +1,15 @@
 // A check-in Alfred set up, and its result waiting to be read. The card in his answer: what he'll
-// check and when, Change time with the editor's pickers (a time past refused, Save sending only the
-// time), Cancel held for its Undo and deleted once the toast goes, and once it ran its finding with
-// Open conversation and Done; cancelled, muted with nothing to press. The desktop's band: the
-// oldest waiting counted among several, Done closing it and bringing the next, a run that couldn't
-// go with Done alone, nothing while Check-ins loads. The phone's card in the pill's place, and kept
-// out of sight under the reader, an item's detail, a chat open on Alfred's tab and his sheet, and on Settings. The server is faked at fetch.
+// check and when, Change time with the editor's pickers offering only moments still to come (Save
+// sending only the time), Cancel held for its Undo and deleted once the toast goes, once it ran its
+// finding with Open conversation, Ask again and Done, once read Open conversation and Ask again, and
+// asking again its new time with Change time and Cancel; cancelled, muted with nothing to press. The
+// desktop's band: the oldest waiting counted among several, Done closing it and bringing the next,
+// Ask again's choices sending the time at the hour it ran and bringing the next, Pick a time with
+// the days gone by greyed out and Esc back to the choices, a run that couldn't go with Done alone,
+// nothing while Check-ins loads. The phone's card in the pill's place, Open conversation on its own
+// row over Ask again and Done, Ask again's choices in a sheet, and kept out of sight under the
+// reader, an item's detail, a chat open on Alfred's tab and his sheet, and on Settings. The server
+// is faked at fetch.
 import type {AnswerCheckInOut, AnswerOut, CheckInOut, CheckInsOut} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -32,7 +37,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200,
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Jordan’s reply', what: 'Has Jordan replied to the parking email?', asked: 'Remind me if Jordan hasn’t replied about parking by Friday',
   asked_at: '2026-10-05T18:20:00.000Z', note: 'Any reply from Jordan.', due_at: FRIDAY_9, status: 'upcoming', closed_as: null, ran_at: null, closed_at: null,
-  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Jordan · parking', archived: false}, run: null, sources: [], items: [], ...fields,
+  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Jordan · parking', archived: false}, run: null, sources: [], items: [], runs: [], ...fields,
 });
 const ready = (id: number, ranAt: string, fields: Partial<CheckInOut> = {}) => checkIn({
   check_in_id: id, status: 'ready', ran_at: ranAt, finding: 'Jordan hasn’t replied.', result: 'Jordan hasn’t replied. Your last email was Mon 11:14 AM.',
@@ -60,6 +65,13 @@ beforeEach(() => {
       sent.push({method, path, body: init?.body ? JSON.parse(String(init.body)) : null});
       if (method === 'DELETE') card = {...card, check_in: null, gone: 'cancelled'};
       if (method === 'POST' && path.endsWith('/done')) checkIns = {...checkIns, ready: checkIns.ready.filter(one => `/alfred/check-ins/${one.check_in_id}/done` !== path)};
+      if (method === 'POST' && path.endsWith('/again')) {
+        const id = Number(path.split('/')[3]);
+        const asked = {...[...checkIns.ready, ...checkIns.earlier].find(one => one.check_in_id === id) ?? card.check_in!, status: 'upcoming' as const, due_at: (JSON.parse(String(init!.body)) as {due_at: string}).due_at};
+        checkIns = {ready: checkIns.ready.filter(one => one.check_in_id !== id), upcoming: [...checkIns.upcoming, asked], earlier: checkIns.earlier.filter(one => one.check_in_id !== id)};
+        if (card.check_in_id === id) card = {...card, check_in: asked};
+        return json(asked);
+      }
       return method === 'PATCH' ? json(checkIn({due_at: (JSON.parse(String(init!.body)) as {due_at: string}).due_at})) : new Response(null, {status: 204});
     }
     if (path === '/alfred/turns/7/check-ins/0') return json(card);
@@ -98,17 +110,26 @@ test('the card says what he\'ll check and when, with Change time and Cancel', as
   await expect.element(theCard().getByRole('button', {name: 'Cancel'})).toBeVisible();
 });
 
-test('Change time: the editor\'s day and time pickers, a time past refused, Save sending only the time', async () => {
+test('Change time: the editor\'s day and time pickers, offering only moments still to come, Save sending only the time', async () => {
   await renderAnswer();
   await userEvent.click(theCard().getByRole('button', {name: 'Change time'}));
   const day = theCard().getByLabelText('Day');
   const time = theCard().getByLabelText('Time');
+  // Today, its 9:00 AM gone by: the day's first time still ahead. A time gone by typed goes back.
   await userEvent.clear(day);
   await userEvent.type(day, 'today{Enter}');
+  await expect.element(time).toHaveValue('9:15 AM');
   await userEvent.clear(time);
   await userEvent.type(time, '8a{Enter}');
-  await expect.poll(textOf(theCard().getByRole('alert'))).toContain('Pick a time still to come');
-  await expect.element(theCard().getByRole('button', {name: 'Save'})).toBeDisabled();
+  await expect.element(time).toHaveValue('9:15 AM');
+  await expect.element(theCard().getByRole('alert')).not.toBeInTheDocument();
+  // Its list starts there; the month greys out the days gone by.
+  await userEvent.click(time);
+  await expect.poll(() => theCard().getByRole('option').all()[0]?.element().textContent).toBe('9:15 AM');
+  await userEvent.click(day);
+  await expect.element(theCard().getByRole('button', {name: '2026-10-06'})).toBeDisabled();
+  await expect.element(theCard().getByRole('button', {name: '2026-10-07'})).toBeEnabled();
+  await userEvent.keyboard('{Escape}');
   await userEvent.clear(day);
   await userEvent.type(day, 'oct 9{Enter}');
   await userEvent.clear(time);
@@ -147,12 +168,27 @@ test('once it ran: what he found, with Open conversation, which opens its chat, 
   expect(window.location.pathname).toBe('/alfred/22');
 });
 
-test('read: when it ran, and Open conversation alone', async () => {
+test('read: when it ran, with Open conversation and Ask again', async () => {
   card = {...card, check_in: ready(2, '2026-10-06T16:00:00.000Z', {status: 'closed', closed_as: 'read'})};
   await renderAnswer();
   await expect.poll(textOf(theCard())).toContain('Ran Yesterday 9:00 AM');
   await expect.element(theCard().getByRole('button', {name: 'Open conversation'})).toBeVisible();
+  await expect.element(theCard().getByRole('button', {name: 'Ask again'})).toBeVisible();
   await expect.element(theCard().getByRole('button', {name: 'Done'})).not.toBeInTheDocument();
+});
+
+test('Ask again on the card: Tomorrow at the hour it ran, then asking again at that time, with Change time and Cancel', async () => {
+  card = {...card, check_in: ready(2, '2026-10-07T16:00:00.000Z')};
+  checkIns = {ready: [card.check_in!], upcoming: [], earlier: []};
+  await renderAnswer();
+  await userEvent.click(theCard().getByRole('button', {name: 'Ask again'}));
+  await userEvent.click(page.getByRole('menuitem', {name: /^Tomorrow/}));
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-08T16:00:00.000Z'}}]);
+  await expect.poll(textOf(theCard())).toContain('Asking again');
+  await expect.element(theCard().getByText('Tomorrow 9:00 AM')).toBeVisible();
+  await expect.element(theCard().getByRole('button', {name: 'Change time'})).toBeVisible();
+  await expect.element(theCard().getByRole('button', {name: 'Cancel'})).toBeVisible();
+  await expect.element(page.getByText('Asking again tomorrow 9:00 AM')).toBeVisible();
 });
 
 const INBOX: Route = {page: 'inbox', open: null};
@@ -170,6 +206,51 @@ test('the band: the oldest of several, counted, with the user\'s words and when;
   await expect.poll(textOf(band)).not.toContain('1 of');
 });
 
+test('the band: Ask again\'s choices each at the hour it ran, from today; one sends its time and brings the next', async () => {
+  checkIns = {ready: [ready(3, '2026-10-07T16:05:00.000Z', {asked: 'Check on Sam tomorrow'}), ready(2, '2026-10-07T16:00:00.000Z', {due_at: '2026-10-06T23:30:00.000Z'})], upcoming: [], earlier: []};
+  setCached(CHECK_INS_PATH, checkIns);
+  await render(<div className="main"><CheckInBand route={INBOX} /><ToastPill /></div>);
+  const band = page.getByRole('region', {name: 'Check-in ready to read'});
+  await userEvent.click(band.getByRole('button', {name: 'Ask again'}));
+  const items = page.getByRole('menuitem');
+  await expect.poll(() => items.all().map(item => item.element().textContent)).toEqual([
+    'TomorrowThu, Oct 8, 4:30 PM', 'In 3 daysSat, Oct 10, 4:30 PM', 'Next weekWed, Oct 14, 4:30 PM', 'Pick a time…',
+  ]);
+  await userEvent.click(page.getByRole('menuitem', {name: /^In 3 days/}));
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-10T23:30:00.000Z'}}]);
+  await expect.poll(textOf(band)).toContain('“Check on Sam tomorrow”');
+  await expect.element(page.getByText('Asking again Sat 4:30 PM')).toBeVisible();
+});
+
+test('the band: Pick a time, the days gone by greyed out, Esc back to the choices; Save sends the time picked', async () => {
+  checkIns = {ready: [ready(2, '2026-10-07T16:00:00.000Z')], upcoming: [], earlier: []};
+  setCached(CHECK_INS_PATH, checkIns);
+  await render(<div className="main"><CheckInBand route={INBOX} /><ToastPill /></div>);
+  const band = page.getByRole('region', {name: 'Check-in ready to read'});
+  await userEvent.click(band.getByRole('button', {name: 'Ask again'}));
+  await userEvent.click(page.getByRole('menuitem', {name: 'Pick a time…'}));
+  const panel = page.getByRole('dialog', {name: 'Ask again at'});
+  await expect.element(panel.getByLabelText('Day')).toHaveValue('Thu, Oct 8');
+  await expect.element(panel.getByLabelText('Time')).toHaveValue('9:00 AM');
+  await userEvent.click(panel.getByLabelText('Day'));
+  await expect.element(panel.getByRole('button', {name: '2026-10-06'})).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  // Esc closes an open list first, then goes back to the choices.
+  await userEvent.click(panel.getByLabelText('Time'));
+  await expect.element(panel.getByRole('listbox')).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(panel.getByRole('listbox')).not.toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('menuitem', {name: /^Tomorrow/})).toBeVisible();
+  await userEvent.click(page.getByRole('menuitem', {name: 'Pick a time…'}));
+  const time = page.getByRole('dialog', {name: 'Ask again at'}).getByLabelText('Time');
+  await userEvent.clear(time);
+  await userEvent.type(time, '2p{Enter}');
+  await userEvent.click(page.getByRole('dialog', {name: 'Ask again at'}).getByRole('button', {name: 'Save'}));
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-08T21:00:00.000Z'}}]);
+  await expect.element(band).not.toBeInTheDocument();
+});
+
 test('the band: a run that couldn\'t go says why, with Done alone', async () => {
   checkIns = {ready: [checkIn({status: 'ready', ran_at: SEED_NOW, error: 'Alfred needs an Anthropic key in Settings › AI.'})], upcoming: [], earlier: []};
   setCached(CHECK_INS_PATH, checkIns);
@@ -178,6 +259,16 @@ test('the band: a run that couldn\'t go says why, with Done alone', async () => 
   await expect.poll(textOf(band)).toContain('Couldn’t check. Alfred needs an Anthropic key in Settings › AI.');
   await expect.element(band.getByRole('button', {name: 'Done'})).toBeVisible();
   await expect.element(band.getByRole('button', {name: 'Open conversation'})).not.toBeInTheDocument();
+  await expect.element(band.getByRole('button', {name: 'Ask again'})).not.toBeInTheDocument();
+});
+
+test('the band: a re-run that couldn\'t go keeps Done alone, though its chat is there', async () => {
+  checkIns = {ready: [ready(2, SEED_NOW, {error: 'Alfred needs an Anthropic key in Settings › AI.'})], upcoming: [], earlier: []};
+  setCached(CHECK_INS_PATH, checkIns);
+  await render(<div className="main"><CheckInBand route={INBOX} /></div>);
+  const band = page.getByRole('region', {name: 'Check-in ready to read'});
+  await expect.element(band.getByRole('button', {name: 'Done'})).toBeVisible();
+  await expect.poll(() => band.getByRole('button').all().length).toBe(1);
 });
 
 test('the band: Open conversation opens the run\'s chat', async () => {
@@ -195,7 +286,7 @@ test('the band: on Alfred\'s page with its run chat open, it isn\'t there', asyn
   await expect.element(page.getByRole('region', {name: 'Check-in ready to read'})).not.toBeInTheDocument();
 });
 
-test('the phone: the pill grows into the card, its actions side by side', async () => {
+test('the phone: the pill grows into the card, Open conversation on its own row over Ask again and Done side by side', async () => {
   await page.viewport(390, 844);
   checkIns = {ready: [ready(2, SEED_NOW)], upcoming: [], earlier: []};
   setCached(CHECK_INS_PATH, checkIns);
@@ -205,10 +296,17 @@ test('the phone: the pill grows into the card, its actions side by side', async 
   await expect.element(phoneCard.getByRole('button', {name: 'Open conversation'})).toBeVisible();
   await expect.element(phoneCard.getByRole('button', {name: 'Done'})).toBeVisible();
   await expect.element(page.getByRole('button', {name: 'Ask Alfred'})).not.toBeInTheDocument();
-  // The two buttons share the row, neither over the other.
-  const [open, done] = [phoneCard.getByRole('button', {name: 'Open conversation'}).element().getBoundingClientRect(), phoneCard.getByRole('button', {name: 'Done'}).element().getBoundingClientRect()];
-  expect(open.right).toBeLessThanOrEqual(done.left);
-  expect(open.top).toBe(done.top);
+  // Ask again and Done share the row under Open conversation, all inside the card.
+  const rect = (name: string) => phoneCard.getByRole('button', {name}).element().getBoundingClientRect();
+  const [whole, open, again, done] = [phoneCard.element().getBoundingClientRect(), rect('Open conversation'), rect('Ask again'), rect('Done')];
+  expect(open.bottom).toBeLessThanOrEqual(again.top);
+  expect(again.right).toBeLessThanOrEqual(done.left);
+  expect(again.top).toBe(done.top);
+  for (const button of [open, again, done]) expect(button.left >= whole.left && button.right <= whole.right).toBe(true);
+  // Its choices in a sheet; one sends its time.
+  await userEvent.click(phoneCard.getByRole('button', {name: 'Ask again'}));
+  await userEvent.click(page.getByRole('button', {name: /^Next week/}));
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-14T16:00:00.000Z'}}]);
 });
 
 test.each([

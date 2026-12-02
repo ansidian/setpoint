@@ -69,16 +69,18 @@ export function keptLine(days: number | null): string {
 }
 
 /** Where a check-in Alfred set up stands, as his answer's card says it. */
-export type CheckInCardState = 'waiting' | 'changed' | 'ready' | 'failed' | 'closed' | 'quiet' | 'cancelled' | 'deleted';
+export type CheckInCardState = 'waiting' | 'changed' | 'again' | 'ready' | 'failed' | 'closed' | 'quiet' | 'cancelled' | 'deleted';
 
 /**
  * The card's state and the line after "Check-in": "Waiting", "Time changed" (moved here or in
- * Check-ins), "Ready to read", "Couldn’t check", "Ran Fri 9:00 AM", "Closed quietly", "Cancelled",
+ * Check-ins), "Asking again" (back in Upcoming by Ask again), "Ready to read", "Couldn’t check", "Ran Fri 9:00 AM", "Closed quietly", "Cancelled",
  * or "Deleted from Check-ins".
  */
 export function checkInCardLine(card: Pick<AnswerCheckInOut, 'due_at' | 'check_in' | 'gone'>, now: number, timeZone: string): {state: CheckInCardState; line: string} {
   const checkIn = card.check_in;
   if (!checkIn) return card.gone === 'cancelled' ? {state: 'cancelled', line: 'Cancelled'} : {state: 'deleted', line: 'Deleted from Check-ins'};
+  // Asked again, it's back in Upcoming with its last run behind it.
+  if (checkIn.status === 'upcoming' && checkIn.ran_at) return {state: 'again', line: 'Asking again'};
   if (checkIn.status === 'upcoming') return checkIn.due_at === card.due_at ? {state: 'waiting', line: 'Waiting'} : {state: 'changed', line: 'Time changed'};
   if (checkIn.status === 'ready') return checkIn.error ? {state: 'failed', line: 'Couldn’t check'} : {state: 'ready', line: 'Ready to read'};
   if (checkIn.closed_as === 'quiet') return {state: 'quiet', line: 'Closed quietly'};
