@@ -1,7 +1,8 @@
 // Todoist into the mirror, polled (Todoist's webhook only wakes a sync sooner). Todoist's sync
 // token is the cursor ("*" for everything). A refused token is retried once as a full sync. A full
 // sync is the whole list (open tasks it leaves out are gone). Deletions arrive as `is_deleted`, and
-// each sync applies in one transaction.
+// each sync applies in one transaction. A task with no date is kept like any other, off the
+// calendar, so one that loses its date stays.
 //
 // Completed occurrences of repeating tasks are kept (ea_completed_tasks). Completing one in
 // Setpoint makes its row at once (src/commands/items.ts). Ones completed in Todoist's apps are read
@@ -42,11 +43,12 @@ export function todoistCalendar(store: Store) {
   return store.db.insert(t.calendars).values({provider: 'todoist', providerId: 'todoist', name: 'Todoist', colour: null, position}).returning().get();
 }
 
-/** A task's columns from Todoist. Its reminders are Setpoint's own, which Todoist never holds. */
-function taskColumns(task: TodoistTask, projects: Map<string, string>, timeZone: string): Partial<ItemRow> | null {
+/**
+ * A task's columns from Todoist. Its reminders are Setpoint's own, which Todoist never holds. One
+ * with no date is kept too (Alfred's search finds it), and no page shows it but its task's checklist.
+ */
+function taskColumns(task: TodoistTask, projects: Map<string, string>, timeZone: string): Partial<ItemRow> {
   const due = task.due ? readDue(task.due, timeZone) : null;
-  // Undated tasks aren't on the calendar, except subtasks.
-  if (!due && !task.parent_id) return null;
   return {
     kind: 'task', title: task.content, allDay: true, startsAt: null, endsAt: null, startDate: null, endDate: null,
     dueDate: due?.dueDate ?? null, dueAt: due?.dueAt ?? null, dueString: task.due?.string ?? null, dueRecurring: Boolean(task.due?.is_recurring),
@@ -127,15 +129,15 @@ export function applySync(store: Store, answer: SyncAnswer, full: boolean): bool
         skipped = true;
         continue;
       }
-      const columns = task.is_deleted ? null : taskColumns(task, projects, store.timeZone);
-      if (!columns) {
-        // Deleted, or no longer dated: it leaves the calendar (with its completed occurrences).
+      if (task.is_deleted) {
+        // Deleted: it goes, with its completed occurrences.
         if (found) {
           store.db.delete(t.items).where(eq(t.items.id, found.id)).run();
           touched.add(found.id);
         }
         continue;
       }
+      const columns = taskColumns(task, projects, store.timeZone);
       const doneAt = task.checked ? (found?.doneAt ?? task.completed_at ?? now) : null;
       if (found) {
         const updated = store.db.update(t.items).set({...columns, doneAt}).where(eq(t.items.id, found.id)).returning().get()!;
@@ -187,7 +189,7 @@ export async function syncCompleted(store: Store, api: TodoistApi, since: string
     for (const task of completed) {
       const row = byId.get(task.id);
       const due = task.due ? readDue(task.due, store.timeZone) : null;
-      if (!row || (!due && !row.parentProviderId)) continue;
+      if (!row) continue;
       if (held.has(row.id)) {
         skipped = true;
         continue;

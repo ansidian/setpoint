@@ -386,8 +386,9 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   }, [compose?.kind, compose?.message, compose?.upcoming]);
 
   // /calendar/item/3/edit (the Today block's card's Edit) opens the editor on the item once it's
-  // drawn, and the address drops its /edit.
-  const editing = route.edit ? selectedItem : null;
+  // drawn, and the address drops its /edit. A task with no date (an Answer card's Edit) is on no
+  // day, so it opens once it's read.
+  const editing = route.edit ? selectedItem ?? (detail?.id === route.item && !itemDays(detail, zone).length ? detail : null) : null;
   useEffect(() => {
     if (!editing) return;
     const plain: CalendarRoute = {page: 'calendar', date: null, item: editing.id, at: editing.occurrence_start};
@@ -786,8 +787,8 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
         settle(commands.map(command => command.target_id));
         // The server's own copies land as they're drawn settled.
         expectLanding(commands.map(command => command.target_id));
-        // A task with no date isn't on the calendar and leaves the mirror once Todoist has it,
-        // so there's no Undo, and a failure, with no place to show in, comes as a toast.
+        // A task with no date isn't on the calendar, so there's no Undo, and a failure, with no
+        // place to show in, comes as a toast.
         const undated = commands.filter((_, index) => inputs[index]!.kind === 'task' && !inputs[index]!.due_date);
         said(line?.(drafts) ?? null, undated.length ? null : () => {
           sendDeletes(commands.map(command => ({id: command.target_id, scope: 'this', occurrence_start: null, sent: false})));

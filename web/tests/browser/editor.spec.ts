@@ -6,7 +6,7 @@
 // table; these checks are what the editor does with it and what reaches the server.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
-import type {CommandOut, ItemsOut} from '@setpoint/shared';
+import type {CommandOut, ItemOut, ItemsOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {UNDO_MS} from '../../src/app/toast.ts';
 import {cleanUp, rested, startSetpoint, test, until} from './harness.ts';
@@ -514,7 +514,7 @@ test('a new task\'s description is written as Markdown, and a task\'s detail rea
   }
 });
 
-test('a new task\'s × takes its date off, its time and repeat with it; Todoist gets it with no date, and a refusal comes as a toast', async () => {
+test('a new task\'s × takes its date off, its time and repeat with it; Todoist gets it with no date, it\'s on no day, its Edit opens it, and a refusal comes as a toast', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -536,8 +536,17 @@ test('a new task\'s × takes its date off, its time and repeat with it; Todoist 
     await setpoint.idle();
     assert.equal(await page.locator('.toast').count(), 0, 'no toast for a create');
     const id = created.find(one => one.kind === 'item_create')!.target_id;
-    await assert.rejects(setpoint.api('GET', `/items/${id}`), /404|No such item/);
+    assert.deepEqual((({title, due_date}) => [title, due_date])(await setpoint.api<ItemOut>('GET', `/items/${id}`)), ['Learn guitar', null]);
     assert.equal(await page.locator('.tk', {hasText: 'Learn guitar'}).count(), 0);
+
+    // On no day, its address's Edit (an Answer card's) opens the editor on it all the same.
+    await page.goto(`${setpoint.base}/calendar/item/${id}/edit`);
+    const editing = page.locator('.editor[aria-label="Edit task"]');
+    await editing.getByLabel('Title', {exact: true}).waitFor();
+    const editedDue = editing.getByLabel('Due date', {exact: true});
+    assert.deepEqual([await editing.getByLabel('Title', {exact: true}).inputValue(), await editedDue.inputValue(), await editedDue.getAttribute('placeholder')], ['Learn guitar', '', 'No date']);
+    await page.keyboard.press('Escape');
+    await editing.waitFor({state: 'detached'});
 
     // Refused by Todoist: there's no day to fail in place on, so the toast says why, with Try again.
     await page.keyboard.press('d');

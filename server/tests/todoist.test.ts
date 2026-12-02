@@ -2,11 +2,14 @@
 // read as an instant), changes through the command layer, a completed repeating task kept on its day
 // (the tombstone) whether completed here or in Todoist's app, revoked tokens, and OAuth at its
 // registered path.
+import type {AnswerItemOut, ProposalOut} from '@setpoint/shared';
 import {calendarSearchInput, itemCreateInput, itemScopeInput, itemUpdateInput} from '@setpoint/shared';
+import {readFileSync} from 'node:fs';
 import {and, eq, isNull} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {moveBackCommand, retryCommand} from '../src/commands/index.ts';
 import {completeItem, createItem, deleteItem, reorderSubtasks, setProjectColour, updateItem} from '../src/commands/items.ts';
+import {runTool} from '../src/alfred/tools.ts';
 import * as t from '../src/db/schema.ts';
 import {readDue, repeatAfter, repeatOf, writeDue} from '../src/providers/todoist/due.ts';
 import {todoistAdapter} from '../src/providers/todoist/index.ts';
@@ -120,13 +123,14 @@ async function todoistWorld() {
 }
 
 describe('the mirror', () => {
-  test('dated tasks with their projects; a Z time on its local day; undated ones aren\'t on the calendar', async () => {
+  test('dated tasks with their projects; a Z time on its local day; an undated one is kept, off the calendar', async () => {
     const {w, run, day, tasks} = await todoistWorld();
     await run();
     expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent', '○ Water plants']);
     expect(day('2026-10-07').find(item => item.title === 'Call Mom')).toMatchObject({due_date: '2026-10-07', due_at: '2026-10-08T02:00:00.000Z', project: 'Inbox'});
     expect(day('2026-10-07').find(item => item.title === 'Water plants')).toMatchObject({recurring: true, due_string: 'every wed', project: 'Home'});
-    expect(w.store.db.select().from(t.items).where(eq(t.items.title, 'Learn piano')).get()).toBeUndefined();
+    expect(w.store.db.select().from(t.items).where(eq(t.items.title, 'Learn piano')).get()).toMatchObject({kind: 'task', dueDate: null, project: 'Inbox', doneAt: null});
+    expect(day('2026-10-07').map(item => item.title)).not.toContain('Learn piano');
     expect(w.store.db.select().from(t.todoistProjects).all().map(row => row.name)).toEqual(['Inbox', 'Home', 'School']);
   });
 
@@ -166,6 +170,91 @@ describe('the mirror', () => {
   });
 });
 
+describe('a task with no date', () => {
+  const toolContext = (w: World, questions: string[]) => ({store: w.store, seen: new Set<number>(), read: [], searched: [] as string[], questions, proposals: [] as ProposalOut[], items: new Map<string, AnswerItemOut>()});
+  const piano = (w: World) => w.store.db.select().from(t.items).where(eq(t.items.providerId, 't-someday')).get();
+
+  test('Alfred\'s search_calendar finds it from a sync and cites it by key; Calendar\'s search, the range and list_items leave it out', async () => {
+    const {w, run} = await todoistWorld();
+    await run();
+    const context = toolContext(w, ['when was I going to learn piano?']);
+    const out = JSON.parse(runTool(context, 'search_calendar', {query: 'piano'}).output);
+    expect(out).toMatchObject({total: 0, results: [], undated: [{key: String(piano(w)!.id), title: 'Learn piano', date: null, project: 'Inbox', done: false}]});
+    expect(context.items.get(String(piano(w)!.id))).toMatchObject({title: 'Learn piano', date: null, start: null});
+    expect(searchCalendar(w.store, calendarSearchInput.parse({text: 'piano'}))).toMatchObject({total: 0, results: []});
+    expect(itemsInRange(w.store, '2026-09-01', '2026-12-01').items.map(item => item.title)).not.toContain('Learn piano');
+    expect(JSON.parse(runTool(context, 'list_items', {from: '2026-10-01', to: '2026-10-31', query: 'piano'}).output)).toMatchObject({total: 0, items: []});
+  });
+
+  test('a proposal gives it a date: Save sends Todoist the day and it lands on the calendar', async () => {
+    const {w, todoist, run, command, tasks} = await todoistWorld();
+    await run();
+    const question = 'put learn piano on friday';
+    const context = toolContext(w, [question]);
+    expect(JSON.parse(runTool(context, 'propose_change', {owner_instruction: question, key: String(piano(w)!.id), date: '2026-10-09'}).output)).toMatchObject({ready: true, changes: ['due_date']});
+    const {change} = context.proposals[0]!;
+    const saved = updateItem(w.store, change!.item.id, itemUpdateInput.parse({changes: change!.changes, scope: change!.scope}));
+    await run();
+    expect(command(saved.id).state).toBe('confirmed');
+    expect(todoist.task('t-someday')!.due).toMatchObject({date: '2026-10-09'});
+    w.advance(5 * 60_000);
+    await run();
+    expect(tasks('2026-10-09')).toEqual(['○ Learn piano']);
+  });
+
+  test('one that loses its date in Todoist stays, off the calendar, and one that gains a date appears', async () => {
+    const {w, todoist, run, task, tasks} = await todoistWorld();
+    await run();
+    const rent = task('t-rent').id;
+    todoist.put({...todoist.task('t-rent')!, due: null});
+    todoist.put({...todoist.task('t-someday')!, due: {date: '2026-10-08', string: 'Oct 8', is_recurring: false}});
+    w.advance(5 * 60_000);
+    await run();
+    expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Water plants']);
+    expect(task('t-rent')).toMatchObject({id: rent, dueDate: null, title: 'Pay rent'});
+    expect(tasks('2026-10-08')).toEqual(['○ Learn piano']);
+  });
+
+  test('completing, reopening and deleting it in Todoist keep the copy in step', async () => {
+    const {w, todoist, run} = await todoistWorld();
+    await run();
+    todoist.completeInTodoist('t-someday');
+    w.advance(5 * 60_000);
+    await run();
+    expect(piano(w)!.doneAt).not.toBeNull();
+    todoist.put({...todoist.task('t-someday')!, checked: false});
+    w.advance(5 * 60_000);
+    await run();
+    expect(piano(w)!.doneAt).toBeNull();
+    todoist.put({...todoist.task('t-someday')!, is_deleted: true});
+    w.advance(5 * 60_000);
+    await run();
+    expect(piano(w)).toBeUndefined();
+  });
+
+  test('the migration that brings existing ones in: the next poll is a full sync, the completed and activity looks keep their place', async () => {
+    const {w, todoist, run, source} = await todoistWorld();
+    await run();
+    const cursors = () => Object.fromEntries(w.store.db.select().from(t.syncCursors).where(eq(t.syncCursors.sourceId, source.id)).all().map(row => [row.scope, row.cursor]));
+    const before = cursors();
+    w.store.sqlite.exec(readFileSync(new URL('../drizzle/0074_todoist_undated.sql', import.meta.url), 'utf8'));
+    expect(cursors()).toEqual({completed: before.completed, activity: before.activity});
+    w.advance(5 * 60_000);
+    await run();
+    expect(todoist.requests.filter(request => request.path === '/api/v1/sync' && !request.body.commands).at(-1)!.body.sync_token).toBe('*');
+  });
+
+  test('a full sync that leaves an open one out treats it as gone', async () => {
+    const {w, todoist, run, source} = await todoistWorld();
+    await run();
+    todoist.put({...todoist.task('t-someday')!, is_deleted: true});
+    w.store.db.update(t.syncCursors).set({cursor: 'not-a-token'}).where(and(eq(t.syncCursors.sourceId, source.id), eq(t.syncCursors.scope, ''))).run();
+    w.advance(5 * 60_000);
+    await run();
+    expect(piano(w)).toBeUndefined();
+  });
+});
+
 describe('changes through the command layer', () => {
   test('create: Todoist gets the day, the project and English due words; the task takes Todoist\'s id', async () => {
     const {w, todoist, run, command, calendarId, tasks} = await todoistWorld();
@@ -202,7 +291,7 @@ describe('changes through the command layer', () => {
     expect(day('2026-10-19').find(item => item.title === 'Water ferns')).toMatchObject({repeat: 'every mon until 2026-12-15'});
   });
 
-  test('create with no date: Todoist gets its "no date", and once it confirms the task leaves the mirror, as an undated task isn\'t on the calendar', async () => {
+  test('create with no date: Todoist gets its "no date", and the task stays in the mirror under Todoist\'s id, off the calendar', async () => {
     const {w, todoist, run, command, calendarId} = await todoistWorld();
     await run();
     const created = createItem(w.store, itemCreateInput.parse({kind: 'task', calendar_id: calendarId(), title: 'Learn guitar', project: 'Home'}));
@@ -211,10 +300,12 @@ describe('changes through the command layer', () => {
     expect(command(created.id).state).toBe('confirmed');
     const sent = todoist.requests.find(request => request.method === 'POST' && request.path === '/api/v1/tasks')!;
     expect(sent.body).toEqual({content: 'Learn guitar', project_id: 'p-home', due_string: 'no date', due_lang: 'en'});
-    expect(w.store.db.select().from(t.items).where(eq(t.items.id, created.targetId)).get()).toBeUndefined();
+    const row = w.store.db.select().from(t.items).where(eq(t.items.id, created.targetId)).get()!;
+    expect(row).toMatchObject({title: 'Learn guitar', dueDate: null});
+    expect(todoist.task(row.providerId)).toMatchObject({content: 'Learn guitar', due: null});
     w.advance(5 * 60_000);
     await run();
-    expect(w.store.db.select().from(t.items).where(eq(t.items.title, 'Learn guitar')).get()).toBeUndefined();
+    expect(w.store.db.select().from(t.items).where(eq(t.items.title, 'Learn guitar')).all().map(one => one.id)).toEqual([created.targetId]);
   });
 
   test('a task\'s reminders are Setpoint\'s own: Todoist isn\'t asked, and its syncs keep them', async () => {
@@ -969,8 +1060,8 @@ describe('a task\'s subtasks', () => {
     expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent', '○ Water plants']);
     expect(tasks('2026-10-08')).toEqual(['○ Find an envelope']);
     expect(day('2026-10-08')[0]!.subtasks).toEqual([]);
-    // An undated task that is nobody's subtask still isn't mirrored.
-    expect(w.store.db.select().from(t.items).where(eq(t.items.title, 'Learn piano')).get()).toBeUndefined();
+    // An undated task that is nobody's subtask is kept too, in no checklist.
+    expect(w.store.db.select().from(t.items).where(eq(t.items.title, 'Learn piano')).get()).toMatchObject({parentProviderId: null, dueDate: null});
   });
 
   test('without order keys they sort by child_order', async () => {
@@ -1010,14 +1101,15 @@ describe('a task\'s subtasks', () => {
     expect(checklist()).toEqual(['○ Write the cheque', '○ Find an envelope', '● Buy a stamp']);
   });
 
-  test('one deleted in Todoist, or moved out from under its task with no date, leaves the checklist', async () => {
+  test('one deleted in Todoist, or moved out from under its task with no date, leaves the checklist; the one moved out stays, a task of its own', async () => {
     const {w, todoist, run, checklist} = await checklistWorld();
     todoist.put({...todoist.task('t-stamp')!, is_deleted: true});
     todoist.put({...todoist.task('t-cheque')!, parent_id: null});
     w.advance(5 * 60_000);
     await run();
     expect(checklist()).toEqual(['○ Find an envelope']);
-    expect(w.store.db.select().from(t.items).where(eq(t.items.providerId, 't-cheque')).get()).toBeUndefined();
+    expect(w.store.db.select().from(t.items).where(eq(t.items.providerId, 't-cheque')).get()).toMatchObject({parentProviderId: null, dueDate: null});
+    expect(w.store.db.select().from(t.items).where(eq(t.items.providerId, 't-stamp')).get()).toBeUndefined();
   });
 
   test('reordering sends Todoist one new order key, for the subtask that moved, between its new neighbours\'', async () => {

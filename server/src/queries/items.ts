@@ -144,7 +144,8 @@ export function itemsInRange(store: Store, from: string, to: string): ItemsOut {
     if (row.cancelled) continue;
     const command = commands.get(row.id) ?? null;
     if (row.kind === 'task') {
-      // A subtask with no date is only in its parent's checklist.
+      // A task with no date is on no day: a subtask's is in its task's checklist, and a task of its own
+      // only Alfred's search finds.
       if (row.dueDate === null) continue;
       // A repeating task done on this day is its completed occurrence's row, not the task's.
       const doneHere = row.recurringItemId === null && replaced.get(row.id)?.has(row.dueDate!);

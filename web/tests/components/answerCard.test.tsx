@@ -1,7 +1,7 @@
 // Alfred's Answer card with an answer that rests on an email and calendar items: the email's row
 // opens it in the reading pane, and each item's row, after the emails, opens the floating detail's
 // card for that item as the calendar has it now, the answer staying where it is. The card's Open in
-// Calendar goes there. An item no longer on its day says so. A job application's row opens it on Jobs
+// Calendar goes there (a task with no date has none, only Edit). An item no longer on its day says so. A job application's row opens it on Jobs
 // (on the phone it shows but doesn't open). An answer that found nothing says it
 // looked in the mail and the calendar. While Alfred works his words show as he writes them, and Stop
 // takes the field's ↵; a stopped turn keeps its trail and words and says Stopped. The server is
@@ -56,6 +56,8 @@ beforeEach(() => {
   vi.spyOn(window, 'fetch').mockImplementation(async input => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
     if (url.pathname.endsWith('/calendars')) return json(CALENDARS);
+    if (url.pathname.endsWith('/todoist/projects')) return json([]);
+    if (url.pathname.endsWith('/items/88')) return json(event({key: '88', id: 88, calendar_id: 3, kind: 'task', title: 'Learn piano', place: null, address: null, all_day: true, starts_at: null, ends_at: null, project: 'Home', transparency: null}));
     if (url.pathname.endsWith('/items')) return json({from: url.searchParams.get('from'), to: url.searchParams.get('to'), items: DAYS[url.searchParams.get('from')!] ?? []});
     return json({keys: {anthropic: true}});
   });
@@ -110,6 +112,16 @@ test('a recurring event\'s card is its occurrence, and Open in Calendar opens th
   await userEvent.click(page.getByRole('button', {name: /Gym/}));
   await userEvent.click(detail('Gym').getByRole('button', {name: 'Open in Calendar'}));
   expect(`${window.location.pathname}${window.location.search}`).toBe(`/calendar/item/7?at=${encodeURIComponent(GYM.start)}`);
+});
+
+test('a task with no date says so, its card is read by its id, and it has Edit but no Open in Calendar, having no day', async () => {
+  await card([turn({sources: [], items: [{key: '88', id: 88, kind: 'task', calendar_id: 3, title: 'Learn piano', date: null, start: null, all_day: true, occurrence_start: null}]})]);
+  await expect.element(page.getByRole('button', {name: /Learn piano/})).toHaveTextContent('Learn pianoNo date');
+  await userEvent.click(page.getByRole('button', {name: /Learn piano/}));
+  await expect.element(detail('Learn piano').getByText('Home')).toBeVisible();
+  expect(detail('Learn piano').getByRole('button', {name: 'Open in Calendar'}).query()).toBeNull();
+  await userEvent.click(detail('Learn piano').getByRole('button', {name: /Edit/}));
+  expect(window.location.pathname).toBe('/calendar/item/88/edit');
 });
 
 test('an item no longer on its day says so, and no card opens', async () => {

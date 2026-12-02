@@ -307,7 +307,7 @@ export const answerItemRoute = (item: AnswerItemOut): Route => ({page: 'calendar
 /**
  * The floating detail's card for an item the answer rests on, beside the answer with its title level
  * with the row, as a Today line's sits beside the sidebar (under the row where there's no room). It shows the item as the calendar has it now, read from its
- * day. A task completes here, and Edit and Open in Calendar go there. One that's gone says so.
+ * day. A task completes here, and Edit and Open in Calendar go there (one with no date has no day to open on, so Edit alone). One that's gone says so.
  */
 function AnswerItemCard({turn, cited, timeZone, onClose}: {turn: number; cited: AnswerItemOut; timeZone: string; onClose: () => void}) {
   // A task with no date is read by its id, as it has no day.
@@ -338,7 +338,8 @@ function AnswerItemCard({turn, cited, timeZone, onClose}: {turn: number; cited: 
         complete: task => void completeItem(task.id, !task.done, task.recurring && !task.done ? task.due_date : null)
           .then(() => showToast(`${task.done ? 'Reopened' : 'Completed'} ${task.title}`))
           .catch(toastFailure(task.done ? 'Failed to reopen' : 'Failed to complete')),
-        open: one => navigate(itemRoute(one)),
+        // A task with no date has no place in Calendar to open in.
+        ...(cited.date ? {open: (one: ItemOut) => navigate(itemRoute(one))} : {}),
       }}
       onClose={onClose} onEdit={() => navigate(itemRoute(item, true))} />
   );

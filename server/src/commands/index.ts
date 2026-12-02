@@ -11,7 +11,7 @@
 // unique index enforces this too). A delete is the one exception: it cancels the waiting change
 // and takes its place, unless that change's request is already on its way to the provider.
 import type {Colour, TodoistColour, CommandKind, CommandOut, CommandRetryOut, CommandTarget, ItemWhen, SourceProvider} from '@setpoint/shared';
-import {and, eq, inArray, isNull} from 'drizzle-orm';
+import {and, eq, inArray} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {nextCommandState} from '../domain/commandStates.ts';
 import type {CommandEvent} from '../domain/commandStates.ts';
@@ -145,16 +145,9 @@ function transition(store: Store, commandId: number, event: CommandEvent, then: 
   });
 }
 
-/**
- * Effects that show only once the provider confirms. A deleted item goes. So does a task created
- * with no date, which isn't on the calendar, because a sync leaves undated tasks out. A subtask
- * with no date stays, in its task's checklist.
- */
+/** Effects that show only once the provider confirms: a deleted item goes. */
 function applyOnConfirm(store: Store, row: CommandRow) {
   if (row.kind === 'item_delete') deleteItemInMirror(store, row.payload as unknown as ItemDeletion);
-  if (row.kind === 'item_create') {
-    store.db.delete(t.items).where(and(eq(t.items.id, row.targetId), eq(t.items.kind, 'task'), isNull(t.items.dueDate), isNull(t.items.parentProviderId))).run();
-  }
 }
 
 /** Move back: what the mirror held before the change, restored as it was. */

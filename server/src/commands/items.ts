@@ -141,9 +141,9 @@ export function updateItem(store: Store, itemId: number, input: ItemUpdateInput)
   refuseReadOnlyCalendar(calendar(store, row.calendarId));
   if (row.kind === 'task' && row.recurringItemId !== null) throw invalid(DONE_OCCURRENCE);
   if (row.kind === 'event' && ((input.changes.labels?.length ?? 0) > 0 || input.changes.repeat)) throw invalid('Labels and a Todoist repeat are a task\'s; an event repeats by its rule.');
-  // An undated task isn't mirrored, so taking a task's date off would drop it with no Undo. A
-  // subtask stays in its task's checklist, so its date comes off here, with its time, repeat and
-  // reminders.
+  // A task with no date is on no page, so taking a task's date off here would leave it nowhere to
+  // see or undo. A subtask stays in its task's checklist, so its date comes off here, with its time,
+  // repeat and reminders.
   if (row.kind === 'task' && input.changes.due_date === null && row.parentProviderId === null) throw invalid('A task\'s date is taken off in Todoist.');
   // Todoist takes a subtask moved to another project out from under its task, and Setpoint would lose it.
   if (row.parentProviderId !== null && input.changes.project !== undefined && input.changes.project !== row.project) throw invalid('A subtask stays in its task\'s project.');
