@@ -1,7 +1,9 @@
 // When a check-in Alfred sets up runs: the day and time the user's words give, read in their zone.
 // Alfred gives the day ("by Friday" is that Friday) and the time only when they named one; with
 // none it's 9:00 AM. A moment already past, or more than a year away, is refused in words he can
-// say back to them.
+// say back to them. A time put relative to a task or event ("the evening before it's due") he
+// works out from the item's date, which must be one the question looked up and have a date
+// (countedFrom); "morning" is 9:00 AM, as with no time, and "evening" 6:00 PM.
 import {addDays, localDay, localTime, weekday, zonedInstant} from './time.ts';
 
 /** The time of day a check-in runs when the user gave a day alone. */
@@ -35,4 +37,30 @@ export function checkInDue(date: unknown, time: unknown, timeZone: string, now: 
   }
   if (localDay(due, timeZone) > addDays(localDay(now, timeZone), LATEST_DAYS)) return {refused: 'That is more than a year away. Ask the user for a nearer day.'};
   return {due_at: due};
+}
+
+/** A task or event as this question's calendar tools gave it, enough to count a time from. */
+export interface CountedItem {
+  kind: string;
+  title: string;
+  // Its day, or null for a task with no date.
+  date: string | null;
+  // Its start (an event's) or due time (a task's), null when it has only a day.
+  start: string | null;
+}
+
+export type CountedFrom = {said: string} | {refused: string};
+
+/**
+ * The item a check-in's time counts from ("the evening before it's due", "an hour before the
+ * meeting"), as the tool's result says it back, so Alfred sees the date he counted from: refused
+ * when this question's search didn't give it (he hasn't looked it up) or when it has no date.
+ */
+export function countedFrom(key: string, item: CountedItem | undefined, timeZone: string): CountedFrom {
+  if (!item) return {refused: `counts_from ${JSON.stringify(key)} isn't an event or task this question found: look it up with search_calendar or list_items first, and count from the date it gives.`};
+  if (!item.date) return {refused: `${JSON.stringify(item.title)} has no date to count from. Tell the user, and ask when to check instead.`};
+  const what = `${item.kind === 'task' ? 'task' : 'event'} ${JSON.stringify(item.title)}`;
+  const day = `${WEEKDAYS[weekday(item.date)]} ${item.date}`;
+  if (!item.start) return {said: `${what} ${item.kind === 'task' ? 'due' : 'on'} ${day}, with no time`};
+  return {said: `${what} ${item.kind === 'task' ? 'due' : 'starts'} ${toolWhen(item.start, timeZone)}`};
 }

@@ -12,6 +12,12 @@
 // at all is refused, in words he can act on (domain/checkInCondition.ts). The named tasks join the
 // items it rests on, so its run reads them.
 //
+// A time from a phrase about a task or event ("the evening before it's due", "an hour before the
+// meeting") is worked out by him from the item's date and given as a fixed day and time, with the
+// item's key in counts_from: a key this question's search didn't give (he hasn't looked it up) or a
+// task with no date is refused, and the result says back the date he counted from. The item joins
+// the ones it rests on. Nothing ties the time to the item: if it moves, the check-in stays.
+//
 // Nothing is kept until his answer is: the check-in goes in with the turn, in the same write, so a
 // Stop, a failure or the step limit sets up nothing. The turn keeps a record of it as he set it up,
 // so his answer's card says what became of it: still waiting (its time changed in Check-ins or
@@ -22,7 +28,7 @@ import * as t from '../db/schema.ts';
 import type {StoredCheckIn} from '../db/schema.ts';
 import {nameCondition} from '../domain/checkInCondition.ts';
 import type {ConditionItem, ConditionTask} from '../domain/checkInCondition.ts';
-import {checkInDue, toolWhen} from '../domain/checkInTime.ts';
+import {checkInDue, countedFrom, toolWhen} from '../domain/checkInTime.ts';
 import {notFound} from '../errors.ts';
 import type {Store} from '../store.ts';
 import {checkInsOut} from './chats.ts';
@@ -92,12 +98,17 @@ export function runCheckInTool(context: CheckInContext, input: Record<string, un
   if (!what) return fail('what is required: the question you\'ll answer then, in one line.');
   const title = text(input.title, 60) || what.slice(0, 60);
   const note = text(input.note, 500);
+  // A time from a phrase about a task or event: the item it counts from must be one this question found, with a date.
+  const countsKey = typeof input.counts_from === 'string' && input.counts_from.trim() ? input.counts_from.trim() : null;
+  const counted = countsKey === null ? null : countedFrom(countsKey, context.items.get(countsKey), context.store.timeZone);
+  if (counted && 'refused' in counted) return fail(counted.refused);
   const due = checkInDue(input.date, input.time, context.store.timeZone, context.now);
   if ('refused' in due) return fail(due.refused);
   const ids = Array.isArray(input.source_ids) ? input.source_ids.map(Number) : [];
   const sourceIds = [...new Set(ids.filter(id => Number.isSafeInteger(id) && context.seen.has(id)))];
   const keys = Array.isArray(input.item_keys) ? input.item_keys.filter((key): key is string => typeof key === 'string') : [];
-  const itemSources = [...new Set(keys)].flatMap(key => context.items.get(key) ?? []);
+  // The item it counts from is one it rests on, so its run sees the date it was counted from.
+  const itemSources = [...new Set([...keys, ...(countsKey === null ? [] : [countsKey])])].flatMap(key => context.items.get(key) ?? []);
   const named = nameCondition(input.only_if_not_done, key => conditionItem(context.store, key));
   if ('refused' in named) return fail(named.refused);
   for (const task of named.tasks) {
@@ -105,7 +116,7 @@ export function runCheckInTool(context: CheckInContext, input: Record<string, un
   }
   context.checkIns.push({title, what, asked: quoted.question, askedAt: quoted.at, note, dueAt: due.due_at, sourceIds, itemSources, condition: named.tasks});
   return ok({
-    ready: true, what, runs: toolWhen(due.due_at, context.store.timeZone),
+    ready: true, what, runs: toolWhen(due.due_at, context.store.timeZone), ...(counted ? {counted_from: counted.said} : {}),
     ...(named.tasks.length ? {skipped_if_done: named.tasks.map(task => (task.day ? `${task.title} (due ${task.day})` : task.title))} : {}),
     saved: 'when you answer; the user can change its time or cancel it',
   });

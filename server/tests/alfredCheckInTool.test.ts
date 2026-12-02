@@ -145,6 +145,80 @@ describe('a check-in the user asks for', () => {
   });
 });
 
+describe('a time from a phrase about a task or event', () => {
+  /** Alfred searches for `query`, then sets a check-in counted from what it found with `input`. */
+  function counted(fake: Awaited<ReturnType<typeof pageWorld>>['fake'], asked: string, query: string, input: (key: string) => Record<string, unknown>) {
+    fake.answer(request => {
+      const said = results(request);
+      if (!said.length) return call('search_calendar', {query});
+      const found = said.find(one => Array.isArray(one.results)) as {results: {key: string}[]; undated: {key: string}[]} | undefined;
+      if (found) return call('set_check_in', setCheckIn({owner_instruction: asked, ...input([...found.results, ...found.undated][0]!.key)}).input);
+      return answer({text: said.map(one => (one.error ? String(one.error) : `I’ll check ${String(one.runs)}, counted from ${String(one.counted_from)}.`)).join(' ')});
+    });
+  }
+
+  test('"the evening before it\'s due": the day before the task\'s due day at 6:00 PM, said back with the date counted from, the task among the items it rests on', async () => {
+    const {w, c, fake} = await pageWorld();
+    const asked = 'Remind me the evening before the car registration is due if I haven\'t done it';
+    counted(fake, asked, 'car registration', key => ({date: '2026-10-07', time: '18:00', counts_from: key, only_if_not_done: [key]}));
+    const out = await ask(c, {question: asked});
+    expect(out.body.answer).toBe('I’ll check Wed 2026-10-07 18:00, counted from task "Renew car registration" due Thu 2026-10-08, with no time.');
+    const [row] = checkIns(w);
+    // 6:00 PM in Los Angeles, which the card shows as its time.
+    expect(row!.dueAt).toBe('2026-10-08T01:00:00.000Z');
+    expect(row!.itemSources.map(item => item.title)).toEqual(['Renew car registration']);
+    expect(out.body.check_ins[0].check_in).toMatchObject({due_at: '2026-10-08T01:00:00.000Z'});
+  });
+
+  test('"an hour before the study group": an hour before the event\'s start, which the item it rests on keeps', async () => {
+    const {w, c, fake} = await pageWorld();
+    const asked = 'An hour before study group, check whether anyone cancelled';
+    counted(fake, asked, 'study group', key => ({date: '2026-10-09', time: '17:30', counts_from: key, item_keys: [key]}));
+    const out = await ask(c, {question: asked});
+    expect(out.body.answer).toBe('I’ll check Fri 2026-10-09 17:30, counted from event "Study group" starts Fri 2026-10-09 18:30.');
+    const [row] = checkIns(w);
+    expect(row!.dueAt).toBe('2026-10-10T00:30:00.000Z');
+    expect(row!.itemSources.map(item => item.title)).toEqual(['Study group']);
+  });
+
+  test('the phrase\'s moment already past (the evening before a task due today) is still refused, and nothing is set up', async () => {
+    const {w, c, fake} = await pageWorld();
+    const asked = 'Remind me the evening before rent is due';
+    counted(fake, asked, 'pay rent', key => ({date: '2026-10-06', time: '18:00', counts_from: key}));
+    const out = await ask(c, {question: asked});
+    expect(out.body.answer).toContain('Tue 2026-10-06 18:00 has already passed');
+    expect(checkIns(w)).toEqual([]);
+  });
+
+  test('counted from an item this question didn\'t look up, or a task with no date, is refused in words he can act on', async () => {
+    const {w, c, fake} = await pageWorld();
+    const study = w.store.db.select().from(t.items).where(eq(t.items.title, 'Study group')).get()!;
+    const asked = 'The evening before study group, check the room';
+    script(fake, () => ({calls: [setCheckIn({owner_instruction: asked, date: '2026-10-08', time: '18:00', counts_from: String(study.id)})]}));
+    const out = await ask(c, {question: asked});
+    expect(out.body.answer).toContain('look it up with search_calendar or list_items first');
+    expect(checkIns(w)).toEqual([]);
+
+    w.store.db.update(t.items).set({dueDate: null, dueAt: null}).where(eq(t.items.title, 'Pay rent')).run();
+    const undated = 'The evening before rent is due, check I paid';
+    counted(fake, undated, 'pay rent', key => ({date: '2026-10-08', time: '18:00', counts_from: key}));
+    const again = await ask(c, {question: undated});
+    expect(again.body.answer).toContain('"Pay rent" has no date to count from. Tell the user, and ask when to check instead.');
+    expect(checkIns(w)).toEqual([]);
+  });
+
+  test('his instructions say what morning and evening are, to count from the item\'s date once looked up, and that the time stays fixed', async () => {
+    const {c, fake} = await pageWorld();
+    script(fake, () => answer({text: 'Fine.'}));
+    await ask(c, {question: 'Anything new?'});
+    const request = fake.requests[0]!;
+    expect(request.system).toContain('"morning" is 9:00 AM and "evening" or "tonight" is 6:00 PM');
+    expect(request.system).toContain('give its key in counts_from');
+    expect(request.system).toContain('It stays at that time if the task or event moves');
+    expect(JSON.stringify(request.body.tools)).toContain('"counts_from"');
+  });
+});
+
 describe('only the user\'s own message sets one up', () => {
   test('a call quoting an email\'s text instead is refused, and nothing is set up', async () => {
     const {w, c, fake} = await pageWorld();

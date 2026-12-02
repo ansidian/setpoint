@@ -2,7 +2,7 @@
 // time the user named, or 9:00 AM, in their zone across a daylight-saving change; a moment already
 // past refused in words he can say back; the one-year limit; and a day or time that doesn't parse.
 import {describe, expect, test} from 'vitest';
-import {checkInDue, toolWhen} from '../src/domain/checkInTime.ts';
+import {checkInDue, countedFrom, toolWhen} from '../src/domain/checkInTime.ts';
 
 // Wed Oct 7 2026, 9:12 AM in Los Angeles.
 const NOW = '2026-10-07T16:12:00.000Z';
@@ -39,5 +39,24 @@ describe('the moment a check-in runs', () => {
 
   test('the tool says a moment as its weekday, day and 24-hour time in the zone', () => {
     expect(toolWhen('2026-11-02T17:00:00.000Z', ZONE)).toBe('Mon 2026-11-02 09:00');
+  });
+});
+
+describe('the item a check-in\'s time counts from', () => {
+  test.each([
+    ['a task due on a day', {kind: 'task', title: 'Renew car registration', date: '2026-10-08', start: null}, 'task "Renew car registration" due Thu 2026-10-08, with no time'],
+    ['a task due at a time', {kind: 'task', title: 'Submit form', date: '2026-10-08', start: '2026-10-08T22:00:00.000Z'}, 'task "Submit form" due Thu 2026-10-08 15:00'],
+    ['an event with a start', {kind: 'event', title: 'Study group', date: '2026-10-09', start: '2026-10-10T01:30:00.000Z'}, 'event "Study group" starts Fri 2026-10-09 18:30'],
+    ['an all-day event: its day alone', {kind: 'day', title: 'Veterans Day', date: '2026-11-11', start: null}, 'event "Veterans Day" on Wed 2026-11-11, with no time'],
+    ['a recurring event\'s occurrence: that occurrence\'s start', {kind: 'event', title: 'CS 101 lecture', date: '2026-10-08', start: '2026-10-09T01:00:00.000Z'}, 'event "CS 101 lecture" starts Thu 2026-10-08 18:00'],
+  ])('said back: %s', (_, item, said) => {
+    expect(countedFrom('k', item, ZONE)).toEqual({said});
+  });
+
+  test.each([
+    ['not found by this question: look it up first', undefined, 'counts_from "41" isn\'t an event or task this question found: look it up with search_calendar or list_items first'],
+    ['a task with no date', {kind: 'task', title: 'Learn piano', date: null, start: null}, '"Learn piano" has no date to count from. Tell the user, and ask when to check instead.'],
+  ])('refused: %s', (_, item, words) => {
+    expect(countedFrom('41', item, ZONE)).toEqual({refused: expect.stringContaining(words)});
   });
 });
