@@ -67,7 +67,8 @@ test('âŒ˜F\'s scope names the email, counts its matches, steps with Enter and â‡
   expect(current()).toEqual(['one:cooler']);
   await userEvent.keyboard('{Enter}');
   await expect.poll(count).toBe('2 of 2');
-  expect(current()).toEqual(['two:Cooler']);
+  // The marks are painted on the frame after the count.
+  await expect.poll(current).toEqual(['two:Cooler']);
   await userEvent.keyboard('{Enter}');
   await expect.poll(count).toBe('1 of 2');
   await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
@@ -89,7 +90,7 @@ test('âŒ˜F\'s scope names the email, counts its matches, steps with Enter and â‡
   await expect.poll(() => field().placeholder).toBe('Search inbox');
   expect(field().value).toBe('northwind');
   expect(MAIL.clear).not.toHaveBeenCalled();
-  expect(current()).toEqual([]);
+  await expect.poll(current).toEqual([]);
   expect(document.activeElement).not.toBe(field());
 });
 
@@ -125,8 +126,9 @@ test('a match in a folded quoted history or a collapsed email opens it, and Esc 
   await expect.poll(count).toBe('1 of 3');
   await expect.poll(history).toBe('Hide quoted text');
   // The current match is the history's own, now on screen.
-  const inHistory = () => [...(CSS.highlights.get('setpoint-find-current') as Iterable<Range>)].map(range => !!range.startContainer.parentElement?.closest('.cv-mail[data-email="1"] .quoted'));
-  expect(inHistory()).toEqual([true]);
+  // It's painted on the frame after the history opens.
+  const inHistory = () => [...((CSS.highlights.get('setpoint-find-current') as Iterable<Range> | undefined) ?? [])].map(range => !!range.startContainer.parentElement?.closest('.cv-mail[data-email="1"] .quoted'));
+  await expect.poll(inHistory).toEqual([true]);
   await userEvent.keyboard('{Enter}');
   await expect.poll(count).toBe('2 of 3');
   await expect.poll(shape).toBe('EEEE');
