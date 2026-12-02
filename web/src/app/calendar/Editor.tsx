@@ -32,7 +32,7 @@ import type {LineField} from '../../logic/linePhrase.ts';
 import {conflictLine, minutesFrom, overlapsWith, timelineLabels, timelineWindow} from '../../logic/conflict.ts';
 import {isEmpty, sameDescription} from '../../logic/description.ts';
 import {endDatePicked, endOf, endTimePicked, inputTime, lastDayPicked, readInputTime} from '../../logic/nativeWhen.ts';
-import {anchorOf, changesOf, createInput, DEFAULT_LENGTH, DEFAULT_START, draftPreview, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, lengthProblems, readLine, remindersOf, repeats, retype, retypeEdit, withDefaults} from '../../logic/editorDraft.ts';
+import {anchorOf, changesOf, createInput, DEFAULT_LENGTH, DEFAULT_START, draftPreview, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, leaveBufferChoices, lengthProblems, readLine, remindersOf, repeats, retype, retypeEdit, withDefaults} from '../../logic/editorDraft.ts';
 import type {Draft, Manual} from '../../logic/editorDraft.ts';
 import {addDays, clockTime, instantAt} from '../../logic/format.ts';
 import {calendarMoveChoices, DEFAULT_SCOPE, scopeChoices} from '../../logic/scope.ts';
@@ -95,8 +95,9 @@ export interface KeptDraft {
   kind: ItemKind;
 }
 
-/** The button that opens each of the editor's menus, by its label. */
+/** The button that opens each of the editor's menus, by its label; Time to Leave's is its chip, named by what it shows. */
 const MENU_OPENERS = {calendar: 'Calendar', colour: 'Colour', repeat: 'Repeat', reminder: 'Add reminder', labels: 'Add label', more: 'More'} as const;
+const openerOf = (menu: keyof typeof MENU_OPENERS | 'leave') => (menu === 'leave' ? '.qchip.ttl .qchip-open' : `[aria-label="${MENU_OPENERS[menu]}"]`);
 
 // The "from the email" fields (editorDraft.ts), a type beside the Marked component below.
 type Marked = import('../../logic/editorDraft.ts').Marked;
@@ -217,9 +218,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const todoist = (calendars ?? []).find(calendar => calendar.provider === 'todoist')?.id ?? null;
   const fallbackCalendar = google.find(calendar => calendar.visible)?.id ?? google[0]?.id ?? null;
   const eventDefault = settings?.reminders.event_minutes_before ?? null;
-  // Time to Leave's chip says how it leaves, or that Settings has it off.
-  const leaveTitle = settings && !settings.time_to_leave.enabled ? 'Time to Leave is off in Settings › Calendar'
-    : `Leave by live routes from Home, with a ${settings?.time_to_leave.buffer_minutes ?? 5} min buffer`;
+  const settingsBuffer = settings?.time_to_leave.buffer_minutes ?? 5;
   const defaultReminders = useMemo(() => (open.kind === 'event' && eventDefault !== null ? [eventDefault] : []), [open.kind, eventDefault]);
   // What a dated task without a time counts its reminders from.
   const taskTime = taskTimeMinutes(settings?.reminders.task_time ?? null);
@@ -241,7 +240,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   // The phone sheet's Cancel on a draft with changes, asking whether to discard them.
   const [discarding, setDiscarding] = useState(false);
   const [scope, setScope] = useState<RecurringScope>(open.change?.scope ?? DEFAULT_SCOPE);
-  const [menu, setMenu] = useState<'calendar' | 'colour' | 'repeat' | 'reminder' | 'labels' | 'more' | null>(null);
+  const [menu, setMenu] = useState<'calendar' | 'colour' | 'repeat' | 'reminder' | 'leave' | 'labels' | 'more' | null>(null);
   const menuRef = useMenuRef(menu, () => setMenu(null));
   // Google's suggestions for the place typed, for the query they answer.
   const [found, setFound] = useState<{query: string; list: PlaceSuggestionOut[]} | null>(null);
@@ -259,6 +258,9 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   // Now, which a reminder the line types is judged by: one gone by is left out, saying so under the line.
   const now = useNow();
   const draft = useMemo(() => withDefaults(raw, fallbackCalendar, defaultReminders, taskTime, timeZone, now), [raw, fallbackCalendar, defaultReminders, taskTime, timeZone, now]);
+  // Time to Leave's chip says how it leaves, with its own buffer or Settings', or that Settings has it off.
+  const leaveTitle = settings && !settings.time_to_leave.enabled ? 'Time to Leave is off in Settings › Calendar'
+    : `Leave by live routes from Home, with a ${draft.leaveBuffer ?? settingsBuffer} min buffer`;
 
   // From an email (/calendar/new?message=): the email's proposal fills the draft. From News's
   // Upcoming: the keynote's proposal, its name, day and time and the calendar an email's would
@@ -402,7 +404,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
     lastMenu.current = menu;
     const host = form.current;
     if (!closed || menu || !host || host.contains(document.activeElement)) return;
-    (host.querySelector<HTMLElement>(`[aria-label="${MENU_OPENERS[closed]}"]`) ?? host).focus();
+    (host.querySelector<HTMLElement>(openerOf(closed)) ?? host).focus();
   }, [menu, form]);
   // Anything else that goes while it has focus (a chip's ×, a row that closes) leaves focus nowhere:
   // the editor takes it, so ⌘Enter and Esc keep working. A field that put focus somewhere is left be.
@@ -1109,10 +1111,31 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
               change(byHand ? {reminders, lineReminders: []} : {reminders}, byHand ? ['reminders'] : []);
             }}
             chips={<>
+              {/* Its chip opens the buffer menu: Settings' first, then the presets. An own buffer shows on it. */}
               {kind === 'event' && draft.leaveReminder && (
-                <span className="qchip ttl" data-tip={leaveTitle}>
-                  <Icon name="directions_car" size={14} />Time to Leave
-                  <button type="button" className="x" aria-label="Remove Time to Leave" onClick={() => change({leaveReminder: false})}><Icon name="close" size={14} /></button>
+                <span className="menu-host">
+                  <span className="qchip ttl" data-tip={menu === 'leave' ? undefined : leaveTitle}>
+                    <button type="button" className="qchip-open" aria-haspopup="menu" aria-expanded={menu === 'leave'} onClick={() => setMenu(menu === 'leave' ? null : 'leave')}>
+                      <Icon name="directions_car" size={14} />Time to Leave{draft.leaveBuffer !== null && <span className="num">· {draft.leaveBuffer} min</span>}
+                    </button>
+                    <button type="button" className="x" aria-label="Remove Time to Leave" onClick={() => {
+                      change({leaveReminder: false, leaveBuffer: null});
+                      if (menu === 'leave') setMenu(null);
+                    }}><Icon name="close" size={14} /></button>
+                  </span>
+                  {menu === 'leave' && (
+                    <div ref={menuRef} className="pop menu" role="menu" aria-label="Time to Leave buffer">
+                      {leaveBufferChoices(draft.leaveBuffer, settingsBuffer).map(choice => (
+                        <button key={choice.minutes ?? 'settings'} type="button" role="menuitemradio" aria-checked={choice.ticked} className="menu-i num" onClick={() => {
+                          change({leaveBuffer: choice.minutes});
+                          setMenu(null);
+                        }}>
+                          {choice.label}
+                          {choice.ticked && <Icon name="check" size={16} />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </span>
               )}
               {mark('reminders')}

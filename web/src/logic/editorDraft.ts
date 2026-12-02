@@ -55,6 +55,8 @@ export interface Draft {
   lineReminders: ReminderRead[];
   // Time to Leave, added from the reminder menu, never by default.
   leaveReminder: boolean;
+  // Time to Leave's own buffer in minutes; null follows Settings'.
+  leaveBuffer: number | null;
   recurrence: string | null;
   project: string | null;
   // Set when New project was picked for it: Todoist makes it with the task.
@@ -115,7 +117,7 @@ export function emptyDraft(kind: ItemKind, date: string, slot: Slot | null = nul
   return {
     id: nextDraft++, kind, text: '', title: '', plain: [], date, undated: false, day: date, slot: at,
     start: at ? at.start : kind === 'event' ? DEFAULT_START : null, end: at ? at.end : kind === 'event' ? DEFAULT_START + DEFAULT_LENGTH : null, days: at?.days ?? 1,
-    place: '', address: null, picked: null, calendarId: null, reminders: null, lineReminders: [], leaveReminder: false, recurrence: null, project: null, newProject: false, pickedProject: null, pickedCalendar: null, labels: [], repeat: null, colour: null, description: [], descriptionLossy: false, fromEmail: [], fromAlfred: [], manual: [], base: NO_BASE,
+    place: '', address: null, picked: null, calendarId: null, reminders: null, lineReminders: [], leaveReminder: false, leaveBuffer: null, recurrence: null, project: null, newProject: false, pickedProject: null, pickedCalendar: null, labels: [], repeat: null, colour: null, description: [], descriptionLossy: false, fromEmail: [], fromAlfred: [], manual: [], base: NO_BASE,
   };
 }
 
@@ -191,7 +193,7 @@ export function fromChange(change: ProposalChangeOut, timeZone: string): Draft {
   if (changed.some(field => ['all_day', 'starts_at', 'ends_at', 'start_date', 'end_date', 'due_date', 'due_at'].includes(field))) marks.push('date', 'time');
   if (changed.includes('place')) marks.push('place');
   if (changed.includes('description')) marks.push('description');
-  if (changed.includes('reminders') || changed.includes('leave_reminder')) marks.push('reminders');
+  if (changed.includes('reminders') || changed.includes('leave_reminder') || changed.includes('leave_buffer')) marks.push('reminders');
   if (changed.includes('calendar_id')) marks.push('calendar');
   if (changed.includes('colour')) marks.push('colour');
   if (changed.includes('recurrence') || changed.includes('repeat')) marks.push('repeat');
@@ -209,7 +211,7 @@ export function fromItem(item: ItemOut, timeZone: string): Draft {
   return {
     // A subtask can have no date. It opens with none, and a day picked gives it one.
     id: nextDraft++, kind: item.kind, text: item.title, title: item.title, plain: [], date, undated: item.kind === 'task' && !item.due_date, day: date, slot: null, start, end, days, place: item.place ?? placeName(item) ?? '', address: item.address, picked: null,
-    calendarId: item.calendar_id, reminders: item.reminders, lineReminders: [], leaveReminder: item.leave_reminder, recurrence: item.recurrence, project: item.project, newProject: false, pickedProject: null, pickedCalendar: null, labels: item.labels, repeat: item.repeat,
+    calendarId: item.calendar_id, reminders: item.reminders, lineReminders: [], leaveReminder: item.leave_reminder, leaveBuffer: item.leave_buffer, recurrence: item.recurrence, project: item.project, newProject: false, pickedProject: null, pickedCalendar: null, labels: item.labels, repeat: item.repeat,
     colour: item.kind === 'event' ? item.colour as EventColour | null : null, description: description.blocks, descriptionLossy: description.lossy, fromEmail: [], fromAlfred: [], manual: [], base: NO_BASE,
   };
 }
@@ -245,7 +247,7 @@ export function fromProposal(draft: Draft, {proposal, reminders, newProject}: Ha
   return {
     ...draft, text: item.title, title: item.title, plain: wordSpans(item.title), date: date ?? draft.date, day: date ?? draft.day, undated: date === null,
     start, end, days, slot: {start, end, days}, place: base.place, address: null, calendarId: base.calendarId, project: base.project, newProject,
-    reminders: item.reminders ?? reminders ?? draft.reminders, leaveReminder: item.kind === 'event' && Boolean(item.leave_reminder),
+    reminders: item.reminders ?? reminders ?? draft.reminders, leaveReminder: item.kind === 'event' && Boolean(item.leave_reminder), leaveBuffer: item.kind === 'event' && item.leave_reminder ? item.leave_buffer ?? null : null,
     recurrence: item.kind === 'event' ? item.recurrence ?? null : null, repeat: item.kind === 'task' ? item.repeat ?? null : null, colour: item.kind === 'event' ? item.colour ?? null : null,
     fromEmail: marks.filter(mark => !alfred.includes(mark)), fromAlfred: alfred, manual: repeats ? ['recurrence'] : [], base, ...(description.length ? {description} : {}),
   };
@@ -390,7 +392,7 @@ export function createInput(draft: Draft, timeZone: string, todoist: number | nu
     return {
       kind: 'task', calendar_id: todoist, title: draft.title.trim(), all_day: true, starts_at: null, ends_at: null, start_date: null, end_date: null,
       due_date: dated ? draft.date : null, due_at: dated && draft.start !== null ? instantAt(draft.date, draft.start, timeZone) : null, time_zone: null, recurrence: null,
-      place: null, address: null, attendees: [], ...(draft.reminders ? {reminders: draft.reminders} : {}), leave_reminder: false, project: draft.project, colour: null, labels: draft.labels, repeat: dated ? draft.repeat : null, description: writeDescription('markdown', draft.description),
+      place: null, address: null, attendees: [], ...(draft.reminders ? {reminders: draft.reminders} : {}), leave_reminder: false, leave_buffer: null, project: draft.project, colour: null, labels: draft.labels, repeat: dated ? draft.repeat : null, description: writeDescription('markdown', draft.description),
     };
   }
   // An email that gave no day leaves the event without one until it's picked.
@@ -401,7 +403,7 @@ export function createInput(draft: Draft, timeZone: string, todoist: number | nu
   return {
     kind: 'event', calendar_id: draft.calendarId, title: draft.title.trim(), ...when, due_date: null, due_at: null, time_zone: timeZone,
     recurrence: draft.recurrence, ...placeOut(draft, places), attendees: [],
-    ...(draft.reminders ? {reminders: draft.reminders} : {}), leave_reminder: draft.leaveReminder, project: null, colour: draft.colour, labels: [], repeat: null, description: writeDescription('html', draft.description),
+    ...(draft.reminders ? {reminders: draft.reminders} : {}), leave_reminder: draft.leaveReminder, leave_buffer: draft.leaveReminder ? draft.leaveBuffer : null, project: null, colour: draft.colour, labels: [], repeat: null, description: writeDescription('html', draft.description),
   };
 }
 
@@ -425,6 +427,7 @@ export function changesOf(draft: Draft, original: Draft, timeZone: string, place
   if (draft.place.trim() !== original.place || draft.address !== original.address) Object.assign(changes, placeOut(draft, places));
   if (draft.reminders && !sameList(draft.reminders, original.reminders ?? [])) changes.reminders = draft.reminders;
   if (draft.leaveReminder !== original.leaveReminder) changes.leave_reminder = draft.leaveReminder;
+  if (draft.leaveBuffer !== original.leaveBuffer) changes.leave_buffer = draft.leaveBuffer;
   if (draft.recurrence !== original.recurrence) changes.recurrence = draft.recurrence;
   if (draft.project !== original.project) changes.project = draft.project;
   if (draft.calendarId !== original.calendarId && draft.calendarId !== null) changes.calendar_id = draft.calendarId;
@@ -455,4 +458,21 @@ export function draftPreview(draft: Draft & {reminders: number[]}, timeZone: str
     read_only: false, due_string: null, time_to_leave: null, push: null, reminders: draft.reminders, time_zone: input.time_zone, subtasks: [], parent_id: null,
     can_reopen: false, link: null, birthday: false, transparency: input.kind === 'event' ? 'opaque' : null,
   } as ItemOut;
+}
+
+/** The buffers Time to Leave's chip offers after Settings'. Any whole minute to 120 can be an event's own. */
+export const LEAVE_BUFFER_PRESETS = [0, 10, 15, 30, 45, 60] as const;
+
+/**
+ * Time to Leave's chip menu: Settings' buffer first (null, how an event goes back to following it),
+ * then the presets. An own buffer that isn't one (17 min, from Alfred) sits in its place among them.
+ * A preset equal to Settings' is still the event's own.
+ */
+export function leaveBufferChoices(own: number | null, settingsMinutes: number): {minutes: number | null; label: string; ticked: boolean}[] {
+  const presets: number[] = [...LEAVE_BUFFER_PRESETS];
+  if (own !== null && !presets.includes(own)) presets.push(own);
+  return [
+    {minutes: null, label: `Settings' buffer (${settingsMinutes} min)`, ticked: own === null},
+    ...presets.sort((a, b) => a - b).map(minutes => ({minutes, label: `${minutes} min`, ticked: own === minutes})),
+  ];
 }

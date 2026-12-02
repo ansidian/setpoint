@@ -362,7 +362,7 @@ const CALENDARS: {key: 'personal' | 'classes' | 'jobs' | 'holidays' | 'todoist';
 ];
 
 type SampleItem = {calendar: (typeof CALENDARS)[number]['key']; title: string} & (
-  | {kind: 'event'; date: string; start: string; end: string; recurrence?: string; place?: string; address?: string; attendees?: string[]; reminders?: number[]; leave?: true; url?: string; free?: true; uid?: string; description?: string}
+  | {kind: 'event'; date: string; start: string; end: string; recurrence?: string; place?: string; address?: string; attendees?: string[]; reminders?: number[]; leave?: true; leaveBuffer?: number; url?: string; free?: true; uid?: string; description?: string}
   // A subtask names its parent by title and has no date of its own.
   | {kind: 'task'; due?: string; project: string; done?: [string, string]; description?: string; parent?: string}
   | {kind: 'day'; date: string; birthday?: true}
@@ -375,7 +375,7 @@ export const SAMPLE_ITEMS: SampleItem[] = [
   {calendar: 'personal', kind: 'event', title: 'Dentist', date: '2026-10-07', start: '14:30', end: '15:30',
     place: 'Smile Dental', address: '1420 Elm St', reminders: [30], leave: true},
   {calendar: 'personal', kind: 'event', title: 'Dinner with Sam', date: '2026-10-09', start: '19:00', end: '21:00',
-    place: 'Blue Door', address: '2118 Sunset Blvd', attendees: ['Sam Lee'], reminders: [60], leave: true},
+    place: 'Blue Door', address: '2118 Sunset Blvd', attendees: ['Sam Lee'], reminders: [60], leave: true, leaveBuffer: 15},
   {calendar: 'jobs', kind: 'event', title: 'Career fair', date: '2026-10-15', start: '10:00', end: '14:00',
     // The fair's own page, as Google's source.url, so its card has Open. It's drop-in, so
     // it's marked free, and an event during it has no conflict.
@@ -570,7 +570,7 @@ export function seedSampleData({sqlite, db}: OpenDatabase, {newsImagesDir = null
           ...common, kind: 'event', allDay: false,
           startsAt: zoned(item.date, item.start), endsAt: zoned(item.date, item.end), timeZone: SEED_TIME_ZONE,
           recurrence: item.recurrence ?? null, place: item.place ?? null, address: item.address ?? null,
-          attendees: item.attendees ?? null, reminders: item.reminders ?? null, leaveReminder: item.leave ?? false, sourceUrl: item.url ?? null, transparency: item.free ? 'transparent' : 'opaque',
+          attendees: item.attendees ?? null, reminders: item.reminders ?? null, leaveReminder: item.leave ?? false, leaveBuffer: item.leaveBuffer ?? null, sourceUrl: item.url ?? null, transparency: item.free ? 'transparent' : 'opaque',
           icalUid: item.uid ?? null, description: item.description ?? null,
         }).run();
       } else if (item.kind === 'day') {

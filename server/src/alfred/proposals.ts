@@ -87,6 +87,8 @@ export interface Extras {
   description?: string;
   reminders?: number[];
   leave_reminder?: boolean;
+  // Time to Leave's own buffer in minutes; null goes back to Settings'.
+  leave_buffer?: number | null;
   calendar_id?: number;
   colour?: EventColour | null;
   repeat?: Repeat;
@@ -269,7 +271,7 @@ function proposalOf(store: Store, kind: ItemKind, fields: ProposalFields, when: 
     kind, calendar_id: extras.calendar_id ?? calendarFor(store, fields.title), title: fields.title, all_day: allDay,
     starts_at: startsAt, ends_at: endsAt, start_date: allDay ? fields.date : null, end_date: allDay ? (lastDay ? addDays(lastDay, 1) : when?.end_date ?? dayAfter(fields.date!)) : null,
     due_date: null, due_at: null, time_zone: zone, place: fields.place, project: null,
-    ...set, ...(extras.leave_reminder ? {leave_reminder: true} : {}), ...(extras.colour ? {colour: extras.colour} : {}), ...(recurrence ? {recurrence} : {}),
+    ...set, ...(extras.leave_reminder ? {leave_reminder: true, ...(typeof extras.leave_buffer === 'number' ? {leave_buffer: extras.leave_buffer} : {})} : {}), ...(extras.colour ? {colour: extras.colour} : {}), ...(recurrence ? {recurrence} : {}),
   };
   const conflict = fields.date
     ? conflictLine({all_day: allDay, starts_at: startsAt, ends_at: endsAt, startHour: fields.start ? Number(fields.start.slice(0, 2)) : null}, itemsInRange(store, fields.date, dayAfter(fields.date)).items)
@@ -331,7 +333,7 @@ export function proposeChange(store: Store, item: ItemOut, edits: ChangeEdits, s
   const proposed: ProposalItemOut = {
     kind: item.kind, calendar_id: after.calendar_id, title: after.title, all_day: after.all_day, starts_at: after.starts_at, ends_at: after.ends_at,
     start_date: after.start_date, end_date: after.end_date, due_date: after.due_date, due_at: after.due_at, time_zone: item.time_zone ?? zone, place: after.place, project: item.project,
-    description: after.description, reminders: after.reminders, leave_reminder: after.leave_reminder, colour: after.colour as EventColour | null, recurrence: after.recurrence, repeat: after.repeat,
+    description: after.description, reminders: after.reminders, leave_reminder: after.leave_reminder, leave_buffer: after.leave_buffer, colour: after.colour as EventColour | null, recurrence: after.recurrence, repeat: after.repeat,
   };
   // The conflict line on the day it lands, leaving the item itself out.
   const day = item.kind === 'event' ? (after.all_day ? after.start_date : after.starts_at ? localDay(after.starts_at, zone) : null) : null;
@@ -358,6 +360,7 @@ function extraChanges(changes: ItemChanges, item: ItemOut, edits: ChangeEdits, s
   }
   if (edits.reminders && !sameList([...edits.reminders].sort((a, b) => a - b), [...item.reminders].sort((a, b) => a - b))) changes.reminders = edits.reminders;
   if (edits.leave_reminder !== undefined && event && edits.leave_reminder !== item.leave_reminder) changes.leave_reminder = edits.leave_reminder;
+  if (edits.leave_buffer !== undefined && event && edits.leave_buffer !== item.leave_buffer) changes.leave_buffer = edits.leave_buffer;
   if (edits.colour !== undefined && event && edits.colour !== item.colour) changes.colour = edits.colour;
   if (edits.calendar_id !== undefined && event && edits.calendar_id !== item.calendar_id) {
     if (series && scope === 'this') throw invalid('A recurring event moves to another calendar as a series: give scope following or all.');

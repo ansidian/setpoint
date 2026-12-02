@@ -1,5 +1,6 @@
 // Time to Leave as boards 11, 12a and 12b draw it: "Leave by 2:05 PM · 18 min" for Dentist and
-// "Leave by 6:35 PM · 21 min" for Dinner with Sam. Live routes from Home make these; the dev
+// "Leave by 6:25 PM · 21 min + 15 min buffer" for Dinner with Sam, which has its own 15 min buffer
+// where the boards' 6:35 had Settings' 5. Live routes from Home make these; the dev
 // seed has no Home and reaches no provider, so this fixture writes the estimates the scheduler
 // would have kept.
 import {and, eq} from 'drizzle-orm';
@@ -9,7 +10,7 @@ import {zoned} from '../sample.ts';
 
 const ESTIMATES: [title: string, date: string, leave: string, minutes: number][] = [
   ['Dentist', '2026-10-07', '14:05', 18],
-  ['Dinner with Sam', '2026-10-09', '18:35', 21],
+  ['Dinner with Sam', '2026-10-09', '18:25', 21],
 ];
 
 export function timeToLeave({db}: OpenDatabase) {

@@ -1,0 +1,1 @@
+ALTER TABLE `items` ADD `leave_buffer` integer;

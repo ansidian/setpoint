@@ -8,7 +8,8 @@ import * as t from '../src/db/schema.ts';
 import {zoned} from '../src/dev/sample.ts';
 import {reminderDue, remindersOf} from '../src/domain/reminders.ts';
 import type {ReminderItem} from '../src/domain/reminders.ts';
-import {isPhysicalLocation, leaveAt, nextRouteCheck, plausibleRoute, travelMinutes} from '../src/domain/timeToLeave.ts';
+import {addDays} from '../src/domain/time.ts';
+import {isPhysicalLocation, leaveAt, leaveBuffer, nextRouteCheck, plausibleRoute, travelMinutes} from '../src/domain/timeToLeave.ts';
 import {Notifier} from '../src/notify/index.ts';
 import {itemsInRange} from '../src/queries/items.ts';
 import {ReminderScheduler} from '../src/reminders/scheduler.ts';
@@ -87,6 +88,16 @@ describe('Time to Leave\'s rules', () => {
   ])('%s', (_, seconds, buffer, leave, minutes) => {
     expect(leaveAt(zoned('2026-10-07', '14:30'), seconds, buffer)).toBe(zoned('2026-10-07', leave));
     expect(travelMinutes(seconds)).toBe(minutes);
+  });
+
+  test.each([
+    ['none of its own follows Settings\' 5', null, 5, '14:07'],
+    ['its own 15 replaces Settings\' 5, not adding to it', 15, 5, '13:57'],
+    ['its own 0 is no buffer at all', 0, 5, '14:12'],
+    ['its own 5 stays its own beside Settings\' 10', 5, 10, '14:07'],
+    ['its own 120, the most', 120, 5, '12:12'],
+  ])('a buffer: %s', (_, own, settings, leave) => {
+    expect(leaveAt(zoned('2026-10-07', '14:30'), 1030, leaveBuffer({leave_buffer: own}, settings))).toBe(zoned('2026-10-07', leave));
   });
 
   test.each([
@@ -281,6 +292,51 @@ describe('Time to Leave', () => {
     // Career fair has a place and no Time to Leave.
     await at('2026-10-14', '13:00');
     expect(routeCalls()).toHaveLength(1);
+  });
+
+  test('an event\'s own buffer moves its leave time and push; a Settings change moves only the events that follow Settings', async () => {
+    const {at, sent, routeCalls, w} = await leaveWorld();
+    const leaveOf = (title: string, day: string) => itemsInRange(w.store, day, addDays(day, 1)).items.find(entry => entry.title === title)!.time_to_leave?.leave_at;
+    const asked = (address: string) => routeCalls().filter(call => call.body.destination.address === address);
+    // Dentist follows Settings' 5: 2:30 PM less 5 min less 18 min.
+    await at('2026-10-07', '09:12');
+    expect(leaveOf('Dentist', '2026-10-07')).toBe(zoned('2026-10-07', '14:07'));
+    // Settings' buffer changes, and Dentist moves with it, asked again at once.
+    updateSettings(w.store, {time_to_leave: {buffer_minutes: 10}});
+    await at('2026-10-07', '09:13');
+    expect(asked('Smile Dental, 1420 Elm St')).toHaveLength(2);
+    expect(leaveOf('Dentist', '2026-10-07')).toBe(zoned('2026-10-07', '14:02'));
+    // Dinner with Sam has its own 15, replacing Settings' 10: 7:00 PM less 15 min less 25 min.
+    await at('2026-10-09', '09:00');
+    expect(asked('Blue Door, 2118 Sunset Blvd').map(call => call.body.departureTime)).toEqual([zoned('2026-10-09', '18:15')]);
+    expect(leaveOf('Dinner with Sam', '2026-10-09')).toBe(zoned('2026-10-09', '18:20'));
+    // Another Settings change leaves it be: not asked again, not moved.
+    updateSettings(w.store, {time_to_leave: {buffer_minutes: 20}});
+    await at('2026-10-09', '09:01');
+    expect(asked('Blue Door, 2118 Sunset Blvd')).toHaveLength(1);
+    expect(leaveOf('Dinner with Sam', '2026-10-09')).toBe(zoned('2026-10-09', '18:20'));
+    await at('2026-10-09', '18:10');
+    expect(sent().filter(([title]) => title === 'Time to leave for Dinner with Sam')).toEqual([]);
+    await at('2026-10-09', '18:20');
+    expect(sent().filter(([title]) => title === 'Time to leave for Dinner with Sam')).toEqual([['Time to leave for Dinner with Sam', 'Leave by 6:20 PM · 25 min · Blue Door']]);
+  });
+
+  test('an answer asked with a buffer that changed meanwhile is thrown away', async () => {
+    const world = await reminderWorld();
+    setSecret(world.w.store, 'places_api_key', 'maps-key');
+    updateSettings(world.w.store, {calendar: {home: {label: 'Home', address: '100 Example St', lat: 34.1016, lng: -118.3267}}});
+    world.google.setRoute('Smile Dental, 1420 Elm St', '1030s', 8_000);
+    const dentist = world.item('Dentist').id;
+    // The event's own buffer is set while Google is answering.
+    const racing: typeof fetch = async (input, init) => {
+      const answer = await fetch(input, init);
+      world.w.store.db.update(t.items).set({leaveBuffer: 30}).where(eq(t.items.id, dentist)).run();
+      return answer;
+    };
+    const scheduler = new ReminderScheduler({store: world.w.store, notifier: new Notifier(world.w.store, {publicUrl: null}), routes: {baseUrl: world.google.url, fetch: racing}});
+    world.w.at(zoned('2026-10-07', '13:00'));
+    await scheduler.tick();
+    expect(world.w.store.db.select().from(t.travelEstimates).all()).toEqual([]);
   });
 
   test('off in Settings, no Home, or no key: no routes asked for', async () => {

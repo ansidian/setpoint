@@ -19,7 +19,7 @@ const item = (fields: Partial<ItemOut>): ItemOut => {
   const id = nextId++;
   return {
     key: String(id), id, calendar_id: 1, kind: 'event', title: 'Item', time_zone: zone, recurring: false, recurrence: null, occurrence_start: null,
-    place: null, address: null, attendees: [], reminders: [10], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null,
+    place: null, address: null, attendees: [], reminders: [10], leave_reminder: false, leave_buffer: null, project: null, done: false, done_at: null, can_reopen: false, command: null,
     all_day: false, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: null, due_at: null, read_only: false, birthday: false, due_string: null,
     time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
   };
@@ -171,7 +171,7 @@ describe('clone, copy and paste (clone and clipboard payloads)', () => {
     expect(copyOf({...gym, colour: 'good', leave_reminder: true, description: 'Locker <b>114</b>'}, 0, zone)).toEqual({
       kind: 'event', calendar_id: 1, title: 'Gym', all_day: false, starts_at: at('2026-10-07', '07:00'), ends_at: at('2026-10-07', '08:00'),
       start_date: null, end_date: null, due_date: null, due_at: null, time_zone: zone, recurrence: null, place: null, address: null, attendees: [],
-      reminders: [10], leave_reminder: true, project: null, colour: 'good', description: 'Locker <b>114</b>',
+      reminders: [10], leave_reminder: true, leave_buffer: null, project: null, colour: 'good', description: 'Locker <b>114</b>',
     });
   });
   test('a task\'s copy keeps its project', () => expect(copyOf(task('Pay rent', '2026-10-07', {project: 'Home'}), 2, zone)).toMatchObject({kind: 'task', due_date: '2026-10-09', project: 'Home', colour: null, description: null}));

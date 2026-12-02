@@ -6,6 +6,7 @@
 // its calendar.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
+import type {ItemsOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {cleanUp, startSetpoint, test, until} from './harness.ts';
 
@@ -60,7 +61,49 @@ test('a click on Dinner with Sam shows it in the same card', async () => {
     await until('Dinner with Sam turns solid', () => page.locator('.ev.sel').allTextContents(), list => list.join() === '7 PMDinner with Sam');
     assert.ok(await before!.evaluate(element => element.isConnected), 'the same card, never closed');
     await until('Dinner with Sam\'s facts', () => card(page).locator('.fd-layer.in .fact').allTextContents(),
-      facts => facts.join() === 'Blue Door2118 Sunset Blvd,Leave by 6:35 PM · 21 min,Sam Lee,1 hour before,Personal');
+      facts => facts.join() === 'Blue Door2118 Sunset Blvd,Leave by 6:25 PM · 21 min + 15 min buffer,Sam Lee,1 hour before,Personal');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('Time to Leave\'s chip menu sets Dentist\'s own 15 min: the chip shows it and the card\'s Leave by says it; an own 17 min shows ticked among the presets', async () => {
+  const setpoint = await startSetpoint({fixtures: ['time-to-leave']});
+  try {
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar`);
+    await page.locator('.cell[data-date="2026-10-13"] .wx').waitFor();
+    const editMenu = async () => {
+      // E rather than the card's Edit, which may still be gliding in.
+      await openDentist(page);
+      await page.keyboard.press('e');
+      await page.locator('.editor .qchip.ttl .qchip-open').click();
+      const menu = page.getByRole('menu', {name: 'Time to Leave buffer'});
+      await menu.waitFor();
+      return menu;
+    };
+    const ticks = (menu: Locator) => menu.getByRole('menuitemradio').evaluateAll(items => items.map(item => `${item.textContent}${item.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`));
+    // Following Settings: its buffer first, ticked.
+    const menu = await editMenu();
+    assert.deepEqual(await ticks(menu), ['Settings\' buffer (5 min) ✓', '0 min', '10 min', '15 min', '30 min', '45 min', '60 min']);
+    await menu.getByRole('menuitemradio', {name: '15 min'}).click();
+    await page.locator('.editor .qchip.ttl', {hasText: 'Time to Leave· 15 min'}).waitFor();
+    await page.keyboard.press('Meta+Enter');
+    await page.locator('.editor').waitFor({state: 'detached'});
+    await setpoint.idle();
+    const dentist = async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-08')).items.find(item => item.title === 'Dentist')!;
+    await until('Dentist\'s own buffer confirmed', dentist, item => item.leave_buffer === 15 && item.command?.state !== 'pending', 8000);
+    await page.keyboard.press('Escape');
+    await openDentist(page);
+    await until('its card says the buffer', () => card(page).locator('.fd-layer.in .fact.leave').textContent(), text => text === 'Leave by 2:05 PM · 18 min + 15 min buffer');
+    // One Alfred set, 17 min, is ticked in its place between 15 and 30.
+    await setpoint.api('PATCH', `/items/${(await dentist()).id}`, {changes: {leave_buffer: 17}});
+    await setpoint.idle();
+    await until('Dentist\'s 17 min confirmed', dentist, item => item.leave_buffer === 17 && item.command?.state !== 'pending', 8000);
+    await page.reload();
+    await page.locator('.cell[data-date="2026-10-13"] .wx').waitFor();
+    assert.deepEqual(await ticks(await editMenu()), ['Settings\' buffer (5 min)', '0 min', '10 min', '15 min', '17 min ✓', '30 min', '45 min', '60 min']);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

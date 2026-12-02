@@ -12,7 +12,7 @@ import {and, eq, gte, like, lt} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {leaveText, REMINDER_GRACE_MS, reminderDue, reminderText, remindersOf} from '../domain/reminders.ts';
 import {addDays, localDay} from '../domain/time.ts';
-import {leaveAt, leavesFor, nextRouteCheck, plausibleRoute, retryRouteCheck, TIME_TO_LEAVE_HORIZON_MS, travelMinutes} from '../domain/timeToLeave.ts';
+import {leaveAt, leaveBuffer, leavesFor, nextRouteCheck, plausibleRoute, retryRouteCheck, TIME_TO_LEAVE_HORIZON_MS, travelMinutes} from '../domain/timeToLeave.ts';
 import type {Notifier} from '../notify/index.ts';
 import {computeRoute} from '../providers/routes/index.ts';
 import type {RoutesOptions} from '../providers/routes/index.ts';
@@ -108,7 +108,6 @@ export class ReminderScheduler {
     if (!settings.time_to_leave.enabled || !home) return;
     const key = readSecret(store, 'places_api_key');
     if (!key) return;
-    const buffer = settings.time_to_leave.buffer_minutes;
     // Only the events the user gave Time to Leave.
     const upcoming = items.filter(item => leavesFor(item, joinLocation(item.place, item.address))
       && Date.parse(item.starts_at!) > nowMs && Date.parse(item.starts_at!) - nowMs <= TIME_TO_LEAVE_HORIZON_MS);
@@ -117,6 +116,8 @@ export class ReminderScheduler {
     for (const item of upcoming) {
       const start = item.starts_at!;
       const destination = joinLocation(item.place, item.address);
+      // The event's own buffer, or Settings': a Settings change moves only the events that follow it.
+      const buffer = leaveBuffer(item, settings.time_to_leave.buffer_minutes);
       const inputs = JSON.stringify({home: [home.lat, home.lng], destination, start, buffer});
       let estimate = this.estimate(item.id, start);
       const stale = !estimate || estimate.inputs !== inputs;
@@ -162,13 +163,13 @@ export class ReminderScheduler {
         error: error instanceof Error ? error.message : String(error),
       };
     }
-    // Stale-result guard: Home, the place or the time changed while Google answered, or Time to Leave was taken off.
+    // Stale-result guard: Home, the place, the time or the buffer changed while Google answered, or Time to Leave was taken off.
     const settings = getSettings(store);
     const current = store.db.select().from(t.items).where(eq(t.items.id, item.id)).get();
     const home = settings.calendar.home;
     const stillStart = current && (current.recurrence ? true : current.startsAt === ask.start);
     if (!current || current.cancelled || !current.leaveReminder || !home || !stillStart || joinLocation(current.place, current.address) !== ask.destination
-      || home.lat !== ask.home.lat || home.lng !== ask.home.lng || settings.time_to_leave.buffer_minutes !== ask.buffer) return null;
+      || home.lat !== ask.home.lat || home.lng !== ask.home.lng || leaveBuffer({leave_buffer: current.leaveBuffer}, settings.time_to_leave.buffer_minutes) !== ask.buffer) return null;
     const row = {itemId: item.id, occurrenceStart: ask.start, inputs: ask.inputs, ...values};
     return store.db.insert(t.travelEstimates).values(row).onConflictDoUpdate({target: [t.travelEstimates.itemId, t.travelEstimates.occurrenceStart], set: row}).returning().get()!;
   }

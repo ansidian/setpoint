@@ -331,6 +331,8 @@ export interface ProposalItemOut {
   description?: string | null;
   reminders?: number[];
   leave_reminder?: boolean;
+  // Time to Leave's own buffer in minutes; missing or null follows Settings'.
+  leave_buffer?: number | null;
   colour?: EventColour | null;
   // An event's rule and a task's Todoist repeat, as the editor's repeat picker writes them.
   recurrence?: string | null;

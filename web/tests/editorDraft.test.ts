@@ -4,7 +4,7 @@
 import type {IcsEventOut, ItemOut, ProposalOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {changesOf, createInput, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, retype} from '../src/logic/editorDraft.ts';
+import {changesOf, createInput, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, leaveBufferChoices, retype} from '../src/logic/editorDraft.ts';
 
 const zone = SEED_TIME_ZONE;
 const DENTIST: ProposalOut = {
@@ -12,7 +12,7 @@ const DENTIST: ProposalOut = {
   item: {
     kind: 'event', calendar_id: 3, title: 'Dentist', all_day: false, starts_at: '2026-10-13T22:00:00.000Z', ends_at: '2026-10-13T23:00:00.000Z', start_date: null, end_date: null,
     due_date: null, due_at: null, time_zone: zone, place: 'Bright Smile', project: null,
-    reminders: [30], leave_reminder: true, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', description: 'Bring the insurance card',
+    reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', description: 'Bring the insurance card',
   },
 };
 const open = (proposal: ProposalOut) => fromProposal(emptyDraft(proposal.kind, '2026-10-07'), {proposal, reminders: null, newProject: false}, zone);
@@ -22,7 +22,7 @@ describe('fromProposal: what Alfred set', () => {
     const draft = open(DENTIST);
     expect(draft).toMatchObject({calendarId: 3, reminders: [30], leaveReminder: true, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', fromEmail: []});
     expect(draft.fromAlfred).toEqual(['reminders', 'calendar', 'colour', 'repeat', 'description']);
-    expect(createInput(draft, zone, 9)).toMatchObject({calendar_id: 3, reminders: [30], leave_reminder: true, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', description: 'Bring the insurance card'});
+    expect(createInput(draft, zone, 9)).toMatchObject({calendar_id: 3, reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', description: 'Bring the insurance card'});
   });
 
   test('his repeat stays when the line is typed into', () => {
@@ -64,13 +64,14 @@ describe('fromProposal: what Alfred set', () => {
 describe('fromChange: each field he changes is marked, and Save sends it', () => {
   const dinner = {
     key: '5', id: 5, kind: 'event', calendar_id: 2, title: 'Dinner with Sam', all_day: false, starts_at: '2026-10-10T02:00:00.000Z', ends_at: '2026-10-10T04:00:00.000Z', start_date: null, end_date: null,
-    due_date: null, due_at: null, time_zone: zone, recurring: false, recurrence: null, occurrence_start: null, place: 'Blue Door', address: null, attendees: [], reminders: [10], leave_reminder: false,
+    due_date: null, due_at: null, time_zone: zone, recurring: false, recurrence: null, occurrence_start: null, place: 'Blue Door', address: null, attendees: [], reminders: [10], leave_reminder: false, leave_buffer: null,
     project: null, colour: null, labels: [], repeat: null, description: null, done: false, done_at: null, can_reopen: false, command: null, read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null,
     link: null, transparency: 'opaque', subtasks: [], parent_id: null,
   } as ItemOut;
   test.each<[string, Record<string, unknown>, string[]]>([
     ['reminders', {reminders: [60]}, ['reminders']],
     ['Time to Leave', {leave_reminder: true}, ['reminders']],
+    ['Time to Leave\'s own buffer', {leave_buffer: 17}, ['reminders']],
     ['the calendar', {calendar_id: 3}, ['calendar']],
     ['the colour', {colour: 'good'}, ['colour']],
     ['the repeat', {recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=FR'}, ['repeat']],
@@ -121,4 +122,16 @@ describe('an .ics event opened in the editor', () => {
   test('a series keeps them all, for its later occurrences', () => {
     expect(fromIcs({...keynote, recurrence: ['RRULE:FREQ=WEEKLY']}, zone, now).reminders).toEqual([10, 1440]);
   });
+});
+
+describe('Time to Leave\'s buffer menu', () => {
+  const shown = (own: number | null, settings: number) => leaveBufferChoices(own, settings).map(choice => `${choice.label}${choice.ticked ? ' ✓' : ''}`);
+  test.each<[string, number | null, number, string[]]>([
+    ['following Settings: its buffer first, ticked', null, 5, ['Settings\' buffer (5 min) ✓', '0 min', '10 min', '15 min', '30 min', '45 min', '60 min']],
+    ['its own preset ticked', 15, 5, ['Settings\' buffer (5 min)', '0 min', '10 min', '15 min ✓', '30 min', '45 min', '60 min']],
+    ['its own 0, not Settings\'', 0, 5, ['Settings\' buffer (5 min)', '0 min ✓', '10 min', '15 min', '30 min', '45 min', '60 min']],
+    ['a preset equal to Settings\' is still its own', 10, 10, ['Settings\' buffer (10 min)', '0 min', '10 min ✓', '15 min', '30 min', '45 min', '60 min']],
+    ['one Alfred set sits in its place', 17, 5, ['Settings\' buffer (5 min)', '0 min', '10 min', '15 min', '17 min ✓', '30 min', '45 min', '60 min']],
+    ['past the presets, last', 90, 5, ['Settings\' buffer (5 min)', '0 min', '10 min', '15 min', '30 min', '45 min', '60 min', '90 min ✓']],
+  ])('%s', (_, own, settings, labels) => expect(shown(own, settings)).toEqual(labels));
 });

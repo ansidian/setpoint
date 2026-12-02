@@ -46,6 +46,8 @@ export interface ItemOut extends ItemWhen {
   reminders: number[];
   // Time to Leave for this event, added among its notifications, never by default.
   leave_reminder: boolean;
+  // Its own Time to Leave buffer in minutes, replacing Settings' for this event. Null follows Settings'.
+  leave_buffer: number | null;
   // A task's Todoist project.
   project: string | null;
   done: boolean;
@@ -60,8 +62,8 @@ export interface ItemOut extends ItemWhen {
   birthday: boolean;
   // A Todoist task's due as Todoist words it ("every mon"). `recurring` is true for a repeating task.
   due_string: string | null;
-  // "Leave by 2:05 PM · 18 min": from Home by live routes, with Settings' buffer, when the event has
-  // Time to Leave (`leave_reminder`) and there is one.
+  // "Leave by 2:05 PM · 18 min": from Home by live routes, with its own buffer or Settings', when the
+  // event has Time to Leave (`leave_reminder`) and there is one.
   time_to_leave: TimeToLeaveOut | null;
   // The pushes Setpoint will send for it, by Settings as they stand: its reminders and Time to
   // Leave. Null when none will come. It doesn't wait for a route estimate.
@@ -135,6 +137,8 @@ const when = {
 };
 /** How far from the item's moment a reminder can be, either side: 4 weeks. */
 export const REMINDER_LIMIT_MINUTES = 40_320;
+/** The longest Time to Leave buffer, an event's own as Settings' is: 2 hours. */
+export const LEAVE_BUFFER_MAX = 120;
 const REMINDER_LIMIT_WORDS = standalone('A reminder goes within 4 weeks either side.');
 /** How long a title and a place can be, and the words each is refused in, here and in the editor. */
 export const TITLE_LIMIT = 500;
@@ -155,6 +159,8 @@ const editable = {
   reminders: z.array(z.int().min(-REMINDER_LIMIT_MINUTES, REMINDER_LIMIT_WORDS).max(REMINDER_LIMIT_MINUTES, REMINDER_LIMIT_WORDS)).max(10, standalone('An item has 10 reminders at most.')),
   // An event's Time to Leave, sent while Settings › Notifications has it on. Tasks have none.
   leave_reminder: z.boolean(),
+  // An event's own Time to Leave buffer, any whole minute up to 2 hours. Null follows Settings'.
+  leave_buffer: z.int().min(0).max(LEAVE_BUFFER_MAX, standalone(`A Time to Leave buffer is ${LEAVE_BUFFER_MAX} min at most.`)).nullable(),
   project: z.string().min(1).max(200).nullable(),
   // An event's own colour. Null takes its calendar's. Tasks have none.
   colour: z.enum(EVENT_COLOURS).nullable(),
@@ -206,6 +212,8 @@ export const itemCreateInput = z.strictObject({
   reminders: editable.reminders.optional(),
   // Never on unless asked for.
   leave_reminder: editable.leave_reminder.default(false),
+  // Settings' unless given.
+  leave_buffer: editable.leave_buffer.default(null),
   project: editable.project.default(null),
   // A task's project that Todoist doesn't have yet is made only when this says so: the user picked
   // "New project". Otherwise an unknown name goes to the default project.

@@ -161,7 +161,7 @@ export function copyOf(item: ItemOut, days: number, timeZone: string, upcoming: 
     kind: item.kind, calendar_id: item.calendar_id, title: item.title, ...when,
     time_zone: item.time_zone, recurrence: null, place: item.place, address: item.address, attendees: [], reminders,
     // Its description goes with it, as its provider wrote it.
-    leave_reminder: item.leave_reminder, project: item.project, colour: item.colour, description: item.description,
+    leave_reminder: item.leave_reminder, leave_buffer: item.leave_buffer, project: item.project, colour: item.colour, description: item.description,
   } as ItemCreateInput;
 }
 

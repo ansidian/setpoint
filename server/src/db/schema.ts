@@ -387,6 +387,9 @@ export const items = sqliteTable('items', {
   // Time to Leave for this event, added among its notifications. The Google event keeps it (a
   // private extended property), so it syncs and a recurring event's exceptions keep it.
   leaveReminder: integer('leave_reminder', {mode: 'boolean'}).notNull().default(false),
+  // Its own Time to Leave buffer in minutes, replacing Settings' for this event; null follows
+  // Settings'. A second private property on the Google event beside Time to Leave's.
+  leaveBuffer: integer('leave_buffer'),
   // A task's Todoist project.
   project: text('project'),
   doneAt: text('done_at'),

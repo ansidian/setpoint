@@ -20,14 +20,14 @@ const PUSH = {reminders: [{at: '2026-10-07T21:00:00.000Z', minutes: 30}], time_t
 function item(fields: Partial<ItemOut> = {}): ItemOut {
   return {
     key: '2', id: 2, calendar_id: 2, kind: 'event', title: 'Dentist appointment at Smile Dental', time_zone: SEED_TIME_ZONE, recurring: false, recurrence: null, occurrence_start: null,
-    place: 'Smile Dental', address: '1420 Elm St', attendees: [], reminders: [30], leave_reminder: true, project: null, done: false, done_at: null, can_reopen: false, command: null,
+    place: 'Smile Dental', address: '1420 Elm St', attendees: [], reminders: [30], leave_reminder: true, leave_buffer: null, project: null, done: false, done_at: null, can_reopen: false, command: null,
     all_day: false, starts_at: START, ends_at: '2026-10-07T22:30:00.000Z', start_date: null, end_date: null, due_date: null, due_at: null,
     read_only: false, birthday: false, due_string: null, time_to_leave: null, push: PUSH, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
   };
 }
 
 const task = (fields: Partial<ItemOut> = {}) => item({
-  key: '7', id: 7, calendar_id: 4, kind: 'task', title: 'Renew the car registration online', place: null, address: null, reminders: [], leave_reminder: false, project: 'Home',
+  key: '7', id: 7, calendar_id: 4, kind: 'task', title: 'Renew the car registration online', place: null, address: null, reminders: [], leave_reminder: false, leave_buffer: null, project: 'Home',
   all_day: true, starts_at: null, ends_at: null, due_date: '2026-10-07', transparency: null, push: {reminders: [{at: '2026-10-07T16:00:00.000Z', minutes: 0}], time_to_leave: null}, ...fields,
 });
 

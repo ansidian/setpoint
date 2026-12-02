@@ -743,6 +743,42 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     expect(reason({repeat: 'daily', scope: 'all'})).toMatchObject({ready: true, changes: ['recurrence'], scope: 'all'});
   });
 
+  test('Alfred sets an event\'s own Time to Leave buffer, any whole minute to 120: 150 is refused saying why, 17 is set and his chip\'s change says it', async () => {
+    const {w, c, fake} = await alfredWorld();
+    const question = 'give dinner with Sam a 150 minute buffer for leaving, or 17 if that\'s too long';
+    const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
+    const refusals: string[] = [];
+    fake.answer(request => {
+      const {results} = read(request);
+      if (results.some(result => result.output.includes('"ready":true'))) return {calls: [{name: 'answer', input: {found: true, text: 'Ready for you to review.', source_ids: []}}]};
+      const refused = results.find(result => result.error);
+      if (refused) refusals.push(refused.output);
+      return {calls: [{name: 'propose_change', input: {owner_instruction: question, key: String(dinner.id), leave_buffer: refused ? 17 : 150}}]};
+    });
+    const out = (await ask(c, {question})).body;
+    expect(refusals).toEqual([JSON.stringify({error: 'A Time to Leave buffer is 120 min at most; say so rather than proposing more.'})]);
+    expect(out.proposals[0].change).toMatchObject({changes: {leave_buffer: 17}, item: {id: dinner.id, leave_buffer: 15}});
+    expect(out.proposals[0].item).toMatchObject({leave_reminder: true, leave_buffer: 17});
+  });
+
+  test('propose_item sets an own buffer with Time to Leave, and back to Settings\' with null; a buffer needs Time to Leave', () => {
+    const w = world({seed: true});
+    const question = 'add dentist Tuesday at 3 at Bright Smile, leave with 17 min to spare';
+    const context = toolContext(w, [question]);
+    const base = {owner_instruction: question, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', place: 'Bright Smile'};
+    expect(JSON.parse(runTool(context, 'propose_item', {...base, leave_reminder: true, leave_buffer: 17}).output)).toMatchObject({ready: true});
+    expect(context.proposals[0]!.item).toMatchObject({leave_reminder: true, leave_buffer: 17});
+    expect(context.proposals[0]!.alfred).toEqual(['leave_reminder']);
+    const reason = (input: Record<string, unknown>) => JSON.parse(runTool(toolContext(w, [question]), 'propose_item', {...base, ...input}).output).error;
+    expect(reason({leave_buffer: 17})).toBe('A Time to Leave buffer needs Time to Leave: give leave_reminder true too.');
+    expect(reason({leave_reminder: true, leave_buffer: 'soon'})).toBe('leave_buffer must be whole minutes from 0 to 120, or null for Settings\' buffer.');
+    expect(reason({leave_reminder: true, leave_buffer: 121})).toBe('A Time to Leave buffer is 120 min at most; say so rather than proposing more.');
+    // A change back to Settings' (Dinner with Sam has its own 15).
+    const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
+    const change = toolContext(w, ['use the usual buffer for dinner']);
+    expect(JSON.parse(runTool(change, 'propose_change', {owner_instruction: 'use the usual buffer for dinner', key: String(dinner.id), leave_buffer: null}).output)).toMatchObject({ready: true, changes: ['leave_buffer']});
+  });
+
   /** A model that proposes Dentist for the first question, and again with a reminder for the follow-up. */
   const dentistModel = (questions: string[], heard: string[]) => (request: FakeRequest): FakeAnswer => {
     const {text, results} = read(request);

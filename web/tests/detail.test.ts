@@ -3,13 +3,13 @@
 import type {ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {attendeesLine, cardKey, detailWhen, leaveLine, leaveState, remindersLine, repeatLine, staysCard, travelTime} from '../src/logic/detail.ts';
+import {attendeesLine, cardKey, detailWhen, leaveBy, leaveLine, leaveState, remindersLine, repeatLine, staysCard, travelTime} from '../src/logic/detail.ts';
 
 const zone = SEED_TIME_ZONE;
 const at = (date: string, time: string) => new Date(Date.parse(`${date}T${time}:00-07:00`)).toISOString();
 const item = (fields: Partial<ItemOut>): ItemOut => ({
   key: '1', id: 1, calendar_id: 1, kind: 'event', title: 'Item', time_zone: zone, recurring: false, recurrence: null, occurrence_start: null,
-  place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null,
+  place: null, address: null, attendees: [], reminders: [], leave_reminder: false, leave_buffer: null, project: null, done: false, done_at: null, can_reopen: false, command: null,
   all_day: false, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: null, due_at: null, read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
 });
 
@@ -52,6 +52,15 @@ describe('Time to Leave', () => {
     const when = Date.parse(at('2026-10-07', time));
     expect(leaveState(dentist, when)).toBe(state);
     expect(leaveLine(dentist, zone, when)).toEqual(state === 'gone' ? null : {text: 'Leave by 2:05 PM · 18 min', state});
+  });
+  test.each([
+    ['following Settings: no buffer said', null, null],
+    ['its own 15 min', 15, '15 min buffer'],
+    ['its own 0 min, said too', 0, '0 min buffer'],
+  ])('the card\'s buffer, %s; the agenda\'s line leaves it out', (_, own, buffer) => {
+    const event = {...dentist, leave_buffer: own};
+    expect(leaveBy(event, zone, morning)).toEqual({at: 'Leave by 2:05 PM', travel: '18 min', buffer, state: 'later'});
+    expect(leaveLine(event, zone, morning)?.text).toBe('Leave by 2:05 PM · 18 min');
   });
   test('without Time to Leave there is no state', () => expect(leaveState(item({starts_at: at('2026-10-07', '14:30')}), morning)).toBeNull());
   test.each([[1, '1 min'], [59, '59 min'], [60, '1 hr'], [125, '2 hr 5 min']])('%i min of travel reads "%s"', (minutes, text) => expect(travelTime(minutes)).toBe(text));

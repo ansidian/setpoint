@@ -4,6 +4,7 @@
 // is deleted, as is one the user declined. Rooms and equipment aren't attendees. An untitled event
 // is "(No title)". Only `default` events can be changed here (birthdays, focus time and
 // out-of-office are Google's own).
+import {LEAVE_BUFFER_MAX} from '@setpoint/shared';
 import {eventColourOf, EVENT_COLOUR_IDS} from '../../domain/colours.ts';
 import {parseRule} from '../../domain/recurrence.ts';
 import {addDays, localDay} from '../../domain/time.ts';
@@ -12,10 +13,21 @@ import type {EventTime, GoogleEvent} from './api.ts';
 
 /** The columns an event fills, as the mirror stores it. */
 export type EventColumns = Pick<ItemRow,
-  'title' | 'allDay' | 'startsAt' | 'endsAt' | 'startDate' | 'endDate' | 'timeZone' | 'recurrence' | 'place' | 'address' | 'attendees' | 'reminders' | 'leaveReminder' | 'etag' | 'expanded' | 'readOnly' | 'birthday' | 'colour' | 'sourceUrl' | 'transparency' | 'icalUid' | 'description'>;
+  'title' | 'allDay' | 'startsAt' | 'endsAt' | 'startDate' | 'endDate' | 'timeZone' | 'recurrence' | 'place' | 'address' | 'attendees' | 'reminders' | 'leaveReminder' | 'leaveBuffer' | 'etag' | 'expanded' | 'readOnly' | 'birthday' | 'colour' | 'sourceUrl' | 'transparency' | 'icalUid' | 'description'>;
 
 /** An event's Time to Leave, as a private extended property only Setpoint reads ("on" or "off"). */
 export const LEAVE_PROPERTY = 'setpointTimeToLeave';
+/**
+ * An event's own Time to Leave buffer beside it: whole minutes ("15"), or "settings" to follow
+ * Settings'. Anything else, or none (every event before there was one), follows Settings'.
+ */
+export const LEAVE_BUFFER_PROPERTY = 'setpointLeaveBuffer';
+
+export function leaveBufferOf(value: string | undefined): number | null {
+  if (!value || !/^\d{1,3}$/.test(value)) return null;
+  const minutes = Number(value);
+  return minutes <= LEAVE_BUFFER_MAX ? minutes : null;
+}
 
 export const toInstant = (value: string) => new Date(value).toISOString();
 
@@ -95,6 +107,7 @@ export function eventColumns(event: GoogleEvent, calendarZone: string, calendarD
     attendees: attendeesOf(event),
     reminders: remindersOf(event, calendarDefaults),
     leaveReminder: event.extendedProperties?.private?.[LEAVE_PROPERTY] === 'on',
+    leaveBuffer: leaveBufferOf(event.extendedProperties?.private?.[LEAVE_BUFFER_PROPERTY]),
     etag: event.etag ?? null,
     readOnly: (event.eventType ?? 'default') !== 'default',
     birthday: event.eventType === 'birthday',
@@ -153,8 +166,9 @@ export function eventBody(item: ItemRow, fallbackZone: string): Partial<GoogleEv
     ...eventTimes(item, fallbackZone),
     // Google has no reminder after the start. Only the before-ones go, and the after-ones stay Setpoint's.
     reminders: {useDefault: false, overrides: (item.reminders ?? []).filter(minutes => minutes >= 0).map(minutes => ({method: 'popup', minutes}))},
-    // "off" rather than nothing, because a patch merges private properties, so leaving it out would keep "on".
-    extendedProperties: {private: {[LEAVE_PROPERTY]: item.leaveReminder ? 'on' : 'off'}},
+    // "off" and "settings" rather than nothing, because a patch merges private properties, so leaving
+    // one out would keep what it was.
+    extendedProperties: {private: {[LEAVE_PROPERTY]: item.leaveReminder ? 'on' : 'off', [LEAVE_BUFFER_PROPERTY]: item.leaveBuffer === null ? 'settings' : String(item.leaveBuffer)}},
   };
 }
 

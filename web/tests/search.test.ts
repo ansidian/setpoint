@@ -478,7 +478,7 @@ describe('calendar results', () => {
 
   const item = (fields: Partial<ItemOut>): ItemOut => ({
     key: '1', id: 1, calendar_id: 1, kind: 'event', title: 'Item', time_zone: zone, recurring: false, recurrence: null, occurrence_start: null,
-    place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null,
+    place: null, address: null, attendees: [], reminders: [], leave_reminder: false, leave_buffer: null, project: null, done: false, done_at: null, can_reopen: false, command: null,
     all_day: false, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: null, due_at: null, read_only: false, birthday: false, due_string: null,
     time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null, ...fields,
   });
@@ -602,6 +602,7 @@ describe('proposalSummary: Alfred\'s chip\'s line for what he set beyond the tit
     ['nothing more set: no line', proposal({}, undefined), null],
     ['his calendar, colour and description aren\'t on it', proposal({colour: 'alert', description: 'Bring the card'}, ['calendar', 'colour', 'description']), null],
     ['repeat, reminders and Time to Leave, in that order', proposal({recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', reminders: [30, 10], leave_reminder: true}, ['repeat', 'reminders', 'leave_reminder']), {now: 'Weekly on Tuesday · 10 min, 30 min before · Time to Leave', was: null}],
+    ['Time to Leave with his own buffer', proposal({leave_reminder: true, leave_buffer: 17}, ['leave_reminder']), {now: 'Time to Leave · 17 min buffer', was: null}],
     ['only what he set', proposal({recurrence: 'RRULE:FREQ=DAILY', reminders: [30]}, ['reminders']), {now: '30 min before', was: null}],
     ['a task\'s repeat in Todoist\'s words', {...proposal({}, ['repeat']), kind: 'task', item: {...item, kind: 'task', starts_at: null, ends_at: null, due_date: '2026-10-09', repeat: 'every fri'}}, {now: 'Every Friday', was: null}],
   ])('%s', (_name, given, expected) => {

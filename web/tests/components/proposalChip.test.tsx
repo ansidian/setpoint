@@ -21,7 +21,7 @@ const CALENDARS: CalendarOut[] = [{id: 2, provider: 'google', account_id: 1, nam
 const GYM_START = '2026-10-09T14:00:00.000Z';
 const gym: ItemOut = {
   key: `7@${GYM_START}`, id: 7, calendar_id: 2, kind: 'event', title: 'Gym', time_zone: SEED_TIME_ZONE, recurring: true, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR', occurrence_start: GYM_START,
-  place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: null, done: false, done_at: null, can_reopen: false, command: null,
+  place: null, address: null, attendees: [], reminders: [], leave_reminder: false, leave_buffer: null, project: null, done: false, done_at: null, can_reopen: false, command: null,
   all_day: false, starts_at: GYM_START, ends_at: '2026-10-09T15:00:00.000Z', start_date: null, end_date: null, due_date: null, due_at: null,
   read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: 'opaque', description: null, subtasks: [], parent_id: null,
 };
@@ -114,7 +114,7 @@ test('Edit opens the card with the change filled in and marked as Alfred\'s; Can
 
 const SET: ProposalOut = {
   ...DENTIST, alfred: ['repeat', 'reminders', 'leave_reminder', 'colour'],
-  item: {...DENTIST.item, place: 'Bright Smile', reminders: [30], leave_reminder: true, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU'},
+  item: {...DENTIST.item, place: 'Bright Smile', reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU'},
 };
 
 test('what Alfred set shows on one line under the place, and in the full card marked as his; Create sends it', async () => {
@@ -132,7 +132,7 @@ test('what Alfred set shows on one line under the place, and in the full card ma
   await expect.element(full.getByText('From Alfred', {exact: true})).toBeVisible();
   await full.getByRole('button', {name: /^Create event/}).click();
   await expect.poll(() => sent).toEqual([
-    {method: 'POST', path: '/items', body: expect.objectContaining({reminders: [30], leave_reminder: true, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU'})}, acted(),
+    {method: 'POST', path: '/items', body: expect.objectContaining({reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU'})}, acted(),
   ]);
 });
 

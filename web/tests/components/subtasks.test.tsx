@@ -21,7 +21,7 @@ const CHECKLIST = [sub(21, 'Plot the timing data', true), sub(22, 'Write the ana
 function task(fields: Partial<ItemOut> = {}): ItemOut {
   return {
     key: '7', id: 7, calendar_id: 4, kind: 'task', title: 'CS 101 lab report', time_zone: null, recurring: false, recurrence: null, occurrence_start: null,
-    place: null, address: null, attendees: [], reminders: [], leave_reminder: false, project: 'School', done: false, done_at: null, can_reopen: false, command: null,
+    place: null, address: null, attendees: [], reminders: [], leave_reminder: false, leave_buffer: null, project: 'School', done: false, done_at: null, can_reopen: false, command: null,
     all_day: true, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: '2026-10-07', due_at: null,
     read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: null, description: null, subtasks: CHECKLIST, parent_id: null, ...fields,
   };

@@ -101,7 +101,7 @@ export function createItem(store: Store, input: ItemCreateInput): CommandRow {
         calendarId: input.calendar_id, providerId: localProviderId(), kind: input.kind, title: input.title, allDay: input.all_day,
         startsAt: input.starts_at, endsAt: input.ends_at, startDate: input.start_date, endDate: input.end_date, dueDate: input.due_date, dueAt: input.due_at,
         timeZone: input.time_zone ?? (input.recurrence ? store.timeZone : null), recurrence: input.recurrence, place: input.place, address: input.address,
-        attendees: input.attendees, reminders: input.reminders ?? (input.kind === 'event' && settings.reminders.event_minutes_before !== null ? [settings.reminders.event_minutes_before] : []), leaveReminder: input.kind === 'event' && input.leave_reminder,
+        attendees: input.attendees, reminders: input.reminders ?? (input.kind === 'event' && settings.reminders.event_minutes_before !== null ? [settings.reminders.event_minutes_before] : []), leaveReminder: input.kind === 'event' && input.leave_reminder, leaveBuffer: input.kind === 'event' ? input.leave_buffer : null,
         // A subtask is in its task's project, as Todoist puts it.
         project: place ? place.parent.project : input.kind === 'task' ? input.project ?? taskProjectByDefault(store, settings.todoist.default_project) : input.project, colour: input.colour,
         labels: input.labels, dueString: input.repeat, dueRecurring: input.repeat !== null, description: input.description,

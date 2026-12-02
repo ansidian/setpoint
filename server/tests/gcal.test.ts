@@ -562,13 +562,13 @@ describe('changes through the command layer', () => {
     const off = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {leave_reminder: false}}));
     await run();
     expect(command(off.id).state).toBe('confirmed');
-    expect(google.event(PERSONAL, 'dinner')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'off'}});
+    expect(google.event(PERSONAL, 'dinner')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'off', setpointLeaveBuffer: 'settings'}});
     expect(item('dinner').leaveReminder).toBe(false);
     // One occurrence of a series alone.
     const gym = updateItem(w.store, item('gym').id, itemUpdateInput.parse({changes: {leave_reminder: true, place: 'Iron Works Gym'}, scope: 'this', occurrence_start: zoned('2026-10-09', '07:00')}));
     await run();
     expect(command(gym.id).state).toBe('confirmed');
-    expect(google.event(PERSONAL, 'gym_20261009T140000Z')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'on'}});
+    expect(google.event(PERSONAL, 'gym_20261009T140000Z')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'on', setpointLeaveBuffer: 'settings'}});
     expect(google.event(PERSONAL, 'gym')!.extendedProperties).toBeUndefined();
     // A new event has none unless asked for.
     const created = createItem(w.store, itemCreateInput.parse({
@@ -576,14 +576,51 @@ describe('changes through the command layer', () => {
     }));
     await run();
     const row = w.store.db.select().from(t.items).where(eq(t.items.id, created.targetId)).get()!;
-    expect([row.leaveReminder, google.event(PERSONAL, row.providerId)!.extendedProperties]).toEqual([false, {private: {setpointTimeToLeave: 'off'}}]);
+    expect([row.leaveReminder, google.event(PERSONAL, row.providerId)!.extendedProperties]).toEqual([false, {private: {setpointTimeToLeave: 'off', setpointLeaveBuffer: 'settings'}}]);
     // … and one asked for is created with it.
     const asked = createItem(w.store, itemCreateInput.parse({
       kind: 'event', calendar_id: calendar(PERSONAL).id, title: 'Lunch', place: 'Blue Door', leave_reminder: true, starts_at: zoned('2026-10-08', '12:00'), ends_at: zoned('2026-10-08', '13:00'),
     }));
     await run();
     const lunch = w.store.db.select().from(t.items).where(eq(t.items.id, asked.targetId)).get()!;
-    expect([lunch.leaveReminder, google.event(PERSONAL, lunch.providerId)!.extendedProperties]).toEqual([true, {private: {setpointTimeToLeave: 'on'}}]);
+    expect([lunch.leaveReminder, google.event(PERSONAL, lunch.providerId)!.extendedProperties]).toEqual([true, {private: {setpointTimeToLeave: 'on', setpointLeaveBuffer: 'settings'}}]);
+  });
+
+  test('an event\'s own Time to Leave buffer round-trips through a second private property, an exception keeps its own, and an event without it follows Settings', async () => {
+    const {w, google, run, item, command} = await calendarWorld();
+    // Only Time to Leave's property, as every event had before: it follows Settings.
+    google.put(PERSONAL, {...google.event(PERSONAL, 'dinner')!, extendedProperties: {private: {setpointTimeToLeave: 'on'}}});
+    await run();
+    expect([item('dinner').leaveReminder, item('dinner').leaveBuffer]).toEqual([true, null]);
+    // Its own, as Google keeps it; one that isn't a whole minute from 0 to 120 follows Settings.
+    for (const [kept, read] of [['15', 15], ['0', 0], ['120', 120], ['settings', null], ['150', null], ['-5', null], ['12.5', null], ['soon', null]] as const) {
+      google.put(PERSONAL, {...google.event(PERSONAL, 'dinner')!, extendedProperties: {private: {setpointTimeToLeave: 'on', setpointLeaveBuffer: kept}}});
+      w.advance(25 * 3600_000);
+      await run();
+      expect([kept, item('dinner').leaveBuffer]).toEqual([kept, read]);
+    }
+    // Set here: written beside Time to Leave's, and back to Settings' as "settings", since Google's patch would keep one left out.
+    const own = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {leave_buffer: 17}}));
+    expect(item('dinner').leaveBuffer).toBe(17);
+    await run();
+    expect(command(own.id).state).toBe('confirmed');
+    expect(google.event(PERSONAL, 'dinner')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'on', setpointLeaveBuffer: '17'}});
+    const back = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {leave_buffer: null}}));
+    await run();
+    expect(command(back.id).state).toBe('confirmed');
+    expect(google.event(PERSONAL, 'dinner')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'on', setpointLeaveBuffer: 'settings'}});
+    expect(item('dinner').leaveBuffer).toBeNull();
+    // One occurrence of a series with its own; the series keeps none, and a sync reads the exception's back.
+    const gym = updateItem(w.store, item('gym').id, itemUpdateInput.parse({changes: {leave_reminder: true, leave_buffer: 30, place: 'Iron Works Gym'}, scope: 'this', occurrence_start: zoned('2026-10-09', '07:00')}));
+    await run();
+    expect(command(gym.id).state).toBe('confirmed');
+    expect(google.event(PERSONAL, 'gym_20261009T140000Z')!.extendedProperties).toEqual({private: {setpointTimeToLeave: 'on', setpointLeaveBuffer: '30'}});
+    expect(google.event(PERSONAL, 'gym')!.extendedProperties).toBeUndefined();
+    w.advance(25 * 3600_000);
+    await run();
+    expect([item('gym_20261009T140000Z').leaveBuffer, item('gym').leaveBuffer]).toEqual([30, null]);
+    // Past 2 hours is refused before it's sent.
+    expect(itemUpdateInput.safeParse({changes: {leave_buffer: 121}}).success).toBe(false);
   });
 
   test('a move to another calendar: events.move with the etag, then the rest of the change there; the mirror follows', async () => {

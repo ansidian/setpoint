@@ -16,7 +16,7 @@
 // fenced as untrusted. A proposal (a new item or a change) comes only when the tool quotes one of
 // the user's own messages, one per question.
 import type {AnswerApplicationOut, AnswerItemOut, ItemKind, ItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
-import {calendarSearchInput, RECURRING_SCOPES, REMINDER_LIMIT_MINUTES, searchInput} from '@setpoint/shared';
+import {calendarSearchInput, LEAVE_BUFFER_MAX, RECURRING_SCOPES, REMINDER_LIMIT_MINUTES, searchInput} from '@setpoint/shared';
 import {and, asc, eq} from 'drizzle-orm';
 import {bodyOf} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
@@ -214,9 +214,10 @@ const MAX_REMINDERS = 5;
 /**
  * What a propose call sets beyond the title, day, times and place, checked and its names matched,
  * or why not. `accountId` keeps a changed event's calendar on its account. `timed` and `placed` say
- * whether the item will have a start and a place, which Time to Leave needs.
+ * whether the item will have a start and a place, which Time to Leave needs, and `leaves` whether a
+ * changed event has Time to Leave already, which its own buffer needs.
  */
-function extrasOf(context: ToolContext, input: Record<string, unknown>, kind: ItemKind, {accountId = null, timed, placed, date}: {accountId?: number | null; timed: boolean; placed: boolean; date: string | null}): Extras | ToolOutcome {
+function extrasOf(context: ToolContext, input: Record<string, unknown>, kind: ItemKind, {accountId = null, timed, placed, date, leaves = false}: {accountId?: number | null; timed: boolean; placed: boolean; date: string | null; leaves?: boolean}): Extras | ToolOutcome {
   const extras: Extras = {};
   const event = kind === 'event';
   if (input.description !== undefined) {
@@ -237,6 +238,14 @@ function extrasOf(context: ToolContext, input: Record<string, unknown>, kind: It
       if (!timed || !placed) return fail('Time to Leave needs a start time and a place.');
     }
     extras.leave_reminder = input.leave_reminder;
+  }
+  if (input.leave_buffer !== undefined) {
+    if (!event) return fail('Time to Leave is for events; a task has none.');
+    const minutes = input.leave_buffer === null ? null : integer(input.leave_buffer);
+    if (input.leave_buffer !== null && (minutes === null || minutes < 0)) return fail(`leave_buffer must be whole minutes from 0 to ${LEAVE_BUFFER_MAX}, or null for Settings' buffer.`);
+    if (minutes !== null && minutes > LEAVE_BUFFER_MAX) return fail(`A Time to Leave buffer is ${LEAVE_BUFFER_MAX} min at most; say so rather than proposing more.`);
+    if (minutes !== null && !(extras.leave_reminder ?? leaves)) return fail('A Time to Leave buffer needs Time to Leave: give leave_reminder true too.');
+    extras.leave_buffer = minutes;
   }
   if (input.calendar !== undefined && text(input.calendar)) {
     if (!event) return fail('A task goes to Todoist; calendar is for events.');
@@ -369,7 +378,7 @@ function proposeChangeTool(context: ToolContext, input: Record<string, unknown>)
   const place = given === undefined ? item.place : given;
   const accountId = context.store.db.select({accountId: t.calendars.accountId}).from(t.calendars).where(eq(t.calendars.id, item.calendar_id)).get()?.accountId ?? null;
   const day = date || (item.starts_at ? localDay(item.starts_at, context.store.timeZone) : item.start_date ?? item.due_date);
-  const extras = extrasOf(context, input, item.kind, {accountId, timed: input.all_day === true ? false : Boolean(start || (!item.all_day && item.starts_at)), placed: Boolean(place || (given === undefined && item.address)), date: day});
+  const extras = extrasOf(context, input, item.kind, {accountId, timed: input.all_day === true ? false : Boolean(start || (!item.all_day && item.starts_at)), placed: Boolean(place || (given === undefined && item.address)), date: day, leaves: item.leave_reminder});
   if (failed(extras)) return extras;
   delete extras.end_date;
   const edits: ChangeEdits = {
@@ -379,7 +388,7 @@ function proposeChangeTool(context: ToolContext, input: Record<string, unknown>)
     ...(given !== undefined ? {place: given} : {}),
     ...extras,
   };
-  if (!Object.keys(edits).length) return fail('Say what changes: title, date, start_time, end_time, all_day, place, description, reminders, leave_reminder, calendar, colour or repeat.');
+  if (!Object.keys(edits).length) return fail('Say what changes: title, date, start_time, end_time, all_day, place, description, reminders, leave_reminder, leave_buffer, calendar, colour or repeat.');
   let proposal: ProposalOut | null;
   try {
     proposal = proposeChange(context.store, item, edits, scope as RecurringScope);

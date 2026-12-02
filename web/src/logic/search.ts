@@ -548,7 +548,7 @@ export function proposalHome(item: Pick<ProposalItemOut, 'kind' | 'calendar_id' 
 const repeatDay = (item: Pick<ProposalItemOut, 'start_date' | 'starts_at' | 'due_date' | 'time_zone'>, timeZone: string) =>
   item.start_date ?? (item.starts_at ? localDate(item.starts_at, item.time_zone ?? timeZone) : item.due_date) ?? localDate(Date.now(), timeZone);
 
-type Summed = Pick<ProposalItemOut, 'kind' | 'start_date' | 'starts_at' | 'due_date' | 'time_zone' | 'recurrence' | 'repeat' | 'reminders' | 'leave_reminder'>;
+type Summed = Pick<ProposalItemOut, 'kind' | 'start_date' | 'starts_at' | 'due_date' | 'time_zone' | 'recurrence' | 'repeat' | 'reminders' | 'leave_reminder' | 'leave_buffer'>;
 
 /** One item's summary parts for the fields asked: its repeat, reminders and Time to Leave. */
 function summaryParts(item: Summed, fields: {repeat: boolean; reminders: boolean; leave: boolean}, timeZone: string): string[] {
@@ -558,7 +558,8 @@ function summaryParts(item: Summed, fields: {repeat: boolean; reminders: boolean
     const lines = reminderLines(item.reminders ?? [], null, timeZone).map(line => line.text);
     parts.push(lines.length ? lines.join(', ') : 'No reminders');
   }
-  if (fields.leave) parts.push(item.leave_reminder ? 'Time to Leave' : 'No Time to Leave');
+  // An own buffer is said with it ("Time to Leave · 17 min buffer"); Settings' isn't.
+  if (fields.leave) parts.push(item.leave_reminder ? `Time to Leave${typeof item.leave_buffer === 'number' ? ` · ${item.leave_buffer} min buffer` : ''}` : 'No Time to Leave');
   return parts;
 }
 
@@ -572,7 +573,7 @@ export function proposalSummary(proposal: ProposalOut, timeZone: string): {now: 
   const changed = change ? Object.keys(change.changes) : [];
   const set = proposal.alfred ?? [];
   const fields = change
-    ? {repeat: changed.includes('recurrence') || changed.includes('repeat'), reminders: changed.includes('reminders'), leave: changed.includes('leave_reminder')}
+    ? {repeat: changed.includes('recurrence') || changed.includes('repeat'), reminders: changed.includes('reminders'), leave: changed.includes('leave_reminder') || changed.includes('leave_buffer')}
     : {repeat: set.includes('repeat'), reminders: set.includes('reminders'), leave: set.includes('leave_reminder')};
   if (!fields.repeat && !fields.reminders && !fields.leave) return null;
   const now = summaryParts(proposal.item, fields, timeZone).join(' · ');
