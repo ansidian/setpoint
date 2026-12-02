@@ -757,8 +757,9 @@ input { font: inherit; color: inherit; background: none; border: 0; padding: 0; 
 @keyframes toast-out { to { opacity: 0; transform: translateX(-50%) translateY(4px); } }
 /* It swipes away, left or right. Under the pointer it lifts 2 px with a grab cursor. Dragged, it
    follows the pointer and fades (ToastPill.tsx), snapping back if let go short. Swiped off, it
-   carries on 48 px the way it went as it fades. */
+   carries on 48 px the way it went as it fades. A finger's swipe is its own, not the page's. */
 @media (hover: hover) { .toast:hover { --lift: -2px; cursor: grab; } }
+.toast { touch-action: none; }
 .toast.dragging { transition: none; cursor: grabbing; }
 .toast.leaving.swiped { animation: toast-swipe-out var(--dur-fast) var(--ease) forwards; }
 @keyframes toast-swipe-out { to { opacity: 0; translate: calc(var(--dx, 0px) + var(--out, 0) * 48px) 0; } }

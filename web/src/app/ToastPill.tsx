@@ -34,8 +34,8 @@ export function ToastPill() {
 /**
  * It leads with its tone's glyph in a tinted disc, its time a ring draining around it (none while it
  * waits). A failure is one line, wrapping when long.
- * Swiped left or right, by a drag or two fingers on a trackpad, it follows and fades, and goes once
- * past SWIPE_PX. There's no ×, and no hint that it swipes.
+ * Swiped left or right, by a drag, a finger or two fingers on a trackpad, it follows and fades, and
+ * goes once past SWIPE_PX. There's no ×, and no hint that it swipes.
  */
 function Pill({toast}: {toast: Toast}) {
   const {action, tone} = toast;
@@ -92,13 +92,12 @@ function Pill({toast}: {toast: Toast}) {
   }, [toast.id]);
 
   /**
-   * A press on the pill, followed on the window, so a flick that leaves the pill in one move still
+   * A press on the pill (a mouse's or a finger's), followed on the window, so a flick that leaves the pill in one move still
    * drags it. It's a drag once it has moved DRAG_PX, so a click on the button stays a click. Let go
    * past SWIPE_PX, it goes. Short of it (or cancelled), it snaps back.
    */
   const press = (down: ReactPointerEvent) => {
-    // The phone's toast doesn't swipe.
-    if (down.button !== 0 || toast.leaving || phone) return;
+    if (down.button !== 0 || toast.leaving) return;
     const pointer = down.pointerId;
     const from = down.clientX;
     let moved = false;

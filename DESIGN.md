@@ -364,8 +364,8 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   a snooze `violet` `snooze` ("Snoozed until Mon 9:00 AM") and a check-in asked again `violet` `schedule` ("Asking again Mon 9:00 AM", with Undo), a failure `alert` `error`, any other line `ink2` with a glyph that fits (Copied `content_copy`,
   otherwise `info`). A failure stays 8 seconds as one line, wrapping at
   380 px at most, with an `alert` edge. A failure with an action (Open, Try again) waits for an
-  answer, with no ring. A toast never asks a question. The phone's toast is as it was: `cardOn`, a bare
-  glyph, a hairline, and everything runs its time. It keeps 16 px from the screen's sides: a long
+  answer, with no ring. A toast never asks a question. The phone's toast is `cardOn`, a bare glyph and a
+  hairline, and a finger swipes it away as the desktop's pointer does. It keeps 16 px from the screen's sides: a long
   line ends in an ellipsis, a failure wraps to two lines, and its action keeps its size. Send joins it: the server holds a sent email 6 seconds, and the toast reads
   "Sending" with Undo, which opens the composer again as it was.
 - **Asking first:** an ask sits where it was asked, in place of the control that asked it, never in

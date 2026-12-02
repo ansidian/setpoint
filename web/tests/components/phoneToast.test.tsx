@@ -1,6 +1,7 @@
 // The phone's toast (ToastPill.tsx below 640 px) at 375 × 812. A line naming a long item stays inside
-// the screen, its title giving way, and its Undo stays whole and uncovered. Its look is by eye.
-import {afterEach, beforeEach, expect, test} from 'vitest';
+// the screen, its title giving way, and its Undo stays whole and uncovered. A finger swipes it away as
+// the desktop's pointer does, and a tap on Undo stays a tap. Its look is by eye.
+import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
@@ -44,4 +45,42 @@ test.each([
   showToast(line, null, 'failed');
   await expect.element(toast).toBeVisible();
   expect(onScreen(toast.element().getBoundingClientRect())).toBe(true);
+});
+
+/**
+ * A finger on `from` (the pill, or its Undo), carried `by` px across and lifted, then the click a
+ * lift ends in, which a swipe's own handling takes.
+ */
+function swipe(by: number, from: Element = toast.element()) {
+  const {x, y, width, height} = from.getBoundingClientRect();
+  const at = {clientX: x + width / 2, clientY: y + height / 2, pointerId: 2, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true};
+  from.dispatchEvent(new PointerEvent('pointerdown', at));
+  if (by) document.dispatchEvent(new PointerEvent('pointermove', {...at, clientX: at.clientX + by}));
+  document.dispatchEvent(new PointerEvent('pointerup', {...at, clientX: at.clientX + by}));
+  from.dispatchEvent(new MouseEvent('click', at));
+}
+
+test('a finger swiped either way past its distance takes it away, its Undo unrun; swiped short it stays', async () => {
+  const run = vi.fn();
+  for (const by of [150, -150]) {
+    showToast('Completed Car Wash', {label: 'Undo', run}, 'done');
+    await expect.element(toast).toBeVisible();
+    swipe(by);
+    await expect.element(toast).not.toBeInTheDocument();
+  }
+  showToast('Completed Car Wash', {label: 'Undo', run}, 'done');
+  await expect.element(toast).toBeVisible();
+  swipe(30);
+  await expect.element(toast).not.toHaveClass('leaving');
+  expect(run).not.toHaveBeenCalled();
+});
+
+test('a tap on its Undo, the finger still, runs it once', async () => {
+  const run = vi.fn();
+  showToast('Completed Car Wash', {label: 'Undo', run}, 'done');
+  const undo = page.getByRole('button', {name: 'Undo'});
+  await expect.element(undo).toBeVisible();
+  swipe(0, undo.element());
+  expect(run).toHaveBeenCalledOnce();
+  await expect.element(toast).not.toBeInTheDocument();
 });
