@@ -33,9 +33,20 @@ export const box = async (page: Page, selector: string) => (await rested(() => p
 
 /**
  * A finger on `row` from x `from` to x `to`, in steps, then lifted, and the click the browser sends
- * after a press that didn't scroll (none for one Safari took as Back).
+ * after a press that didn't scroll (none for one Safari took as Back), answering once the row is at
+ * rest. The row is brought on screen first, as a finger finds it, and its list's scroll has landed:
+ * a scroll closes a row resting open, so one landing after (a tap scrolling its tray's button into
+ * view) would close it under the tap.
  */
 export async function swipe(row: Locator, from: number, to: number, click = true) {
+  await row.evaluate(async element => {
+    let list = element.parentElement;
+    while (list && !(list.scrollHeight > list.clientHeight && /auto|scroll/.test(getComputedStyle(list).overflowY))) list = list.parentElement;
+    const before = list?.scrollTop;
+    const landed = list && new Promise(done => list.addEventListener('scroll', done, {once: true}));
+    element.scrollIntoView({block: 'nearest', behavior: 'instant'});
+    if (list && list.scrollTop !== before) await landed;
+  });
   await row.evaluate((element, [start, end, clicks]) => {
     // Sent to the row itself, so its height on screen doesn't matter.
     const y = 400;
@@ -45,6 +56,10 @@ export async function swipe(row: Locator, from: number, to: number, click = true
     fire('pointerup', end);
     if (clicks) element.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: end, clientY: y}));
   }, [from, to, click] as const);
+  // Lifted, the row settles where it goes (open on its tray, closed, or off the side). A tap on its
+  // tray before then lands on the row still sliding over it, and the tap's own retry scrolls the
+  // list, which closes it.
+  await rested(async () => undefined);
 }
 
 /**
