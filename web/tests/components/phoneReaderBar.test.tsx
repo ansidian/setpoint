@@ -13,10 +13,10 @@ beforeEach(async () => {
 });
 
 const actions = (): ReaderBarActions => ({
-  done: vi.fn(), trash: vi.fn(), reply: vi.fn(), replyAll: vi.fn(), forward: vi.fn(), toggleRead: vi.fn(), snooze: vi.fn(), unsnooze: vi.fn(), addEvent: vi.fn(), addTask: vi.fn(), find: vi.fn(),
+  done: vi.fn(), trash: vi.fn(), reply: vi.fn(), replyAll: vi.fn(), forward: vi.fn(), markUnread: vi.fn(), snooze: vi.fn(), unsnooze: vi.fn(), addEvent: vi.fn(), addTask: vi.fn(), find: vi.fn(),
 });
 
-const PLAIN: ReaderBarEmail = {doneable: false, replyAll: false, markedUnread: false, sent: false, snoozeable: true, snoozed: null};
+const PLAIN: ReaderBarEmail = {doneable: false, replyAll: false, sent: false, snoozeable: true, snoozed: null};
 // A snoozed email where the page changes or ends its snooze (Snoozed, the Inbox's search).
 const SNOOZED = {until: '2026-10-09T16:00:00.000Z', when: 'Fri 9:00 AM'};
 const MAKE = ['Add to calendar', 'Add as task'];
@@ -41,7 +41,6 @@ test.each([
 test.each([
   ['mail with others to reply to, Done leading', {...PLAIN, doneable: true, replyAll: true}, ['Reply all', 'Forward', 'Snooze', FIND, ...MAKE, 'Trash', 'Mark unread']],
   ['mail to the user alone', PLAIN, ['Forward', 'Snooze', FIND, ...MAKE, 'Mark unread']],
-  ['mail marked unread here', {...PLAIN, markedUnread: true}, ['Forward', 'Snooze', FIND, ...MAKE, 'Mark read']],
   ['an email already snoozed: Snoozed with its return', {...PLAIN, snoozeable: false, snoozed: SNOOZED}, ['Forward', 'SnoozedFri 9:00 AM', FIND, ...MAKE, 'Mark unread']],
   ['an email already snoozed where the page can\'t change it', {...PLAIN, snoozeable: false}, ['Forward', FIND, ...MAKE, 'Mark unread']],
   ['sent mail: no Snooze and no read state', {...PLAIN, sent: true, snoozeable: false}, ['Forward', FIND, ...MAKE]],
@@ -69,7 +68,6 @@ test.each([
 
 test.each([
   ['Snoozed', {...PLAIN, snoozeable: false, snoozed: SNOOZED}, 'snooze', 'violet'],
-  ['Mark read', {...PLAIN, markedUnread: true}, 'mark_email_read', 'accent'],
 ])('More\'s %s: its glyph and colour', (label, email, icon, tone) => {
   const row = moreRows(email, actions(), () => {}).find(one => one.label === label);
   expect(row && [row.icon, row.tone]).toEqual([icon, tone]);
@@ -80,7 +78,7 @@ test('Reply in the bar, and a row of More, each run their action; the row closes
   await page.getByRole('button', {name: 'Reply', exact: true}).click();
   expect(on.reply).toHaveBeenCalledOnce();
 
-  for (const [label, action] of [['Reply all', 'replyAll'], ['Forward', 'forward'], ['Find in email', 'find'], ['Add to calendar', 'addEvent'], ['Add as task', 'addTask'], ['Trash', 'trash'], ['Mark unread', 'toggleRead']] as const) {
+  for (const [label, action] of [['Reply all', 'replyAll'], ['Forward', 'forward'], ['Find in email', 'find'], ['Add to calendar', 'addEvent'], ['Add as task', 'addTask'], ['Trash', 'trash'], ['Mark unread', 'markUnread']] as const) {
     await page.getByRole('button', {name: 'More'}).click();
     const sheet = page.getByRole('dialog', {name: 'More'});
     await sheet.getByRole('button', {name: label}).click();

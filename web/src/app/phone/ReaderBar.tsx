@@ -3,7 +3,7 @@
 // someone else sent, as the stack's foot does. More opens a bottom sheet of the rest, one row each: Reply all (when the email has others to
 // reply to), Forward, Snooze (received mail not snoozed) or Snoozed with its return (a snoozed email,
 // whose sheet changes the time or ends it), Find in email, Add to calendar, Add as task, Trash (when
-// Done leads), and Mark read or Mark unread (not on sent mail). Open in Gmail stays on the desktop:
+// Done leads), and Mark unread (not on sent mail), which goes back to the list. Open in Gmail stays on the desktop:
 // on the phone it would leave Setpoint for Gmail's site. A row is an entry in `moreRows`'s list, so
 // another action is one more entry there, its glyph in its action's colour as the swipe tray and the
 // toasts have it (Snooze `violet`, Trash `alert`, read state `accent`), the rest `ink3`. Snooze's row
@@ -19,8 +19,6 @@ import {SnoozeSheet} from './SnoozeSheet.tsx';
 export interface ReaderBarEmail {
   doneable: boolean;
   replyAll: boolean;
-  // Marked unread here: More offers Mark read.
-  markedUnread: boolean;
   // Sent mail: no read state to change.
   sent: boolean;
   // Received mail not snoozed already.
@@ -35,7 +33,8 @@ export interface ReaderBarActions {
   reply: () => void;
   replyAll: () => void;
   forward: () => void;
-  toggleRead: () => void;
+  // Unread again, and the reader goes back to the list so it stays so.
+  markUnread: () => void;
   // Snooze until a moment (ms), or a snoozed email's new moment.
   snooze: (until: number) => void;
   // Ends a snoozed email's snooze.
@@ -66,9 +65,7 @@ export function moreRows(email: ReaderBarEmail, on: ReaderBarActions, openSnooze
     {icon: 'event', tone: 'ink3', label: 'Add to calendar', run: on.addEvent},
     {icon: 'task_alt', tone: 'ink3', label: 'Add as task', run: on.addTask},
     email.doneable && {icon: 'delete', tone: 'alert', label: 'Trash', run: on.trash},
-    !email.sent && (email.markedUnread
-      ? {icon: 'mark_email_read', tone: 'accent', label: 'Mark read', run: on.toggleRead}
-      : {icon: 'mark_email_unread', tone: 'accent', label: 'Mark unread', run: on.toggleRead}),
+    !email.sent && {icon: 'mark_email_unread', tone: 'accent', label: 'Mark unread', run: on.markUnread},
   ];
   return rows.filter(row => row !== false);
 }

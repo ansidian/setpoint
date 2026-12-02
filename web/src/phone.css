@@ -248,9 +248,6 @@
   .ph-acts .icon { color: var(--ink); }
   .ph-acts > .ph-done { color: var(--ink); font-weight: 500; }
   .ph-acts > .ph-done .icon { color: var(--good); }
-  /* Marked unread, the email shows the list's unread dot before its subject, popping in. */
-  .rd-subj .rd-unread { display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: var(--ink); margin-right: 10px; vertical-align: .3em; animation: ph-pop var(--dur-fast) var(--ease); }
-  @keyframes ph-pop { from { transform: scale(.4); } }
   /* Trash turns `alert` as it's pressed. */
   .ph-acts > button.trash:active, .ph-acts > button.trash:active .icon { color: var(--alert); }
   .attach { width: 100%; }

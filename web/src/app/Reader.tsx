@@ -27,7 +27,7 @@ import {Fragment, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
 import {ApiFailure, useResource} from '../api/client.ts';
 import {DRAFTS_PATH, FROM_PATH} from '../api/drafts.ts';
-import {conversationPath, markRead, markUnread, messagePath} from '../api/mail.ts';
+import {conversationPath, messagePath} from '../api/mail.ts';
 import {prefillFromMessage, proposeFromMessage} from '../api/search.ts';
 import {RULES_PATH} from '../api/settings.ts';
 import {hasOthers} from '../logic/composer.ts';
@@ -68,7 +68,7 @@ import {alfredOf, closeAlfred, scopedEmail, startAlfred, useAlfredThread, useCla
 import {SnoozeMenu} from './SnoozeMenu.tsx';
 import {FindBar} from './search/FindBar.tsx';
 import {openFind, useFind, useFindIn, useFindTarget} from './search/find.ts';
-import {showToast, toastFailure} from './toast.ts';
+import {showToast} from './toast.ts';
 
 /**
  * The tools give way to their glyphs when their words don't fit: Reply, Reply all and Forward first,
@@ -203,16 +203,6 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
   const {bar: toolsBar, size} = useToolsFit([doneable, isDone, sentMail, pinned, canSnooze, snoozedUntil, gmail, phone, replyAll, listed?.unread].join(), width);
   // A tool's tip, while its words are hidden.
   const tip = (words: string, answer = false) => (size === 'tight' || (answer && size === 'narrow') ? words : undefined);
-  // Mark unread on the phone keeps the email open and offers Mark read. The subject shows the unread
-  // dot meanwhile.
-  const [unreadFor, setUnreadFor] = useState<number | null>(null);
-  const markedUnread = unreadFor === id;
-  const toggleRead = () => {
-    setUnreadFor(markedUnread ? null : id);
-    void (markedUnread ? markRead(id) : markUnread(id)).catch(toastFailure(markedUnread ? 'Failed to mark read' : 'Failed to mark unread'));
-  };
-  // A copied code reads the email. On the phone it does so after Mark unread too, as Mark read would.
-  const codeCopied = () => (markedUnread ? toggleRead() : actions.codeCopied());
   // ⌘K's This email (board 20): the tools, the actions and Mark unread, which closes the reader so
   // the email stays unread. It draws from the email's row too, as the tools do, so it's there at
   // once. It is the same list as the row's right-click menu and More (emailActions.ts).
@@ -301,7 +291,7 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
       <Swap id={id} travel={travel} anchor={conversation ? conversation.opened_id : null}>
         {/* The head from the email's row at once. Only the body waits for the email. */}
         <CardPlace cards={cards} id={cardEmail} accounts={accounts} now={now} timeZone={timeZone} onOpen={onOpen} />
-        {listed ? <ConversationHead listed={listed} conversation={conversation} now={now} timeZone={timeZone} unsubscribe={message?.unsubscribe_url} cards={cardEmail === id ? cards : null} onCard={card => askOn(id, card)} unread={markedUnread} onCodeCopied={codeCopied} /> : <HeadSkeleton />}
+        {listed ? <ConversationHead listed={listed} conversation={conversation} now={now} timeZone={timeZone} unsubscribe={message?.unsubscribe_url} cards={cardEmail === id ? cards : null} onCard={card => askOn(id, card)} onCodeCopied={actions.codeCopied} /> : <HeadSkeleton />}
         {conversation
           ? <ConversationStack conversation={conversation} accounts={accounts} now={now} timeZone={timeZone} marks={marks} from={from} composer={composer} onCard={askOn} />
           : <ConversationLoading load={conversationLoad} attachment={(listed?.attachment_count ?? 0) > 0} />}
@@ -311,9 +301,9 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
       {phone && (
         <div data-theme="night" className="ph-acts">
           {listed && (
-            <ReaderBar email={{doneable: !!doneable, replyAll, markedUnread, sent: sentMail, snoozeable: snoozes,
+            <ReaderBar email={{doneable: !!doneable, replyAll, sent: sentMail, snoozeable: snoozes,
               snoozed: phoneSnoozed ? {until: snoozedUntil!, when: snoozeWhen(snoozedUntil!, now, timeZone)} : null}} on={{
-              done: actions.done, trash: actions.trash, toggleRead, snooze: until => actions.snooze?.(until), unsnooze: () => actions.unsnooze?.(),
+              done: actions.done, trash: actions.trash, markUnread: actions.markUnread, snooze: until => actions.snooze?.(until), unsnooze: () => actions.unsnooze?.(),
               addEvent: () => openEditorSheet({kind: 'event', date: localDate(now, timeZone), message: id}),
               addTask: () => openEditorSheet({kind: 'task', date: localDate(now, timeZone), message: id}),
               reply: () => answerKey(id, 'reply'),
@@ -642,7 +632,7 @@ function CardPlace({cards, id, accounts, now, timeZone, onOpen}: {
  * The conversation's head: its subject, its summary tile (the conversation's own summary, else
  * triage's summary of an email), its code, mail's slot and the actions, which are that email's.
  */
-function ConversationHead({listed, conversation, now, timeZone, unsubscribe, cards, onCard, unread, onCodeCopied}: {
+function ConversationHead({listed, conversation, now, timeZone, unsubscribe, cards, onCard, onCodeCopied}: {
   listed: MessageRowOut;
   // Its conversation once it's in, for the conversation's own summary.
   conversation: MailConversationOut | undefined;
@@ -652,8 +642,6 @@ function ConversationHead({listed, conversation, now, timeZone, unsubscribe, car
   // The cards while they're about this email (else another email's More asked for one).
   cards: Cards | null;
   onCard: (card: ItemKind | 'ask') => void;
-  // Marked unread on the phone, where it stays open: the list's unread dot before the subject.
-  unread: boolean;
   onCodeCopied: () => void;
 }) {
   const tile = summaryTile(listed, conversation, now, timeZone);
@@ -663,7 +651,7 @@ function ConversationHead({listed, conversation, now, timeZone, unsubscribe, car
   return (
     <div className="rd-head">
       {listed.protected && <div className="protected-line"><Icon name="shield-fill" size={16} />Protected, always stays in Attention</div>}
-      <h1 className={listed.protected ? 'rd-subj protected' : 'rd-subj'} data-find="">{unread && <span className="rd-unread" role="img" aria-label="Unread" data-tip="Unread" />}{listed.subject}</h1>
+      <h1 className={listed.protected ? 'rd-subj protected' : 'rd-subj'} data-find="">{listed.subject}</h1>
       {tile && <SummaryTile tile={tile} />}
       {listed.code && <CodeCard code={listed.code} onCopied={onCodeCopied} />}
       <ReaderSlot row={listed} />

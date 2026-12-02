@@ -1,4 +1,4 @@
-// The phone's reader at 390 × 844: Done, Trash with Undo, Mark unread and read, Copy,
+// The phone's reader at 390 × 844: Done, Trash with Undo, Mark unread back to the list,
 // and the actions each email gets in its bar and its More sheet; Mark all as read from the top. Its
 // composer's sheet: a reply sent from the bar and brought back by Undo, Reply all and a forward from More, a new message from the Inbox's
 // header, each held behind "Sending", and a reply left on the phone that the desktop opens again.
@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {AllOut, DraftOut, DraftsOut, InboxOut, ItemsOut, MailConversationOut, MessageOut} from '@setpoint/shared';
+import type {AllOut, CommandOut, DraftOut, DraftsOut, InboxOut, ItemsOut, MailConversationOut, MessageOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {cleanUp, holdToast, rested, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
@@ -40,20 +40,25 @@ async function reading(setpoint: Setpoint, subject: string): Promise<Page> {
 }
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 
-test('Done, Trash with Undo, Mark unread and Mark read from the reader; Mark all as read from the top', async () => {
+test('Done, Trash with Undo and Mark unread from the reader; Mark all as read from the top', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await inbox(setpoint);
     const exams = await email(setpoint, 'Final exam');
 
-    // Mark unread keeps the email open and offers Mark read.
-    await page.locator('.list .row', {hasText: 'Your recovery email was changed'}).tap();
+    // Mark unread goes back to the list, where its row is unread again.
+    const recovery = page.locator('.list .row', {hasText: 'Your recovery email was changed'});
+    await recovery.tap();
     await page.locator('.rd-subj', {hasText: 'Your recovery email was changed'}).waitFor();
     await until('read', () => counts(setpoint), value => value.unread === 18);
     await more(page, 'Mark unread');
-    await page.locator('.rd-subj .rd-unread').waitFor();
+    await page.locator('.rd-subj').waitFor({state: 'detached'});
+    await page.locator('.list .row.unread', {hasText: 'Your recovery email was changed'}).waitFor();
     await until('unread again', () => counts(setpoint), value => value.unread === 19);
-    await more(page, 'Mark read');
+    // Opened while its Mark unread is still on its way to the provider, it would stay unread.
+    await until('the provider has it', () => setpoint.api<CommandOut[]>('GET', '/commands'), commands => !commands.length);
+    await recovery.tap();
+    await page.locator('.rd-subj', {hasText: 'Your recovery email was changed'}).waitFor();
     await until('read again', () => counts(setpoint), value => value.unread === 18);
 
     // Done: out of Attention, with Undo in the toast. Back to the list, with nothing else opened or
@@ -86,31 +91,6 @@ test('Done, Trash with Undo, Mark unread and Mark read from the reader; Mark all
     // Every row stays where it is: Northwind, left unread, in Attention, and Security's three in their day.
     await until('the rest read', () => page.locator('.list .row.unread:not(.done)').count(), count => count === 4, 5000);
     await page.locator('.list .row.unread[data-key^="attention:"]:has(b[data-tip^="Interview availability"])').waitFor();
-    assert.deepEqual(setpoint.pageErrors, []);
-  } finally {
-    await setpoint.stop();
-  }
-});
-
-test('the reader\'s Copy on an email marked unread reads it again, and offers Mark unread', async () => {
-  const setpoint = await startSetpoint({clock: 'frozen'});
-  try {
-    const page = await inbox(setpoint);
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin: setpoint.base});
-    const before = await counts(setpoint);
-    await page.locator('.list .row', {has: page.locator('.code-line')}).tap();
-    await page.locator('.rd-subj', {hasText: 'Your code is 482913'}).waitFor();
-    await until('read', () => counts(setpoint), value => value.unread === before.unread - 1);
-    await more(page, 'Mark unread');
-    await page.locator('.rd-subj .rd-unread').waitFor();
-    await until('unread again', () => counts(setpoint), value => value.unread === before.unread);
-
-    await page.locator('.code-card button', {hasText: 'Copy'}).tap();
-    await page.locator('.code-card button', {hasText: 'Copied'}).waitFor();
-    await page.locator('.rd-subj .rd-unread').waitFor({state: 'detached'});
-    await page.locator('.ph-acts button', {hasText: 'More'}).tap();
-    await page.locator('.ph-bs .ph-bs-i', {hasText: 'Mark unread'}).waitFor();
-    await until('read again', () => counts(setpoint), value => value.unread === before.unread - 1);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
