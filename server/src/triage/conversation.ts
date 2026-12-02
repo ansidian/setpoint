@@ -1,7 +1,7 @@
 // A conversation's own summary, for the reader's head: written on Claude Haiku 5.5 after triage sorts
-// an email of a conversation of two or more emails it summed up, from each email's date, sender and
-// triage summary (never the bodies). Its call goes in the AI usage ledger as its own purpose, only
-// while triage is healthy and the Anthropic key is set. A call that fails or answers without the
+// an email of a conversation of two or more emails it summed up, from each email's date, sender,
+// triage summary and stored snippet (never the bodies). Its call goes in the AI usage ledger as its
+// own purpose, only while triage is healthy and the Anthropic key is set. A call that fails or answers without the
 // tool keeps the summary there was, stores why beside it (for the newest email), and leaves
 // triage's health alone. Either way the reader's open conversation hears of it (a live event), so
 // its head's skeleton gives way to the words or to the newest email's own summary.
@@ -26,9 +26,11 @@ const SUMMARY_LIMIT = 140;
 
 export const CONVERSATION_SYSTEM = `You sum up one email conversation for the user's personal inbox. Answer only with the submit_conversation_summary tool.
 
-You get the subject, then one line per email, oldest first: its date, its sender ("You" for the user), and a one-line summary of that email.
+You get the subject, then for each email, oldest first: a line with its date, its sender ("You" for the user) and a one-line summary of that email, then its snippet (the start of its text) when it has one.
 
-summary: one line, under 100 characters, shown under the subject when the conversation is open: who asked what and where it stands now, with its decisive fact (an amount, a date, a status, who is waiting on whom). Only what the lines say; never guess or round. Leave out filler like "This conversation…" or "The thread…".`;
+summary: one line, under 100 characters, shown under the subject when the conversation is open: who asked what and where it stands now, with its decisive fact (an amount, a date, a status, who is waiting on whom). Only what the lines and snippets say; never guess or round. Leave out filler like "This conversation…" or "The thread…".
+
+Emails that look alike are not repeats: never say an email was repeated, resent or "sent N times" unless its summary and snippet are the same as another's. When emails differ only by who (who approved, signed, paid or asked), name each person; naming several may run past 100 characters, but past 140 name the first few and end with "and N others".`;
 
 export const CONVERSATION_TOOL: ToolSpec = {
   name: 'submit_conversation_summary',
@@ -45,6 +47,7 @@ interface ThreadRow {
   trashed: boolean;
   uspsDigest: boolean;
   summary: string | null;
+  snippet: string;
   fromName: string;
   fromAddress: string;
   subject: string;
@@ -54,7 +57,7 @@ interface ThreadRow {
 function threadEmails(store: Store, accountId: number, threadId: string): ThreadRow[] {
   return store.db.select({
     id: t.messages.id, receivedAt: t.messages.receivedAt, received: t.messages.received, sent: t.messages.sent, lane: t.messages.lane,
-    trashedAt: t.messages.trashedAt, uspsDigest: t.messages.uspsDigest, summary: t.messages.summary,
+    trashedAt: t.messages.trashedAt, uspsDigest: t.messages.uspsDigest, summary: t.messages.summary, snippet: t.messages.snippet,
     fromName: t.messages.fromName, fromAddress: t.messages.fromAddress, subject: t.messages.subject, triagedAt: t.messages.triagedAt,
   }).from(t.messages).where(and(eq(t.messages.accountId, accountId), eq(t.messages.threadId, threadId))).all()
     .map(({lane, trashedAt, ...email}) => ({...email, sorted: lane !== null, trashed: trashedAt !== null}));
@@ -85,12 +88,16 @@ function storeFailure(store: Store, accountId: number, threadId: string, message
     .onConflictDoUpdate({target: [t.conversationSummaries.accountId, t.conversationSummaries.threadId], set}).run();
 }
 
-/** What the model reads: the subject, then one line per email, oldest first. */
-export function conversationInput(subject: string, emails: Pick<ThreadRow, 'receivedAt' | 'sent' | 'fromName' | 'fromAddress' | 'summary'>[]): string {
+/** What the model reads: the subject, then per email, oldest first, its line and its snippet (on one line, when it has one). */
+export function conversationInput(subject: string, emails: Pick<ThreadRow, 'receivedAt' | 'sent' | 'fromName' | 'fromAddress' | 'summary' | 'snippet'>[]): string {
   return [
     `Subject: ${subject}`,
     '',
-    ...emails.map(email => `${email.receivedAt} · ${email.sent ? 'You' : email.fromName || email.fromAddress} · ${email.summary}`),
+    ...emails.flatMap(email => {
+      const snippet = email.snippet.replace(/\s+/g, ' ').trim();
+      const line = `${email.receivedAt} · ${email.sent ? 'You' : email.fromName || email.fromAddress} · ${email.summary}`;
+      return snippet ? [line, `  Snippet: ${snippet}`] : [line];
+    }),
   ].join('\n');
 }
 

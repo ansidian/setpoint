@@ -30,7 +30,7 @@ type: confirmation, rejection, receipt, shipping, deadline, reminder, verificati
 
 key_date: the one date that matters (an interview, a due date, an event) as YYYY-MM-DD, or null. Autopay dates, statement dates and offer expiries are not key dates.
 
-summary: one line, under 80 characters, shown in the list in place of the subject, so it must stand on its own: what the email is about and its decisive fact (an amount, a date, a status, who is waiting on the user). Only what the email says; never guess or round. Leave out the sender (the row shows it) and filler like "This email…" or "You have…".
+summary: one line, under 80 characters, shown in the list in place of the subject, so it must stand on its own: what the email is about and its decisive fact (an amount, a date, a status, who is waiting on the user), and who did it when the email names the person ("approved by Dana Lee"). Only what the email says; never guess or round. Leave out the sender (the row shows it) and filler like "This email…" or "You have…".
 
 security (security mail only, otherwise null): what happened in two or three words ("New sign-in", "Access granted", "Password changed"), the device, the location, the app given access, and unfamiliar: true only when the email itself says the device or place is new or unrecognised.
 

@@ -1,5 +1,5 @@
-// A conversation's own summary, for the reader's head: when one is due (a table), and as triage
-// writes it through the fake Anthropic after the conversation's second email, stale after a third
+// A conversation's own summary, for the reader's head: when one is due (a table), what the writer
+// reads (a table: each email's summary with its snippet), and as triage writes it through the fake Anthropic after the conversation's second email, stale after a third
 // until it's written again; what the reader's head shows (a table: fresh, pending, fallback and why);
 // and a failed call's cause kept beside the summary, for the newest email.
 import {and, eq} from 'drizzle-orm';
@@ -10,7 +10,7 @@ import type {StoredSummary, SummaryEmail} from '../src/domain/conversationSummar
 import {conversationDetail} from '../src/queries/mail.ts';
 import {setSecret} from '../src/secrets/store.ts';
 import {upsertMessages} from '../src/sync/mailMirror.ts';
-import {CONVERSATION_MODEL} from '../src/triage/conversation.ts';
+import {CONVERSATION_MODEL, conversationInput} from '../src/triage/conversation.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import {liveEvents} from './helpers.ts';
 import type {FakeAnswer, FakeRequest} from './fakeModels.ts';
@@ -36,6 +36,32 @@ describe('when a conversation\'s summary is due', () => {
     ['a USPS digest doesn\'t count, nor wait', [email(1), email(2), email(3, {uspsDigest: true, sorted: false, summary: null})], 2, 'fresh'],
     ['the newest trashed: the stored one covers an email gone', [email(1), email(2), email(3, {trashed: true})], 3, 'due'],
   ] as const)('%s', (_name, emails, covered, expected) => expect(summaryState([...emails], covered)).toBe(expected));
+});
+
+describe('what the conversation writer reads', () => {
+  const email = (receivedAt: string, summary: string, snippet: string, fields: {sent?: boolean; fromName?: string} = {}) => ({
+    receivedAt, sent: false, fromName: 'Theo Walsh', fromAddress: 'theo@example.org', summary, snippet, ...fields,
+  });
+  test.each([
+    ['each email\'s summary, then its snippet', [
+      email('2026-10-01T10:00:00.000Z', 'Cabin Nov 13: want in?', 'Hey, a few of us are renting a cabin'),
+      email('2026-10-02T10:00:00.000Z', 'About $140 each', 'It comes to about $140 each for two nights', {sent: true}),
+    ], [
+      '2026-10-01T10:00:00.000Z · Theo Walsh · Cabin Nov 13: want in?',
+      '  Snippet: Hey, a few of us are renting a cabin',
+      '2026-10-02T10:00:00.000Z · You · About $140 each',
+      '  Snippet: It comes to about $140 each for two nights',
+    ]],
+    ['a snippet\'s line breaks and runs of spaces fold to one line', [
+      email('2026-10-01T10:00:00.000Z', 'Approved', 'Approved by\n\n  MARA QUINN   for 11/16'),
+    ], ['2026-10-01T10:00:00.000Z · Theo Walsh · Approved', '  Snippet: Approved by MARA QUINN for 11/16']],
+    ['an empty snippet has no line', [
+      email('2026-10-01T10:00:00.000Z', 'Approved', '  '),
+    ], ['2026-10-01T10:00:00.000Z · Theo Walsh · Approved']],
+    ['no sender name: the address', [
+      email('2026-10-01T10:00:00.000Z', 'Approved', 'Approved', {fromName: ''}),
+    ], ['2026-10-01T10:00:00.000Z · theo@example.org · Approved', '  Snippet: Approved']],
+  ] as const)('%s', (_name, emails, lines) => expect(conversationInput('Cabin weekend', [...emails])).toBe(['Subject: Cabin weekend', '', ...lines].join('\n')));
 });
 
 describe('what the reader\'s head shows', () => {
@@ -76,8 +102,8 @@ describe('triage writes a conversation\'s summary', () => {
     const world = triageWorld(fake.endpoints);
     setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
     const account = world.accountId('Personal');
-    const deliver = (subject: string, summary: string, receivedAt: string) => {
-      const id = upsertMessages(world.store, account, [world.fetched({threadId: 'thread-cabin', subject, receivedAt, fromName: 'Theo Walsh', fromAddress: 'theo@example.org'})], {backfill: false}).inserted[0]!;
+    const deliver = (subject: string, summary: string, receivedAt: string, bodyText = summary) => {
+      const id = upsertMessages(world.store, account, [world.fetched({threadId: 'thread-cabin', subject, receivedAt, fromName: 'Theo Walsh', fromAddress: 'theo@example.org', bodyText})], {backfill: false}).inserted[0]!;
       summaries.set(subject, summary);
       return id;
     };
@@ -114,7 +140,9 @@ describe('triage writes a conversation\'s summary', () => {
       'Subject: Cabin weekend',
       '',
       '2026-10-01T10:00:00.000Z · Theo Walsh · Cabin at Lake Wenatchee Nov 13: want in?',
+      '  Snippet: Cabin at Lake Wenatchee Nov 13: want in?',
       '2026-10-02T10:00:00.000Z · Theo Walsh · About $140 each for two nights',
+      '  Snippet: About $140 each for two nights',
     ].join('\n'));
     expect(stored()).toMatchObject({summary: 'Cabin Nov 13: Theo asks if you want in', messageId: second});
     expect(conversationDetail(world.store, first).summary).toEqual({state: 'fresh', text: 'Cabin Nov 13: Theo asks if you want in'});
@@ -130,6 +158,18 @@ describe('triage writes a conversation\'s summary', () => {
     expect(conversations).toHaveLength(2);
     expect(stored()!.messageId).toBe(third);
     expect(conversationDetail(world.store, third).summary).toEqual({state: 'fresh', text: 'Cabin Nov 13: Theo asks if you want in'});
+  });
+
+  test('three emails that differ only by who acted: the writer reads each one\'s name', async () => {
+    const {world, deliver, conversations} = await setup();
+    // The same summary each time (the name dropped), as triage can leave it.
+    const approval = (name: string) => `Your timesheet for 11/16/2026 to 11/30/2026 was approved by ${name} and accepted for payment.`;
+    deliver('Timesheet approved', 'Timesheet for 11/16–11/30 approved and accepted for payment', '2026-12-01T10:00:00.000Z', approval('Mara Quinn'));
+    deliver('Timesheet approved', 'Timesheet for 11/16–11/30 approved and accepted for payment', '2026-12-01T10:01:00.000Z', approval('Dev Okafor'));
+    deliver('Timesheet approved', 'Timesheet for 11/16–11/30 approved and accepted for payment', '2026-12-01T10:02:00.000Z', approval('Lena Ruiz'));
+    await world.drain();
+    const input = conversations.at(-1)!.input;
+    for (const name of ['Mara Quinn', 'Dev Okafor', 'Lena Ruiz']) expect(input).toContain(`approved by ${name}`);
   });
 
   test('a refused call keeps why for the newest email, leaves triage healthy and the email sorted; the head shows that email\'s summary', async () => {
