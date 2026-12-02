@@ -55,6 +55,8 @@
 .alf-ci .finding.failed { color: var(--alert); }
 .alf-ci .acts .btn { flex: none; }
 .alf-ci .how { color: var(--ink3); font-size: 12.5px; margin-top: -5px; }
+.alf-ci.held .what { color: var(--inkReadSubj); }
+.alf-ci.held .g { color: var(--ink3); }
 .alf-ci.open { z-index: 1; background: color-mix(in srgb, var(--accent) var(--liftTint), var(--card)); box-shadow: inset 3px 0 0 var(--accent), var(--shadow-lift); }
 @media (hover: hover) { .alf-ci:not(.open):hover { background: var(--sub2); } }
 .alf-ci:focus-visible { outline: 2px solid var(--edgeFocus); outline-offset: -2px; }
@@ -93,7 +95,7 @@
   .alf-ci-ph .l2 .ink3 { color: var(--ink3); }
   .alf-ci-ph .alf-how { display: inline-flex; align-items: center; gap: 4px; }
   .alf-ci-ph .alf-how .icon { color: var(--good); flex: none; }
-  .alf-ci-ph.closed .from { color: var(--inkReadSubj); }
+  .alf-ci-ph.closed .from, .alf-ci-ph.held .from { color: var(--inkReadSubj); }
   .alf-ci-ph .l3.alf-ph-acts { grid-column: 2 / 4; display: flex; gap: 8px; padding-top: 6px; white-space: normal; }
   .alf-ci-ph .alf-ph-acts .btn { flex: 1 1 0; height: 44px; justify-content: center; }
   .alf-editor.ph-editor .ed-foot { border-top: 0; }

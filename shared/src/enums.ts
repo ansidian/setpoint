@@ -148,10 +148,10 @@ export const AI_PROVIDERS = ['anthropic', 'openai'] as const;
 export const CHECK_IN_STATUSES = ['upcoming', 'ready', 'closed'] as const;
 export type CheckInStatus = (typeof CHECK_IN_STATUSES)[number];
 /**
- * How a check-in closed: Done pressed, its chat opened and read, or closed quietly by its run when
- * there was nothing to tell.
+ * How a check-in closed: Done pressed, its chat opened and read, closed quietly by its run when
+ * there was nothing to tell, or skipped at its time because every task its condition names was done.
  */
-export const CHECK_IN_CLOSINGS = ['done', 'read', 'quiet'] as const;
+export const CHECK_IN_CLOSINGS = ['done', 'read', 'quiet', 'skipped'] as const;
 export type CheckInClosing = (typeof CHECK_IN_CLOSINGS)[number];
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 export const AI_PURPOSES = ['triage', 'alfred', 'news_articles', 'news_grouping', 'news_stories', 'news_ranking', 'jobs_emails', 'jobs_finding_jds', 'jobs_reading_jds', 'search_terms', 'search_reading', 'mail_drafts', 'mail_conversations'] as const;

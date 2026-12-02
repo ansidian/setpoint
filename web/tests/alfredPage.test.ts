@@ -6,7 +6,7 @@
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import type {CheckInOut} from '@setpoint/shared';
-import {bandCheckIn, chatWordRuns, checkInCardLine, checkInProblem, closedLine, findingParts, keptLine, pastDay, pastWhen} from '../src/logic/alfredPage.ts';
+import {bandCheckIn, chatWordRuns, checkInCardLine, checkInProblem, closedLine, conditionLine, findingParts, keptLine, pastDay, pastWhen} from '../src/logic/alfredPage.ts';
 import {segments} from '../src/logic/search.ts';
 import {instantAt} from '../src/logic/format.ts';
 
@@ -35,6 +35,7 @@ describe('how an Earlier check-in closed', () => {
     ['Done, earlier in the week', {closed_as: 'done', closed_at: zoned('2026-10-03', '11:45'), finding: 'Your bill is ready.'}, 'Done Sat'],
     ['read today', {closed_as: 'read', closed_at: zoned('2026-10-07', '09:05'), finding: null}, 'Read today'],
     ['Done yesterday', {closed_as: 'done', closed_at: zoned('2026-10-06', '09:05'), finding: null}, 'Done yesterday'],
+    ['skipped at its time, its task done', {closed_as: 'skipped', closed_at: zoned('2026-10-06', '09:00'), finding: null, condition: [{item_id: 7, title: 'Car Wash', day: null, done: true}]}, 'Skipped · Car Wash was done'],
   ] as const)('%s', (_, checkIn, line) => {
     expect(closedLine(checkIn, NOW, SEED_TIME_ZONE)).toBe(line);
   });
@@ -64,7 +65,28 @@ test.each([
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Parkside’s confirmation', what: 'Has Parkside confirmed?', asked: 'Remind me by Friday', asked_at: SEED_NOW, note: '',
   due_at: zoned('2026-10-09', '09:00'), status: 'upcoming', closed_as: null, ran_at: null, closed_at: null, finding: null, result: null, error: null,
-  chat: null, run: null, sources: [], items: [], runs: [], ...fields,
+  chat: null, run: null, sources: [], items: [], runs: [], condition: [], held: false, ...fields,
+});
+
+const carWash = {item_id: 7, title: 'Car Wash', day: null, done: false};
+const plants = {item_id: 8, title: 'Water the plants', day: '2026-10-09', done: false};
+
+describe('what an "only if it\'s not done" check-in says of its condition', () => {
+  test.each([
+    ['an ordinary one: nothing', checkIn(), null],
+    ['waiting: when it\'s skipped', checkIn({condition: [carWash]}), 'Skipped if Car Wash is done first'],
+    ['a repeating task: by the day it was due when set', checkIn({condition: [plants]}), 'Skipped if Water the plants, Friday is done first'],
+    ['due over a week off: by its date', checkIn({condition: [{...plants, day: '2026-10-21'}]}), 'Skipped if Water the plants, Oct 21 is done first'],
+    ['due over a week ago: by its date', checkIn({condition: [{...plants, day: '2026-09-23'}]}), 'Skipped if Water the plants, Sep 23 is done first'],
+    ['two tasks', checkIn({condition: [carWash, plants]}), 'Skipped if Car Wash and Water the plants, Friday are done first'],
+    ['three tasks', checkIn({condition: [carWash, {...carWash, title: 'Pay rent'}, {...carWash, title: 'Call Mom'}]}), 'Skipped if Car Wash, Pay rent and Call Mom are done first'],
+    ['on hold: its task done', checkIn({condition: [{...carWash, done: true}], held: true}), 'Car Wash is done'],
+    ['on hold: both done', checkIn({condition: [{...carWash, done: true}, {...plants, done: true}], held: true}), 'Car Wash and Water the plants, Friday are done'],
+    ['skipped at its time', checkIn({condition: [carWash], status: 'closed', closed_as: 'skipped'}), 'Car Wash was done'],
+    ['ran: nothing more to say of it', checkIn({condition: [carWash], status: 'ready', ran_at: SEED_NOW}), null],
+  ])('%s', (_, given, line) => {
+    expect(conditionLine(given, NOW, SEED_TIME_ZONE)).toBe(line);
+  });
 });
 
 describe('what a check-in\'s card in his answer says', () => {
@@ -76,6 +98,9 @@ describe('what a check-in\'s card in his answer says', () => {
     ['couldn\'t run', {check_in: checkIn({status: 'ready', ran_at: due, error: 'No key.'})}, 'failed', 'Couldn’t check'],
     ['read or done: when it ran', {check_in: checkIn({status: 'closed', closed_as: 'read', ran_at: zoned('2026-10-06', '09:00')})}, 'closed', 'Ran Yesterday 9:00 AM'],
     ['closed quietly', {check_in: checkIn({status: 'closed', closed_as: 'quiet', ran_at: due})}, 'quiet', 'Closed quietly'],
+    ['on hold: its task done', {check_in: checkIn({condition: [{...carWash, done: true}], held: true})}, 'held', 'Skipped'],
+    ['skipped at its time', {check_in: checkIn({status: 'closed', closed_as: 'skipped', condition: [carWash]})}, 'skipped', 'Skipped'],
+    ['its condition still open: waiting', {check_in: checkIn({condition: [carWash]})}, 'waiting', 'Waiting'],
     ['asked again: back in Upcoming after it ran', {check_in: checkIn({due_at: zoned('2026-10-12', '09:00'), ran_at: due, finding: 'No reply.'})}, 'again', 'Asking again'],
     ['cancelled before it ran', {check_in: null, gone: 'cancelled' as const}, 'cancelled', 'Cancelled'],
     ['deleted after it ran', {check_in: null, gone: 'deleted' as const}, 'deleted', 'Deleted from Check-ins'],

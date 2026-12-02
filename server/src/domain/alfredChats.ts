@@ -89,6 +89,9 @@ export interface RunContext {
   note: string;
   emails: string[];
   items: string[];
+  // "Only if it's not done": each task its condition names, put in a line with how it stands now
+  // ("\"Car Wash\" is open", "... was deleted").
+  condition?: string[];
   // Asked again: what was said in its chat before, oldest first, each turn's time put as askedWhen is.
   earlier?: RunEarlier[];
 }
@@ -120,6 +123,7 @@ export function runOpening(context: RunContext): string {
     `Your note on what matters: ${context.note}`,
     context.emails.length ? `The emails it rests on (read them with get_email):\n${context.emails.map(line => `- ${line}`).join('\n')}` : 'It rests on no email.',
     ...(context.items.length ? [`The events and tasks it rests on:\n${context.items.map(line => `- ${line}`).join('\n')}`] : []),
+    ...(context.condition?.length ? [`They asked for it only if this isn't done, and it isn't, so it runs:\n${context.condition.map(line => `- ${line}`).join('\n')}\nA task that was deleted is gone: say so.`] : []),
     ...(context.earlier?.length ? [
       `You have checked this before, in this chat. What was said in it, oldest first:\n${context.earlier.map(said).join('\n')}`,
       'The user asked you to check again now. Check afresh with your tools, as what you found before may have changed.',

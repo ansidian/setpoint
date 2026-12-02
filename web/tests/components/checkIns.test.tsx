@@ -37,7 +37,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200,
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Jordan’s reply', what: 'Has Jordan replied to the parking email?', asked: 'Remind me if Jordan hasn’t replied about parking by Friday',
   asked_at: '2026-10-05T18:20:00.000Z', note: 'Any reply from Jordan.', due_at: FRIDAY_9, status: 'upcoming', closed_as: null, ran_at: null, closed_at: null,
-  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Jordan · parking', archived: false}, run: null, sources: [], items: [], runs: [], ...fields,
+  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Jordan · parking', archived: false}, run: null, sources: [], items: [], runs: [], condition: [], held: false, ...fields,
 });
 const ready = (id: number, ranAt: string, fields: Partial<CheckInOut> = {}) => checkIn({
   check_in_id: id, status: 'ready', ran_at: ranAt, finding: 'Jordan hasn’t replied.', result: 'Jordan hasn’t replied. Your last email was Mon 11:14 AM.',
@@ -156,6 +156,34 @@ test('Cancel: cancelled at once and held for the toast\'s Undo; once the toast g
   await expect.poll(() => sent).toEqual([{method: 'DELETE', path: '/alfred/check-ins/2', body: null}]);
   await expect.poll(textOf(theCard())).toContain('Cancelled');
   await expect.element(theCard().getByRole('button')).not.toBeInTheDocument();
+});
+
+const carWash = {item_id: 7, title: 'Car Wash', day: null, done: false};
+
+test('"only if it\'s not done": the card names the task it\'s skipped for, still waiting', async () => {
+  card = {...card, check_in: checkIn({condition: [carWash]})};
+  await renderAnswer();
+  await expect.poll(textOf(theCard())).toContain('· Waiting');
+  await expect.element(theCard().getByText('Skipped if Car Wash is done first')).toBeVisible();
+  await expect.element(theCard().getByRole('button', {name: 'Change time'})).toBeVisible();
+});
+
+test('on hold, its task done: Skipped, saying so, with Change time and Cancel still', async () => {
+  card = {...card, check_in: checkIn({condition: [{...carWash, done: true}], held: true})};
+  await renderAnswer();
+  await expect.poll(textOf(theCard())).toContain('· Skipped');
+  await expect.element(theCard().getByText('Car Wash is done')).toBeVisible();
+  await expect.element(theCard().getByText('Fri 9:00 AM')).toBeVisible();
+  await expect.element(theCard().getByRole('button', {name: 'Change time'})).toBeVisible();
+  await expect.element(theCard().getByRole('button', {name: 'Cancel'})).toBeVisible();
+});
+
+test('skipped at its time: Skipped, its task was done, with nothing to press', async () => {
+  card = {...card, check_in: checkIn({condition: [{...carWash, done: true}], status: 'closed', closed_as: 'skipped', closed_at: FRIDAY_9})};
+  await renderAnswer();
+  await expect.poll(textOf(theCard())).toContain('· Skipped');
+  await expect.element(theCard().getByText('Car Wash was done')).toBeVisible();
+  expect(theCard().getByRole('button').elements()).toEqual([]);
 });
 
 test('once it ran: what he found, with Open conversation, which opens its chat, and Done', async () => {

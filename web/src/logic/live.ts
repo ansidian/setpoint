@@ -4,7 +4,8 @@
 // (its Unsorted count) show them, and an open email refreshes only when it's named. So does an open
 // conversation whose own summary was written or failed: the event names its emails as `conversations`,
 // and the reader holds it under whichever one it was opened at. An `items` event
-// refreshes the item ranges. When it names a calendar, it also refreshes the calendars and Todoist's
+// refreshes the item ranges, and Alfred's check-ins (a task's tick holds one asked for "only if it's
+// not done"). When it names a calendar, it also refreshes the calendars and Todoist's
 // projects (their colours). A `health` event refreshes the accounts and sources. A `news` event
 // refreshes News's lists (All with its recap, a section) when it names stories or sections, since a
 // story's row lives in them. The page holds their order and draws only the rows' dots, sources and
@@ -49,8 +50,11 @@ export function pathsForEvent(event: LiveEvent, mounted: readonly string[]): str
       const draftCard = (path: string) => !!event.drafts?.length && /^\/alfred\/turns\/\d+\/drafts\/\d+$/.test(path);
       return mounted.filter(path => (!draftOnly && MAIL_LISTS.some(prefix => under(prefix)(path))) || named.has(path) || (path === '/mail/drafts' && !!event.drafts?.length) || draftCard(path));
     }
+    // A task ticked or unticked puts an "only if it's not done" check-in on hold or back, so Alfred's
+    // check-ins, his chats' rows and his answers' check-in cards read it again.
     case 'items':
-      return mounted.filter(path => under('/items')(path) || (event.calendars.length > 0 && (under('/calendars')(path) || under('/todoist/projects')(path))));
+      return mounted.filter(path => under('/items')(path) || (event.calendars.length > 0 && (under('/calendars')(path) || under('/todoist/projects')(path)))
+        || path === '/alfred/check-ins' || (under('/alfred/chats')(path) && !path.startsWith('/alfred/chats/')) || /^\/alfred\/turns\/\d+\/check-ins\/\d+$/.test(path));
     case 'health':
       return mounted.filter(path => under('/accounts')(path) || under('/sources')(path));
     case 'news': {

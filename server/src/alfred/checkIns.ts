@@ -13,6 +13,11 @@
 // policy; one past its retries, or one that can't be asked at all (no key), is Ready to read with
 // its error, and no chat. A restart while one runs runs it again (the engine requeues it).
 //
+// One asked for "only if it's not done" is decided once at its time: every task its condition names
+// done (domain/checkInCondition.ts), it closes as skipped, with no run and no push; otherwise it runs,
+// told how each named task stands (a deleted one is gone, and he says so). A task unticked after
+// that leaves it closed.
+//
 // Ready to read sends a push (Settings › Notifications' Alfred's check-ins): the check-in's name, and
 // the finding's first sentence with a tap opening the run's chat, or "Couldn't check: …" with one
 // opening Check-ins. A quiet close, or a failure still to be tried again, sends nothing.
@@ -30,7 +35,7 @@ import {enqueueJob, failJob, finishJob, hasActiveJob} from '../sync/jobs.ts';
 import type {Job} from '../sync/jobs.ts';
 import {askRun} from './ask.ts';
 import type {AlfredOptions} from './ask.ts';
-import {archiveIdle} from './chats.ts';
+import {archiveIdle, conditionStates} from './chats.ts';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ARCHIVE_EVERY_MS = 60_000;
@@ -79,6 +84,20 @@ export class CheckInWorker implements JobWorker {
     const row = store.db.select().from(t.alfredCheckIns).where(eq(t.alfredCheckIns.id, id)).get();
     // Deleted, changed to later, or already run.
     if (!row || row.status !== 'upcoming' || row.dueAt > isoNow(store)) return finishJob(store, job.id);
+    // "Only if it's not done", decided once: every named task done closes it, skipped, with no run and no push.
+    const condition = conditionStates(store, [row]).get(id)!;
+    if (condition.met) {
+      transaction(store, () => {
+        const now = isoNow(store);
+        store.db.update(t.alfredCheckIns).set({status: 'closed', closedAs: 'skipped', closedAt: now}).where(eq(t.alfredCheckIns.id, id)).run();
+        finishJob(store, job.id);
+        noteLive(store, {type: 'alfred', conversations: [row.conversationId, row.runConversationId].filter((one): one is number => one !== null), check_ins: [id]});
+      });
+      return;
+    }
+    const gone = new Set(row.condition.length
+      ? store.db.select({id: t.items.id}).from(t.items).where(inArray(t.items.id, row.condition.map(task => task.item_id))).all().map(one => one.id)
+      : []);
     const emails = row.sourceIds.length
       ? store.db.select().from(t.messages).where(inArray(t.messages.id, row.sourceIds)).all()
       : [];
@@ -93,6 +112,7 @@ export class CheckInWorker implements JobWorker {
       what: row.what, asked: row.asked, askedWhen: when(row.askedAt, store.timeZone), note: row.note,
       emails: emails.map(email => `message_id ${email.id}: ${email.sent ? 'You' : email.organisation ?? email.fromName}, ${JSON.stringify(email.subject)}, ${when(email.receivedAt, store.timeZone)}`),
       items: row.itemSources.map(item => `${item.kind} ${JSON.stringify(item.title)}${item.date ? ` on ${item.date}` : ''} (key ${item.key})`),
+      condition: condition.tasks.map(task => `task ${JSON.stringify(task.title)}${task.day ? ` due ${task.day} when it was set` : ''} (key ${task.item_id}) ${!gone.has(task.item_id) ? 'was deleted' : task.done ? 'is done' : 'is open'}`),
       earlier: said.map(turn => ({at: when(turn.at, store.timeZone), run: runTurns.has(turn.id), question: turn.question, answer: turn.answer})),
     });
     // Set once the run is Ready to read, and sent after its write: a push that fails can't undo it.

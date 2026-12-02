@@ -4,11 +4,14 @@
 // that Chats then marks, and `5` and All chats landing on it with no caret placed; the window put
 // away by its × staying away across a reload, its tab still open; the same tabs on two devices, ⌘K
 // opening them and a close on one reaching the other; a check-in running at its time and showing in
-// Ready to read; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
+// Ready to read; one asked "only if it's not done" naming its task, on hold once it's ticked and
+// skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
 // open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); and the
 // phone's Alfred tab.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {ChatsOut, CheckInsOut} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
@@ -19,8 +22,12 @@ import {cleanUp, drawn, holdToast, noResultWaiting, startSetpoint, test, until} 
 
 after(cleanUp);
 
+// Check-in runs asked of the model, in all.
+let runsAsked = 0;
+
 /** Any question: an answer naming it; a check-in's run: what it found. */
 function pageAlfred({question}: AlfredTurn): Call {
+  if (question.includes('Check-in. The user asked')) runsAsked += 1;
   if (question.includes('Check-in. The user asked')) return {name: 'answer', input: {found: true, text: 'Parkside hasn’t confirmed it yet. Nothing new since Sep 30.', source_ids: []}};
   const asked = question.split('The user\'s question: ').at(-1)!.trim();
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
@@ -303,6 +310,42 @@ test('a check-in runs at its time in a chat of its own, and shows in Ready to re
     await chat.locator('.alf-ran', {hasText: 'Ran'}).waitFor();
     await chat.getByRole('button', {name: 'From Lease renewal'}).waitFor();
     await until('read', async () => (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).earlier.some(one => one.check_in_id === parkside.check_in_id && one.closed_as === 'read'), done => done);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('a check-in asked "only if it\'s not done": its row names the task, its tick puts it on hold, and at its time it\'s skipped with no run', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const parkside = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.find(one => one.what.startsWith('Has Parkside'))!;
+    // As set_check_in keeps it, on the seed's open task.
+    const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
+    let task: number;
+    try {
+      database.exec('PRAGMA busy_timeout = 5000');
+      task = (database.prepare('SELECT id FROM items WHERE title = ? AND recurring_item_id IS NULL').get('Renew car registration') as {id: number}).id;
+      database.prepare('UPDATE alfred_check_ins SET condition = ? WHERE id = ?').run(JSON.stringify([{item_id: task, title: 'Renew car registration', day: null}]), parkside.check_in_id);
+    } finally {
+      database.close();
+    }
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/alfred/check-ins`);
+    const group = (name: string) => page.getByRole('group', {name});
+    const upcoming = group('Upcoming').locator('.alf-ci', {hasText: 'Has Parkside confirmed'});
+    await upcoming.locator('.how', {hasText: 'Skipped if Renew car registration is done first'}).waitFor();
+
+    // Ticked, it's on hold at once (the tick's live event), still in Upcoming.
+    await setpoint.api('POST', `/items/${task}/complete`, {done: true});
+    await upcoming.locator('.how', {hasText: 'Skipped · Renew car registration is done'}).waitFor();
+
+    // Its time comes with the task still done: skipped, with no run.
+    const before = runsAsked;
+    await setpoint.api('PATCH', `/alfred/check-ins/${parkside.check_in_id}`, {due_at: SEED_NOW});
+    await group('Earlier').locator('.alf-ci', {hasText: 'Has Parkside confirmed'}).locator('.how', {hasText: 'Skipped · Renew car registration was done'}).waitFor({timeout: 10_000});
+    assert.equal(runsAsked, before);
+    assert.equal(await group('Ready to read').locator('.alf-ci', {hasText: 'Has Parkside confirmed'}).count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

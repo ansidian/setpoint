@@ -6,13 +6,15 @@
 // was changed (here or in Check-ins), when it ran and what he found (Open conversation, Ask again and
 // Done while that waits to be read, Open conversation and Ask again once read or closed quietly),
 // when it's asking again (its new time, with Change time and
-// Cancel), when it closed quietly, and when it was cancelled or deleted. Once cancelled or deleted
+// Cancel), when it closed quietly, and when it was cancelled or deleted. One asked for "only if it's
+// not done" names its task ("Skipped if Car Wash is done first"); while that's done it says Skipped
+// ("Car Wash is done"), still with Change time and Cancel, and once skipped at its time, so. Once cancelled or deleted
 // it's muted, with nothing to press.
 import type {AnswerCheckInOut} from '@setpoint/shared';
 import {useState} from 'react';
 import {refresh, useResource} from '../../api/client.ts';
 import {answerCheckInPath, CHECK_INS_PATH, changeCheckIn} from '../../api/search.ts';
-import {checkInCardLine} from '../../logic/alfredPage.ts';
+import {checkInCardLine, conditionLine} from '../../logic/alfredPage.ts';
 import {fullTimestamp} from '../../logic/format.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
@@ -33,8 +35,9 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
   const [changing, setChanging] = useState(false);
   const shown = cancelling ? {state: 'cancelled' as const, line: 'Cancelled'} : checkInCardLine(card, now, zone);
   const checkIn = card.check_in;
-  const upcoming = shown.state === 'waiting' || shown.state === 'changed' || shown.state === 'again';
+  const upcoming = shown.state === 'waiting' || shown.state === 'changed' || shown.state === 'again' || shown.state === 'held';
   const gone = shown.state === 'cancelled' || shown.state === 'deleted';
+  const condition = checkIn && !gone ? conditionLine(checkIn, now, zone) : null;
   const dueAt = checkIn?.due_at ?? card.due_at;
 
   const cancel = () => {
@@ -57,7 +60,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
     <section className={['prop', 'in-answer', 'chip-prop', 'checkin-prop', phone && 'ph-prop', gone && 'gone', `ci-${shown.state}`].filter(Boolean).join(' ')}
       aria-label="Check-in" data-check-in={card.check_in_id}>
       <div className="card-h">
-        <Icon name={shown.state === 'closed' || shown.state === 'quiet' ? 'check' : 'schedule'} size={16} />
+        <Icon name={shown.state === 'held' || shown.state === 'skipped' ? 'task_alt' : shown.state === 'closed' || shown.state === 'quiet' ? 'check' : 'schedule'} size={16} />
         <span className="card-title">Check-in</span>
         <span className="card-sub">· {shown.line}</span>
       </div>
@@ -74,6 +77,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
           <>
             {/* Once it ran, the header's "Ran …" says when. */}
             {(upcoming || gone) && <div className="chip-when num" data-tip={fullTimestamp(dueAt, zone)}>{snoozeWhen(dueAt, now, zone)}</div>}
+            {condition && <div className="chip-meta"><div className="checkin-if">{condition}</div></div>}
             {checkIn && (shown.state === 'ready' || shown.state === 'closed' || shown.state === 'quiet' || shown.state === 'failed') && (
               <div className="chip-meta"><div className="checkin-finding" data-find={mark}>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding}</div></div>
             )}

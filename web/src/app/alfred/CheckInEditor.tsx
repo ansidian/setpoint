@@ -1,6 +1,7 @@
 // An upcoming check-in's editor, the calendar editor's shell in the right pane (on the phone, its
 // full-screen sheet with Save in the top bar): what Alfred will check, its day and time (the
-// editor's own day and time pickers), its chat, and the user's words with when they said them.
+// editor's own day and time pickers), the task it's skipped for when asked "only if it's not done",
+// its chat, and the user's words with when they said them.
 // Save (⌘Enter) keeps the change; Cancel (Esc) or × leaves it. Delete takes it off at once, its
 // toast's Undo bringing it back (it's deleted once the toast goes).
 import type {CheckInOut, CheckInsOut} from '@setpoint/shared';
@@ -9,7 +10,7 @@ import type {FormEvent} from 'react';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {refresh, updateCached} from '../../api/client.ts';
 import {CHECK_INS_PATH, changeCheckIn, deleteCheckIn} from '../../api/search.ts';
-import {checkInProblem, pastWhen} from '../../logic/alfredPage.ts';
+import {checkInProblem, conditionLine, pastWhen} from '../../logic/alfredPage.ts';
 import {dayTitle} from '../../logic/calendar.ts';
 import {parseClock, parseDay, timeChoices} from '../../logic/compose.ts';
 import {instantAt, localDate, minutesOf} from '../../logic/format.ts';
@@ -60,6 +61,8 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
   const problem = checkInProblem(what, dueAt, now);
   const changed = what.trim() !== checkIn.what || dueAt !== checkIn.due_at;
   const today = localDate(now, zone);
+  // "Only if it's not done": the task it names, or that it's done and it's skipped.
+  const condition = conditionLine(checkIn, now, zone);
 
   const save = () => {
     if (problem || saving) return;
@@ -114,6 +117,12 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
         </div>
         {problem && changed && <><span /><span className="field-note alert" role="alert">{problem}</span></>}
       </div>
+      {condition && (
+        <div className="eg">
+          <Icon name="task_alt" size={17} />
+          <span className="alf-asked">{checkIn.held ? `Skipped · ${condition}` : condition}</span>
+        </div>
+      )}
       {(checkIn.chat ?? checkIn.run) && (
         <div className="eg">
           <Icon name="forum" size={17} />

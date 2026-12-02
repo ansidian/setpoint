@@ -43,7 +43,7 @@ const chat = (id: number, name: string, answer: string): ConversationOut => ({
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Parkside’s confirmation', what: 'Has Parkside confirmed the signed renewal?', asked: 'Check Monday that Parkside has it',
   asked_at: '2026-10-06T21:20:00.000Z', note: 'Sign by Oct 31.', due_at: '2026-10-12T16:00:00.000Z', status: 'upcoming', closed_as: null, ran_at: null, closed_at: null,
-  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Lease renewal', archived: false}, run: null, sources: [], items: [], runs: [], ...fields,
+  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Lease renewal', archived: false}, run: null, sources: [], items: [], runs: [], condition: [], held: false, ...fields,
 });
 
 let sent: {method: string; path: string; body: unknown}[] = [];
@@ -221,6 +221,20 @@ test('the new chat pane asks from its field, lists what\'s ready and coming up, 
   await render(<div className="content" style={{height: 700}}><AlfredDay onAsk={asked} /></div>);
   await expect.element(page.getByText('No check-ins waiting')).toBeVisible();
   await expect.element(page.getByRole('button', {name: 'Something needs attention'})).toBeVisible();
+});
+
+test('the new chat pane leaves out a check-in on hold, its task done; with only that one, none are waiting', async () => {
+  const held = checkIn({check_in_id: 4, what: 'Have you called the landlord?', condition: [{item_id: 16, title: 'Call the landlord', day: null, done: true}], held: true});
+  checkIns = {ready: [], upcoming: [checkIn(), held], earlier: []};
+  const screen = await render(<div className="content" style={{height: 700}}><AlfredDay onAsk={vi.fn()} /></div>);
+  await expect.element(page.getByRole('region', {name: 'Coming up'}).getByText('Has Parkside confirmed the signed renewal?')).toBeVisible();
+  expect(page.getByText('Have you called the landlord?').elements()).toEqual([]);
+  await screen.unmount();
+
+  checkIns = {ready: [], upcoming: [held], earlier: []};
+  clearCache();
+  await render(<div className="content" style={{height: 700}}><AlfredDay onAsk={vi.fn()} /></div>);
+  await expect.element(page.getByText('No check-ins waiting')).toBeVisible();
 });
 
 test('the editor refuses a time already past, and Save sends only what changed', async () => {

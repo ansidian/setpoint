@@ -325,6 +325,13 @@ describe('live events refresh only what they name', () => {
     expect(pathsForEvent(event, mounted)).toEqual(expected);
   });
 
+  // A task ticked or unticked puts an "only if it's not done" check-in on hold or back: Check-ins,
+  // the chats' rows and the cards in Alfred's answers read it again; nothing else of his.
+  test('items: Alfred\'s check-ins too, where a condition shows', () => {
+    const alfred = ['/alfred/check-ins', '/alfred/chats', '/alfred/chats?archived=1', '/alfred/turns/4/check-ins/0', '/alfred/turns/4/drafts/1', '/alfred/conversations/3', '/alfred/tabs'];
+    expect(pathsForEvent({type: 'items', items: [2], calendars: [], commands: []}, alfred)).toEqual(['/alfred/check-ins', '/alfred/chats', '/alfred/chats?archived=1', '/alfred/turns/4/check-ins/0']);
+  });
+
   // News: the lists refetch, and the page holds their order (logic/news.ts).
   // Sorting's state and Show headlines on every one.
   const news = ['/news', '/news/sections/local', '/news/stories/1', '/news/stories/2', '/news/articles/3', '/news/sources', '/news/status', '/news/unsorted', '/mail/inbox'];

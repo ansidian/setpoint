@@ -15,6 +15,9 @@ import {FAKE_KEYS} from './fakeModels.ts';
 import {pushedDevice} from './fakePush.ts';
 import {setSecret} from '../src/secrets/store.ts';
 import {ask} from './helpers.ts';
+import type {World} from './helpers.ts';
+
+type Client = Awaited<ReturnType<typeof pageWorld>>['c'];
 
 describe('a check-in runs at its time', () => {
   test('not before; at its time, in a new chat of its own from its saved context alone, Ready to read and linked both ways', async () => {
@@ -297,6 +300,115 @@ describe('Ask again', () => {
     expect(fake.requests.at(-1)!.body.messages).toHaveLength(1);
     expect(lastText(fake.requests.at(-1)!)).not.toContain('check again');
     expect((await c.send('GET', `/api/alfred/conversations/${fresh.runConversationId}`)).body.check_in.runs).toHaveLength(1);
+  });
+});
+
+describe('a check-in asked for "only if it\'s not done"', () => {
+  const taskOf = (w: World, title: string) => w.store.db.select().from(t.items).where(and(eq(t.items.title, title), eq(t.items.kind, 'task'))).get()!;
+  /** A weekly task due today (the seed's Wed Oct 7), as the Todoist sync keeps one. */
+  const repeating = (w: World) => {
+    const {id: _id, ...rent} = taskOf(w, 'Pay rent');
+    return w.store.db.insert(t.items).values({...rent, providerId: 'water-plants', title: 'Water the plants', dueRecurring: true, dueString: 'every wed', doneAt: null}).returning().get();
+  };
+  const conditional = (w: World, task: {id: number; title: string; dueDate: string | null}, inMs: number, day: string | null = null) =>
+    setUp(w, null, inMs, {condition: [{item_id: task.id, title: task.title, day}], itemSources: []});
+  const tick = (c: Client, id: number, done: boolean) => c.send('POST', `/api/items/${id}/complete`, {body: {done}});
+  const listed = async (c: Client) => (await c.send('GET', '/api/alfred/check-ins')).body;
+
+  test('on hold while its task is done, ticked here or in Todoist; unticked before its time, back at its original time', async () => {
+    const {w, c} = await pageWorld();
+    const rent = taskOf(w, 'Pay rent');
+    const id = conditional(w, rent, DAY);
+    const due = checkInRow(w, id).dueAt;
+    expect((await listed(c)).upcoming).toMatchObject([{check_in_id: id, held: false, condition: [{item_id: rent.id, title: 'Pay rent', day: null, done: false}]}]);
+
+    expect((await tick(c, rent.id, true)).status).toBe(200);
+    expect((await listed(c)).upcoming).toMatchObject([{check_in_id: id, held: true, condition: [{done: true}]}]);
+    // Unticked in Todoist's apps, and ticked there again: as the sync applies them.
+    w.advance(MINUTE);
+    w.store.db.update(t.items).set({doneAt: null}).where(eq(t.items.id, rent.id)).run();
+    expect((await listed(c)).upcoming).toMatchObject([{check_in_id: id, held: false, due_at: due}]);
+    w.store.db.update(t.items).set({doneAt: isoNow(w.store)}).where(eq(t.items.id, rent.id)).run();
+    expect((await listed(c)).upcoming).toMatchObject([{check_in_id: id, held: true}]);
+  });
+
+  test('at its time with its task done: closed as skipped, with no model run and no push; unticked after, it stays closed', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    const rent = taskOf(w, 'Pay rent');
+    const id = conditional(w, rent, 10 * MINUTE);
+    await tick(c, rent.id, true);
+    w.advance(10 * MINUTE);
+    await runDue(w, worker);
+
+    expect(checkInRow(w, id)).toMatchObject({status: 'closed', closedAs: 'skipped', closedAt: isoNow(w.store), ranAt: null, runConversationId: null, finding: null});
+    expect(fake.requests).toHaveLength(0);
+    expect(push.shown()).toEqual([]);
+    expect((await listed(c)).earlier).toMatchObject([{check_in_id: id, closed_as: 'skipped', held: false}]);
+
+    w.store.db.update(t.items).set({doneAt: null}).where(eq(t.items.id, rent.id)).run();
+    w.advance(DAY);
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'closed', closedAs: 'skipped'});
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  test('at its time with its task open: it runs, told the condition and how the task stands', async () => {
+    const {w, fake, worker} = await pageWorld();
+    const rent = taskOf(w, 'Pay rent');
+    const id = conditional(w, rent, 0);
+    fake.answer(() => answer({text: 'You haven’t paid the rent yet.'}));
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'ready', finding: 'You haven’t paid the rent yet.'});
+    expect(lastText(fake.requests[0]!)).toContain(`They asked for it only if this isn't done, and it isn't, so it runs:\n- task "Pay rent" (key ${rent.id}) is open`);
+  });
+
+  test('its task deleted: not done, so it runs, told the task is gone', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const rent = taskOf(w, 'Pay rent');
+    const id = conditional(w, rent, 0);
+    // Deleted in Todoist: the sync removes it.
+    w.store.db.delete(t.items).where(eq(t.items.id, rent.id)).run();
+    expect((await listed(c)).upcoming).toMatchObject([{check_in_id: id, held: false, condition: [{done: false}]}]);
+    fake.answer(() => answer({text: 'The rent task is gone from Todoist.'}));
+    await runDue(w, worker);
+    expect(checkInRow(w, id).status).toBe('ready');
+    expect(lastText(fake.requests[0]!)).toContain(`- task "Pay rent" (key ${rent.id}) was deleted\nA task that was deleted is gone: say so.`);
+  });
+
+  test('a repeating task: its occurrence done after the check-in was set holds it; last week\'s doesn\'t; reopened, it\'s back', async () => {
+    const {w, c} = await pageWorld();
+    const plants = repeating(w);
+    // Last week's, done before the check-in was set.
+    const {id: _id, ...base} = plants;
+    w.store.db.insert(t.items).values({...base, providerId: 'water-plants@2026-09-30', recurringItemId: plants.id, originalStart: '2026-09-30', dueDate: '2026-09-30', doneAt: '2026-09-30T18:00:00.000Z'}).run();
+    const id = conditional(w, plants, DAY, plants.dueDate);
+    expect((await listed(c)).upcoming).toMatchObject([{check_in_id: id, held: false, condition: [{title: 'Water the plants', day: '2026-10-07', done: false}]}]);
+
+    w.advance(MINUTE);
+    expect((await c.send('POST', `/api/items/${plants.id}/complete`, {body: {done: true, occurrence_date: '2026-10-07'}})).status).toBe(200);
+    expect((await listed(c)).upcoming).toMatchObject([{check_in_id: id, held: true}]);
+    // Undone in Todoist's app: its due moved back onto the day, which removes the done row.
+    w.store.db.delete(t.items).where(and(eq(t.items.recurringItemId, plants.id), eq(t.items.originalStart, '2026-10-07'))).run();
+    expect((await listed(c)).upcoming).toMatchObject([{check_in_id: id, held: false}]);
+  });
+
+  test('asked again after it ran, it still rests on the occurrence open when it was set: ticked before the Ask again, it\'s on hold and then skipped', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const plants = repeating(w);
+    const id = conditional(w, plants, 0, plants.dueDate);
+    fake.answer(() => answer({text: 'The plants still need water.'}));
+    await runDue(w, worker);
+    expect(checkInRow(w, id).status).toBe('ready');
+
+    w.advance(MINUTE);
+    await c.send('POST', `/api/items/${plants.id}/complete`, {body: {done: true, occurrence_date: '2026-10-07'}});
+    const again = await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: new Date(w.store.now().getTime() + DAY).toISOString()}});
+    expect(again.body).toMatchObject({status: 'upcoming', held: true});
+    w.advance(DAY);
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'closed', closedAs: 'skipped'});
+    expect(fake.requests).toHaveLength(1);
   });
 });
 

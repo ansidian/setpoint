@@ -87,6 +87,43 @@ describe('a check-in the user asks for', () => {
     expect(out.body.check_ins[0].check_in.items).toHaveLength(1);
   });
 
+  test('"only if it\'s not done": the task named in only_if_not_done is kept as its condition, joins the items it rests on, and its card names it', async () => {
+    const {w, c, fake} = await pageWorld();
+    const rent = w.store.db.select().from(t.items).where(eq(t.items.title, 'Pay rent')).get()!;
+    const asked = 'Follow up Friday if I haven\'t paid the rent';
+    script(fake, () => ({calls: [setCheckIn({owner_instruction: asked, only_if_not_done: [String(rent.id)]})]}));
+    const out = await ask(c, {question: asked});
+    const [row] = checkIns(w);
+    expect(row).toMatchObject({condition: [{item_id: rent.id, title: 'Pay rent', day: null}]});
+    expect(row!.itemSources.map(item => item.id)).toEqual([rent.id]);
+    expect(out.body.check_ins[0].check_in).toMatchObject({held: false, condition: [{item_id: rent.id, title: 'Pay rent', done: false}]});
+    expect(results(fake.requests.at(-1)!)[0]).toMatchObject({ready: true, skipped_if_done: ['Pay rent']});
+  });
+
+  test('a condition naming no open task is refused in words Alfred can act on, and nothing is set until he sets it again', async () => {
+    const {w, c, fake} = await pageWorld();
+    const done = w.store.db.select().from(t.items).where(eq(t.items.title, 'Return library books')).get()!;
+    const event = w.store.db.select().from(t.items).where(eq(t.items.kind, 'event')).get()!;
+    const asked = 'Follow up Friday if I haven\'t returned the books';
+    for (const [given, words] of [[[String(done.id)], 'Return library books is already done'], [[String(event.id)], 'is an event'], [[], 'names no task'], [['nope'], 'isn\'t a task\'s key']] as const) {
+      script(fake, () => ({calls: [setCheckIn({owner_instruction: asked, only_if_not_done: given})]}));
+      const out = await ask(c, {question: asked});
+      expect(out.body.answer).toContain(words);
+      expect(checkIns(w)).toHaveLength(0);
+    }
+  });
+
+  test('his instructions say to name only the task the condition is about, ask which when two fit, and leave it off for a later occurrence', async () => {
+    const {c, fake} = await pageWorld();
+    script(fake, () => answer({text: 'Fine.'}));
+    await ask(c, {question: 'Anything new?'});
+    const request = fake.requests[0]!;
+    expect(request.system).toContain('only the task their condition is about');
+    expect(request.system).toContain('ask which before setting it');
+    expect(request.system).toContain('leave only_if_not_done out, and the run reads the state then');
+    expect(JSON.stringify(request.body.tools)).toContain('"only_if_not_done"');
+  });
+
   test('asked for earlier and agreed to later: their words and when are the earlier message\'s', async () => {
     const {w, c, fake} = await pageWorld();
     fake.answer(() => answer({text: 'At 9:00 AM Friday?', name: 'Parkside · renewal'}));

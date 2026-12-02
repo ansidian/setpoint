@@ -11,10 +11,11 @@
 //
 // Search finds chats by every word, in their name or anything asked or answered, Archived
 // included, newest first, each with the run of text it matched.
-import type {AnswerItemOut, ChatLinkOut, ChatRowOut, ChatsOut, CheckInOut, CheckInPatchInput, CheckInRanOut, CheckInsOut, ConversationOut, TabsOut} from '@setpoint/shared';
+import type {AnswerItemOut, ChatLinkOut, CheckInConditionTaskOut, ChatRowOut, ChatsOut, CheckInOut, CheckInPatchInput, CheckInRanOut, CheckInsOut, ConversationOut, TabsOut} from '@setpoint/shared';
 import {and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, sql} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {archiveCutoff, chatMatch, chatName, groupCheckIns, searchWords} from '../domain/alfredChats.ts';
+import {conditionMet, conditionTaskDone} from '../domain/checkInCondition.ts';
 import {notFound, SetpointError} from '../errors.ts';
 import {getSettings} from '../settings.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
@@ -63,9 +64,35 @@ function runAnswers(store: Store, rows: CheckInRow[]): Map<number, string> {
   }));
 }
 
+/**
+ * The tasks each check-in's condition names, as they stand now, and whether they hold it: one
+ * upcoming with every named task done is on hold (domain/checkInCondition.ts).
+ */
+export function conditionStates(store: Store, rows: Pick<CheckInRow, 'id' | 'condition' | 'createdAt'>[]): Map<number, {tasks: CheckInConditionTaskOut[]; met: boolean}> {
+  const ids = [...new Set(rows.flatMap(row => row.condition.map(task => task.item_id)))];
+  const tasks = new Map(ids.length
+    ? store.db.select({id: t.items.id, doneAt: t.items.doneAt}).from(t.items).where(inArray(t.items.id, ids)).all().map(row => [row.id, row])
+    : []);
+  const occurrences = new Map<number, string[]>();
+  if (ids.length) {
+    for (const row of store.db.select({taskId: t.items.recurringItemId, doneAt: t.items.doneAt}).from(t.items)
+      .where(and(inArray(t.items.recurringItemId, ids), eq(t.items.kind, 'task'), isNotNull(t.items.doneAt))).all()) {
+      occurrences.set(row.taskId!, [...occurrences.get(row.taskId!) ?? [], row.doneAt!]);
+    }
+  }
+  return new Map(rows.map(row => {
+    const states = row.condition.map(named => ({task: tasks.get(named.item_id) ?? null, occurrencesDoneAt: occurrences.get(named.item_id) ?? []}));
+    return [row.id, {
+      tasks: row.condition.map((named, index) => ({...named, done: conditionTaskDone(states[index]!, row.createdAt)})),
+      met: conditionMet(states, row.createdAt),
+    }];
+  }));
+}
+
 export function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
   const chats = links(store, rows.flatMap(row => [row.conversationId, row.runConversationId]));
   const answers = runAnswers(store, rows);
+  const conditions = conditionStates(store, rows);
   return rows.map(row => ({
     check_in_id: row.id, title: row.title, what: row.what, asked: row.asked, asked_at: row.askedAt, note: row.note, due_at: row.dueAt,
     status: row.status, closed_as: row.closedAs, ran_at: row.ranAt, closed_at: row.closedAt, finding: row.finding, error: row.error,
@@ -73,6 +100,7 @@ export function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
     chat: row.conversationId === null ? null : chats.get(row.conversationId) ?? null,
     run: row.runConversationId === null ? null : chats.get(row.runConversationId) ?? null,
     sources: answerSources(store, row.sourceIds), items: row.itemSources as AnswerItemOut[],
+    condition: conditions.get(row.id)!.tasks, held: row.status === 'upcoming' && conditions.get(row.id)!.met,
   }));
 }
 
@@ -116,10 +144,13 @@ export function listChats(store: Store, {archived = false, q = ''}: {archived?: 
     : [];
   const byChat = new Map<number, typeof turns>();
   for (const turn of turns) byChat.set(turn.conversationId, [...(byChat.get(turn.conversationId) ?? []), turn]);
-  const checkIns = ids.length
-    ? store.db.select({conversationId: t.alfredCheckIns.conversationId, runConversationId: t.alfredCheckIns.runConversationId, status: t.alfredCheckIns.status, dueAt: t.alfredCheckIns.dueAt})
+  const pending = ids.length
+    ? store.db.select({id: t.alfredCheckIns.id, conversationId: t.alfredCheckIns.conversationId, runConversationId: t.alfredCheckIns.runConversationId, status: t.alfredCheckIns.status, dueAt: t.alfredCheckIns.dueAt, condition: t.alfredCheckIns.condition, createdAt: t.alfredCheckIns.createdAt})
       .from(t.alfredCheckIns).where(inArray(t.alfredCheckIns.status, ['upcoming', 'ready'])).all()
     : [];
+  // One on hold (its tasks done) isn't coming up.
+  const held = conditionStates(store, pending.filter(one => one.status === 'upcoming'));
+  const checkIns = pending.filter(one => !held.get(one.id)?.met);
   const chats: ChatRowOut[] = rows.flatMap(row => {
     const said = byChat.get(row.id) ?? [];
     const name = chatName(row.name, said[0]?.question ?? null);

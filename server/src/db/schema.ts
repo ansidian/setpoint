@@ -17,6 +17,7 @@ import {
   DRAFT_KINDS, SEND_STATES, type AnswerApplicationOut, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
 } from '@setpoint/shared';
 import type {Block} from '@setpoint/shared/richText';
+import type {ConditionTask} from '../domain/checkInCondition.ts';
 import type {ArticleNotes, NoiseReason} from '../domain/newsSorting.ts';
 import type {SenderAuthentication} from '../domain/senderAuthentication.ts';
 
@@ -1169,6 +1170,9 @@ export const alfredCheckIns = sqliteTable('alfred_check_ins', {
   note: text('note').notNull(),
   sourceIds: text('source_ids', {mode: 'json'}).$type<number[]>().notNull().default(sql`'[]'`),
   itemSources: text('item_sources', {mode: 'json'}).$type<AnswerItemOut[]>().notNull().default(sql`'[]'`),
+  // "Only if it's not done": the tasks its condition names (domain/checkInCondition.ts), none for an
+  // ordinary check-in. While every one is done it is on hold; at its time it is decided once.
+  condition: text('condition', {mode: 'json'}).$type<ConditionTask[]>().notNull().default(sql`'[]'`),
   dueAt: text('due_at').notNull(),
   status: text('status', {enum: CHECK_IN_STATUSES}).notNull().default('upcoming'),
   closedAs: text('closed_as', {enum: CHECK_IN_CLOSINGS}),

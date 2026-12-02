@@ -1,6 +1,6 @@
 // Alfred's page's words and small rules, tested as tables: when a check-in ran or runs, how one
 // closed, what its editor may save, and where a search's words fall in a chat's row.
-import type {AnswerCheckInOut, CheckInOut} from '@setpoint/shared';
+import type {AnswerCheckInOut, CheckInConditionTaskOut, CheckInOut} from '@setpoint/shared';
 import {clockTime, daysBetween, localDate} from './format.ts';
 import type {Run} from './search.ts';
 
@@ -46,9 +46,43 @@ export function pastDay(at: string, now: number, timeZone: string): string {
   return onDay(day, day.slice(0, 4) === today.slice(0, 4) ? {month: 'short', day: 'numeric'} : {month: 'short', day: 'numeric', year: 'numeric'});
 }
 
-/** How an Earlier check-in closed: "Closed quietly · Nothing new from Sam.", "Done Oct 3", "Read today". */
-export function closedLine(checkIn: Pick<CheckInOut, 'closed_as' | 'closed_at' | 'finding'>, now: number, timeZone: string): string {
+/**
+ * The tasks an "only if it's not done" check-in names, as a phrase: "Car Wash", a repeating one by
+ * the day it was due when set ("Water the plants, Friday" within a week either way, else "…, Oct 3"),
+ * several joined ("Car Wash and Pay rent", "A, B and C").
+ */
+export function conditionTasks(condition: readonly Pick<CheckInConditionTaskOut, 'title' | 'day'>[], now: number, timeZone: string): string {
+  const today = localDate(now, timeZone);
+  const names = condition.map(task => {
+    if (!task.day) return task.title;
+    const days = Math.abs(daysBetween(today, task.day));
+    return `${task.title}, ${onDay(task.day, days < 7 ? {weekday: 'long'} : task.day.slice(0, 4) === today.slice(0, 4) ? {month: 'short', day: 'numeric'} : {month: 'short', day: 'numeric', year: 'numeric'})}`;
+  });
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
+}
+
+/**
+ * What an "only if it's not done" check-in's card and row say of its condition, or null for an
+ * ordinary one: "Skipped if Car Wash is done first" while it waits, "Car Wash is done" on hold,
+ * "Car Wash was done" once skipped at its time.
+ */
+export function conditionLine(checkIn: Pick<CheckInOut, 'held' | 'status' | 'closed_as'> & {condition: readonly Pick<CheckInConditionTaskOut, 'title' | 'day'>[]}, now: number, timeZone: string): string | null {
+  if (!checkIn.condition.length) return null;
+  const tasks = conditionTasks(checkIn.condition, now, timeZone);
+  const several = checkIn.condition.length > 1;
+  if (checkIn.status === 'closed' && checkIn.closed_as === 'skipped') return `${tasks} ${several ? 'were' : 'was'} done`;
+  if (checkIn.held) return `${tasks} ${several ? 'are' : 'is'} done`;
+  if (checkIn.status !== 'upcoming') return null;
+  return `Skipped if ${tasks} ${several ? 'are' : 'is'} done first`;
+}
+
+/** How an Earlier check-in closed: "Closed quietly · Nothing new from Sam.", "Done Oct 3", "Read today", "Skipped · Car Wash was done". */
+export function closedLine(checkIn: Pick<CheckInOut, 'closed_as' | 'closed_at' | 'finding'> & {condition?: readonly Pick<CheckInConditionTaskOut, 'title' | 'day'>[]}, now: number, timeZone: string): string {
   const when = checkIn.closed_at ? pastDay(checkIn.closed_at, now, timeZone) : '';
+  if (checkIn.closed_as === 'skipped') {
+    const line = conditionLine({condition: checkIn.condition ?? [], held: false, status: 'closed', closed_as: 'skipped'}, now, timeZone);
+    return line ? `Skipped · ${line}` : 'Skipped';
+  }
   if (checkIn.closed_as === 'quiet') return checkIn.finding ? `Closed quietly · ${checkIn.finding}` : 'Closed quietly';
   const day = when === 'Today' || when === 'Yesterday' ? when.toLowerCase() : when;
   return `${checkIn.closed_as === 'read' ? 'Read' : 'Done'}${day ? ` ${day}` : ''}`;
@@ -69,16 +103,20 @@ export function keptLine(days: number | null): string {
 }
 
 /** Where a check-in Alfred set up stands, as his answer's card says it. */
-export type CheckInCardState = 'waiting' | 'changed' | 'again' | 'ready' | 'failed' | 'closed' | 'quiet' | 'cancelled' | 'deleted';
+export type CheckInCardState = 'waiting' | 'changed' | 'again' | 'held' | 'ready' | 'failed' | 'closed' | 'quiet' | 'skipped' | 'cancelled' | 'deleted';
 
 /**
  * The card's state and the line after "Check-in": "Waiting", "Time changed" (moved here or in
- * Check-ins), "Asking again" (back in Upcoming by Ask again), "Ready to read", "Couldn’t check", "Ran Fri 9:00 AM", "Closed quietly", "Cancelled",
+ * Check-ins), "Asking again" (back in Upcoming by Ask again), "Skipped" (on hold, its tasks done,
+ * or closed so at its time), "Ready to read", "Couldn’t check", "Ran Fri 9:00 AM", "Closed quietly", "Cancelled",
  * or "Deleted from Check-ins".
  */
 export function checkInCardLine(card: Pick<AnswerCheckInOut, 'due_at' | 'check_in' | 'gone'>, now: number, timeZone: string): {state: CheckInCardState; line: string} {
   const checkIn = card.check_in;
   if (!checkIn) return card.gone === 'cancelled' ? {state: 'cancelled', line: 'Cancelled'} : {state: 'deleted', line: 'Deleted from Check-ins'};
+  // "Only if it's not done", its tasks done: on hold until its time, then skipped.
+  if (checkIn.status === 'upcoming' && checkIn.held) return {state: 'held', line: 'Skipped'};
+  if (checkIn.closed_as === 'skipped') return {state: 'skipped', line: 'Skipped'};
   // Asked again, it's back in Upcoming with its last run behind it.
   if (checkIn.status === 'upcoming' && checkIn.ran_at) return {state: 'again', line: 'Asking again'};
   if (checkIn.status === 'upcoming') return checkIn.due_at === card.due_at ? {state: 'waiting', line: 'Waiting'} : {state: 'changed', line: 'Time changed'};

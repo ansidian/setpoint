@@ -117,6 +117,18 @@ export interface CheckInOut {
   run: ChatLinkOut | null;
   sources: AnswerSourceOut[];
   items: AnswerItemOut[];
+  // "Only if it's not done": the tasks its condition names, each as it stands now; none for an ordinary one.
+  condition: CheckInConditionTaskOut[];
+  // Upcoming with every task its condition names done: on hold, skipped unless one is unticked before its time.
+  held: boolean;
+}
+
+/** A task a check-in's condition names: a repeating one by the day it was due when the check-in was set. */
+export interface CheckInConditionTaskOut {
+  item_id: number;
+  title: string;
+  day: string | null;
+  done: boolean;
 }
 
 export interface CheckInsOut {

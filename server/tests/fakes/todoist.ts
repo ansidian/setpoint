@@ -301,6 +301,11 @@ export async function fakeTodoist() {
     completeInTodoist(id: string) {
       close(tasks.get(id)!);
     },
+    /** The user moves a task's due in Todoist's own app (postpones it): an `updated` event. */
+    moveInTodoist(id: string, due: TodoistTask['due']) {
+      const task = tasks.get(id)!;
+      logDueChange(task, save({...task, due}));
+    },
     /** The user presses Undo on Todoist's pop-up: the due goes back, an `updated` event, nothing else. */
     undoInTodoist(id: string, due: TodoistTask['due']) {
       const task = tasks.get(id)!;

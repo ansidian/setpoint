@@ -102,6 +102,9 @@ describe('a check-in\'s run starts from its saved context alone', () => {
     ['no emails: says so', {emails: []}, 'It rests on no email.', 'The events and tasks'],
     ['items: lists them', {items: ['event "Northwind first day" on 2026-10-12 (key 4)']}, 'The events and tasks it rests on:\n- event "Northwind first day" on 2026-10-12 (key 4)', 'It rests on no email.'],
     ['no items: no line for them', {}, 'The emails it rests on', 'The events and tasks'],
+    ['only if not done: says it runs because a named task is open, and how each stands', {condition: ['task "Car Wash" (key 12) is open', 'task "Water the plants" (key 13) was deleted']},
+      'They asked for it only if this isn\'t done, and it isn\'t, so it runs:\n- task "Car Wash" (key 12) is open\n- task "Water the plants" (key 13) was deleted\nA task that was deleted is gone: say so.', 'You have checked this before'],
+    ['no condition: no line for it', {condition: []}, 'The emails it rests on', 'only if this isn'],
   ])('%s', (_, change, has, hasnt) => {
     const opening = runOpening({...context, ...change});
     expect(opening).toContain(has);

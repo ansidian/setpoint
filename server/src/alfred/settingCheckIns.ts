@@ -6,6 +6,12 @@
 // context alone. One a question, and none in a check-in's run, which has no user's message: a run
 // can never set up another.
 //
+// When the user's words are conditional ("follow up if I haven't done the car wash"), he names the
+// task the condition is about in only_if_not_done, by key, apart from the other items it rests on:
+// a key that isn't an open task (an event, a done task, a repeating task's done occurrence) or none
+// at all is refused, in words he can act on (domain/checkInCondition.ts). The named tasks join the
+// items it rests on, so its run reads them.
+//
 // Nothing is kept until his answer is: the check-in goes in with the turn, in the same write, so a
 // Stop, a failure or the step limit sets up nothing. The turn keeps a record of it as he set it up,
 // so his answer's card says what became of it: still waiting (its time changed in Check-ins or
@@ -14,6 +20,8 @@ import type {AnswerCheckInOut, AnswerItemOut} from '@setpoint/shared';
 import {eq, inArray} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import type {StoredCheckIn} from '../db/schema.ts';
+import {nameCondition} from '../domain/checkInCondition.ts';
+import type {ConditionItem, ConditionTask} from '../domain/checkInCondition.ts';
 import {checkInDue, toolWhen} from '../domain/checkInTime.ts';
 import {notFound} from '../errors.ts';
 import type {Store} from '../store.ts';
@@ -29,6 +37,7 @@ export interface PreparedCheckIn {
   dueAt: string;
   sourceIds: number[];
   itemSources: AnswerItemOut[];
+  condition: ConditionTask[];
 }
 
 /** What set_check_in needs beyond the other tools' context. */
@@ -49,6 +58,28 @@ const fail = (reason: string): Outcome => ({output: JSON.stringify({error: reaso
 const text = (value: unknown, limit: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : '');
 const sameMessage = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** The item a condition's key names, a task's key being its id. */
+function conditionItem(store: Store, key: string): ConditionItem | null {
+  if (!/^\d+$/.test(key)) {
+    // A recurring event's occurrence ("id@start") is still an event.
+    const series = /^(\d+)@/.exec(key);
+    const row = series ? store.db.select({kind: t.items.kind, title: t.items.title}).from(t.items).where(eq(t.items.id, Number(series[1]))).get() : undefined;
+    return row ? {id: Number(series![1]), kind: row.kind, title: row.title, doneAt: null, recurringItemId: null, dueRecurring: false, dueDate: null} : null;
+  }
+  const row = store.db.select({id: t.items.id, kind: t.items.kind, title: t.items.title, doneAt: t.items.doneAt, recurringItemId: t.items.recurringItemId, dueRecurring: t.items.dueRecurring, dueDate: t.items.dueDate, cancelled: t.items.cancelled})
+    .from(t.items).where(eq(t.items.id, Number(key))).get();
+  return row && !row.cancelled ? row : null;
+}
+
+/** A named task as the items a check-in rests on list it, when this question's search didn't give it. */
+function conditionSource(store: Store, id: number): AnswerItemOut {
+  const row = store.db.select().from(t.items).where(eq(t.items.id, id)).get()!;
+  return {
+    key: String(row.id), id: row.id, kind: row.kind, calendar_id: row.calendarId, title: row.title, date: row.dueDate,
+    start: row.allDay ? null : row.dueAt, all_day: row.allDay, occurrence_start: null,
+  };
+}
+
 /** Runs set_check_in: the check-in held for the answer, or why not. */
 export function runCheckInTool(context: CheckInContext, input: Record<string, unknown> | null): Outcome {
   if (!input) return fail('The arguments weren\'t a JSON object.');
@@ -67,8 +98,17 @@ export function runCheckInTool(context: CheckInContext, input: Record<string, un
   const sourceIds = [...new Set(ids.filter(id => Number.isSafeInteger(id) && context.seen.has(id)))];
   const keys = Array.isArray(input.item_keys) ? input.item_keys.filter((key): key is string => typeof key === 'string') : [];
   const itemSources = [...new Set(keys)].flatMap(key => context.items.get(key) ?? []);
-  context.checkIns.push({title, what, asked: quoted.question, askedAt: quoted.at, note, dueAt: due.due_at, sourceIds, itemSources});
-  return ok({ready: true, what, runs: toolWhen(due.due_at, context.store.timeZone), saved: 'when you answer; the user can change its time or cancel it'});
+  const named = nameCondition(input.only_if_not_done, key => conditionItem(context.store, key));
+  if ('refused' in named) return fail(named.refused);
+  for (const task of named.tasks) {
+    if (!itemSources.some(item => item.id === task.item_id)) itemSources.push(context.items.get(String(task.item_id)) ?? conditionSource(context.store, task.item_id));
+  }
+  context.checkIns.push({title, what, asked: quoted.question, askedAt: quoted.at, note, dueAt: due.due_at, sourceIds, itemSources, condition: named.tasks});
+  return ok({
+    ready: true, what, runs: toolWhen(due.due_at, context.store.timeZone),
+    ...(named.tasks.length ? {skipped_if_done: named.tasks.map(task => (task.day ? `${task.title} (due ${task.day})` : task.title))} : {}),
+    saved: 'when you answer; the user can change its time or cancel it',
+  });
 }
 
 /** The check-ins set up for a question go in with its turn, inside the write that keeps the answer. The records the turn keeps. */
@@ -76,7 +116,7 @@ export function keepCheckIns(store: Store, conversationId: number, createdAt: st
   return prepared.map(one => {
     const row = store.db.insert(t.alfredCheckIns).values({
       conversationId, title: one.title, what: one.what, asked: one.asked, askedAt: one.askedAt, note: one.note,
-      sourceIds: one.sourceIds, itemSources: one.itemSources, dueAt: one.dueAt, createdAt,
+      sourceIds: one.sourceIds, itemSources: one.itemSources, condition: one.condition, dueAt: one.dueAt, createdAt,
     }).returning({id: t.alfredCheckIns.id}).get();
     return {check_in_id: row.id, what: one.what, due_at: one.dueAt};
   });

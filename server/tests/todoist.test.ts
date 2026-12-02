@@ -650,6 +650,32 @@ describe('changes through the command layer', () => {
     expect(w.store.db.select().from(t.items).where(eq(t.items.recurringItemId, task('t-plants').id)).all()).toHaveLength(1);
   });
 
+  test('a repeating task postponed in Todoist\'s app and completed there is kept done on its new day, whether a poll read the move first or both at once', async () => {
+    const friday = {date: '2026-10-09', string: 'every wed', is_recurring: true};
+    for (const pollBetween of [true, false]) {
+      const {w, todoist, run, tasks, task} = await todoistWorld();
+      await run();
+      w.advance(10 * 60_000);
+      todoist.moveInTodoist('t-plants', friday);
+      if (pollBetween) {
+        w.advance(5 * 60_000);
+        await run();
+        expect(tasks('2026-10-09')).toContain('○ Water plants');
+      }
+      w.advance(60_000);
+      const completedAt = w.store.now().toISOString();
+      todoist.completeInTodoist('t-plants');
+      w.advance(5 * 60_000);
+      await run();
+      expect(todoist.task('t-plants')!.due!.date).toBe('2026-10-16');
+      expect(tasks('2026-10-07')).not.toContain('○ Water plants');
+      expect(tasks('2026-10-09')).toContain('● Water plants');
+      expect(tasks('2026-10-16')).toEqual(['○ Water plants']);
+      expect(w.store.db.select().from(t.items).where(eq(t.items.recurringItemId, task('t-plants').id)).all())
+        .toEqual([expect.objectContaining({originalStart: '2026-10-09', doneAt: completedAt})]);
+    }
+  });
+
   test('a repeating task closed outside Setpoint is kept done when its event reaches the log only after the next look', async () => {
     const {w, todoist, run, tasks} = await todoistWorld();
     await run();

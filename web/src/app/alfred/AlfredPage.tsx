@@ -45,7 +45,7 @@ import {refresh, updateCached, useResource} from '../../api/client.ts';
 import {openMessage} from '../../api/mail.ts';
 import {archiveChat, CHECK_INS_PATH, chatsPath, conversationPath, deleteChat, readChat, renameChat} from '../../api/search.ts';
 import {age, fullTimestamp} from '../../logic/format.ts';
-import {chatWordRuns, closedLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {chatWordRuns, closedLine, conditionLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {segments} from '../../logic/search.ts';
 import {scheduledWhen, snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
@@ -353,6 +353,10 @@ const lastRun = (checkIn: CheckInOut, firstTurn: number | undefined) => checkIn.
  */
 function RunAgain({checkIn, path, phone, now, timeZone}: {checkIn: CheckInOut; path: string; phone: boolean; now: number; timeZone: string}) {
   if (checkIn.error) return null;
+  // Asked again "only if it's not done", and its tasks were done: skipped for good, or on hold.
+  if (checkIn.closed_as === 'skipped' || checkIn.held) {
+    return <div className="alf-ran num"><Icon name="task_alt" size={14} />Skipped<span className="sep">·</span>{conditionLine(checkIn, now, timeZone)}</div>;
+  }
   if (checkIn.status === 'upcoming') {
     return <div className="alf-ran num" data-tip={fullTimestamp(checkIn.due_at, timeZone)}><Icon name="schedule" size={14} />Asking again {scheduledWhen(checkIn.due_at, now, timeZone)}</div>;
   }
@@ -591,16 +595,19 @@ function CheckInsSection({route}: {route: AlfredRoute}) {
 function CheckInRow({checkIn, open, now, timeZone, onOpen}: {checkIn: CheckInOut; open: boolean; now: number; timeZone: string; onOpen: () => void}) {
   const ready = checkIn.status === 'ready';
   const closed = checkIn.status === 'closed';
+  const skipped = checkIn.held || checkIn.closed_as === 'skipped';
+  // "Only if it's not done": the task it names, or that it's done.
+  const condition = conditionLine(checkIn, now, timeZone);
   // A result to read names the chat it's in; the others, the chat they were set up in.
   const chatName = (ready ? checkIn.run?.name ?? checkIn.chat?.name : checkIn.chat?.name ?? checkIn.run?.name) ?? null;
   const when = ready && checkIn.ran_at ? `Ran ${pastWhen(checkIn.ran_at, now, timeZone)}`
     : closed ? pastDay(checkIn.closed_at ?? checkIn.ran_at ?? checkIn.due_at, now, timeZone)
       : snoozeWhen(checkIn.due_at, now, timeZone);
-  const classes = ['alf-ci', ready && 'unread', closed && 'closed', open && 'open'].filter(Boolean).join(' ');
+  const classes = ['alf-ci', ready && 'unread', closed && 'closed', checkIn.held && 'held', open && 'open'].filter(Boolean).join(' ');
   return (
     <div className={classes} data-id={checkIn.check_in_id} role="button" tabIndex={0} onClick={onOpen} onKeyDown={event => event.key === 'Enter' && event.target === event.currentTarget && onOpen()}>
       <span className="ud" />
-      <span className="g"><Icon name={closed ? 'check' : 'schedule'} size={18} /></span>
+      <span className="g"><Icon name={skipped ? 'task_alt' : closed ? 'check' : 'schedule'} size={18} /></span>
       <span className="l1">
         <span className="what">{checkIn.what}</span>
         {chatName && <span className="chat">{chatName}</span>}
@@ -614,6 +621,7 @@ function CheckInRow({checkIn, open, now, timeZone, onOpen}: {checkIn: CheckInOut
         </span>
       )}
       {closed && <span className="l2 how">{closedLine(checkIn, now, timeZone)}</span>}
+      {checkIn.status === 'upcoming' && condition && <span className="l2 how">{checkIn.held ? `Skipped · ${condition}` : condition}</span>}
     </div>
   );
 }

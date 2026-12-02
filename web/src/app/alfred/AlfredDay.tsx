@@ -64,7 +64,8 @@ export function AlfredDayBlock({onAsk, onClose, phone = false, windowed = false,
     if (phone) field.current?.focus({preventScroll: true});
   }, [phone]);
   const ready = checkIns?.ready.slice(0, SHOWN) ?? [];
-  const upcoming = checkIns?.upcoming.slice(0, SHOWN) ?? [];
+  // One on hold (asked "only if it's not done", its tasks done) isn't coming up.
+  const upcoming = checkIns?.upcoming.filter(one => !one.held).slice(0, SHOWN) ?? [];
   const ask = () => {
     if (!draft.trim()) return;
     onAsk(draft);

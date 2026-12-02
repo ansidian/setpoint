@@ -10,7 +10,7 @@ import type {CheckInsOut, ConversationOut} from '@setpoint/shared';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {CHECK_INS_PATH, conversationPath} from '../../api/search.ts';
-import {closedLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {closedLine, conditionLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {useNow} from '../clock.ts';
@@ -127,16 +127,18 @@ function PhoneCheckIns({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
                 const ready = checkIn.status === 'ready';
                 const closed = checkIn.status === 'closed';
                 const chat = (ready ? checkIn.run?.name ?? checkIn.chat?.name : checkIn.chat?.name ?? checkIn.run?.name) ?? '';
+                const condition = checkIn.status === 'upcoming' ? conditionLine(checkIn, now, zone) : null;
                 return (
-                  <div key={checkIn.check_in_id} className={['arow', 'alf-ci-ph', ready && 'unread', closed && 'closed'].filter(Boolean).join(' ')} role="button" tabIndex={0}
+                  <div key={checkIn.check_in_id} className={['arow', 'alf-ci-ph', ready && 'unread', closed && 'closed', checkIn.held && 'held'].filter(Boolean).join(' ')} role="button" tabIndex={0}
                     onClick={() => (group === 'upcoming' ? navigate({page: 'alfred', section: 'check-ins', open: checkIn.check_in_id}) : checkIn.run && navigate(chatRoute(checkIn.run.conversation_id, checkIn.run.archived)))}>
                     <span className="ud" />
                     <div className="l1"><span className="from">{checkIn.what}</span></div>
                     <div className="r1"><span className="age num">{ready && checkIn.ran_at ? pastWhen(checkIn.ran_at, now, zone) : closed ? pastDay(checkIn.closed_at ?? checkIn.due_at, now, zone) : snoozeWhen(checkIn.due_at, now, zone)}</span></div>
                     <div className="l2">
                       {ready ? <>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding} <span className="ink3">· {chat}</span></>
-                        : closed ? <span className="alf-how"><Icon name="check" size={14} />{closedLine(checkIn, now, zone)}{chat && ` · ${chat}`}</span>
-                          : chat}
+                        : closed ? <span className="alf-how"><Icon name={checkIn.closed_as === 'skipped' ? 'task_alt' : 'check'} size={14} />{closedLine(checkIn, now, zone)}{chat && ` · ${chat}`}</span>
+                          : condition ? <span className="alf-how">{checkIn.held && <Icon name="task_alt" size={14} />}{checkIn.held ? `Skipped · ${condition}` : condition}{chat && ` · ${chat}`}</span>
+                            : chat}
                     </div>
                     {ready && (
                       <div className="l3 alf-ph-acts" onClick={event => event.stopPropagation()}>
