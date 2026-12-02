@@ -65,7 +65,7 @@ test.each([
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Parkside’s confirmation', what: 'Has Parkside confirmed?', asked: 'Remind me by Friday', asked_at: SEED_NOW, note: '',
   due_at: zoned('2026-10-09', '09:00'), status: 'upcoming', closed_as: null, ran_at: null, closed_at: null, finding: null, result: null, error: null,
-  chat: null, run: null, sources: [], items: [], runs: [], condition: [], held: false, ...fields,
+  chat: null, run: null, sources: [], items: [], runs: [], condition: [], held: false, mark_done: null, ...fields,
 });
 
 const carWash = {item_id: 7, title: 'Car Wash', day: null, done: false};

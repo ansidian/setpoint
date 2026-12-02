@@ -2,8 +2,9 @@
 // because a search, an answer and a proposal belong to the screen that asked for them. Create is
 // the one change here. It is a command: pending until its provider confirms it, failed with the
 // provider's words.
-import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, AnswerDraftOut, DraftRestoredInput} from '@setpoint/shared';
-import {ApiFailure, getJson, sendJson, sendNow, setCached, streamJson} from './client.ts';
+import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, CommandOut, MarkDoneUndoInput, AnswerDraftOut, DraftRestoredInput} from '@setpoint/shared';
+import {afterPending, ApiFailure, getJson, sendJson, sendNow, setCached, streamJson} from './client.ts';
+import {refreshItems} from './items.ts';
 
 export const SETTINGS_PATH = '/settings';
 
@@ -144,4 +145,9 @@ export const deleteChat = (id: number) => sendJson<void>('DELETE', `/alfred/conv
 export const changeCheckIn = (id: number, patch: CheckInPatchInput) => sendJson<CheckInOut>('PATCH', `/alfred/check-ins/${id}`, patch);
 export const checkInDone = (id: number) => sendJson<void>('POST', `/alfred/check-ins/${id}/done`);
 export const checkInAgain = (id: number, dueAt: string) => sendJson<CheckInOut>('POST', `/alfred/check-ins/${id}/again`, {due_at: dueAt});
+/** Mark done: the check-in's one open task completed and the check-in closed, its command answered. The task's lists are read again after. */
+export const checkInMarkDone = (id: number) => sendJson<CommandOut>('POST', `/alfred/check-ins/${id}/mark-done`).finally(() => void refreshItems());
+/** Mark done's Undo, sent again once the completion before it reaches Todoist, as a tick's Undo is. */
+export const checkInMarkDoneUndo = (id: number, itemId: number) =>
+  afterPending(() => sendJson<CommandOut>('POST', `/alfred/check-ins/${id}/mark-done/undo`, {item_id: itemId} satisfies MarkDoneUndoInput)).finally(() => void refreshItems());
 export const deleteCheckIn = (id: number) => sendJson<void>('DELETE', `/alfred/check-ins/${id}`);

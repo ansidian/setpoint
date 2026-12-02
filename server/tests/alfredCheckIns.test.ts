@@ -3,9 +3,10 @@
 // both ways), closed quietly, a provider failure tried again, no key, a restart running it again
 // once; Ask again running it again in the same chat; and chats archiving themselves past Settings ›
 // Alfred's time.
-import {and, eq} from 'drizzle-orm';
+import {and, eq, isNull} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {queueDueCheckIns} from '../src/alfred/checkIns.ts';
+import {confirmCommand} from '../src/commands/index.ts';
 import * as t from '../src/db/schema.ts';
 import {updateSettings} from '../src/settings.ts';
 import {isoNow} from '../src/store.ts';
@@ -409,6 +410,92 @@ describe('a check-in asked for "only if it\'s not done"', () => {
     await runDue(w, worker);
     expect(checkInRow(w, id)).toMatchObject({status: 'closed', closedAs: 'skipped'});
     expect(fake.requests).toHaveLength(1);
+  });
+});
+
+describe('Mark done on a finding about one open task', () => {
+  const taskOf = (w: World, title: string) => w.store.db.select().from(t.items).where(and(eq(t.items.title, title), eq(t.items.kind, 'task'))).get()!;
+  const source = (row: typeof t.items.$inferSelect) => ({key: String(row.id), id: row.id, kind: row.kind, calendar_id: row.calendarId, title: row.title, date: row.dueDate, start: null, all_day: true, occurrence_start: null});
+  /** A check-in that ran and waits to be read, resting on `items` alone. */
+  const ready = (w: World, items: (typeof t.items.$inferSelect)[], fields: Partial<typeof t.alfredCheckIns.$inferInsert> = {}) =>
+    setUp(w, null, -MINUTE, {status: 'ready', ranAt: isoNow(w.store), finding: 'You haven’t paid the rent yet.', sourceIds: [], itemSources: items.map(source), ...fields});
+  const listed = async (c: Client) => (await c.send('GET', '/api/alfred/check-ins')).body;
+
+  test('one open task: Mark done completes it and closes the check-in; Undo reopens it and puts the finding back, with no push', async () => {
+    const {w, c} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    const rent = taskOf(w, 'Pay rent');
+    const id = ready(w, [rent]);
+    expect((await listed(c)).ready).toMatchObject([{check_in_id: id, mark_done: {item_id: rent.id, title: 'Pay rent', occurrence_date: null}}]);
+
+    const done = await c.send('POST', `/api/alfred/check-ins/${id}/mark-done`);
+    expect(done.body).toMatchObject({kind: 'item_complete', target_id: rent.id, state: 'pending'});
+    expect(taskOf(w, 'Pay rent').doneAt).toBe(isoNow(w.store));
+    expect(checkInRow(w, id)).toMatchObject({status: 'closed', closedAs: 'done', closedAt: isoNow(w.store)});
+    expect((await listed(c)).earlier).toMatchObject([{check_in_id: id, mark_done: null}]);
+
+    // Undo while the completion is still on its way to Todoist waits for it, as a tick's Undo does.
+    const undo = () => c.send('POST', `/api/alfred/check-ins/${id}/mark-done/undo`, {body: {item_id: done.body.target_id}});
+    expect((await undo()).body.error.code).toBe('command_pending');
+    expect(checkInRow(w, id).status).toBe('closed');
+    confirmCommand(w.store, done.body.id);
+    expect((await undo()).body).toMatchObject({kind: 'item_reopen', target_id: rent.id});
+    expect(taskOf(w, 'Pay rent').doneAt).toBeNull();
+    expect(checkInRow(w, id)).toMatchObject({status: 'ready', closedAs: null, closedAt: null, finding: 'You haven’t paid the rent yet.'});
+    expect((await listed(c)).ready).toMatchObject([{check_in_id: id, mark_done: {item_id: rent.id}}]);
+    expect(push.shown()).toEqual([]);
+  });
+
+  test('a repeating task: it completes the occurrence due now, and Undo reopens that occurrence', async () => {
+    const {w, c} = await pageWorld();
+    const {id: _id, ...rent} = taskOf(w, 'Pay rent');
+    const plants = w.store.db.insert(t.items).values({...rent, providerId: 'water-plants', title: 'Water the plants', dueRecurring: true, dueString: 'every wed', doneAt: null}).returning().get();
+    const id = ready(w, [plants], {condition: [{item_id: plants.id, title: plants.title, day: plants.dueDate}]});
+    expect((await listed(c)).ready).toMatchObject([{check_in_id: id, mark_done: {item_id: plants.id, title: 'Water the plants', occurrence_date: '2026-10-07'}}]);
+
+    const done = await c.send('POST', `/api/alfred/check-ins/${id}/mark-done`);
+    const occurrence = w.store.db.select().from(t.items).where(eq(t.items.recurringItemId, plants.id)).get()!;
+    expect(done.body).toMatchObject({kind: 'item_complete', target_id: occurrence.id});
+    expect(occurrence).toMatchObject({originalStart: '2026-10-07', doneAt: isoNow(w.store)});
+    expect(checkInRow(w, id).status).toBe('closed');
+
+    confirmCommand(w.store, done.body.id);
+    expect((await c.send('POST', `/api/alfred/check-ins/${id}/mark-done/undo`, {body: {item_id: occurrence.id}})).body).toMatchObject({kind: 'item_reopen', target_id: plants.id});
+    expect(w.store.db.select().from(t.items).where(eq(t.items.recurringItemId, plants.id)).all()).toEqual([]);
+    expect(checkInRow(w, id).status).toBe('ready');
+  });
+
+  test('not offered, and refused, for a task already done, two tasks, a task and an email, or a run that couldn\'t check', async () => {
+    const {w, c} = await pageWorld();
+    const rent = taskOf(w, 'Pay rent');
+    const others = w.store.db.select().from(t.items).where(and(eq(t.items.kind, 'task'), isNull(t.items.recurringItemId))).all().filter(one => one.id !== rent.id && one.doneAt === null);
+    const ids = [
+      ready(w, [rent, others[0]!]),
+      ready(w, [rent], {sourceIds: [idOf(w, 'Lease renewal terms')]}),
+      ready(w, [rent], {error: 'The model was busy.', finding: null}),
+    ];
+    // Ticked meanwhile: the last one rests on a task that's now done.
+    const ticked = ready(w, [others[1]!]);
+    await c.send('POST', `/api/items/${others[1]!.id}/complete`, {body: {done: true}});
+    const shown = (await listed(c)).ready as {check_in_id: number; mark_done: unknown}[];
+    expect(shown.map(one => one.mark_done)).toEqual([null, null, null, null]);
+    for (const one of [...ids, ticked]) {
+      expect((await c.send('POST', `/api/alfred/check-ins/${one}/mark-done`)).status).toBe(409);
+      expect(checkInRow(w, one).status).toBe('ready');
+    }
+    expect(taskOf(w, 'Pay rent').doneAt).toBeNull();
+  });
+
+  test('Undo is refused for a check-in that wasn\'t closed by Done, or a task it doesn\'t rest on', async () => {
+    const {w, c} = await pageWorld();
+    const rent = taskOf(w, 'Pay rent');
+    const id = ready(w, [rent]);
+    expect((await c.send('POST', `/api/alfred/check-ins/${id}/mark-done/undo`, {body: {item_id: rent.id}})).status).toBe(409);
+    const done = await c.send('POST', `/api/alfred/check-ins/${id}/mark-done`);
+    confirmCommand(w.store, done.body.id);
+    const other = w.store.db.select().from(t.items).where(and(eq(t.items.kind, 'task'), isNull(t.items.recurringItemId))).all().find(one => one.id !== rent.id)!;
+    expect((await c.send('POST', `/api/alfred/check-ins/${id}/mark-done/undo`, {body: {item_id: other.id}})).status).toBe(409);
+    expect(checkInRow(w, id).status).toBe('closed');
   });
 });
 

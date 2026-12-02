@@ -37,12 +37,15 @@ const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200,
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Jordan’s reply', what: 'Has Jordan replied to the parking email?', asked: 'Remind me if Jordan hasn’t replied about parking by Friday',
   asked_at: '2026-10-05T18:20:00.000Z', note: 'Any reply from Jordan.', due_at: FRIDAY_9, status: 'upcoming', closed_as: null, ran_at: null, closed_at: null,
-  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Jordan · parking', archived: false}, run: null, sources: [], items: [], runs: [], condition: [], held: false, ...fields,
+  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Jordan · parking', archived: false}, run: null, sources: [], items: [], runs: [], condition: [], held: false, mark_done: null, ...fields,
 });
 const ready = (id: number, ranAt: string, fields: Partial<CheckInOut> = {}) => checkIn({
   check_in_id: id, status: 'ready', ran_at: ranAt, finding: 'Jordan hasn’t replied.', result: 'Jordan hasn’t replied. Your last email was Mon 11:14 AM.',
   run: {conversation_id: 20 + id, name: 'Check-in · Jordan’s reply', archived: false}, ...fields,
 });
+
+// Pay rent, the one open task a finding rests on.
+const MARK_RENT = {item_id: 8, title: 'Pay rent', occurrence_date: null};
 
 /** The server: the card as it says it stands, Check-ins, and what was sent. */
 let card: AnswerCheckInOut;
@@ -64,6 +67,13 @@ beforeEach(() => {
     if (method !== 'GET') {
       sent.push({method, path, body: init?.body ? JSON.parse(String(init.body)) : null});
       if (method === 'DELETE') card = {...card, check_in: null, gone: 'cancelled'};
+      // Mark done: the task's completion, answered as its command; its Undo, the reopening.
+      if (method === 'POST' && /\/mark-done(\/undo)?$/.test(path)) {
+        const id = Number(path.split('/')[3]);
+        const undo = path.endsWith('/undo');
+        checkIns = {...checkIns, ready: undo ? [...checkIns.ready, ready(id, SEED_NOW, {mark_done: MARK_RENT})] : checkIns.ready.filter(one => one.check_in_id !== id)};
+        return json({id: undo ? 41 : 40, target: 'item', target_id: undo ? 8 : 80, kind: undo ? 'item_reopen' : 'item_complete', state: 'pending', provider: 'todoist'});
+      }
       if (method === 'POST' && path.endsWith('/done')) checkIns = {...checkIns, ready: checkIns.ready.filter(one => `/alfred/check-ins/${one.check_in_id}/done` !== path)};
       if (method === 'POST' && path.endsWith('/again')) {
         const id = Number(path.split('/')[3]);
@@ -279,6 +289,23 @@ test('the band: Pick a time, the days gone by greyed out, Esc back to the choice
   await expect.element(band).not.toBeInTheDocument();
 });
 
+test('the band: Mark done only on a finding resting on one open task; it sends Mark done, says so with Undo, and brings the next; Undo sends the item its completion left', async () => {
+  checkIns = {ready: [ready(3, '2026-10-07T16:05:00.000Z', {asked: 'Check on Sam tomorrow'}), ready(2, '2026-10-07T16:00:00.000Z', {mark_done: MARK_RENT})], upcoming: [], earlier: []};
+  setCached(CHECK_INS_PATH, checkIns);
+  await render(<div className="main"><CheckInBand route={INBOX} /><ToastPill /></div>);
+  const band = page.getByRole('region', {name: 'Check-in ready to read'});
+  await expect.poll(() => band.getByRole('button').all().map(button => button.element().textContent)).toEqual(['Open conversation', 'Mark done', 'Ask again', 'Done']);
+  await userEvent.click(band.getByRole('button', {name: 'Mark done'}));
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/mark-done', body: null}]);
+  await expect.element(page.getByText('Completed Pay rent')).toBeVisible();
+  // The next has nothing it could mark done.
+  await expect.poll(textOf(band)).toContain('“Check on Sam tomorrow”');
+  await expect.element(band.getByRole('button', {name: 'Mark done'})).not.toBeInTheDocument();
+  document.documentElement.setAttribute('data-hold-toast', '');
+  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
+  await expect.poll(() => sent.at(-1)).toEqual({method: 'POST', path: '/alfred/check-ins/2/mark-done/undo', body: {item_id: 80}});
+});
+
 test('the band: a run that couldn\'t go says why, with Done alone', async () => {
   checkIns = {ready: [checkIn({status: 'ready', ran_at: SEED_NOW, error: 'Alfred needs an Anthropic key in Settings › AI.'})], upcoming: [], earlier: []};
   setCached(CHECK_INS_PATH, checkIns);
@@ -312,6 +339,22 @@ test('the band: on Alfred\'s page with its run chat open, it isn\'t there', asyn
   setCached(CHECK_INS_PATH, checkIns);
   await render(<div className="main"><CheckInBand route={{page: 'alfred', section: 'chats', open: 22}} /></div>);
   await expect.element(page.getByRole('region', {name: 'Check-in ready to read'})).not.toBeInTheDocument();
+});
+
+test('the phone: with Mark done, Open conversation keeps its own row, Mark done and Ask again share the next, and Done takes the row under them', async () => {
+  await page.viewport(390, 844);
+  checkIns = {ready: [ready(2, SEED_NOW, {mark_done: MARK_RENT})], upcoming: [], earlier: []};
+  setCached(CHECK_INS_PATH, checkIns);
+  await render(<div className="main" style={{position: 'relative', height: 844}}><PhoneAlfred route={INBOX} /></div>);
+  const phoneCard = page.getByRole('region', {name: 'Check-in ready to read'});
+  await expect.element(phoneCard.getByRole('button', {name: 'Mark done'})).toBeVisible();
+  const rect = (name: string) => phoneCard.getByRole('button', {name}).element().getBoundingClientRect();
+  const [whole, open, mark, again, done] = [phoneCard.element().getBoundingClientRect(), rect('Open conversation'), rect('Mark done'), rect('Ask again'), rect('Done')];
+  expect(open.bottom).toBeLessThanOrEqual(mark.top);
+  expect(mark.top).toBe(again.top);
+  expect(mark.right).toBeLessThanOrEqual(again.left);
+  expect(again.bottom).toBeLessThanOrEqual(done.top);
+  for (const button of [open, mark, again, done]) expect(button.left >= whole.left && button.right <= whole.right && button.bottom <= whole.bottom).toBe(true);
 });
 
 test('the phone: the pill grows into the card, Open conversation on its own row over Ask again and Done side by side', async () => {

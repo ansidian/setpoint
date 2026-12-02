@@ -1,16 +1,19 @@
 // A check-in's result waiting to be read, said on every page. On the desktop it's a band in the
 // frame between the page's header and its cards (App.tsx), a plain card with Alfred's mark: "Check-in",
 // the user's own words and when they said them, then his finding, its first sentence at 500, with
-// Open conversation (the run's chat, which reads it), Ask again (AskAgain.tsx: the same check-in back
-// in Upcoming, to run again in its chat at the time picked) and Done. On the phone it's the card
-// Alfred's pill grows into above the tab bar (PhoneAlfred.tsx), the same words and the three actions
-// side by side, Ask again's times in a bottom sheet. Both take Alfred's one hue as the follow-up the user asked for waits: two lights in his
+// Open conversation (the run's chat, which reads it), Mark done when it rests on one task that is still
+// open (completing it in Todoist and closing the check-in, Undo in its toast putting both back; then
+// it's the one filled button, Open conversation an outline like the rest), Ask
+// again (AskAgain.tsx: the same check-in back in Upcoming, to run again in its chat at the time
+// picked) and Done. On the phone it's the card Alfred's pill grows into above the tab bar
+// (PhoneAlfred.tsx), the same words and actions, Open conversation on a row of its own and the rest
+// sharing the next, Ask again's times in a bottom sheet. Both take Alfred's one hue as the follow-up the user asked for waits: two lights in his
 // mark's gradient on the border's top-right and bottom-left corners (CornerGlow). They travel there
 // the first time this device shows that check-in's run (each run asked again too) and rest lit
 // after, through page changes. One that couldn't run stays plain, with Done alone.
 //
-// Several waiting show one at a time, the oldest first, counted ("1 of 3"); Done, Ask again or Open
-// conversation brings the next. The last one chosen folds away, the cards sliding back up. It stays until one is
+// Several waiting show one at a time, the oldest first, counted ("1 of 3"); Done, Mark done, Ask again
+// or Open conversation brings the next. The last one chosen folds away, the cards sliding back up. It stays until one is
 // chosen, on every device (the `alfred` live event refreshes Check-ins). On Alfred's page, the one
 // whose run chat is open isn't shown: opening it reads it. A run that couldn't go says why, with
 // Done alone. The launch loads Check-ins before the app draws, so one waiting then is there from the
@@ -30,7 +33,7 @@ import {useNow} from '../clock.ts';
 import {foldAway, foldIn} from '../fold.ts';
 import {navigate} from '../router.ts';
 import {AskAgain} from './AskAgain.tsx';
-import {askAgainCheckIn, chatRoute, markDone} from './chats.ts';
+import {askAgainCheckIn, chatRoute, markDone, markTaskDone} from './chats.ts';
 
 /** The result to show now, and how many wait, or null. */
 export function useWaitingResult(route: Route) {
@@ -56,11 +59,20 @@ function actions(checkIn: CheckInOut, last: boolean) {
       leave(event);
       markDone(checkIn);
     },
+    task: checkIn.mark_done ? (event: MouseEvent<HTMLElement>) => {
+      leave(event);
+      markTaskDone(checkIn);
+    } : null,
     again: (at: string) => {
       leave();
       return askAgainCheckIn(checkIn, at);
     },
   };
+}
+
+/** Mark done, naming the task it completes in its tip. */
+function MarkDone({task, onClick}: {task: string; onClick: (event: MouseEvent<HTMLElement>) => void}) {
+  return <button className="btn" type="button" data-tip={`Complete ${task}`} onClick={onClick}><Icon name="task_alt" size={17} />Mark done</button>;
 }
 
 // When each check-in run's glow first played on this device, by check-in and run.
@@ -148,7 +160,8 @@ export function CheckInBand({route}: {route: Route}) {
         </span>
         <span className="ci-l2"><b>{lead}</b>{rest && <> <span className="ci-rest">{rest}</span></>}</span>
       </div>
-      {act.open && <button className="btn" type="button" onClick={act.open}>Open conversation</button>}
+      {act.open && <button className={act.task ? 'btn out' : 'btn'} type="button" onClick={act.open}>Open conversation</button>}
+      {act.task && <MarkDone task={checkIn.mark_done!.title} onClick={act.task} />}
       {!checkIn.error && <AskAgain key={checkIn.check_in_id} dueAt={checkIn.due_at} onPick={act.again} />}
       <button className="btn out" type="button" onClick={act.done}><Icon name="check" size={17} />Done</button>
       <CornerGlow key={`${checkIn.check_in_id}:${checkIn.ran_at}`} checkIn={checkIn} tail={280} head={70} />
@@ -186,7 +199,8 @@ export function PhoneCheckInCard({waiting}: {waiting: {checkIn: CheckInOut; coun
       <p className="ci-words">“{checkIn.asked}” <span className="ci-when num">· {pastWhen(checkIn.asked_at, now, zone)}</span></p>
       <p className="ans ci-finding"><b>{lead}</b>{rest && ` ${rest}`}</p>
       <div className="ci-acts">
-        {act.open && <button className="btn" type="button" onClick={act.open}>Open conversation</button>}
+        {act.open && <button className={act.task ? 'btn out' : 'btn'} type="button" onClick={act.open}>Open conversation</button>}
+        {act.task && <MarkDone task={checkIn.mark_done!.title} onClick={act.task} />}
         {!checkIn.error && <AskAgain key={checkIn.check_in_id} dueAt={checkIn.due_at} phone onPick={act.again} />}
         <button className="btn out" type="button" onClick={act.done}><Icon name="check" size={17} />Done</button>
       </div>

@@ -16,6 +16,10 @@ import {and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, sql} fro
 import * as t from '../db/schema.ts';
 import {archiveCutoff, chatMatch, chatName, groupCheckIns, searchWords} from '../domain/alfredChats.ts';
 import {conditionMet, conditionTaskDone} from '../domain/checkInCondition.ts';
+import {markDoneTask} from '../domain/checkInMarkDone.ts';
+import type {MarkDoneItem, MarkDoneTask} from '../domain/checkInMarkDone.ts';
+import {completeItem} from '../commands/items.ts';
+import type {CommandRow} from '../commands/index.ts';
 import {notFound, SetpointError} from '../errors.ts';
 import {getSettings} from '../settings.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
@@ -89,10 +93,35 @@ export function conditionStates(store: Store, rows: Pick<CheckInRow, 'id' | 'con
   }));
 }
 
+/**
+ * The one open task each check-in waiting to be read rests on, for Mark done (domain/checkInMarkDone.ts),
+ * read as the items stand now. A run that couldn't check has none.
+ */
+function markDoneTasks(store: Store, rows: Pick<CheckInRow, 'id' | 'status' | 'error' | 'sourceIds' | 'itemSources' | 'createdAt'>[]): Map<number, MarkDoneTask> {
+  const waiting = rows.filter(row => row.status === 'ready' && row.error === null && !row.sourceIds.length && row.itemSources.length);
+  const given = [...new Set(waiting.flatMap(row => row.itemSources.map(item => item.id)))];
+  if (!given.length) return new Map();
+  const columns = {id: t.items.id, kind: t.items.kind, title: t.items.title, cancelled: t.items.cancelled, doneAt: t.items.doneAt, recurringItemId: t.items.recurringItemId, dueRecurring: t.items.dueRecurring, dueDate: t.items.dueDate};
+  const items = new Map<number, MarkDoneItem>(store.db.select(columns).from(t.items).where(inArray(t.items.id, given)).all().map(row => [row.id, row]));
+  // The tasks a done occurrence given belongs to, and each task's done occurrences.
+  const series = [...new Set([...items.values()].flatMap(item => (item.recurringItemId === null ? [item.id] : [item.recurringItemId])))];
+  for (const row of store.db.select(columns).from(t.items).where(inArray(t.items.id, series)).all()) items.set(row.id, row);
+  const occurrences = new Map<number, string[]>();
+  for (const row of store.db.select({taskId: t.items.recurringItemId, doneAt: t.items.doneAt}).from(t.items)
+    .where(and(inArray(t.items.recurringItemId, series), eq(t.items.kind, 'task'), isNotNull(t.items.doneAt))).all()) {
+    occurrences.set(row.taskId!, [...occurrences.get(row.taskId!) ?? [], row.doneAt!]);
+  }
+  return new Map(waiting.flatMap(row => {
+    const task = markDoneTask({sourceCount: row.sourceIds.length, itemIds: row.itemSources.map(item => item.id), createdAt: row.createdAt}, id => items.get(id) ?? null, id => occurrences.get(id) ?? []);
+    return task ? [[row.id, task] as const] : [];
+  }));
+}
+
 export function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
   const chats = links(store, rows.flatMap(row => [row.conversationId, row.runConversationId]));
   const answers = runAnswers(store, rows);
   const conditions = conditionStates(store, rows);
+  const tasks = markDoneTasks(store, rows);
   return rows.map(row => ({
     check_in_id: row.id, title: row.title, what: row.what, asked: row.asked, asked_at: row.askedAt, note: row.note, due_at: row.dueAt,
     status: row.status, closed_as: row.closedAs, ran_at: row.ranAt, closed_at: row.closedAt, finding: row.finding, error: row.error,
@@ -101,6 +130,7 @@ export function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
     run: row.runConversationId === null ? null : chats.get(row.runConversationId) ?? null,
     sources: answerSources(store, row.sourceIds), items: row.itemSources as AnswerItemOut[],
     condition: conditions.get(row.id)!.tasks, held: row.status === 'upcoming' && conditions.get(row.id)!.met,
+    mark_done: tasks.get(row.id) ?? null,
   }));
 }
 
@@ -316,6 +346,46 @@ export function closeCheckIn(store: Store, id: number, as: 'done' | 'read') {
     if (row.status === 'upcoming') throw new SetpointError('check_in_waiting', 'This check-in hasn’t run yet.', 409);
     store.db.update(t.alfredCheckIns).set({status: 'closed', closedAs: as, closedAt: isoNow(store)}).where(eq(t.alfredCheckIns.id, id)).run();
     checkInChanged(store, row);
+  });
+}
+
+/**
+ * POST /api/alfred/check-ins/:id/mark-done: the one open task a check-in waiting to be read rests on
+ * is completed (a repeating one's occurrence due now), and the check-in closes as Done, together.
+ * The completion is a command to Todoist like a tick in Calendar.
+ */
+export function markCheckInDone(store: Store, id: number): CommandRow {
+  return transaction(store, () => {
+    const row = checkInRow(store, id);
+    if (row.status !== 'ready') throw new SetpointError('check_in_not_ready', 'This check-in has nothing waiting to be read.', 409);
+    const task = markDoneTasks(store, [row]).get(id);
+    if (!task) throw new SetpointError('check_in_no_task', 'This check-in doesn’t rest on one open task.', 409);
+    const command = completeItem(store, task.item_id, true, task.occurrence_date);
+    store.db.update(t.alfredCheckIns).set({status: 'closed', closedAs: 'done', closedAt: isoNow(store)}).where(eq(t.alfredCheckIns.id, id)).run();
+    checkInChanged(store, row);
+    return command;
+  });
+}
+
+/**
+ * POST /api/alfred/check-ins/:id/mark-done/undo: Mark done's Undo. The item its completion left (the
+ * task, or a repeating task's done occurrence) reopens, and the check-in's finding waits to be read
+ * again, as it was. Refused while that completion is still on its way to Todoist (`command_pending`,
+ * which the app sends again once it settles), so neither half happens alone.
+ */
+export function undoMarkDone(store: Store, id: number, itemId: number): CommandRow {
+  return transaction(store, () => {
+    const row = checkInRow(store, id);
+    if (row.status !== 'closed' || row.closedAs !== 'done' || row.ranAt === null) throw new SetpointError('check_in_not_done', 'This check-in wasn’t closed with Done.', 409);
+    const item = store.db.select({id: t.items.id, recurringItemId: t.items.recurringItemId}).from(t.items).where(eq(t.items.id, itemId)).get();
+    const restsOn = new Set(row.itemSources.map(one => one.id));
+    if (!item || !(restsOn.has(item.id) || (item.recurringItemId !== null && restsOn.has(item.recurringItemId)))) {
+      throw new SetpointError('check_in_other_task', 'This check-in doesn’t rest on that task.', 409);
+    }
+    const command = completeItem(store, itemId, false);
+    store.db.update(t.alfredCheckIns).set({status: 'ready', closedAs: null, closedAt: null}).where(eq(t.alfredCheckIns.id, id)).run();
+    checkInChanged(store, row);
+    return command;
   });
 }
 

@@ -15,6 +15,8 @@
 //   PATCH  /api/alfred/check-ins/:id              CheckInPatchInput  CheckInOut (what and when, while upcoming)
 //   POST   /api/alfred/check-ins/:id/done                            204 (Done)
 //   POST   /api/alfred/check-ins/:id/again        CheckInAgainInput  CheckInOut (one that ran, back in Upcoming to run again)
+//   POST   /api/alfred/check-ins/:id/mark-done                       CommandOut (its one open task completed, and it closes as Done)
+//   POST   /api/alfred/check-ins/:id/mark-done/undo  MarkDoneUndoInput CommandOut (the task reopened, and its finding back to read)
 //   DELETE /api/alfred/check-ins/:id                                 204
 //
 // The chat itself is GET /api/alfred/conversations/:id (api/search.ts), and a follow-up POST
@@ -121,7 +123,20 @@ export interface CheckInOut {
   condition: CheckInConditionTaskOut[];
   // Upcoming with every task its condition names done: on hold, skipped unless one is unticked before its time.
   held: boolean;
+  // Waiting to be read and resting on one task that is still open: Mark done completes it. Null otherwise.
+  mark_done: CheckInMarkDoneOut | null;
 }
+
+/** The task Mark done completes: a repeating one's occurrence by the day it's due now, as a tick in Calendar does. */
+export interface CheckInMarkDoneOut {
+  item_id: number;
+  title: string;
+  occurrence_date: string | null;
+}
+
+/** Mark done's Undo: the item its completion left (the task, or a repeating task's done occurrence), reopened. */
+export const markDoneUndoInput = z.strictObject({item_id: z.int().positive()});
+export type MarkDoneUndoInput = z.infer<typeof markDoneUndoInput>;
 
 /** A task a check-in's condition names: a repeating one by the day it was due when the check-in was set. */
 export interface CheckInConditionTaskOut {

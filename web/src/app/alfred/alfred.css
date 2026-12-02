@@ -212,9 +212,10 @@
   .ci-card .ci-finding { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
   .ci-acts { display: flex; gap: 8px; }
   .ci-acts > .btn { flex: 1; height: 44px; justify-content: center; font-size: 15px; }
-  /* Three don't fit a phone's row: Open conversation takes its own, Ask again and Done share the next. */
+  /* Three don't fit a phone's row: Open conversation takes its own, Mark done (when it shows), Ask
+     again and Done share the next. */
   .ci-acts:has(> :nth-child(3)) { flex-wrap: wrap; }
-  .ci-acts > .btn:first-child:nth-last-child(3) { flex-basis: 100%; }
+  .ci-acts > .btn:first-child:nth-last-child(n+3) { flex-basis: 100%; }
   /* The lists under it keep room at their foot for the card, so their last rows scroll clear of it. */
   .main:has(> .ci-card) :is(.list, .ph-agenda, .news-day) { padding-bottom: calc(var(--ci-card, 200px) + 24px); }
 }

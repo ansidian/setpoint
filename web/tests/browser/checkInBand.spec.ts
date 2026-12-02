@@ -4,16 +4,20 @@
 // cards on every page from the first paint, covering and clipping nothing; one coming due counted on every open page and
 // in the sidebar without a reload; Open conversation opening its chat; Done, on one device and gone
 // on another. Ask again on the band: back in Upcoming at the time picked, run again in the same chat
-// when it comes, each run said there, and Ask again under the latest once read. The phone: the card
-// where the pill was, above the tab bar, the list's last row clear of it, Open conversation and Done.
+// when it comes, each run said there, and Ask again under the latest once read. Mark done on a
+// result resting on one open task: the task completed and the band gone, Undo putting both back, its
+// buttons whole on the band and the phone's card. The phone: the card where the pill was, above the
+// tab bar, the list's last row clear of it, Open conversation and Done.
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {CheckInsOut} from '@setpoint/shared';
+import type {CheckInsOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
-import {cleanUp, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, rested, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
@@ -160,6 +164,61 @@ test('Ask again on the band: back in Upcoming at the time picked; when it comes 
     await page.getByRole('menuitem', {name: /^Tomorrow/}).click();
     await chat.locator('.alf-ran', {hasText: 'Asking again tomorrow 9:12 AM'}).waitFor();
     assert.equal(await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins').then(all => all.upcoming.find(one => one.check_in_id === waiting.check_in_id)?.due_at), '2026-10-08T16:12:00.000Z');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Mark done on a result resting on one open task: shown with its buttons whole on the band and the phone\'s card, it completes the task and closes the check-in; Undo puts both back', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    // The seed's one waiting (Contoso Coffee's) rests on emails: no Mark done. Made to rest on the
+    // seed's open task alone, as set_check_in keeps one.
+    const waiting = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).ready[0]!;
+    assert.equal(waiting.mark_done, null);
+    const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
+    let rent: number;
+    try {
+      database.exec('PRAGMA busy_timeout = 5000');
+      rent = (database.prepare('SELECT id FROM items WHERE title = ? AND recurring_item_id IS NULL').get('Pay rent') as {id: number}).id;
+      const source = {key: String(rent), id: rent, kind: 'task', calendar_id: 0, title: 'Pay rent', date: '2026-10-07', start: null, all_day: true, occurrence_start: null};
+      database.prepare('UPDATE alfred_check_ins SET source_ids = ?, item_sources = ? WHERE id = ?').run('[]', JSON.stringify([source]), waiting.check_in_id);
+    } finally {
+      database.close();
+    }
+    const rentDone = async () => (await setpoint.api<ItemOut>('GET', `/items/${rent}`)).done;
+
+    const phone = await setpoint.page('iphone');
+    await phone.goto(`${setpoint.base}/inbox`);
+    const card = band(phone);
+    await card.getByRole('button', {name: 'Mark done'}).waitFor();
+    const shown = await box(card);
+    for (const button of await card.getByRole('button').all()) {
+      const b = await box(button);
+      assert.ok(b.x >= shown.x && b.x + b.width <= shown.x + shown.width && b.y >= shown.y && b.y + b.height <= shown.y + shown.height, `the phone: ${await button.textContent()} is whole`);
+    }
+
+    const page = await setpoint.page({width: 1677, height: 1050});
+    await page.goto(`${setpoint.base}/inbox`);
+    await band(page).getByRole('button', {name: 'Mark done'}).waitFor();
+    assert.deepEqual(await band(page).getByRole('button').allTextContents(), ['Open conversation', 'Mark done', 'Ask again', 'Done']);
+    await bandFits(page, 'Inbox');
+
+    await band(page).getByRole('button', {name: 'Mark done'}).click();
+    const toast = await holdToast(page);
+    assert.match(await toast.textContent() ?? '', /^Completed Pay rent/);
+    await until('the band goes', () => band(page).count(), count => count === 0);
+    await until('the card goes on the phone', () => card.count(), count => count === 0);
+    await until('the task is done', rentDone, done => done);
+    assert.equal((await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).earlier.find(one => one.check_in_id === waiting.check_in_id)?.closed_as, 'done');
+
+    // Undo: the task open again, and the finding back to read with its Mark done.
+    await toast.getByRole('button', {name: 'Undo'}).click();
+    await band(page).getByRole('button', {name: 'Mark done'}).waitFor({timeout: 15_000});
+    await card.getByRole('button', {name: 'Mark done'}).waitFor();
+    await until('the task is open', rentDone, done => !done);
+    assert.equal(await band(page).locator('.ci-l2').textContent(), waiting.result);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

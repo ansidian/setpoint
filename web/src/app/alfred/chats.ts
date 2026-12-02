@@ -5,7 +5,7 @@ import {useSyncExternalStore} from 'react';
 import type {CheckInOut, CheckInsOut} from '@setpoint/shared';
 import {refresh, updateCached} from '../../api/client.ts';
 import {timeZone as zoneOf, serverNow} from '../../api/auth.ts';
-import {CHECK_INS_PATH, chatsPath, checkInAgain, checkInDone} from '../../api/search.ts';
+import {CHECK_INS_PATH, chatsPath, checkInAgain, checkInDone, checkInMarkDone, checkInMarkDoneUndo} from '../../api/search.ts';
 import {scheduledWhen} from '../../logic/snooze.ts';
 import type {Route} from '../../logic/route.ts';
 import {goTo, navigate} from '../router.ts';
@@ -63,6 +63,38 @@ export function markDone(checkIn: CheckInOut) {
   }, (failure: Error) => {
     void refresh(CHECK_INS_PATH);
     toastFailure('Failed to mark done')(failure);
+  });
+}
+
+/**
+ * Mark done on a finding about one open task: the task is completed in Todoist (a repeating one's
+ * occurrence due now) and the check-in closes, at once, said as a tick in Calendar says it
+ * ("Completed Pay rent"), with Undo reopening the task and putting the finding back to read. A
+ * failure puts the check-in back and is said instead.
+ */
+export function markTaskDone(checkIn: CheckInOut) {
+  const task = checkIn.mark_done;
+  if (!task) return;
+  updateCached<CheckInsOut>(CHECK_INS_PATH, data => ({
+    ...data, ready: data.ready.filter(one => one.check_in_id !== checkIn.check_in_id),
+    earlier: [{...checkIn, status: 'closed', closed_as: 'done', closed_at: new Date().toISOString(), mark_done: null}, ...data.earlier],
+  }));
+  const settled = () => {
+    void refresh(CHECK_INS_PATH);
+    refreshChats();
+  };
+  checkInMarkDone(checkIn.check_in_id).then(command => {
+    settled();
+    showToast(`Completed ${task.title}`, {
+      label: 'Undo',
+      run: () => void checkInMarkDoneUndo(checkIn.check_in_id, command.target_id).then(settled, (failure: Error) => {
+        settled();
+        toastFailure('Failed to reopen')(failure);
+      }),
+    });
+  }, (failure: Error) => {
+    settled();
+    toastFailure('Failed to complete')(failure);
   });
 }
 
