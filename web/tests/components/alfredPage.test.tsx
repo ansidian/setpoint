@@ -19,8 +19,9 @@ import {clearCache} from '../../src/api/client.ts';
 import {AlfredDay} from '../../src/app/alfred/AlfredDay.tsx';
 import {AlfredPage, ChatRow, OpenChat} from '../../src/app/alfred/AlfredPage.tsx';
 import type {AlfredRoute} from '../../src/app/alfred/chats.ts';
-import {currentRoute, useRoute} from '../../src/app/router.ts';
+import {currentRoute, navigate, useRoute} from '../../src/app/router.ts';
 import {CheckInEditor} from '../../src/app/alfred/CheckInEditor.tsx';
+import {PhoneAlfredPage} from '../../src/app/alfred/PhoneAlfredPage.tsx';
 import '../../src/app/alfred/alfred.css';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
 import {closeFind, dimScope, findState, setFindFocused} from '../../src/app/search/find.ts';
@@ -472,4 +473,28 @@ test('the phone\'s editor: its day and time are iOS\'s own pickers, refusing a t
   await expect.element(page.getByText('3:30 PM')).toBeVisible();
   await userEvent.click(page.getByRole('button', {name: 'Save'}));
   await expect.poll(() => sent).toEqual([{method: 'PATCH', path: '/alfred/check-ins/2', body: {due_at: '2026-10-13T22:30:00.000Z'}}]);
+});
+
+/** The phone's Alfred page on the route in the address bar, following navigate(). */
+function PhoneRouted() {
+  const route = useRoute();
+  return route.page === 'alfred' ? <PhoneAlfredPage route={route as AlfredRoute} /> : null;
+}
+
+test('the phone: a chat opened from Check-ins has ‹ Check-ins, back to them; one opened from Chats keeps ‹ Chats', async () => {
+  await page.viewport(390, 844);
+  checkIns = {ready: [], upcoming: [], earlier: [checkIn({status: 'closed', closed_as: 'read', ran_at: SEED_NOW, closed_at: SEED_NOW, finding: 'Not yet.', run: {conversation_id: 7, name: 'Check-in · Parkside', archived: false}})]};
+  navigate({page: 'alfred', section: 'check-ins', open: null});
+  await render(<PhoneRouted />);
+  await userEvent.click(page.getByRole('group', {name: 'Earlier'}).getByRole('button'));
+  await expect.poll(() => window.location.pathname).toBe('/alfred/7');
+  await userEvent.click(page.getByRole('dialog').getByRole('button', {name: 'Check-ins'}));
+  await expect.poll(() => window.location.pathname).toBe('/alfred/check-ins');
+  await expect.element(page.getByRole('region', {name: 'Check-ins'})).toBeVisible();
+
+  navigate({page: 'alfred', section: 'chats', open: null});
+  await userEvent.click(page.getByRole('button', {name: /^Chat 5/}));
+  await expect.poll(() => window.location.pathname).toBe('/alfred/5');
+  await userEvent.click(page.getByRole('dialog').getByRole('button', {name: 'Chats'}));
+  await expect.poll(() => window.location.pathname).toBe('/alfred');
 });

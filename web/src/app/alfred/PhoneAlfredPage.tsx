@@ -3,7 +3,7 @@
 // two-line rows. A chat opens full screen in the sheet, under its top bar (‹ Chats, its name, and
 // More with Rename, Archive or Unarchive, and Delete), its field pinned at the foot. Rename makes
 // the name a field at the top of the chat. An upcoming check-in opens its editor in the sheet, with
-// Save in the top bar; a ready or earlier one opens its chat.
+// Save in the top bar; a ready or earlier one opens its chat, whose ‹ Check-ins goes back there.
 import {useState} from 'react';
 import type {ReactNode} from 'react';
 import type {CheckInsOut, ConversationOut} from '@setpoint/shared';
@@ -16,7 +16,7 @@ import {Icon} from '../../ui/Icon.tsx';
 import {useNow} from '../clock.ts';
 import {Sheet} from '../phone/Sheet.tsx';
 import {TitleMenu} from '../phone/TitleMenu.tsx';
-import {navigate} from '../router.ts';
+import {back, navigate, overList} from '../router.ts';
 import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
 import {ChatRow, NewChatCard, OpenChat, startRenaming, useChatActions, useChats} from './AlfredPage.tsx';
@@ -76,14 +76,16 @@ function PhoneChats({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
   );
 }
 
-/** A chat full screen: ‹ Chats, its name, and More. */
+/** A chat full screen: ‹ Chats (‹ Check-ins, opened from there), its name, and More. */
 function PhoneChat({conversationId, archivedList}: {conversationId: number; archivedList: boolean}) {
   const {data} = useResource<ConversationOut>(conversationPath(conversationId));
   const archived = data?.archived_at != null;
   const actions = useChatActions(conversationId, data?.name ?? null, archived, () => startRenaming(conversationId));
-  const close = () => navigate({page: 'alfred', section: 'chats', open: null, ...(archivedList ? {archived: true} as const : {})});
+  // Opened from Check-ins (PhoneCheckIns), its list is the history's entry under it.
+  const fromCheckIns = overList();
+  const close = () => (fromCheckIns ? void back() : navigate({page: 'alfred', section: 'chats', open: null, ...(archivedList ? {archived: true} as const : {})}));
   return (
-    <Sheet title={data?.name ?? 'Chat'} back={archivedList ? 'Archived' : 'Chats'} onClose={close}
+    <Sheet title={data?.name ?? 'Chat'} back={fromCheckIns ? 'Check-ins' : archivedList ? 'Archived' : 'Chats'} onClose={close}
       menu={[
         ...(archived ? [] : [{label: 'Rename', icon: 'edit' as const, run: actions.rename}]),
         {label: archived ? 'Unarchive' : 'Archive', icon: archived ? 'unarchive' as const : 'archive' as const, run: actions.archive},
@@ -112,6 +114,8 @@ function PhoneCheckIns({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
   const zone = zoneOf();
   const data = load.data;
   const open = data && route.open !== null ? data.upcoming.find(one => one.check_in_id === route.open) ?? null : null;
+  // A check-in's chat opens over the list, so its ‹ Check-ins comes back here.
+  const openChat = (chat: {conversation_id: number; archived: boolean}) => navigate(chatRoute(chat.conversation_id, chat.archived), {overList: true});
   const groups = data ? ([['ready', 'Ready to read'], ['upcoming', 'Upcoming'], ['earlier', 'Earlier']] as const).filter(([group]) => data[group].length) : [];
   return (
     <>
@@ -130,7 +134,7 @@ function PhoneCheckIns({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
                 const condition = checkIn.status === 'upcoming' ? conditionLine(checkIn, now, zone) : null;
                 return (
                   <div key={checkIn.check_in_id} className={['arow', 'alf-ci-ph', ready && 'unread', closed && 'closed', checkIn.held && 'held'].filter(Boolean).join(' ')} role="button" tabIndex={0}
-                    onClick={() => (group === 'upcoming' ? navigate({page: 'alfred', section: 'check-ins', open: checkIn.check_in_id}) : checkIn.run && navigate(chatRoute(checkIn.run.conversation_id, checkIn.run.archived)))}>
+                    onClick={() => (group === 'upcoming' ? navigate({page: 'alfred', section: 'check-ins', open: checkIn.check_in_id}) : checkIn.run && openChat(checkIn.run))}>
                     <span className="ud" />
                     <div className="l1"><span className="from">{checkIn.what}</span></div>
                     <div className="r1"><span className="age num">{ready && checkIn.ran_at ? pastWhen(checkIn.ran_at, now, zone) : closed ? pastDay(checkIn.closed_at ?? checkIn.due_at, now, zone) : snoozeWhen(checkIn.due_at, now, zone)}</span></div>
@@ -142,7 +146,7 @@ function PhoneCheckIns({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
                     </div>
                     {ready && (
                       <div className="l3 alf-ph-acts" onClick={event => event.stopPropagation()}>
-                        {checkIn.run && <button className="btn" type="button" onClick={() => navigate(chatRoute(checkIn.run!.conversation_id, checkIn.run!.archived))}>Open conversation</button>}
+                        {checkIn.run && <button className="btn" type="button" onClick={() => openChat(checkIn.run!)}>Open conversation</button>}
                         <button className="btn out" type="button" onClick={() => markDone(checkIn)}><Icon name="check" size={17} />Done</button>
                       </div>
                     )}
