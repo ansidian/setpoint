@@ -6,7 +6,7 @@
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import type {CheckInOut} from '@setpoint/shared';
-import {bandCheckIn, chatWordRuns, checkInCardLine, checkInProblem, closedLine, conditionLine, findingParts, keptLine, pastDay, pastWhen} from '../src/logic/alfredPage.ts';
+import {bandCheckIn, chatWordRuns, checkInCardLine, checkInProblem, closedLine, conditionLine, findingParts, keptLine, pastDay, pastWhen, taskCheckIn} from '../src/logic/alfredPage.ts';
 import {segments} from '../src/logic/search.ts';
 import {instantAt} from '../src/logic/format.ts';
 
@@ -65,7 +65,7 @@ test.each([
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Parkside’s confirmation', what: 'Has Parkside confirmed?', asked: 'Remind me by Friday', asked_at: SEED_NOW, note: '',
   due_at: zoned('2026-10-09', '09:00'), status: 'upcoming', closed_as: null, ran_at: null, closed_at: null, finding: null, result: null, error: null,
-  chat: null, run: null, sources: [], items: [], runs: [], condition: [], held: false, mark_done: null, ...fields,
+  chat: null, run: null, sources: [], items: [], runs: [], condition: [], held: false, mark_done: null, set_from: null, ...fields,
 });
 
 const carWash = {item_id: 7, title: 'Car Wash', day: null, done: false};
@@ -86,6 +86,22 @@ describe('what an "only if it\'s not done" check-in says of its condition', () =
     ['ran: nothing more to say of it', checkIn({condition: [carWash], status: 'ready', ran_at: SEED_NOW}), null],
   ])('%s', (_, given, line) => {
     expect(conditionLine(given, NOW, SEED_TIME_ZONE)).toBe(line);
+  });
+});
+
+describe('a task\'s upcoming check-in, as its detail and menu show it', () => {
+  const task = {key: '7', id: 7, kind: 'task' as const, calendar_id: 1, title: 'Car Wash', date: null, start: null, all_day: false, occurrence_start: null};
+  const friday = checkIn({check_in_id: 3, items: [task]});
+  const monday = checkIn({check_in_id: 4, items: [task], due_at: zoned('2026-10-12', '09:00')});
+  const skipped = checkIn({check_in_id: 5, condition: [carWash]});
+  test.each([
+    ['none', [], null],
+    ['one resting on it', [friday], 3],
+    ['one on another task', [checkIn({items: [{...task, id: 9}]})], null],
+    ['one skipped once it\'s done', [skipped], 5],
+    ['the soonest of two', [monday, friday], 3],
+  ])('%s', (_, upcoming, id) => {
+    expect(taskCheckIn(upcoming, 7)?.check_in_id ?? null).toBe(id);
   });
 });
 

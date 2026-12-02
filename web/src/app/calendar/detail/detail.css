@@ -61,6 +61,8 @@
 .fd-title, .fd-place, .fd-link, .fd-address, .fd-when { user-select: text; -webkit-user-select: text; }
 .fd .card-acts { display: flex; align-items: center; gap: 2px; padding: 8px 10px 10px 12px; border-top: 1px solid var(--hair); }
 .fd .card-acts .ibtn[aria-disabled="true"]:hover { background: none; color: var(--ink2); }
+/* A task's upcoming check-in lights its clock. */
+.fd .card-acts .ibtn.on { color: var(--ink); background: var(--sub3); }
 /* Delete stands apart from the actions beside it: 9 px further, after a 1 × 14 px `hair` divider
    centred in the gap and on the buttons, whatever their size. With none beside it, the space
    before it sets it apart, and it has no divider. */

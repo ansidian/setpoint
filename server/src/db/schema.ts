@@ -11,7 +11,7 @@
 import {sql} from 'drizzle-orm';
 import {blob, check, index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
 import {
-  ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, CHECK_IN_CLOSINGS, CHECK_IN_STATUSES, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
+  ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, CHECK_IN_CLOSINGS, CHECK_IN_SHEET_SOURCES, CHECK_IN_STATUSES, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
   COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
   DRAFT_KINDS, SEND_STATES, type AnswerApplicationOut, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
@@ -1183,6 +1183,9 @@ export const alfredCheckIns = sqliteTable('alfred_check_ins', {
   // Each run's turn in the run chat, oldest first: Ask again runs it again there.
   runs: text('runs', {mode: 'json'}).$type<{turn_id: number; ran_at: string}[]>().notNull().default(sql`'[]'`),
   error: text('error'),
+  // Set with Check in on this from a task or an email (no chat, no model): `asked` is the sheet's
+  // words and `note` the user's own. Null for one Alfred set up.
+  setFrom: text('set_from', {enum: CHECK_IN_SHEET_SOURCES}),
   createdAt: text('created_at').notNull(),
 }, table => [
   index('alfred_check_ins_due').on(table.status, table.dueAt),
@@ -1190,6 +1193,7 @@ export const alfredCheckIns = sqliteTable('alfred_check_ins', {
   index('alfred_check_ins_run').on(table.runConversationId),
   check('alfred_check_ins_status', sql`${table.status} in (${quoted(CHECK_IN_STATUSES)})`),
   check('alfred_check_ins_closed_as', sql`${table.closedAs} is null or ${table.closedAs} in (${quoted(CHECK_IN_CLOSINGS)})`),
+  check('alfred_check_ins_set_from', sql`${table.setFrom} is null or ${table.setFrom} in (${quoted(CHECK_IN_SHEET_SOURCES)})`),
 ]);
 
 // ---- What the cutover import left ----

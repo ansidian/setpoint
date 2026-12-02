@@ -153,6 +153,12 @@ export type CheckInStatus = (typeof CHECK_IN_STATUSES)[number];
  */
 export const CHECK_IN_CLOSINGS = ['done', 'read', 'quiet', 'skipped'] as const;
 export type CheckInClosing = (typeof CHECK_IN_CLOSINGS)[number];
+/** What a check-in set with Check in on this was set from, with no chat or model: a task or an email. */
+export const CHECK_IN_SHEET_SOURCES = ['task', 'email'] as const;
+export type CheckInSheetSource = (typeof CHECK_IN_SHEET_SOURCES)[number];
+/** Check in on this's times: Tomorrow, In 3 days, Next week (Ask again's), or a picked moment. */
+export const CHECK_IN_SHEET_CHOICES = ['tomorrow', 'days3', 'week', 'pick'] as const;
+export type CheckInSheetChoice = (typeof CHECK_IN_SHEET_CHOICES)[number];
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 export const AI_PURPOSES = ['triage', 'alfred', 'news_articles', 'news_grouping', 'news_stories', 'news_ranking', 'jobs_emails', 'jobs_finding_jds', 'jobs_reading_jds', 'search_terms', 'search_reading', 'mail_drafts', 'mail_conversations'] as const;
 export type AiPurpose = (typeof AI_PURPOSES)[number];

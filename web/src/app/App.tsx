@@ -28,6 +28,7 @@ import {NewsPage} from './news/NewsPage.tsx';
 import {ContextMenu} from './ContextMenu.tsx';
 import {Palette} from './palette/Palette.tsx';
 import {isPhone, PhoneTabs, usePhone} from './Phone.tsx';
+import {CheckInSheetHost} from './alfred/CheckInSheet.tsx';
 import {PhoneSheets} from './phone/EditorSheet.tsx';
 import {usePhoneKeyboard} from './phone/keyboard.ts';
 import {currentRoute, goTo, navigate, useRoute} from './router.ts';
@@ -165,6 +166,7 @@ export function App({arrive = false}: {arrive?: boolean}) {
         {phone ? <PhoneAlfred route={route} /> : <AlfredWindow />}
         {phone && <PhoneSheets />}
         <OfflinePill />
+        <CheckInSheetHost />
         <ToastPill />
         <HomeScreenTip />
       </main>

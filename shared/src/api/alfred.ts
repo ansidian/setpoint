@@ -12,6 +12,7 @@
 //   POST   /api/alfred/tabs                       TabInput           204 (a chat opened as a tab, at the end)
 //   DELETE /api/alfred/tabs/:conversation_id                         204 (its tab closed; the chat stays)
 //   GET    /api/alfred/check-ins                  CheckInsOut (Ready to read, Upcoming, Earlier)
+//   POST   /api/alfred/check-ins                  CheckInSheetInput  CheckInOut (Check in on this: one set from a task or an email, no model)
 //   PATCH  /api/alfred/check-ins/:id              CheckInPatchInput  CheckInOut (what and when, while upcoming)
 //   POST   /api/alfred/check-ins/:id/done                            204 (Done)
 //   POST   /api/alfred/check-ins/:id/again        CheckInAgainInput  CheckInOut (one that ran, back in Upcoming to run again)
@@ -22,7 +23,8 @@
 // The chat itself is GET /api/alfred/conversations/:id (api/search.ts), and a follow-up POST
 // /api/alfred/ask with its id. Changes ride on the `alfred` live event.
 import {z} from 'zod';
-import type {CheckInClosing, CheckInStatus} from '../enums.ts';
+import {CHECK_IN_SHEET_CHOICES} from '../enums.ts';
+import type {CheckInClosing, CheckInSheetSource, CheckInStatus} from '../enums.ts';
 import {instant} from './common.ts';
 import type {AnswerItemOut, AnswerSourceOut} from './search.ts';
 
@@ -125,6 +127,9 @@ export interface CheckInOut {
   held: boolean;
   // Waiting to be read and resting on one task that is still open: Mark done completes it. Null otherwise.
   mark_done: CheckInMarkDoneOut | null;
+  // Set with Check in on this, from a task or an email, with no chat: `asked` is then the sheet's
+  // words ("Check in on this · In 3 days") and `note` the user's own. Null for one Alfred set.
+  set_from: CheckInSheetSource | null;
 }
 
 /** The task Mark done completes: a repeating one's occurrence by the day it's due now, as a tick in Calendar does. */
@@ -161,6 +166,23 @@ export interface CheckInRunOut {
 /** Ask again: when the check-in that ran runs again. A time already past runs it at once. */
 export const checkInAgainInput = z.strictObject({due_at: instant});
 export type CheckInAgainInput = z.infer<typeof checkInAgainInput>;
+
+/**
+ * Check in on this: a check-in set from a task or an email, with no model call, resting on exactly
+ * that thing. A task's is "only if it's not done" unless turned off; an email's asks whether its
+ * thread has had a reply. `choice` names the time in its words; `due_at` is that moment.
+ */
+export const checkInSheetInput = z.strictObject({
+  from: z.discriminatedUnion('kind', [
+    z.strictObject({kind: z.literal('task'), item_id: z.int().positive()}),
+    z.strictObject({kind: z.literal('email'), message_id: z.int().positive()}),
+  ]),
+  choice: z.enum(CHECK_IN_SHEET_CHOICES),
+  due_at: instant,
+  note: z.string().trim().max(500, 'At most 500 characters').default(''),
+  only_if_not_done: z.boolean().default(true),
+});
+export type CheckInSheetInput = z.input<typeof checkInSheetInput>;
 
 /** An upcoming check-in's what and when, changed in its editor. A time already past runs it at once. */
 export const checkInPatchInput = z.strictObject({

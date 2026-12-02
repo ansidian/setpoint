@@ -109,7 +109,7 @@ export class CheckInWorker implements JobWorker {
     const before = row.runs.length || !said[0] ? row.runs : [{turn_id: said[0].id, ran_at: row.ranAt ?? said[0].at}];
     const runTurns = new Set(before.map(one => one.turn_id));
     const opening = runOpening({
-      what: row.what, asked: row.asked, askedWhen: when(row.askedAt, store.timeZone), note: row.note,
+      what: row.what, asked: row.asked, askedWhen: when(row.askedAt, store.timeZone), note: row.note, sheet: row.setFrom,
       emails: emails.map(email => `message_id ${email.id}: ${email.sent ? 'You' : email.organisation ?? email.fromName}, ${JSON.stringify(email.subject)}, ${when(email.receivedAt, store.timeZone)}`),
       items: row.itemSources.map(item => `${item.kind} ${JSON.stringify(item.title)}${item.date ? ` on ${item.date}` : ''} (key ${item.key})`),
       condition: condition.tasks.map(task => `task ${JSON.stringify(task.title)}${task.day ? ` due ${task.day} when it was set` : ''} (key ${task.item_id}) ${!gone.has(task.item_id) ? 'was deleted' : task.done ? 'is done' : 'is open'}`),

@@ -1,7 +1,7 @@
 // Search's routes, Alfred's and the proposals from an email, and Places' suggestions. Mounted under
 // /api behind the session (app.ts).
 import {
-  alfredActedInput, chatPatchInput, markDoneUndoInput, draftRestoredInput, checkInAgainInput, checkInPatchInput, tabInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
+  alfredActedInput, chatPatchInput, markDoneUndoInput, draftRestoredInput, checkInAgainInput, checkInPatchInput, checkInSheetInput, tabInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
 } from '@setpoint/shared';
 import type {AskEvent} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
@@ -13,6 +13,7 @@ import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
 import {answerDraft, draftRestored} from '../alfred/drafting.ts';
 import {commandPresenter} from '../commands/index.ts';
 import {answerCheckIn} from '../alfred/settingCheckIns.ts';
+import {setCheckInFromSheet} from '../alfred/sheetCheckIn.ts';
 import {archiveChat, askAgain, changeCheckIn, closeCheckIn, markCheckInDone, undoMarkDone, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
@@ -114,6 +115,7 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     return c.body(null, 204);
   });
   api.get('/alfred/check-ins', c => c.json(listCheckIns(store)));
+  api.post('/alfred/check-ins', async c => c.json(setCheckInFromSheet(store, parse(checkInSheetInput, await body(c))), 201));
   api.patch('/alfred/check-ins/:id', async c => c.json(changeCheckIn(store, id(c.req.param('id')), parse(checkInPatchInput, await body(c)))));
   api.post('/alfred/check-ins/:id/done', c => {
     closeCheckIn(store, id(c.req.param('id')), 'done');

@@ -65,7 +65,7 @@ const text = (value: unknown, limit: number) => (typeof value === 'string' ? val
 const sameMessage = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The item a condition's key names, a task's key being its id. */
-function conditionItem(store: Store, key: string): ConditionItem | null {
+export function conditionItem(store: Store, key: string): ConditionItem | null {
   if (!/^\d+$/.test(key)) {
     // A recurring event's occurrence ("id@start") is still an event.
     const series = /^(\d+)@/.exec(key);
@@ -78,7 +78,7 @@ function conditionItem(store: Store, key: string): ConditionItem | null {
 }
 
 /** A named task as the items a check-in rests on list it, when this question's search didn't give it. */
-function conditionSource(store: Store, id: number): AnswerItemOut {
+export function conditionSource(store: Store, id: number): AnswerItemOut {
   const row = store.db.select().from(t.items).where(eq(t.items.id, id)).get()!;
   return {
     key: String(row.id), id: row.id, kind: row.kind, calendar_id: row.calendarId, title: row.title, date: row.dueDate,

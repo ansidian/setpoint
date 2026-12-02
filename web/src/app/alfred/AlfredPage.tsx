@@ -45,7 +45,7 @@ import {refresh, updateCached, useResource} from '../../api/client.ts';
 import {openMessage} from '../../api/mail.ts';
 import {archiveChat, CHECK_INS_PATH, chatsPath, conversationPath, deleteChat, readChat, renameChat} from '../../api/search.ts';
 import {age, fullTimestamp} from '../../logic/format.ts';
-import {chatWordRuns, closedLine, conditionLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {askedWords, chatWordRuns, checkInChatName, closedLine, conditionLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {segments} from '../../logic/search.ts';
 import {scheduledWhen, snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
@@ -528,11 +528,12 @@ function RunContext({checkIn, accounts, now, timeZone}: {checkIn: CheckInOut; ac
       <div className="facts-card">
         <dl className="facts">
           <dt><Icon name="person" size={17} />You asked</dt>
-          <dd><span data-find={mark}>“{checkIn.asked}”</span> <span className="ink3">· {pastWhen(checkIn.asked_at, now, timeZone)}</span></dd>
+          <dd><span data-find={mark}>{askedWords(checkIn)}</span> <span className="ink3">· {pastWhen(checkIn.asked_at, now, timeZone)}</span></dd>
           <dt><Icon name="schedule" size={17} />Checks</dt>
           <dd data-find={mark}>{checkIn.what}</dd>
-          <dt><Icon name="edit_note" size={17} />Note</dt>
-          <dd data-find={mark}>{checkIn.note}</dd>
+          {/* One set with Check in on this may have no note: the user's own, written or not. */}
+          {checkIn.note && <><dt><Icon name="edit_note" size={17} />Note</dt>
+            <dd data-find={mark}>{checkIn.note}</dd></>}
         </dl>
       </div>
       {checkIn.sources.length > 0 && (
@@ -596,7 +597,7 @@ function CheckInRow({checkIn, open, now, timeZone, onOpen}: {checkIn: CheckInOut
   // "Only if it's not done": the task it names, or that it's done.
   const condition = conditionLine(checkIn, now, timeZone);
   // A result to read names the chat it's in; the others, the chat they were set up in.
-  const chatName = (ready ? checkIn.run?.name ?? checkIn.chat?.name : checkIn.chat?.name ?? checkIn.run?.name) ?? null;
+  const chatName = checkInChatName(checkIn);
   const when = ready && checkIn.ran_at ? `Ran ${pastWhen(checkIn.ran_at, now, timeZone)}`
     : closed ? pastDay(checkIn.closed_at ?? checkIn.ran_at ?? checkIn.due_at, now, timeZone)
       : snoozeWhen(checkIn.due_at, now, timeZone);

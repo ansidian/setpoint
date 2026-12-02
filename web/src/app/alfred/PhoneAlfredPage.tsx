@@ -10,7 +10,7 @@ import type {CheckInsOut, ConversationOut} from '@setpoint/shared';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {CHECK_INS_PATH, conversationPath} from '../../api/search.ts';
-import {closedLine, conditionLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {checkInChatName, closedLine, conditionLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {useNow} from '../clock.ts';
@@ -130,7 +130,7 @@ function PhoneCheckIns({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
               {data[group].map(checkIn => {
                 const ready = checkIn.status === 'ready';
                 const closed = checkIn.status === 'closed';
-                const chat = (ready ? checkIn.run?.name ?? checkIn.chat?.name : checkIn.chat?.name ?? checkIn.run?.name) ?? '';
+                const chat = checkInChatName(checkIn) ?? '';
                 const condition = checkIn.status === 'upcoming' ? conditionLine(checkIn, now, zone) : null;
                 return (
                   <div key={checkIn.check_in_id} className={['arow', 'alf-ci-ph', ready && 'unread', closed && 'closed', checkIn.held && 'held'].filter(Boolean).join(' ')} role="button" tabIndex={0}

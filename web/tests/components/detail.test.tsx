@@ -132,7 +132,7 @@ test('an open task\'s ring beside its title completes it, and the footer has no 
   await expect.element(ring()).toHaveAccessibleName('Complete');
   await expect.element(ring()).toHaveAttribute('data-tip', 'Complete');
   expect(ring().element().closest('.card-h')).not.toBeNull();
-  expect(footer()).toEqual(['EditE', 'Clone', 'Copy', 'Delete']);
+  expect(footer()).toEqual(['EditE', 'Check in on this', 'Clone', 'Copy', 'Delete']);
   await ring().click();
   expect(completed).toEqual(['Pay rent']);
 });

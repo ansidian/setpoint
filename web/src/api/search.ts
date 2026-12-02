@@ -2,7 +2,7 @@
 // because a search, an answer and a proposal belong to the screen that asked for them. Create is
 // the one change here. It is a command: pending until its provider confirms it, failed with the
 // provider's words.
-import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, CommandOut, MarkDoneUndoInput, AnswerDraftOut, DraftRestoredInput} from '@setpoint/shared';
+import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, CheckInSheetInput, CommandOut, MarkDoneUndoInput, AnswerDraftOut, DraftRestoredInput} from '@setpoint/shared';
 import {afterPending, ApiFailure, getJson, sendJson, sendNow, setCached, streamJson} from './client.ts';
 import {refreshItems} from './items.ts';
 
@@ -142,6 +142,7 @@ export const renameChat = (id: number, name: string) => sendJson<void>('PATCH', 
 export const archiveChat = (id: number, archived: boolean) => sendJson<void>('POST', `/alfred/conversations/${id}/${archived ? 'archive' : 'unarchive'}`);
 export const readChat = (id: number) => sendJson<void>('POST', `/alfred/conversations/${id}/read`);
 export const deleteChat = (id: number) => sendJson<void>('DELETE', `/alfred/conversations/${id}`);
+export const setCheckIn = (input: CheckInSheetInput) => sendJson<CheckInOut>('POST', CHECK_INS_PATH, input);
 export const changeCheckIn = (id: number, patch: CheckInPatchInput) => sendJson<CheckInOut>('PATCH', `/alfred/check-ins/${id}`, patch);
 export const checkInDone = (id: number) => sendJson<void>('POST', `/alfred/check-ins/${id}/done`);
 export const checkInAgain = (id: number, dueAt: string) => sendJson<CheckInOut>('POST', `/alfred/check-ins/${id}/again`, {due_at: dueAt});

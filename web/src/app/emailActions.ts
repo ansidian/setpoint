@@ -3,7 +3,7 @@
 // Done H (Attention mail not yet Done), Trash E, Pin or Unpin P (none on a snoozed email), Snooze S (which opens the
 // reader's snooze menu; the right-click menu's has Tomorrow, Next weekday and Pick, and Unsnooze on a snoozed email), Open in Gmail O (Gmail's mail), Reply R,
 // Reply all A and Forward F (on the desktop; Reply all only in ⌘K, when the email has others to reply to),
-// Add to calendar, Add as task, Ask about this email (the menu's only: ⌘K's Ask Alfred row asks about
+// Add to calendar, Add as task, Check in on this, Ask about this email (the menu's only: ⌘K's Ask Alfred row asks about
 // the open email), Unsubscribe (where the open email has its
 // sender's unsubscribe page), Add to rule… (a list of its own), Mark unread ⇧U. They come in four
 // groups, with a hairline between, the same in ⌘K and the menu: Done to Open in Gmail, the replies,
@@ -18,6 +18,7 @@ import {selectionOffers} from '../logic/selection.ts';
 import {snoozeOptions} from '../logic/snooze.ts';
 import {joinLine, ruleDestination, ruleLine, rulesToAddTo, ruleSender, withSender} from '../logic/settings.ts';
 import type {RuleSender} from '../logic/settings.ts';
+import {openCheckInSheet} from './alfred/CheckInSheet.tsx';
 import {copyText} from './ContextMenu.tsx';
 import type {MenuAction} from './ContextMenu.tsx';
 import {openRuleDraft, openSettings} from './settings/store.ts';
@@ -79,6 +80,12 @@ const replies = (on: EmailHandlers): MenuAction[] => [
 const askAction = (on: EmailHandlers, menu: boolean): MenuAction[] =>
   (menu ? [{id: 'ask', group: 'make', label: 'Ask about this email', icon: 'auto_awesome', keywords: 'alfred', run: on.ask}] : []);
 
+// Check in on this: a check-in on the email, set with no model call (alfred/CheckInSheet.tsx).
+const checkInAction = (row: MessageRowOut): MenuAction => ({
+  id: 'check-in', group: 'make', label: 'Check in on this', icon: 'schedule', keywords: 'alfred remind follow up reply',
+  run: () => openCheckInSheet({kind: 'email', message_id: row.id, subject: row.subject}),
+});
+
 /**
  * `gmail`: whether its account is Gmail's (false hides Open in Gmail, as null does until it's known).
  * `rules`: Settings › Mail's, for Add to rule (none offered to join until they're in).
@@ -95,6 +102,7 @@ export function emailActions(row: MessageRowOut, gmail: boolean | null, on: Emai
       ...replies(on),
       {id: 'event', group: 'make', label: 'Add to calendar', icon: 'event', run: () => on.propose('event')},
       {id: 'task', group: 'make', label: 'Add as task', icon: 'task_alt', run: () => on.propose('task')},
+      checkInAction(row),
       ...askAction(on, menu),
     ];
   }
@@ -111,6 +119,7 @@ export function emailActions(row: MessageRowOut, gmail: boolean | null, on: Emai
     ...replies(on),
     {id: 'event', group: 'make', label: 'Add to calendar', icon: 'event', run: () => on.propose('event')},
     {id: 'task', group: 'make', label: 'Add as task', icon: 'task_alt', run: () => on.propose('task')},
+    checkInAction(row),
     ...askAction(on, menu),
     ...(on.unsubscribe ? [{id: 'unsubscribe', group: 'tidy', label: 'Unsubscribe', icon: 'unsubscribe', run: on.unsubscribe} satisfies MenuAction] : []),
     ...ruleActions(row, rules),

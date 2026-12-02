@@ -47,6 +47,7 @@ import {CreatedItemCard} from './CreatedItem.tsx';
 import {CodeCard} from './Code.tsx';
 import {ReaderBar} from './phone/ReaderBar.tsx';
 import {openEditorSheet} from './phone/EditorSheet.tsx';
+import {openCheckInSheet} from './alfred/CheckInSheet.tsx';
 import {answerKey, showEmail, useOpenComposer} from './compose/composer.ts';
 import {Body, ConversationStack, MoreMenu} from './ConversationStack.tsx';
 import {copyText, openContextMenu} from './ContextMenu.tsx';
@@ -306,6 +307,7 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
               done: actions.done, trash: actions.trash, markUnread: actions.markUnread, snooze: until => actions.snooze?.(until), unsnooze: () => actions.unsnooze?.(),
               addEvent: () => openEditorSheet({kind: 'event', date: localDate(now, timeZone), message: id}),
               addTask: () => openEditorSheet({kind: 'task', date: localDate(now, timeZone), message: id}),
+              checkIn: () => openCheckInSheet({kind: 'email', message_id: id, subject: listed.subject}),
               reply: () => answerKey(id, 'reply'),
               replyAll: () => answerKey(id, 'reply_all'),
               forward: () => answerKey(id, 'forward'),

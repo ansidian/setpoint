@@ -24,7 +24,7 @@ import type {CSSProperties, MouseEvent} from 'react';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {CHECK_INS_PATH} from '../../api/search.ts';
-import {bandCheckIn, findingParts, pastWhen} from '../../logic/alfredPage.ts';
+import {askedWords, bandCheckIn, findingParts, pastWhen} from '../../logic/alfredPage.ts';
 import {cornerGlow, GLOW_MS, glowFor} from '../../logic/checkInGlow.ts';
 import {fullTimestamp} from '../../logic/format.ts';
 import type {Route} from '../../logic/route.ts';
@@ -155,7 +155,7 @@ export function CheckInBand({route}: {route: Route}) {
         <span className="ci-l1">
           <span className="ci-h">Check-in</span>
           {count > 1 && <span className="ci-n num"> · 1 of {count}</span>}
-          <span className="ci-words"> · “{checkIn.asked}”</span>
+          <span className="ci-words"> · {askedWords(checkIn)}</span>
           <span className="ci-when num" data-tip={fullTimestamp(checkIn.asked_at, zone)}> · {pastWhen(checkIn.asked_at, now, zone)}</span>
         </span>
         <span className="ci-l2"><b>{lead}</b>{rest && <> <span className="ci-rest">{rest}</span></>}</span>
@@ -196,7 +196,7 @@ export function PhoneCheckInCard({waiting}: {waiting: {checkIn: CheckInOut; coun
         <span className="ci-h">Check-in</span>
         {count > 1 && <span className="ci-n num">1 of {count}</span>}
       </div>
-      <p className="ci-words">“{checkIn.asked}” <span className="ci-when num">· {pastWhen(checkIn.asked_at, now, zone)}</span></p>
+      <p className="ci-words">{askedWords(checkIn)} <span className="ci-when num">· {pastWhen(checkIn.asked_at, now, zone)}</span></p>
       <p className="ans ci-finding"><b>{lead}</b>{rest && ` ${rest}`}</p>
       <div className="ci-acts">
         {act.open && <button className={act.task ? 'btn out' : 'btn'} type="button" onClick={act.open}>Open conversation</button>}

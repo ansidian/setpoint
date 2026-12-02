@@ -48,7 +48,7 @@ test('an email\'s right-click: its actions, the cursor there, nothing opened or 
     const row = northwind(page);
     await rightClick(row, {x: 420, y: 12});
     assert.deepEqual(await items(page), [
-      'Open↵', 'DoneH', 'TrashE', 'PinP', 'Snooze', 'Open in GmailO', 'ReplyR', 'ForwardF', 'Add to calendar', 'Add as task', 'Ask about this email', 'Add to rule…', 'Mark read', 'Copy sender address',
+      'Open↵', 'DoneH', 'TrashE', 'PinP', 'Snooze', 'Open in GmailO', 'ReplyR', 'ForwardF', 'Add to calendar', 'Add as task', 'Check in on this', 'Ask about this email', 'Add to rule…', 'Mark read', 'Copy sender address',
     ]);
     assert.equal(await menu(page).locator('.menu-i.cur').textContent(), 'Open↵', 'the cursor starts on the first item');
     assert.match((await row.getAttribute('class'))!, /\bcur\b/, 'the cursor moved to the row');
@@ -232,7 +232,7 @@ test('the sidebar and the Today block: Mark all as read on Inbox, an item\'s car
     await page.keyboard.press('Escape');
     await menu(page).waitFor({state: 'detached'});
     await rightClick(page.locator('.today-row', {hasText: 'Pay rent'}));
-    assert.deepEqual(await items(page), ['EditE', 'Complete', 'Open in Calendar', 'Delete']);
+    assert.deepEqual(await items(page), ['EditE', 'Complete', 'Check in on this', 'Open in Calendar', 'Delete']);
     await setpoint.idle();
     assert.equal(await page.locator('.fd.today-card').count(), 0, 'no card');
     assert.deepEqual(setpoint.pageErrors, []);

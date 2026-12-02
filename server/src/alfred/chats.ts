@@ -130,7 +130,7 @@ export function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
     run: row.runConversationId === null ? null : chats.get(row.runConversationId) ?? null,
     sources: answerSources(store, row.sourceIds), items: row.itemSources as AnswerItemOut[],
     condition: conditions.get(row.id)!.tasks, held: row.status === 'upcoming' && conditions.get(row.id)!.met,
-    mark_done: tasks.get(row.id) ?? null,
+    mark_done: tasks.get(row.id) ?? null, set_from: row.setFrom,
   }));
 }
 

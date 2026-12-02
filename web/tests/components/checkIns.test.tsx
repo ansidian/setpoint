@@ -38,7 +38,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200,
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Jordan’s reply', what: 'Has Jordan replied to the parking email?', asked: 'Remind me if Jordan hasn’t replied about parking by Friday',
   asked_at: '2026-10-05T18:20:00.000Z', note: 'Any reply from Jordan.', due_at: FRIDAY_9, status: 'upcoming', closed_as: null, ran_at: null, closed_at: null,
-  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Jordan · parking', archived: false}, run: null, sources: [], items: [], runs: [], condition: [], held: false, mark_done: null, ...fields,
+  finding: null, result: null, error: null, chat: {conversation_id: 3, name: 'Jordan · parking', archived: false}, run: null, sources: [], items: [], runs: [], condition: [], held: false, mark_done: null, set_from: null, ...fields,
 });
 const ready = (id: number, ranAt: string, fields: Partial<CheckInOut> = {}) => checkIn({
   check_in_id: id, status: 'ready', ran_at: ranAt, finding: 'Jordan hasn’t replied.', result: 'Jordan hasn’t replied. Your last email was Mon 11:14 AM.',

@@ -12,7 +12,7 @@ import {useResource} from '../../api/client.ts';
 import {SETTINGS_PATH} from '../../api/items.ts';
 import {CHECK_INS_PATH} from '../../api/search.ts';
 import {AI_PATH} from '../../api/settings.ts';
-import {keptLine, pastWhen} from '../../logic/alfredPage.ts';
+import {checkInChatName, keptLine, pastWhen} from '../../logic/alfredPage.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {useNow} from '../clock.ts';
@@ -124,7 +124,7 @@ function DayRow({checkIn, now, timeZone}: {checkIn: CheckInOut; now: number; tim
   const open = () => (ready && checkIn.run
     ? navigate(chatRoute(checkIn.run.conversation_id, checkIn.run.archived))
     : navigate({page: 'alfred', section: 'check-ins', open: ready ? null : checkIn.check_in_id}));
-  const chat = (ready ? checkIn.run?.name ?? checkIn.chat?.name : checkIn.chat?.name ?? checkIn.run?.name) ?? null;
+  const chat = checkInChatName(checkIn);
   return (
     <button type="button" className={ready ? 'alf-day-row unread' : 'alf-day-row'} data-id={checkIn.check_in_id} onClick={open}>
       {ready && <i className="dot" />}

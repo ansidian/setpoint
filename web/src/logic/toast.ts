@@ -25,6 +25,8 @@ export function toastTone(text: string): ToastTone {
   if (/^Snoozed (\d+ )?until /.test(text)) return 'snoozed';
   // A check-in asked again later is put off as a snooze is.
   if (/^Asking again /.test(text)) return 'snoozed';
+  // So is one set with Check in on this.
+  if (/^Checking in /.test(text)) return 'snoozed';
   return 'plain';
 }
 
@@ -35,7 +37,7 @@ const TONE_GLYPHS: Record<ToastTone, IconName> = {
 /** The glyph in its disc: its tone's, or for a plain line one that fits its words. */
 export function toastGlyph(tone: ToastTone, text: string): IconName {
   if (tone === 'plain' && /^Copied /.test(text)) return 'content_copy';
-  if (tone === 'snoozed' && /^Asking again /.test(text)) return 'schedule';
+  if (tone === 'snoozed' && /^(Asking again|Checking in) /.test(text)) return 'schedule';
   return TONE_GLYPHS[tone];
 }
 

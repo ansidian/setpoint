@@ -248,3 +248,32 @@
   :is(.ask-again-pick.ph, .ph-prop) .checkin-when .field { height: 40px; font-size: 16px; }
   .ask-again-pick.ph .chip-acts > .btn { flex: 1; height: 44px; justify-content: center; }
 }
+
+/* Check in on this (CheckInSheet.tsx): on the desktop a dialog where ⌘K sits, over its light scrim;
+   what it's on, "Only if it's not done" with its switch, a note, then Ask again's times. */
+.pop.checkin-sheet { position: fixed; left: 50%; top: 18vh; transform: translateX(-50%); z-index: 41; width: 360px; padding: 12px 6px 6px; display: flex; flex-direction: column; gap: 8px; }
+.checkin-sheet > .ask-again-title { padding: 0 10px; }
+.checkin-sheet-head { display: flex; flex-direction: column; gap: 10px; padding: 0 10px; }
+.checkin-sheet-on { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink); }
+.checkin-sheet-on .icon { color: var(--ink3); flex: none; }
+.checkin-sheet-if { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.checkin-sheet-if .lines { display: flex; flex-direction: column; min-width: 0; }
+.checkin-sheet-if .t { font-size: 13px; color: var(--ink); }
+.checkin-sheet-if .s { font-size: 12px; color: var(--ink3); }
+.checkin-sheet-note { width: 100%; }
+.checkin-sheet .menu-sep { margin: 2px 0; }
+.checkin-sheet-pick { padding: 4px 10px 8px; display: flex; flex-direction: column; gap: 12px; }
+.checkin-sheet-pick .prow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.checkin-sheet-pick .pick-date { flex: 1 1 150px; min-width: 0; }
+.checkin-sheet-pick .pick-time { flex: 0 1 110px; min-width: 0; }
+.checkin-sheet-pick :is(.pick-date, .pick-time) > .field { width: 100%; }
+/* The settings' switch, here too. */
+.checkin-sheet .switch { width: 34px; height: 20px; border-radius: 999px; background: var(--sub3); position: relative; flex: none; transition: background-color var(--dur-fast) var(--ease); }
+.checkin-sheet .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 999px; background: var(--ink3); transition: left var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.checkin-sheet .switch.on { background: var(--switchOn); }
+.checkin-sheet .switch.on::after { left: 16px; background: var(--switchKnobOn); }
+/* On the phone, in the bottom sheet over its times. */
+.checkin-sheet.ph { padding: 4px 12px 10px; }
+.checkin-sheet.ph .checkin-sheet-head { padding: 0; }
+.checkin-sheet.ph .checkin-sheet-on, .checkin-sheet.ph .checkin-sheet-if .t { font-size: 15px; }
+.checkin-sheet.ph .checkin-sheet-if .s { font-size: 13px; }

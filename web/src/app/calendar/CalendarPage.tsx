@@ -76,6 +76,7 @@ import {rememberMode} from './mode.ts';
 import {knownDay, moveAnchor, pulseToday, rememberDay, revealDay, scrollToMonth, setAnchor, setSearchMatches, setSelectedDay, setShownMonth, showWeek, useCalendarView} from './view.ts';
 import {WeekGrid} from './WeekGrid.tsx';
 import {failureText, refusalWords} from '../../logic/providerWords.ts';
+import {checkInRow} from '../alfred/CheckInSheet.tsx';
 
 type CalendarRoute = Extract<Route, {page: 'calendar'}>;
 
@@ -893,6 +894,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
       // Edit opens the editor at once, the item's day selected, with no card to hand it over.
       ...(isDoneOccurrence(item) ? [] : [{id: 'edit', label: 'Edit', icon: 'edit', hint: 'E', disabled: fixed, run: () => openEditor({kind: item.kind, date, item}, false, addressOf({page: 'calendar', date, item: null, at: null}))} satisfies MenuAction]),
       ...openIt,
+      ...checkInRow(item),
       {id: 'clone', group: 'copy', label: 'Clone', icon: 'control_point_duplicate', run: () => actions.clone!(item)},
       {id: 'copy', group: 'copy', label: 'Copy', icon: 'content_copy', hint: '⌘C', run: () => copy([item])},
       // Its colours right in the menu, one click.

@@ -50,6 +50,7 @@ import {onSnoozes, readSnoozes, snoozesVersion} from './overdueSnoozed.ts';
 import {navigate} from './router.ts';
 import {showToast, toastFailure} from './toast.ts';
 import {isDoneOccurrence} from '../logic/manipulate.ts';
+import {checkInRow} from './alfred/CheckInSheet.tsx';
 
 const itemRoute = (item: ItemOut, edit = false): Route => ({page: 'calendar', date: null, item: item.id, at: item.occurrence_start, ...(edit ? {edit: true} as const : {})});
 
@@ -236,6 +237,7 @@ export function TodayBlock({rail = false}: {rail?: boolean}) {
     const opened = openContextMenu(event, event.currentTarget, item.read_only ? [reason, open] : [
       ...(isDoneOccurrence(item) ? [] : [{id: 'edit', label: 'Edit', icon: 'edit', hint: 'E', run: () => navigate(itemRoute(item, true))} satisfies MenuAction]),
       ...(item.kind === 'task' && !item.done ? [{id: 'complete', label: 'Complete', icon: 'task_alt', run: () => complete(item)} satisfies MenuAction] : []),
+      ...checkInRow(item),
       open,
       ...(offers.remove && !isDoneOccurrence(item) ? [{id: 'delete', group: 'delete', label: 'Delete', icon: 'delete', danger: true, run: () => remove(item)} satisfies MenuAction] : []),
     ]);

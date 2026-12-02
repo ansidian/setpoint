@@ -118,7 +118,7 @@ test('This email\'s rows come in four groups, as the right-click menu\'s do; Add
     const email = '.palette [role="group"][aria-label="This email"] > :is(.item, .menu-sep)';
     await page.locator(email).first().waitFor();
     assert.deepEqual(await grouped(page, email), [
-      'DoneH', 'TrashE', 'PinP', 'SnoozeS', 'Open in GmailO', '---', 'ReplyR', 'ForwardF', '---', 'Add to calendar', 'Add as task', '---', 'Add to rule…', 'Mark unread⇧U',
+      'DoneH', 'TrashE', 'PinP', 'SnoozeS', 'Open in GmailO', '---', 'ReplyR', 'ForwardF', '---', 'Add to calendar', 'Add as task', 'Check in on this', '---', 'Add to rule…', 'Mark unread⇧U',
     ]);
 
     // Add to rule…: its list in This email's place. Rules sending to Attention first (none here:
@@ -153,7 +153,7 @@ test('This email\'s rows come in four groups, as the right-click menu\'s do; Add
     const menu = '.ctx-menu > :is(.menu-i, .menu-sep)';
     await page.locator(menu).first().waitFor();
     assert.deepEqual(await grouped(page, menu), [
-      'Open↵', '---', 'DoneH', 'TrashE', 'PinP', 'Snooze', 'Open in GmailO', '---', 'ReplyR', 'ForwardF', '---', 'Add to calendar', 'Add as task', 'Ask about this email',
+      'Open↵', '---', 'DoneH', 'TrashE', 'PinP', 'Snooze', 'Open in GmailO', '---', 'ReplyR', 'ForwardF', '---', 'Add to calendar', 'Add as task', 'Check in on this', 'Ask about this email',
       '---', 'Add to rule…', 'Mark unread⇧U', '---', 'Copy sender address',
     ]);
     assert.deepEqual(setpoint.pageErrors, []);

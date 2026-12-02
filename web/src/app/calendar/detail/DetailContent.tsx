@@ -36,6 +36,7 @@ import {Burst} from '../../../ui/Burst.tsx';
 import {usePushNow} from '../PushDot.tsx';
 import type {DetailTarget} from './motion.ts';
 import {isDoneOccurrence} from '../../../logic/manipulate.ts';
+import {checkingIn, checkInOnTask, checkInWhen, offersCheckIn, openCheckIn, useTaskCheckIn} from '../../alfred/CheckInSheet.tsx';
 
 /** The card's icon actions, carried out by the Calendar page, or the ones another page offers. */
 export interface DetailActions {
@@ -111,6 +112,8 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
   // With no link in its place, the event's own (Google's source.url) has a line of its own.
   const own = link ? null : openLink(item);
   const repeat = repeatLine(item, timeZone);
+  // A task's upcoming check-in: a line of its own, and the clock lit, opening it.
+  const checkIn = useTaskCheckIn(item);
   // The description, formatted, after who's coming.
   const description = useMemo(() => readDescription(formatOf(item.kind), item.description).blocks, [item.kind, item.description]);
   // A task's card is drawn as the task is on the grid: its ring in
@@ -190,6 +193,7 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
           <div className="fact project"><span className="fact-dot"><span className="dot" style={ring(item.project)} /></span><span>{item.project}</span></div>
         )}
         {item.due_string && item.recurring && <Fact icon="repeat"><span>{describeTaskRepeat(item.due_string)}</span></Fact>}
+        {checkIn && <Fact icon="schedule" className="check-in"><span className="num">{checkingIn(checkIn)}</span></Fact>}
         {reminders.length > 0 && (
           <Fact icon="notifications">
             <span className="fd-reminders">
@@ -218,6 +222,9 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
           </button>
         )}
         {actions?.open && <button className="ibtn sm" aria-label="Open in Calendar" data-tip="Open in Calendar" onClick={() => actions.open!(item)}><Icon name="calendar_month" size={16} /></button>}
+        {actions && checkIn ? (
+          <button className="ibtn sm on" aria-label="Open check-in" data-tip={`Check-in · ${checkInWhen(checkIn)}`} onClick={() => openCheckIn(checkIn)}><Icon name="schedule" size={16} /></button>
+        ) : actions && offersCheckIn(item) && <button className="ibtn sm" aria-label="Check in on this" data-tip="Check in on this" onClick={() => checkInOnTask(item)}><Icon name="schedule" size={16} /></button>}
         {offers('clone') && <button className="ibtn sm" aria-label="Clone" aria-disabled={fixed || undefined} data-tip="Clone" onClick={act(one => actions!.clone!(one))}><Icon name="control_point_duplicate" size={16} /></button>}
         {offers('copy') && <button className="ibtn sm" aria-label="Copy" aria-disabled={fixed || undefined} data-tip="Copy · ⌘C" onClick={act(one => actions!.copy!(one))}><Icon name="content_copy" size={16} /></button>}
         {offers('colour') && item.kind === 'event' && (

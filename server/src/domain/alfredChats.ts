@@ -1,6 +1,9 @@
 // The pure rules of Alfred's page: when an untouched chat archives itself, what a chat is called
 // before Alfred names it, how Check-ins groups its rows, and what a check-in's run starts from.
 
+import type {CheckInSheetSource} from '@setpoint/shared';
+import {sheetOpening} from './checkInSheet.ts';
+
 const DAY_MS = 24 * 60 * 60_000;
 
 /**
@@ -89,6 +92,9 @@ export interface RunContext {
   note: string;
   emails: string[];
   items: string[];
+  // Set with Check in on this (from a task or an email), with no words of the user's: its own lead in
+  // place of their words and Alfred's note, the note being the user's.
+  sheet?: CheckInSheetSource | null;
   // "Only if it's not done": each task its condition names, put in a line with how it stands now
   // ("\"Car Wash\" is open", "... was deleted").
   condition?: string[];
@@ -118,9 +124,11 @@ export const RUN_GUIDE = 'This conversation is a check-in the user asked you to 
  */
 export function runOpening(context: RunContext): string {
   return [
-    `Check-in. The user asked, ${context.askedWhen}: ${JSON.stringify(context.asked)}`,
-    `What you said you would check: ${context.what}`,
-    `Your note on what matters: ${context.note}`,
+    ...(context.sheet ? [...sheetOpening(context.sheet, context.askedWhen, context.note), `What it checks: ${context.what}`] : [
+      `Check-in. The user asked, ${context.askedWhen}: ${JSON.stringify(context.asked)}`,
+      `What you said you would check: ${context.what}`,
+      `Your note on what matters: ${context.note}`,
+    ]),
     context.emails.length ? `The emails it rests on (read them with get_email):\n${context.emails.map(line => `- ${line}`).join('\n')}` : 'It rests on no email.',
     ...(context.items.length ? [`The events and tasks it rests on:\n${context.items.map(line => `- ${line}`).join('\n')}`] : []),
     ...(context.condition?.length ? [`They asked for it only if this isn't done, and it isn't, so it runs:\n${context.condition.map(line => `- ${line}`).join('\n')}\nA task that was deleted is gone: say so.`] : []),

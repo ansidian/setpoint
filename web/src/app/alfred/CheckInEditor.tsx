@@ -10,7 +10,7 @@ import type {FormEvent} from 'react';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {refresh, updateCached} from '../../api/client.ts';
 import {CHECK_INS_PATH, changeCheckIn, deleteCheckIn} from '../../api/search.ts';
-import {checkInProblem, conditionLine, pastWhen} from '../../logic/alfredPage.ts';
+import {askedWords, checkInProblem, conditionLine, pastWhen} from '../../logic/alfredPage.ts';
 import {dayTitle} from '../../logic/calendar.ts';
 import {clockLabel, parseClock, parseDay, timeChoices} from '../../logic/compose.ts';
 import {instantAt, localDate, minutesOf} from '../../logic/format.ts';
@@ -149,8 +149,15 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
       )}
       <div className="eg">
         <Icon name="person" size={17} />
-        <span className="alf-asked">“{checkIn.asked}” <span className="ink3">· {pastWhen(checkIn.asked_at, now, zone)}</span></span>
+        <span className="alf-asked">{askedWords(checkIn)} <span className="ink3">· {pastWhen(checkIn.asked_at, now, zone)}</span></span>
       </div>
+      {/* One set with Check in on this: the user's own note, when they wrote one. */}
+      {checkIn.set_from && checkIn.note && (
+        <div className="eg">
+          <Icon name="edit_note" size={17} />
+          <span className="alf-asked">{checkIn.note}</span>
+        </div>
+      )}
     </div>
   );
 

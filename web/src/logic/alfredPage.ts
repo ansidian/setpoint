@@ -62,6 +62,32 @@ export function conditionTasks(condition: readonly Pick<CheckInConditionTaskOut,
 }
 
 /**
+ * What the user asked for, as a check-in's band, card, editor and run chat say it: their words in
+ * quotes, or for one set with Check in on this the sheet's own words, unquoted ("Check in on this ·
+ * In 3 days").
+ */
+export const askedWords = (checkIn: Pick<CheckInOut, 'asked' | 'set_from'>) => (checkIn.set_from ? checkIn.asked : `“${checkIn.asked}”`);
+
+/**
+ * The chat a check-in's row names: a result's the chat it ran in, the others' the chat they were set
+ * up in (either, failing the other). One set with Check in on this has none until it runs: "Check in on this".
+ */
+export function checkInChatName(checkIn: Pick<CheckInOut, 'status' | 'chat' | 'run' | 'set_from'>): string | null {
+  const ready = checkIn.status === 'ready';
+  const name = ready ? checkIn.run?.name ?? checkIn.chat?.name : checkIn.chat?.name ?? checkIn.run?.name;
+  return name ?? (checkIn.set_from ? 'Check in on this' : null);
+}
+
+/**
+ * A task's upcoming check-in, the soonest: one resting on it, or skipped once it's done. Its detail
+ * and menu show it and open it in place of setting another.
+ */
+export function taskCheckIn<T extends Pick<CheckInOut, 'due_at' | 'items' | 'condition'>>(upcoming: readonly T[] | undefined, itemId: number): T | null {
+  const on = (upcoming ?? []).filter(one => one.items.some(item => item.id === itemId) || one.condition.some(task => task.item_id === itemId));
+  return on.sort((a, b) => a.due_at.localeCompare(b.due_at))[0] ?? null;
+}
+
+/**
  * What an "only if it's not done" check-in's card and row say of its condition, or null for an
  * ordinary one: "Skipped if Car Wash is done first" while it waits, "Car Wash is done" on hold,
  * "Car Wash was done" once skipped at its time.
