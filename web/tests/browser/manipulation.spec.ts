@@ -12,7 +12,7 @@ import type {ItemsOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {UNDO_MS} from '../../src/app/toast.ts';
 import {DONE_HELD_MS} from '../../src/logic/today.ts';
-import {cleanUp, holdToast, noResultWaiting, pauseClock, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, pauseClock, rested, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
 // Past its Undo, a delete goes to the server and the dev provider (600 ms).
@@ -816,8 +816,6 @@ test('a task chip\'s ring completes it from a month cell and from the "+3" popov
 test('an item drags out of the "+3" popover onto another day', async () => {
   const setpoint = await startSetpoint({fixtures: ['busy-saturday'], clock: 'frozen'});
   try {
-    // The month's cells as tall as the window gives them, so Saturday folds three: no check-in result's band above the grid.
-    await noResultWaiting(setpoint);
     const page = await setpoint.page('target');
     await openCalendar(page, setpoint.base);
     await page.locator('.cell[data-date="2026-10-17"] .more').click();

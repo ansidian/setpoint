@@ -448,9 +448,21 @@ export class DetailMotion {
     if (!target || this.snapshot.phase !== 'rest') return;
     const where = this.geometry(target);
     if (!where || !this.card) return;
+    this.fitDescription(where.bounds.height - 2 * EDGE_MARGIN);
     this.size = {width: this.card.offsetWidth, height: this.card.offsetHeight};
     this.pos = this.anchored ? this.place(where) : clampInto(this.pos, this.size, where.bounds, 0);
     this.apply();
+  }
+
+  /**
+   * A description opened with More scrolls inside what the grid's height leaves the rest of the card,
+   * so the whole card, Edit included, fits a grid shortened by the check-in band. Never under 3 lines.
+   */
+  private fitDescription(room: number) {
+    const open = this.card?.querySelector<HTMLElement>('.fd-desc.open');
+    if (!this.card || !open) return;
+    const rest = this.card.offsetHeight - open.offsetHeight;
+    open.style.setProperty('--descRoom', `${Math.max(60, Math.floor(room - rest))}px`);
   }
 
   /** The right pane scrolled: a card beside one of its rows keeps level with it. */
