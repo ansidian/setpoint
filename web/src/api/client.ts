@@ -383,6 +383,15 @@ export function setCached(path: string, data: unknown) {
   notify();
 }
 
+/**
+ * Shows a write's answer that is `path`'s own answer, as a load would give it (an email's opening).
+ * On screen, it's kept for reading offline as a load's is: the load it overtakes is dropped unkept.
+ */
+export function setAnswered(path: string, answer: unknown) {
+  if (mounted.has(path)) keepAnswer(path, answer, offlineClock.now());
+  setCached(path, answer);
+}
+
 /** Changes what `path` shows now, if it has loaded. */
 export function updateCached<T>(path: string, change: (data: T) => T) {
   const data = getCached<T>(path);

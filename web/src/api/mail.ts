@@ -7,7 +7,7 @@ import type {AllOut, ConversationChangeOut, ConversationUndo, InboxOut, MailConv
 import {holds, replyTarget} from '../logic/conversation.ts';
 import {countsAfterDone, countsAfterOpen, inboxAfterDone, inboxAfterMarkAllRead, inboxAfterOpen, inboxAfterPin, inboxAfterSnooze, inboxAfterUnread, inboxAfterUnsnooze, markAllReads} from '../logic/inbox.ts';
 import type {PatternPrompt} from '../logic/inbox.ts';
-import {afterPending, ApiFailure, cachedPaths, getCached, getJson, holdLoads, loadingOf, refreshIfShown, sendJson, setCached, updateCached} from './client.ts';
+import {afterPending, ApiFailure, cachedPaths, getCached, getJson, holdLoads, loadingOf, refreshIfShown, sendJson, setAnswered, setCached, updateCached} from './client.ts';
 import {noteLeavingRow, undoFor} from './queue.ts';
 
 export const INBOX_PATH = '/mail/inbox';
@@ -226,7 +226,7 @@ export function openMessage(id: number, {listed = false}: {listed?: boolean} = {
     const conversation = await sendJson<MailConversationOut>('POST', `${conversationPath(id)}/open`, listed ? {listed} : undefined);
     opened.set(id, conversation);
     if (edits.get(id) === mark) {
-      setCached(conversationPath(id), conversation);
+      setAnswered(conversationPath(id), conversation);
       refreshIfShown(messagePath(id));
     }
     return conversation;

@@ -16,6 +16,18 @@ after(cleanUp);
 const workerState = (page: Page) => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/'))?.active?.state ?? null);
 const databases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map(database => database.name));
 const keptBodies = (page: Page) => page.evaluate(async () => (await caches.has('setpoint-bodies') ? (await (await caches.open('setpoint-bodies')).keys()).map(request => new URL(request.url).pathname) : []));
+/** The answers kept for reading offline, by path. */
+const keptAnswers = (page: Page) => page.evaluate(() => new Promise<string[]>(resolve => {
+  const opening = indexedDB.open('setpoint-offline');
+  opening.onerror = () => resolve([]);
+  opening.onsuccess = () => {
+    const keys = opening.result.transaction('answers').objectStore('answers').getAllKeys();
+    keys.onsuccess = () => {
+      opening.result.close();
+      resolve(keys.result as string[]);
+    };
+  };
+}));
 const chips = (page: Page, date: string) => page.locator(`.cell[data-date="${date}"] :is(.ev, .tk)`).allTextContents();
 
 /** The reader's frame page's text for email `id`, once its frame has drawn, or null. */
@@ -55,6 +67,7 @@ test('offline, a cold launch draws the Inbox, an HTML email opened online and th
     await page.goto(`${setpoint.base}/inbox/${email}`);
     await until('the email\'s HTML', () => frameText(page, email), text => !!text?.includes('board games'));
     await until('its frame page is kept', () => keptBodies(page), kept => kept.includes(`/api/mail/messages/${email}/body`));
+    await until('the email is kept', () => keptAnswers(page), kept => kept.includes(`/mail/conversations/${email}`));
     await page.goto(`${setpoint.base}/calendar`);
     await until('the Calendar', () => chips(page, '2026-10-07'), list => list.some(chip => chip.includes('Dentist')));
 
