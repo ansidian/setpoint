@@ -9,7 +9,10 @@
 // while another was selected. The tabs shrink to fit the bar, down to a few words each, then the strip
 // scrolls, keeping the selected tab in sight. A tab clicked gives its field the keys. They're a tab
 // list: ← and → move between them, Home and End go to the first and the last, the focus staying on
-// the tabs.
+// the tabs. A tab's right-click menu (folded or not, answering or not) has Close, Open on Alfred's
+// page, Rename (on his page, its name a field), Archive and Delete, these three doing what the chat's
+// own tools do with their Undo. A tab with no chat yet (New chat's, or a first question on its way)
+// has Close only. Its items show no keys: the page's letters don't act in the window.
 //
 // Open, the window fits its tab, up to the room it has, and choosing another tab glides it from the
 // last tab's height to the new one's (motion.medium), so the window never jumps. An empty tab (New
@@ -21,7 +24,7 @@
 // Esc in the window closes the selected tab; elsewhere it leaves the window alone, as with composer
 // windows.
 import {useLayoutEffect, useRef, useState} from 'react';
-import type {KeyboardEvent} from 'react';
+import type {KeyboardEvent, MouseEvent as ReactMouseEvent} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {openMessage} from '../../api/mail.ts';
 import {alfredWindowWidth} from '../../logic/composer.ts';
@@ -31,11 +34,15 @@ import {useAccounts} from '../accounts.ts';
 import {useNow} from '../clock.ts';
 import {navigate, useRoute} from '../router.ts';
 import {toastFailure} from '../toast.ts';
+import type {AlfredTab} from './alfred.ts';
 import {alfredOf, closeTab, hideAlfredWindow, newTab, scopedEmail, selectTab, toggleAlfredMinimized, useAlfredMinimized, useAlfredTabs, useAlfredThread, useAlfredWindowed, useSelectedTab} from './alfred.ts';
 import {AnswerCard} from './AnswerCard.tsx';
 import {motion} from '../../tokens.ts';
 import {AlfredDayBlock} from '../alfred/AlfredDay.tsx';
-import {goToAlfred} from '../alfred/chats.ts';
+import {chatActions, startRenaming} from '../alfred/AlfredPage.tsx';
+import {chatRoute, goToAlfred} from '../alfred/chats.ts';
+import {openContextMenu} from '../ContextMenu.tsx';
+import type {MenuAction} from '../ContextMenu.tsx';
 import './search.css';
 
 export function AlfredWindow() {
@@ -121,6 +128,28 @@ export function AlfredWindow() {
   );
 }
 
+/** A tab's right-click: Close, and for a chat Open on Alfred's page, Rename, Archive and Delete. */
+function onTabMenu(event: ReactMouseEvent<HTMLElement>, tab: AlfredTab) {
+  const id = tab.conversation;
+  const close: MenuAction = {id: 'close', group: 'tab', label: 'Close', icon: 'close', run: () => closeTab(tab.key)};
+  if (id === null) {
+    openContextMenu(event, event.currentTarget, [close]);
+    return;
+  }
+  // A tab's chat is never archived: archiving closes it.
+  const actions = chatActions(id, tab.name, false, () => {
+    navigate(chatRoute(id));
+    startRenaming(id);
+  });
+  openContextMenu(event, event.currentTarget, [
+    close,
+    {id: 'page', group: 'tab', label: 'Open on Alfred’s page', icon: 'forum', run: () => navigate(chatRoute(id))},
+    {id: 'rename', group: 'act', label: 'Rename', icon: 'edit', run: actions.rename},
+    {id: 'archive', group: 'act', label: 'Archive', icon: 'archive', run: actions.archive},
+    {id: 'delete', group: 'act', label: 'Delete', icon: 'delete', danger: true, run: actions.remove},
+  ]);
+}
+
 function TitleBar({minimized}: {minimized: boolean}) {
   const tabs = useAlfredTabs();
   const selected = useSelectedTab();
@@ -159,6 +188,7 @@ function TitleBar({minimized}: {minimized: boolean}) {
                 // Chosen with the pointer, its field takes the keys, as the card's own would.
                 requestAnimationFrame(() => strip.current?.closest('.alf-window')?.querySelector<HTMLInputElement>(':is(input[aria-label="Ask a follow-up"], input[aria-label="Ask Alfred"]):not(:disabled)')?.focus({preventScroll: true}));
               }}
+              onContextMenu={event => onTabMenu(event, tab)}
               onAuxClick={event => {
                 if (event.button !== 1) return;
                 event.stopPropagation();

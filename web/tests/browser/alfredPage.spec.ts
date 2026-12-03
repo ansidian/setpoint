@@ -163,7 +163,7 @@ test('Alfred\'s page with its keys and menus: J and Enter open a chat, a row\'s 
     // A right-click on another row: its menu, Delete leaving the open chat open, Undo keeping it.
     await row(page, 'Dinner with Sam').click({button: 'right'});
     const menu = page.getByRole('menu');
-    assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Open↵', 'RenameR', 'ArchiveA', 'DeleteE']);
+    assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Open↵', 'Open in Alfred’s window', 'RenameR', 'ArchiveA', 'DeleteE']);
     await page.keyboard.press('e');
     await until('it leaves the list', () => row(page, 'Dinner with Sam').count(), count => count === 0);
     const toast = await holdToast(page);

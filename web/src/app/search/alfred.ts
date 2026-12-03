@@ -92,6 +92,8 @@ export interface AlfredTab {
   unseen: boolean;
   // Nothing asked in it yet: New chat's tab.
   empty: boolean;
+  // Its chat, once the server has made one.
+  conversation: number | null;
 }
 
 const threads = new Map<string, AlfredThread>();
@@ -128,11 +130,11 @@ function notify() {
   if (next.length !== tabsView.length || next.some((tab, index) => !sameTab(tab, tabsView[index]!))) tabsView = next;
   listeners.forEach(listener => listener());
 }
-const sameTab = (a: AlfredTab, b: AlfredTab) => a.key === b.key && a.name === b.name && a.answering === b.answering && a.unseen === b.unseen && a.empty === b.empty;
+const sameTab = (a: AlfredTab, b: AlfredTab) => a.key === b.key && a.name === b.name && a.answering === b.answering && a.unseen === b.unseen && a.empty === b.empty && a.conversation === b.conversation;
 
 function tabOf(thread: AlfredThread): AlfredTab {
   const named = thread.conversation === null ? null : names.get(thread.conversation) ?? null;
-  return {key: thread.key, name: named ?? thread.name ?? thread.turns[0]?.question ?? thread.waiting ?? 'New chat', answering: thread.waiting !== null, unseen: thread.unseen, empty: isEmpty(thread)};
+  return {key: thread.key, name: named ?? thread.name ?? thread.turns[0]?.question ?? thread.waiting ?? 'New chat', answering: thread.waiting !== null, unseen: thread.unseen, empty: isEmpty(thread), conversation: thread.conversation};
 }
 
 /** The selected tab's thread, or null. */
@@ -440,6 +442,14 @@ export function closeTab(key: string) {
   closeTabHere(key);
 }
 
+/** Closes a chat's tab, when it's one here (Delete, whose Undo opens it again). Whether it was. */
+export function closeChatTab(conversation: number): boolean {
+  const key = order.find(one => threads.get(one)?.conversation === conversation);
+  if (key === undefined) return false;
+  closeTab(key);
+  return true;
+}
+
 /** Opens a new tab at `origin` and selects it: empty, or with a first question. Its key. */
 function openNew(origin: AlfredOrigin, question?: string): string {
   const key = newKey();
@@ -468,14 +478,20 @@ export function startAlfred(origin: AlfredOrigin, question?: string): string {
 /** New chat: the + on the tab bar, and the phone's menu. The empty tab, opened if there's none. */
 export const newTab = () => startAlfred({kind: 'page', context: {page: 'alfred'}});
 
-/** Opens a chat as a tab (Undo of an archive that closed it). */
-export function openAsTab(conversation: number) {
+/**
+ * Opens a chat as a tab: Undo of an archive that closed it, or a chat row's Open in Alfred's window,
+ * which also selects it and brings the window back if it was put away. The thread this device holds
+ * for the chat already (the page's) becomes the tab; otherwise it's read from the server.
+ */
+export function openAsTab(conversation: number, show = false) {
   if (isTabOpen(conversation)) return;
-  const key = newKey();
-  threads.set(key, {...fresh(key, {kind: 'page', context: {page: 'alfred'}}), conversation, restoring: true});
+  const had = [...threads.values()].find(one => one.conversation === conversation);
+  const key = had?.key ?? newKey();
+  if (!had) threads.set(key, {...fresh(key, {kind: 'page', context: {page: 'alfred'}}), conversation, restoring: true});
   order = [...order, key];
   openOnServer(conversation);
-  load(key, conversation, () => closeTabHere(key));
+  if (!had) load(key, conversation, () => closeTabHere(key));
+  if (show) choose(key);
   notify();
 }
 

@@ -73,7 +73,7 @@ import {useKept} from '../keptPlace.ts';
 import {keepCursor} from '../../logic/inbox.ts';
 import type {Stop} from '../../logic/inbox.ts';
 import {AnswerCard} from '../search/AnswerCard.tsx';
-import {alfredOf, dropChat, isTabOpen, newChat, openAsTab, openChat, setChatArchived, useAlfredChat, useAlfredPage, usePageChat} from '../search/alfred.ts';
+import {alfredOf, closeChatTab, dropChat, isTabOpen, newChat, openAsTab, openChat, setChatArchived, useAlfredChat, useAlfredPage, useAlfredTabs, usePageChat} from '../search/alfred.ts';
 import {Account, Marked, SearchField} from '../search/Search.tsx';
 import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
@@ -168,6 +168,9 @@ function ChatsSection({route}: {route: AlfredRoute}) {
   // (deleted, archived) hands it to the row below, else the one above.
   const keys = chats?.map(chat => String(chat.conversation_id)) ?? null;
   const [cursorKey, setCursor] = useRowCursor('chat-cursor', keys);
+  // Open as a tab: the server's list says so, or this device opened it just now (its ring at once).
+  const tabs = useAlfredTabs();
+  const isTab = (chat: ChatRowOut) => chat.tab || tabs.some(tab => tab.conversation === chat.conversation_id);
   const at = cursorKey === null ? null : Number(cursorKey);
   // A chat's route from the list, Archived's own for one archived there or found by search.
   const routeOf = (chat: ChatRowOut) => chatRoute(chat.conversation_id, chat.archived_at !== null && (archivedList || searching));
@@ -237,15 +240,20 @@ function ChatsSection({route}: {route: AlfredRoute}) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, archivedList, hasCursor, setCursor]);
-  /** A row's right-click: Open, Rename (not archived), Archive or Unarchive, and Delete. The cursor moves to it. */
+  /**
+   * A row's right-click: Open, Open in Alfred's window (not a tab already, nor archived), Rename (not
+   * archived), Archive or Unarchive, and Delete. The cursor moves to it.
+   */
   function onContextMenu(event: ReactMouseEvent) {
     const element = (event.target as Element).closest<HTMLElement>('.alf-chats .arow[data-id]');
     const id = element ? Number(element.dataset.id) : NaN;
-    const actions = element && chats?.some(chat => chat.conversation_id === id) ? actionsOn(id) : null;
-    if (!element || !actions) return;
+    const row = chats?.find(chat => chat.conversation_id === id);
+    const actions = element && row ? actionsOn(id) : null;
+    if (!element || !row || !actions) return;
     const {archived} = actions.chat;
     const offered: MenuAction[] = [
       {id: 'open', group: 'open', label: 'Open', icon: 'forum', hint: '↵', run: () => navigate(actions.chat.route)},
+      ...(archived || isTab(row) ? [] : [{id: 'window', group: 'open', label: 'Open in Alfred’s window', icon: 'pip', run: () => openAsTab(id, true)} satisfies MenuAction]),
       ...(archived ? [] : [{id: 'rename', group: 'act', label: 'Rename', icon: 'edit', hint: 'R', run: actions.rename} satisfies MenuAction]),
       {id: 'archive', group: 'act', label: archived ? 'Unarchive' : 'Archive', icon: archived ? 'unarchive' : 'archive', hint: 'A', run: actions.archive},
       {id: 'delete', group: 'act', label: 'Delete', icon: 'delete', hint: 'E', danger: true, run: actions.remove},
@@ -277,7 +285,7 @@ function ChatsSection({route}: {route: AlfredRoute}) {
               </div>
             </div>
           ) : chats.map(chat => (
-            <ChatRow key={chat.conversation_id} chat={chat} open={chat.conversation_id === route.open} cur={chat.conversation_id === at} now={now} timeZone={zone} query={settled}
+            <ChatRow key={chat.conversation_id} chat={chat} open={chat.conversation_id === route.open} cur={chat.conversation_id === at} tab={isTab(chat)} now={now} timeZone={zone} query={settled}
               onPoint={() => setCursor(String(chat.conversation_id))} onOpen={() => navigate(routeOf(chat))} />
           ))}
           {chats && !route.archived && !searching && archivedCount > 0 && (
@@ -297,8 +305,8 @@ function ChatsSection({route}: {route: AlfredRoute}) {
  * Alfred's window, its age, and its last answer (or what a search matched). A search's words are
  * highlighted in its name and what it matched, as the Inbox's results mark theirs.
  */
-export function ChatRow({chat, open, cur = false, now, timeZone, query, onPoint, onOpen}: {
-  chat: ChatRowOut; open: boolean; cur?: boolean; now: number; timeZone: string; query: string; onPoint?: () => void; onOpen: () => void;
+export function ChatRow({chat, open, cur = false, tab = chat.tab, now, timeZone, query, onPoint, onOpen}: {
+  chat: ChatRowOut; open: boolean; cur?: boolean; tab?: boolean; now: number; timeZone: string; query: string; onPoint?: () => void; onOpen: () => void;
 }) {
   const searching = query.trim() !== '';
   const classes = ['arow', 'alf-chat', chat.ready && 'unread', cur && 'cur', open && 'open'].filter(Boolean).join(' ');
@@ -313,7 +321,7 @@ export function ChatRow({chat, open, cur = false, now, timeZone, query, onPoint,
         {chat.waiting && <span className="alf-waiting num" data-tip={`Check-in ${fullTimestamp(chat.waiting, timeZone)}`}><Icon name="schedule" size={14} />{snoozeWhen(chat.waiting, now, timeZone)}</span>}
         {searching && chat.archived_at && <span className="tag">Archived</span>}
       </div>
-      <div className="r1">{chat.tab && <span className="alf-tab-ring" role="img" aria-label="Open as a tab" data-tip="Open in Alfred’s window" />}<span className="age" data-tip={fullTimestamp(chat.touched_at, timeZone)}>{age(chat.touched_at, now, timeZone)}</span></div>
+      <div className="r1">{tab && <span className="alf-tab-ring" role="img" aria-label="Open as a tab" data-tip="Open in Alfred’s window" />}<span className="age" data-tip={fullTimestamp(chat.touched_at, timeZone)}>{age(chat.touched_at, now, timeZone)}</span></div>
       <div className="l2">{chat.match ? <Marked parts={segments(chat.match.text, chatWordRuns(chat.match.text, query))} /> : chat.last_answer ?? 'Couldn’t find that in your mail or calendar'}</div>
     </div>
   );
@@ -579,8 +587,9 @@ export function useChatActions(conversationId: number, name: string | null, arch
 }
 
 /**
- * What a chat's tools, keys and menu do, on the open chat or any other row. Delete on the open chat
- * goes back to the list with none open, and its Undo to the chat; on another row the open chat (or
+ * What a chat's tools, keys and menu do, on the open chat, any other row or a tab. Delete closes the
+ * chat's tab at once, and its Undo opens it again. Delete on the open chat goes back to the list with
+ * none open, and its Undo to the chat; on another row the open chat (or
  * none) stays as it is, on Delete and on its Undo.
  */
 export function chatActions(conversationId: number, name: string | null, archived: boolean, onRename?: () => void) {
@@ -611,16 +620,19 @@ export function chatActions(conversationId: number, name: string | null, archive
       });
     },
     remove: () => {
-      // It leaves the list at once and is deleted once the toast goes; Undo keeps it.
+      // It leaves the list, and its tab closes, at once; it's deleted once the toast goes. Undo keeps
+      // it, opening its tab again.
       const route = currentRoute();
       const wasOpen = route.page === 'alfred' && route.section === 'chats' && route.open === conversationId;
       hideChat(conversationId);
+      const hadTab = closeChatTab(conversationId);
       let undone = false;
       const back = window.location.pathname;
       if (wasOpen) navigate({page: 'alfred', section: 'chats', open: null, ...(archived ? {archived: true} as const : {})});
       showToast(`Deleted ${name ?? 'chat'}`, {label: 'Undo', run: () => {
         undone = true;
         showChat(conversationId);
+        if (hadTab) openAsTab(conversationId);
         if (wasOpen && window.location.pathname !== back) navigate(chatRoute(conversationId, archived));
       }}, null, () => {
         if (undone) return;
@@ -631,6 +643,7 @@ export function chatActions(conversationId: number, name: string | null, archive
           void refresh(CHECK_INS_PATH);
         }, (failure: Error) => {
           showChat(conversationId);
+          if (hadTab) openAsTab(conversationId);
           toastFailure('Failed to delete')(failure);
         });
       });

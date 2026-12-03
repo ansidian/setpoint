@@ -7,7 +7,9 @@
 // device, its tabs left open, until a tab is chosen here. The server's list brings tabs in (folded,
 // a skeleton while each is read) and takes them away, and a tab whose chat grew elsewhere is read
 // again. An answer to a tab since closed is dropped here (the server keeps
-// it, and its tab closes there too). An archived chat is read-only. The server is faked at fetch,
+// it, and its tab closes there too). An archived chat is read-only. A tab's right-click menu has
+// Close, Open on Alfred's page, Rename, Archive and Delete, with no keys, folded or not and while it
+// answers; a tab with no chat yet has Close only. The server is faked at fetch,
 // each answer held until the check lets it go.
 import type {AnswerOut, ConversationOut, TabOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
@@ -16,6 +18,7 @@ import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {heldAsk} from './askStream.ts';
 import {clearCache} from '../../src/api/client.ts';
+import {ContextMenu, closeContextMenu} from '../../src/app/ContextMenu.tsx';
 import {AlfredWindow} from '../../src/app/search/AlfredWindow.tsx';
 import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
 import {alfredOf, alfredThread, closeAlfred, newTab, resetAlfred, selectTab, startAlfred, syncTabs, useAlfredThread, useClaim} from '../../src/app/search/alfred.ts';
@@ -33,6 +36,8 @@ let asked: {question: string; conversation: number | null; tab: boolean; ask: st
 // Each ask id Stop was pressed for, and each tab opened or closed on the server.
 let stops: string[] = [];
 let tabsSent: string[] = [];
+// What else the page asked the server to change.
+let sent: string[] = [];
 let turnIds = 0;
 // Each chat's read, held until the check answers it.
 let reads = new Map<number, (status: number, body: unknown) => void>();
@@ -41,6 +46,7 @@ beforeEach(() => {
   asked = [];
   stops = [];
   tabsSent = [];
+  sent = [];
   reads = new Map();
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
@@ -75,6 +81,10 @@ beforeEach(() => {
       tabsSent.push(`${init?.method} ${url.pathname.replace(/^\/api/, '')}${init?.body ? ` ${String(init.body)}` : ''}`);
       return new Response(null, {status: 204});
     }
+    if (init?.method && init.method !== 'GET') {
+      sent.push(`${init.method} ${url.pathname.replace(/^\/api/, '')}`);
+      return new Response(null, {status: 204});
+    }
     const conversation = /\/alfred\/conversations\/(\d+)$/.exec(url.pathname);
     if (conversation) return new Promise<Response>(resolve => {
       reads.set(Number(conversation[1]), (status, body) => resolve(new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}})));
@@ -86,10 +96,12 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  closeContextMenu();
   resetAlfred();
   dismissToast();
   clearCache();
   vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
 /** Where a tab from search shows inline: it claims the selected tab while it's mounted. */
@@ -110,6 +122,7 @@ function Shell({place}: {place: boolean}) {
         {place && <Place />}
         <AlfredWindow />
         <ToastPill />
+        <ContextMenu />
       </main>
     </div>
   );
@@ -401,4 +414,76 @@ test('a tab whose chat the server no longer has closes quietly once its read say
   await expect.poll(() => reads.has(4)).toBe(true);
   reads.get(4)!(404, {error: {code: 'not_found', message: 'No such conversation.'}});
   await expect.poll(tabNames).toEqual(['Chat 3 *']);
+});
+
+const menuItems = () => [...document.querySelectorAll('.ctx-menu .menu-i')].map(item => [item.querySelector('.ell')?.textContent, item.querySelector('.kbd')?.textContent ?? null]);
+/** Right-clicks a tab and picks an item of its menu. */
+async function fromMenu(tab: string, item: string) {
+  await userEvent.click(strip().getByRole('tab', {name: tab}), {button: 'right'});
+  await userEvent.click(page.getByRole('menuitem', {name: item}));
+}
+
+test('a tab\'s menu, folded too: Close, Open on Alfred\'s page, Rename, Archive and Delete, with no keys; each does what its own button does, Archive and Delete closing the tab at once and their Undo opening it again', async () => {
+  syncTabs({tabs: [tabOf(3), tabOf(4), tabOf(5), tabOf(6)]});
+  await render(<Shell place={false} />);
+  // Folded, as tabs from the server come.
+  await expect.element(windowed().getByRole('button', {name: 'Open the window'})).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.click(strip().getByRole('tab', {name: 'Chat 3'}), {button: 'right'});
+  await expect.element(page.getByRole('menu')).toBeVisible();
+  expect(menuItems()).toEqual([['Close', null], ['Open on Alfred’s page', null], ['Rename', null], ['Archive', null], ['Delete', null]]);
+  // The right-click neither unfolds the window nor selects the tab.
+  await expect.element(windowed().getByRole('button', {name: 'Open the window'})).toBeVisible();
+  await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 4', 'Chat 5', 'Chat 6 *']);
+  await userEvent.click(page.getByRole('menuitem', {name: 'Close'}));
+  await expect.poll(tabNames).toEqual(['Chat 4', 'Chat 5', 'Chat 6 *']);
+  expect(tabsSent).toEqual(['DELETE /alfred/tabs/3']);
+
+  await fromMenu('Chat 4', 'Open on Alfred’s page');
+  expect(window.location.pathname).toBe('/alfred/4');
+  await fromMenu('Chat 5', 'Rename');
+  expect(window.location.pathname).toBe('/alfred/5');
+
+  await fromMenu('Chat 5', 'Archive');
+  await expect.element(page.getByText('Archived', {exact: true})).toBeVisible();
+  await expect.poll(tabNames).toEqual(['Chat 4', 'Chat 6 *']);
+  expect(sent).toEqual(['POST /alfred/conversations/5/archive']);
+  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
+  await expect.poll(tabNames).toEqual(['Chat 4', 'Chat 6 *', 'Chat 5']);
+  expect(sent).toEqual(['POST /alfred/conversations/5/archive', 'POST /alfred/conversations/5/unarchive']);
+
+  tabsSent = [];
+  await fromMenu('Chat 4', 'Delete');
+  await expect.element(page.getByText('Deleted Chat 4')).toBeVisible();
+  await expect.poll(tabNames).toEqual(['Chat 6 *', 'Chat 5']);
+  expect(tabsSent).toEqual(['DELETE /alfred/tabs/4']);
+  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
+  await expect.poll(tabNames).toEqual(['Chat 6 *', 'Chat 5', 'Chat 4']);
+  expect(tabsSent).toEqual(['DELETE /alfred/tabs/4', 'POST /alfred/tabs {"conversation_id":4}']);
+  expect(sent).toEqual(['POST /alfred/conversations/5/archive', 'POST /alfred/conversations/5/unarchive']);
+});
+
+test('a tab with no chat yet has Close only: New chat\'s empty tab, and one whose first question is on its way; once answered, and while a follow-up answers, the whole menu', async () => {
+  await render(<Shell place={false} />);
+  newTab();
+  await expect.poll(tabNames).toEqual(['New chat *']);
+  await userEvent.click(strip().getByRole('tab', {name: 'New chat'}), {button: 'right'});
+  expect(menuItems()).toEqual([['Close', null]]);
+  await userEvent.click(page.getByRole('menuitem', {name: 'Close'}));
+  await expect.element(windowed()).not.toBeInTheDocument();
+
+  startAlfred(SEARCH, 'When is dinner?');
+  await expect.poll(() => asked.length).toBe(1);
+  await userEvent.click(strip().getByRole('tab', {name: 'When is dinner?'}), {button: 'right'});
+  expect(menuItems()).toEqual([['Close', null]]);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+  // Esc closed only the menu.
+  await expect.poll(tabNames).toEqual(['When is dinner? *']);
+
+  asked[0]!.answer('Friday at 7.', {conversation_id: 9});
+  await expect.element(windowed().getByText('Friday at 7.')).toBeVisible();
+  await userEvent.type(windowed().getByLabelText('Ask a follow-up'), 'Where?{Enter}');
+  await expect.poll(() => asked.length).toBe(2);
+  await userEvent.click(strip().getByRole('tab', {name: 'When is dinner?'}), {button: 'right'});
+  expect(menuItems().map(([label]) => label)).toEqual(['Close', 'Open on Alfred’s page', 'Rename', 'Archive', 'Delete']);
 });

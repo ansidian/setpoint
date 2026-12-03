@@ -4,7 +4,9 @@
 // and R on a chat, quiet on an archived one's R and while a field has the keys; H on a Ready
 // check-in, E on an Upcoming one, quiet in its editor), each key's hint in its button's tip, the
 // right-click menus by row kind, and an action on a row that isn't the open chat leaving the open
-// chat as it is (chatActions' Delete and its Undo). The server is faked at fetch.
+// chat as it is (chatActions' Delete and its Undo). A chat row's Open in Alfred's window opens it as
+// a tab, its ring at once, and isn't offered on a row that's a tab or archived; Delete closes a
+// chat's tab at once and its Undo opens it again. The server is faked at fetch.
 import type {ChatRowOut, CheckInOut, ConversationOut} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -16,7 +18,7 @@ import type {AlfredRoute} from '../../src/app/alfred/chats.ts';
 import '../../src/app/alfred/alfred.css';
 import {ContextMenu, closeContextMenu} from '../../src/app/ContextMenu.tsx';
 import {navigate, useRoute} from '../../src/app/router.ts';
-import {resetAlfred} from '../../src/app/search/alfred.ts';
+import {isTabOpen, resetAlfred, syncTabs} from '../../src/app/search/alfred.ts';
 import {closeFind} from '../../src/app/search/find.ts';
 import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
@@ -24,7 +26,7 @@ import {ToastPill} from '../../src/app/ToastPill.tsx';
 const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200, headers: {'content-type': 'application/json'}});
 
 const row = (id: number, archived = false): ChatRowOut => ({
-  conversation_id: id, name: `Chat ${id}`, touched_at: SEED_NOW, last_answer: `Answer ${id}.`, archived_at: archived ? SEED_NOW : null, ready: false, waiting: null, match: null, tab: false,
+  conversation_id: id, name: `Chat ${id}`, touched_at: SEED_NOW, last_answer: `Answer ${id}.`, archived_at: archived ? SEED_NOW : null, ready: false, waiting: null, match: null, tab: tabbed.has(id),
 });
 const chat = (id: number): ConversationOut => ({
   conversation_id: id, name: `Chat ${id}`, message_id: null, created_at: SEED_NOW, touched_at: SEED_NOW, archived_at: archivedIds.has(id) ? SEED_NOW : null, ended: false,
@@ -43,12 +45,15 @@ let sent: {method: string; path: string}[] = [];
 // The fake server's chats and check-ins, changed as the page asks.
 let listed: number[] = [];
 let archivedIds = new Set<number>();
+// The chats the server's list says are open as tabs.
+let tabbed = new Set<number>();
 let checkIns: {ready: CheckInOut[]; upcoming: CheckInOut[]; earlier: CheckInOut[]} = {ready: [], upcoming: [], earlier: []};
 
 beforeEach(() => {
   sent = [];
   listed = [5, 6, 7];
   archivedIds = new Set([8]);
+  tabbed = new Set();
   checkIns = {ready: [ready()], upcoming: [checkIn(2, {}), checkIn(4, {what: 'Check 4?', chat: null})], earlier: [earlier()]};
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
@@ -225,7 +230,7 @@ test('a chat row\'s menu: Open, Rename, Archive and Delete with their keys; Dele
   await expect.element(pane().getByText('Answer 5.')).toBeVisible();
   await userEvent.click(chatRow(6), {button: 'right'});
   await expect.element(page.getByRole('menu')).toBeVisible();
-  expect(menuItems()).toEqual([['Open', '↵'], ['Rename', 'R'], ['Archive', 'A'], ['Delete', 'E']]);
+  expect(menuItems()).toEqual([['Open', '↵'], ['Open in Alfred’s window', null], ['Rename', 'R'], ['Archive', 'A'], ['Delete', 'E']]);
   expect(cursor()).toBe('Chat 6');
 
   await userEvent.click(page.getByRole('menuitem', {name: /Delete/}));
@@ -242,6 +247,36 @@ test('a chat row\'s menu: Open, Rename, Archive and Delete with their keys; Dele
   await userEvent.click(page.getByRole('menuitem', {name: /Rename/}));
   await expect.poll(pathname).toBe('/alfred/7');
   await expect.element(page.getByLabelText('Chat name')).toHaveValue('Chat 7');
+});
+
+/** Whether a row has the ring of a chat open as a tab. */
+const ring = (id: number) => document.querySelector(`.alf-chats .arow[data-id="${id}"] .alf-tab-ring[aria-label="Open as a tab"]`) !== null;
+
+test('Open in Alfred\'s window opens the row\'s chat as a tab, its ring at once, and the page stays as it is; a row that\'s a tab doesn\'t offer it', async () => {
+  tabbed = new Set([7]);
+  await onChats('/alfred/5');
+  await expect.poll(() => ring(7)).toBe(true);
+  expect(ring(6)).toBe(false);
+  await userEvent.click(chatRow(6), {button: 'right'});
+  await userEvent.click(page.getByRole('menuitem', {name: 'Open in Alfred’s window'}));
+  await expect.poll(() => ring(6)).toBe(true);
+  expect(isTabOpen(6)).toBe(true);
+  expect(sent).toEqual([{method: 'POST', path: '/alfred/tabs'}]);
+  expect(pathname()).toBe('/alfred/5');
+
+  // Now a tab, it isn't offered; nor on the row the server's list has as one.
+  for (const id of [6, 7]) {
+    await userEvent.click(chatRow(id), {button: 'right'});
+    await expect.element(page.getByRole('menu')).toBeVisible();
+    expect(menuItems()).toEqual([['Open', '↵'], ['Rename', 'R'], ['Archive', 'A'], ['Delete', 'E']]);
+    await userEvent.keyboard('{Escape}');
+  }
+
+  // The chat open on the page becomes a tab too.
+  await userEvent.click(chatRow(5), {button: 'right'});
+  await userEvent.click(page.getByRole('menuitem', {name: 'Open in Alfred’s window'}));
+  await expect.poll(() => ring(5)).toBe(true);
+  expect(isTabOpen(5)).toBe(true);
 });
 
 test('an archived chat\'s row: its menu has Open, Unarchive and Delete; R on it does nothing, A unarchives it', async () => {
@@ -376,4 +411,16 @@ test.each([
   await userEvent.click(page.getByRole('button', {name: 'Undo'}));
   expect(pathname()).toBe(undone);
   expect(sent).toEqual([]);
+});
+
+test('chatActions\' Delete on a chat open as a tab closes its tab at once, and its Undo opens it again', async () => {
+  syncTabs({tabs: [{conversation_id: 5, name: 'Chat 5', message_id: null, turns: 1}]});
+  await render(<ToastPill />);
+  chatActions(5, 'Chat 5', false).remove();
+  await expect.element(page.getByText('Deleted Chat 5')).toBeVisible();
+  expect(isTabOpen(5)).toBe(false);
+  expect(sent).toEqual([{method: 'DELETE', path: '/alfred/tabs/5'}]);
+  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
+  expect(isTabOpen(5)).toBe(true);
+  expect(sent).toEqual([{method: 'DELETE', path: '/alfred/tabs/5'}, {method: 'POST', path: '/alfred/tabs'}]);
 });
