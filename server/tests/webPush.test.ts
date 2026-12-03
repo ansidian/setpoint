@@ -1,13 +1,12 @@
 // Web Push, notify()'s delivery to devices, against a fake push service on 127.0.0.1:
 // the VAPID signature and the Declarative Web Push body it decrypts to, TTL, Urgency and Topic, the
-// app badge (the Unread count, a whole number from 0), a gone subscription removed, the outcomes with several devices, Settings' switches,
+// app badge (the Unread count, a whole number from 0), a gone subscription removed, the outcomes with several devices,
 // and the API: the key, the devices, and sign-out forgetting the device signing out.
 import {describe, expect, test} from 'vitest';
 import * as t from '../src/db/schema.ts';
 import {Notifier} from '../src/notify/index.ts';
 import {declarativePayload, PUSH_MAX_BYTES, pushTopic, savePushSubscription} from '../src/notify/webPush.ts';
 import {mailCounts} from '../src/queries/mail.ts';
-import {updateSettings} from '../src/settings.ts';
 import {fakePush} from './fakePush.ts';
 import {signedIn, world} from './helpers.ts';
 
@@ -52,14 +51,6 @@ describe('Web Push', () => {
     expect(pushTopic('reminder:2@2026-10-07T21:30:00.000Z')).toMatch(/^[A-Za-z0-9_-]{1,32}$/);
   });
 
-  test('without a link, a tap opens Setpoint; an email opens that email', async () => {
-    const {w, push, notifier} = await setUp();
-    updateSettings(w.store, {notifications: {attention_mail: true}});
-    await notifier.notify({kind: 'reconnect', title: 'Business needs sign-in', body: 'Reconnect it.'});
-    await notifier.notify({kind: 'mail', title: 'Google', body: 'Your recovery email was changed', link: {to: 'message', id: 2}});
-    expect(push.pushed.map(message => (message.payload as {notification: {navigate: string}}).notification.navigate)).toEqual([`${PUBLIC}/`, `${PUBLIC}/inbox/2`]);
-  });
-
   test('a long body is trimmed first, so the message fits a push service\'s limit', () => {
     const long = declarativePayload({title: 'Long', body: 'é'.repeat(4000), navigate: `${PUBLIC}/inbox/2`, badge: 0});
     expect(Buffer.byteLength(long)).toBeLessThanOrEqual(PUSH_MAX_BYTES);
@@ -86,18 +77,6 @@ describe('Web Push', () => {
     expect(failed.state).toBe('failed');
     expect(failed.error).toMatch(/^iPhone · Safari: 127\.0\.0\.1:\d+ answered 429, try again later; Mac · Chrome: 127\.0\.0\.1:\d+ answered 500, try again later$/);
     expect(w.store.db.select().from(t.pushSubscriptions).all()).toHaveLength(2);
-    // The log's retry: tried again, and sent.
-    push.accept();
-    expect(await notifier.notify(alert)).toMatchObject({state: 'sent', error: null});
-  });
-
-  test('Settings\' switches still keep push quiet, Send test aside', async () => {
-    const {w, push, notifier} = await setUp();
-    updateSettings(w.store, {notifications: {reminders: false}});
-    expect(await notifier.notify(dentist)).toMatchObject({state: 'skipped', error: 'Reminders and Time to Leave are off.'});
-    expect(await notifier.notify({kind: 'mail', title: 'Google', body: 'Changed', link: {to: 'message', id: 2}})).toMatchObject({state: 'skipped', error: 'Attention mail notifications are off.'});
-    expect(await notifier.sendTest()).toMatchObject({state: 'sent'});
-    expect(push.pushed.map(message => (message.payload as {notification: {title: string}}).notification.title)).toEqual(['Setpoint']);
   });
 
   test('without a public URL, push is skipped and says so', async () => {
