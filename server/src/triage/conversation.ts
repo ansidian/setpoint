@@ -27,7 +27,7 @@ export const CONVERSATION_SYSTEM = `You sum up one email conversation for the us
 
 You get the subject, then for each email, oldest first: a line with its date, its sender ("You" for the user) and a one-line summary of that email, then its snippet (the start of its text) when it has one.
 
-summary: one line, under 100 characters, shown under the subject when the conversation is open: who asked what and where it stands now, with its decisive fact (an amount, a date, a status, who is waiting on whom). Only what the lines and snippets say; never guess or round. Leave out filler like "This conversation…" or "The thread…".
+summary: one line, under 100 characters, shown under the subject when the conversation is open: who asked what and where it stands now, with its decisive fact (an amount, a date, a status, who is waiting on whom). Only what the lines and snippets say; never guess or round. Write it in English whatever language the emails are in. Leave out filler like "This conversation…" or "The thread…".
 
 Emails that look alike are not repeats: never say an email was repeated, resent or "sent N times" unless its summary and snippet are the same as another's. When emails differ only by who (who approved, signed, paid or asked), name each person; naming several may run past 100 characters, but past 140 name the first few and end with "and N others".`;
 
