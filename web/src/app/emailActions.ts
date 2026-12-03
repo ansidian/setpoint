@@ -18,7 +18,7 @@ import {selectionOffers} from '../logic/selection.ts';
 import {snoozeOptions} from '../logic/snooze.ts';
 import {joinLine, ruleDestination, ruleLine, rulesToAddTo, ruleSender, withSender} from '../logic/settings.ts';
 import type {RuleSender} from '../logic/settings.ts';
-import {openCheckInSheet} from './alfred/CheckInSheet.tsx';
+import {emailCheckInRow} from './alfred/CheckInSheet.tsx';
 import {copyText} from './ContextMenu.tsx';
 import type {MenuAction} from './ContextMenu.tsx';
 import {openRuleDraft, openSettings} from './settings/store.ts';
@@ -80,11 +80,9 @@ const replies = (on: EmailHandlers): MenuAction[] => [
 const askAction = (on: EmailHandlers, menu: boolean): MenuAction[] =>
   (menu ? [{id: 'ask', group: 'make', label: 'Ask about this email', icon: 'auto_awesome', keywords: 'alfred', run: on.ask}] : []);
 
-// Check in on this: a check-in on the email, set with no model call (alfred/CheckInSheet.tsx).
-const checkInAction = (row: MessageRowOut): MenuAction => ({
-  id: 'check-in', group: 'make', label: 'Check in on this', icon: 'schedule', keywords: 'alfred remind follow up reply',
-  run: () => openCheckInSheet({kind: 'email', message_id: row.id, subject: row.subject}),
-});
+// Check in on this: a check-in on the email, set with no model call, or the one it has, opening it
+// (alfred/CheckInSheet.tsx).
+const checkInAction = (row: MessageRowOut): MenuAction => emailCheckInRow(row, 'alfred remind follow up reply check-in');
 
 /**
  * `gmail`: whether its account is Gmail's (false hides Open in Gmail, as null does until it's known).

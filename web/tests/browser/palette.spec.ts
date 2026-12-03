@@ -1,10 +1,10 @@
 // ⌘K in the browser, its commands: the open email's (Done, Add to calendar's proposal, Mark
-// unread) in the right-click menu's four groups, Add to rule…'s list with Esc going back, a wrapping
+// unread, Check in on this and then its check-in) in the right-click menu's four groups, Add to rule…'s list with Esc going back, a wrapping
 // label kept inside its row, Go to, Appearance with the current theme ticked, typing finding the commands that only
 // have a key, the keyboard cursor, and Esc giving focus back.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
-import type {AllOut, MailCountsOut, MessageOut} from '@setpoint/shared';
+import type {AllOut, CheckInsOut, MailCountsOut, MessageOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {cleanUp, rested, startSetpoint, test, until} from './harness.ts';
 
@@ -53,6 +53,31 @@ test('⌘K on an email opened from Snoozed offers Snooze with S, which opens its
     await page.locator('.palette').waitFor();
     const offered = await items(page);
     assert.ok(offered.includes('SnoozeS'), `Snooze S in ${offered.join()}`);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('⌘K\'s Check in on this on the open email: centred, and once a time sets it, ⌘K names that check-in, as the email\'s menu does', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await openNorthwind(page, setpoint.base);
+    await page.keyboard.press('Meta+k');
+    await page.locator('.palette').waitFor();
+    await page.keyboard.type('check in on this');
+    await until('Check in on this first', () => current(page), text => text === 'Check in on this');
+    await page.keyboard.press('Enter');
+    await page.locator('.checkin-sheet').waitFor();
+    // With no anchor it keeps its scrim.
+    await page.locator('.palette-scrim').waitFor();
+    await page.locator('.checkin-sheet [role="menuitem"]', {hasText: 'Tomorrow'}).click();
+    await page.locator('.checkin-sheet').waitFor({state: 'detached'});
+    await until('set', async () => (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.some(one => one.set_from === 'email' && one.what.includes('Interview availability')), set => set);
+    await page.keyboard.press('Meta+k');
+    await page.locator('.palette').waitFor();
+    await until('its check-in named', () => items(page), offered => offered.includes('Check-in · Tomorrow 9:00 AM') && !offered.includes('Check in on this'));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

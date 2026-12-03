@@ -6,7 +6,7 @@
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import type {CheckInOut} from '@setpoint/shared';
-import {bandCheckIn, chatWordRuns, checkInCardLine, checkInProblem, closedLine, conditionLine, findingParts, keptLine, pastDay, pastWhen, taskCheckIn} from '../src/logic/alfredPage.ts';
+import {bandCheckIn, chatWordRuns, checkInCardLine, checkInProblem, closedLine, conditionLine, emailCheckIn, findingParts, keptLine, pastDay, pastWhen, taskCheckIn} from '../src/logic/alfredPage.ts';
 import {segments} from '../src/logic/search.ts';
 import {instantAt} from '../src/logic/format.ts';
 
@@ -102,6 +102,20 @@ describe('a task\'s upcoming check-in, as its detail and menu show it', () => {
     ['the soonest of two', [monday, friday], 3],
   ])('%s', (_, upcoming, id) => {
     expect(taskCheckIn(upcoming, 7)?.check_in_id ?? null).toBe(id);
+  });
+});
+
+describe('an email\'s upcoming check-in, as its menu shows it', () => {
+  const source = (message_id: number) => ({message_id, account_id: 1, subject: 'Lease renewal terms', organisation: null, from_name: 'Parkside', received_at: SEED_NOW, pinned: false});
+  const friday = checkIn({check_in_id: 3, items: [], condition: [], sources: [source(31)]});
+  const monday = checkIn({check_in_id: 4, items: [], condition: [], sources: [source(31)], due_at: zoned('2026-10-12', '09:00')});
+  test.each([
+    ['none', [], null],
+    ['one resting on it', [friday], 3],
+    ['one on another email', [checkIn({items: [], condition: [], sources: [source(32)]})], null],
+    ['the soonest of two', [monday, friday], 3],
+  ])('%s', (_, upcoming, id) => {
+    expect(emailCheckIn(upcoming, 31)?.check_in_id ?? null).toBe(id);
   });
 });
 

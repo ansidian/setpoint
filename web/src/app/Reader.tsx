@@ -22,13 +22,13 @@
 //
 // EmailOnly is the email without the rest, for a pane on a page that isn't mail: its head and its
 // body, with no tools, actions, slot or commands of its own.
-import type {AccountOut, DraftsOut, FromOut, ItemKind, MailConversationOut, MessageOut, MessageRowOut, ProposalOut, ProposalPrefillFailure, RuleOut} from '@setpoint/shared';
+import type {AccountOut, CheckInsOut, DraftsOut, FromOut, ItemKind, MailConversationOut, MessageOut, MessageRowOut, ProposalOut, ProposalPrefillFailure, RuleOut} from '@setpoint/shared';
 import {Fragment, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
 import {ApiFailure, useResource} from '../api/client.ts';
 import {DRAFTS_PATH, FROM_PATH} from '../api/drafts.ts';
 import {conversationPath, messagePath} from '../api/mail.ts';
-import {prefillFromMessage, proposeFromMessage} from '../api/search.ts';
+import {CHECK_INS_PATH, prefillFromMessage, proposeFromMessage} from '../api/search.ts';
 import {RULES_PATH} from '../api/settings.ts';
 import {hasOthers} from '../logic/composer.ts';
 import {fullTimestamp, localDate, readerTime, trashLeft} from '../logic/format.ts';
@@ -214,6 +214,8 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
     forward: () => answerKey(id, 'forward'),
     ...(unsubscribeUrl ? {unsubscribe: () => openUnsubscribe(unsubscribeUrl)} : {})};
   const {data: rules} = useResource<RuleOut[]>(RULES_PATH);
+  // Its check-in row names one set while it's open, so the list is drawn again when they change.
+  useResource<CheckInsOut>(phone ? null : CHECK_INS_PATH);
   const offered = listed ? emailActions(listed, gmail, handlers, 'palette', rules, sentMail) : [];
   useCommands(() => (listed ? {
     context: {label: listed.subject, colour: accounts.get(listed.account_id)?.colour ?? 'ink3'},
