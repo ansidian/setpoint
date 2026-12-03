@@ -30,8 +30,11 @@
 // leaves the field, and out of it the first Esc ends it. Arriving on the page leaves the caret where it was; New
 // chat gives its field the keys.
 //
-// Both lists have the other lists' row cursor: J and K move it (with a chat open too, which stays
-// open), the pointer takes it, Enter opens its row, and Esc with nothing open takes it away. A row
+// Both lists have the other lists' row cursor: J and K move it, the pointer takes it, Enter opens
+// its row, and Esc with nothing open takes it away. On Chats, with a chat open that the list shows,
+// J and K open the next and previous chat instead, as a click on its row would, the cursor with it
+// and nothing past the list's end; with the open chat not listed (a search hides it) they move only
+// the cursor. On Check-ins they move only the cursor, whatever is open. A row
 // that leaves hands it to the row below, else the one above. On Chats, E deletes, A archives or
 // unarchives and R renames (not an archived chat), on the open chat or else the row under the
 // cursor; Rename from a row opens its chat with the name as a field. On Check-ins, H is Done on a
@@ -166,7 +169,8 @@ function ChatsSection({route}: {route: AlfredRoute}) {
   // the chat (Change time's editor, a menu) takes it first.
   const open = route.open;
   const archivedList = route.archived === true;
-  // The row cursor: J and K move it, the pointer takes it, Enter opens its chat. A row that leaves
+  // The row cursor: J and K move it (with a listed chat open, opening the next or previous chat
+  // under it), the pointer takes it, Enter opens its chat. A row that leaves
   // (deleted, archived) hands it to the row below, else the one above.
   const keys = chats?.map(chat => String(chat.conversation_id)) ?? null;
   const [cursorKey, setCursor] = useRowCursor('chat-cursor', keys);
@@ -192,8 +196,19 @@ function ChatsSection({route}: {route: AlfredRoute}) {
       startRenaming(id);
     })};
   };
+  // With a listed chat open, the next or previous chat opens, as its row's click does, and the
+  // cursor goes with it (nothing past the list's end); else the cursor moves alone.
   const move = (delta: 1 | -1) => {
     if (!keys?.length) return;
+    const opened = open === null ? -1 : keys.indexOf(String(open));
+    if (opened >= 0) {
+      const chat = chats?.[opened + delta];
+      if (!chat) return;
+      setCursor(String(chat.conversation_id));
+      navigate(routeOf(chat));
+      requestAnimationFrame(() => document.querySelector(`.alf-chats [data-id="${chat.conversation_id}"]`)?.scrollIntoView({block: 'nearest'}));
+      return;
+    }
     const index = cursorKey === null ? (delta > 0 ? -1 : keys.length) : keys.indexOf(cursorKey);
     const next = keys[Math.min(keys.length - 1, Math.max(0, index + delta))]!;
     setCursor(next);

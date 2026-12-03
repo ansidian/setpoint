@@ -148,7 +148,7 @@ const findCount = (page: Page) => page.evaluate(() => document.querySelector('.h
 const currentMatch = (page: Page) => page.evaluate(() => [...(CSS.highlights.get('setpoint-find-current') as Iterable<Range> | undefined) ?? []][0]?.toString() ?? null);
 const at = (page: Page) => page.evaluate(() => location.pathname);
 
-test('Alfred\'s page with its keys: J and Enter open a chat, Esc, then A on the pointed row; H marks a Ready check-in Done', async () => {
+test('Alfred\'s page with its keys: J and Enter open a chat, J and K then open the next and previous, Esc, then A on the pointed row; H marks a Ready check-in Done', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await chatsPage(setpoint);
@@ -159,6 +159,13 @@ test('Alfred\'s page with its keys: J and Enter open a chat, Esc, then A on the 
     assert.equal(await cursorRow(), names[1]);
     await page.keyboard.press('Enter');
     await pane(page).locator('.rd-subj', {hasText: names[1]}).waitFor();
+    // With it open, J opens the next chat and K the one before, the cursor on the open row.
+    await page.keyboard.press('j');
+    await pane(page).locator('.rd-subj', {hasText: names[2]}).waitFor();
+    assert.equal(await cursorRow(), names[2]);
+    await page.keyboard.press('k');
+    await pane(page).locator('.rd-subj', {hasText: names[1]}).waitFor();
+    assert.equal(await cursorRow(), names[1]);
 
     // Esc closes the chat; A on the row under the cursor archives it, said with Undo.
     await page.keyboard.press('Escape');

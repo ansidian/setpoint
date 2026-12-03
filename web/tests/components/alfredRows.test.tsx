@@ -1,6 +1,7 @@
 // Alfred's page's lists as the other lists are: the row cursor on Chats, Archived and Check-ins (J
 // and K, the pointer, Enter opening the row, Esc with nothing open taking it away, landing on the
-// row below when its row leaves), the keys on the open chat or else the row under the cursor (E, A
+// row below when its row leaves; on Chats, Archived and a search's results, J and K with a listed
+// chat open opening the next and previous chat), the keys on the open chat or else the row under the cursor (E, A
 // and R on a chat, quiet on an archived one's R and while a field has the keys; H on a Ready
 // check-in, E on an Upcoming one, quiet in its editor), each key's hint in its button's tip, the
 // right-click menus by row kind, a menu taking its own keys, and an action on a row that isn't the
@@ -75,6 +76,9 @@ beforeEach(() => {
     if (conversation) return json(chat(Number(conversation[1])));
     if (path === '/alfred/chats') {
       const archived = url.searchParams.get('archived') === '1';
+      // A search finds chats by their name's words, Archived's too.
+      const q = url.searchParams.get('q');
+      if (q) return json({chats: [...listed.filter(id => !archivedIds.has(id)), ...archivedIds].filter(id => `Chat ${id}`.includes(q)).map(id => row(id, archivedIds.has(id))), archived: 0});
       const ids = archived ? [...archivedIds] : listed.filter(id => !archivedIds.has(id));
       return json({chats: ids.map(id => row(id, archived)), archived: archived ? 0 : archivedIds.size});
     }
@@ -122,7 +126,7 @@ async function onChats(path = '/alfred') {
   await expect.element(chatRow(path.startsWith('/alfred/archived') ? 8 : 5)).toBeVisible();
 }
 
-test('Chats\' cursor: J and K move it, the pointer takes it, Enter opens its chat; with a chat open J moves only the cursor; Esc closes the chat, then takes the cursor away', async () => {
+test('Chats\' cursor: J and K move it, the pointer takes it, Enter opens its chat; with a chat open K and J open the previous and next chat, the cursor on it, quiet at the list\'s end; Esc closes the chat, then takes the cursor away', async () => {
   await onChats();
   expect(cursor()).toBeNull();
   await userEvent.keyboard('j');
@@ -131,6 +135,8 @@ test('Chats\' cursor: J and K move it, the pointer takes it, Enter opens its cha
   expect(cursor()).toBe('Chat 7');
   await userEvent.keyboard('k');
   expect(cursor()).toBe('Chat 6');
+  // With none open, J and K open nothing.
+  expect(pathname()).toBe('/alfred');
   await userEvent.hover(chatRow(7));
   expect(cursor()).toBe('Chat 7');
   await userEvent.keyboard('{Enter}');
@@ -138,23 +144,45 @@ test('Chats\' cursor: J and K move it, the pointer takes it, Enter opens its cha
 
   await expect.element(pane().getByText('Answer 7.')).toBeVisible();
   await userEvent.keyboard('k');
+  await expect.poll(pathname).toBe('/alfred/6');
+  await expect.element(pane().getByText('Answer 6.')).toBeVisible();
   expect(cursor()).toBe('Chat 6');
+  await userEvent.keyboard('k');
+  await expect.poll(pathname).toBe('/alfred/5');
+  expect(cursor()).toBe('Chat 5');
+  // The list's first chat: K does nothing.
+  await userEvent.keyboard('k');
+  expect(pathname()).toBe('/alfred/5');
+  expect(cursor()).toBe('Chat 5');
+  await userEvent.keyboard('jj');
+  await expect.poll(pathname).toBe('/alfred/7');
+  await userEvent.keyboard('k');
+  await expect.poll(pathname).toBe('/alfred/6');
+  await userEvent.keyboard('j');
+  await expect.poll(pathname).toBe('/alfred/7');
+  await expect.element(pane().getByText('Answer 7.')).toBeVisible();
+  expect(cursor()).toBe('Chat 7');
+  // The list's last chat: J does nothing.
+  await userEvent.keyboard('j');
   expect(pathname()).toBe('/alfred/7');
+  expect(cursor()).toBe('Chat 7');
   await userEvent.keyboard('{Escape}');
   await expect.poll(pathname).toBe('/alfred');
-  expect(cursor()).toBe('Chat 6');
+  expect(cursor()).toBe('Chat 7');
   await userEvent.keyboard('{Escape}');
   expect(cursor()).toBeNull();
 });
 
-test('after a click on a row, Enter opens the row under the cursor, not the one clicked; on Check-ins too', async () => {
+test('after a click on a row, J opens the chat after the clicked one and Enter the row under the cursor; on Check-ins J moves only the cursor', async () => {
   await onChats();
   await userEvent.click(chatRow(5));
   await expect.poll(pathname).toBe('/alfred/5');
   await userEvent.keyboard('j');
-  expect(cursor()).toBe('Chat 6');
-  await userEvent.keyboard('{Enter}');
   await expect.poll(pathname).toBe('/alfred/6');
+  expect(cursor()).toBe('Chat 6');
+  await userEvent.hover(chatRow(5));
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(pathname).toBe('/alfred/5');
 
   navigate({page: 'alfred', section: 'check-ins', open: null});
   await userEvent.click(checkInRow('Check 2?'));
@@ -249,6 +277,37 @@ test('a chat row\'s menu: Open, Rename, Archive and Delete with their keys; its 
   await userEvent.click(page.getByRole('menuitem', {name: /Rename/}));
   await expect.poll(pathname).toBe('/alfred/7');
   await expect.element(page.getByLabelText('Chat name')).toHaveValue('Chat 7');
+});
+
+test('J and K step the open chat in Archived and in a search\'s results, by the route its row opens; with the open chat not among the results they move only the cursor', async () => {
+  archivedIds = new Set([8, 9]);
+  await onChats('/alfred/archived/8');
+  await expect.element(pane().getByText('Answer 8.')).toBeVisible();
+  await userEvent.keyboard('j');
+  await expect.poll(pathname).toBe('/alfred/archived/9');
+  expect(cursor()).toBe('Chat 9');
+  await userEvent.keyboard('k');
+  await expect.poll(pathname).toBe('/alfred/archived/8');
+
+  // A search finding every chat: from Chat 7 to Chat 8, archived, opened as its found row opens it.
+  navigate({page: 'alfred', section: 'chats', open: 7});
+  await expect.element(pane().getByText('Answer 7.')).toBeVisible();
+  await userEvent.click(page.getByLabelText('Search chats'));
+  await userEvent.keyboard('Chat');
+  await expect.element(page.getByRole('region', {name: 'Chats found'}).getByRole('button', {name: /^Chat 9\b/})).toBeVisible();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard('j');
+  await expect.poll(pathname).toBe('/alfred/archived/8');
+  expect(cursor()).toBe('Chat 8');
+
+  // A search hiding the open chat: J only moves the cursor.
+  await userEvent.click(page.getByLabelText('Search chats'));
+  await userEvent.keyboard('{Control>}a{/Control}{Meta>}a{/Meta}6');
+  await expect.element(page.getByRole('region', {name: 'Chats found'}).getByRole('button', {name: /^Chat 8\b/})).not.toBeInTheDocument();
+  (document.activeElement as HTMLElement | null)?.blur();
+  await userEvent.keyboard('j');
+  expect(cursor()).toBe('Chat 6');
+  expect(pathname()).toBe('/alfred/archived/8');
 });
 
 /** Whether a row has the ring of a chat open as a tab. */
