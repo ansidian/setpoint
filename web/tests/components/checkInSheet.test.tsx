@@ -4,8 +4,9 @@
 // Undo deletes it; Pick a time's pickers, Esc back from them and Esc again to close. Opened from a
 // right-click menu's row, at the pointer and from a button, under it, with no scrim, a press outside
 // closing it, wholly on screen near the window's edge; with no anchor, centred over its scrim. On
-// the phone, a bottom sheet. A task's menu row and detail: Check in on this where it offers one, and
-// its upcoming check-in instead where it has one, opening its editor. The server is faked at fetch.
+// the phone, a bottom sheet. A task's and an email's menu row and a task's detail: Check in on this
+// where it offers one, and its upcoming check-in instead where it has one, opening its editor. The
+// server is faked at fetch.
 import type {MouseEvent} from 'react';
 import type {CheckInOut, CheckInsOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
@@ -15,7 +16,7 @@ import {render} from 'vitest-browser-react';
 import {clearCache, getCached, setCached} from '../../src/api/client.ts';
 import {CHECK_INS_PATH} from '../../src/api/search.ts';
 import '../../src/app/alfred/alfred.css';
-import {CheckInSheetHost, checkInRow, closeCheckInSheet, checkInOnTask, openCheckInSheet, under} from '../../src/app/alfred/CheckInSheet.tsx';
+import {CheckInSheetHost, checkInRow, closeCheckInSheet, checkInOnTask, emailCheckInRow, openCheckInSheet, under} from '../../src/app/alfred/CheckInSheet.tsx';
 import '../../src/app/calendar/detail/detail.css';
 import '../../src/app/palette/palette.css';
 import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
@@ -205,6 +206,18 @@ test.each([
   ['an event', task({kind: 'event'}), []],
 ])('the menu row: %s', (_, item, rows) => {
   expect(checkInRow(item).map(row => row.label)).toEqual(rows);
+});
+
+test('an email\'s menu row: Check in on this, or its upcoming check-in, opening its editor', () => {
+  const lease = {id: 31, subject: 'Lease renewal terms'};
+  expect(emailCheckInRow(lease, '').label).toBe('Check in on this');
+  const source = {message_id: 31, account_id: 1, subject: 'Lease renewal terms', organisation: null, from_name: 'Parkside', received_at: SEED_NOW, pinned: false};
+  setCached(CHECK_INS_PATH, {ready: [], upcoming: [made({items: [], condition: [], sources: [source], set_from: 'email'})], earlier: []} satisfies CheckInsOut);
+  const row = emailCheckInRow(lease, '');
+  expect(row.label).toBe('Check-in · Sat 9:00 AM');
+  row.run();
+  expect(window.location.pathname).toBe('/alfred/check-ins/12');
+  window.history.replaceState(null, '', '/');
 });
 
 test('the detail of a task with an upcoming check-in: its line, and the clock lit, opening its editor', async () => {

@@ -79,6 +79,15 @@ export function checkInChatName(checkIn: Pick<CheckInOut, 'status' | 'chat' | 'r
 }
 
 /**
+ * An email's upcoming check-in, the soonest: one resting on it (Check in on this's, or Alfred's
+ * citing it). Its menu shows it and opens it in place of setting another, as a task's does.
+ */
+export function emailCheckIn<T extends Pick<CheckInOut, 'due_at' | 'sources'>>(upcoming: readonly T[] | undefined, messageId: number): T | null {
+  const on = (upcoming ?? []).filter(one => one.sources.some(source => source.message_id === messageId));
+  return on.sort((a, b) => a.due_at.localeCompare(b.due_at))[0] ?? null;
+}
+
+/**
  * A task's upcoming check-in, the soonest: one resting on it, or skipped once it's done. Its detail
  * and menu show it and open it in place of setting another.
  */

@@ -8,6 +8,7 @@
 //
 // A task with an upcoming check-in says so instead: its detail's clock lit, with a line "Checking in
 // Sat 9:00 AM", and its menu's row "Check-in · Sat 9:00 AM", either opening that check-in's editor.
+// An email with one says so the same way in its menu's and ⌘K's row.
 //
 // Opened from anywhere by openCheckInSheet. On the desktop it's a popup placed by how it was opened:
 // from a right-click menu's row, where that menu was, at the pointer, as the menu itself is placed
@@ -17,14 +18,14 @@
 // resizing closes it, as the right-click menu. With no anchor (from ⌘K) it's centred over a light
 // scrim, as ⌘K sits, a press on the scrim closing it. Either way ↑ ↓ move between the times, Esc
 // closes it and Esc in Pick goes back. On the phone, a bottom sheet.
-import type {CheckInOut, CheckInSheetInput, CheckInsOut, ItemOut} from '@setpoint/shared';
+import type {CheckInOut, CheckInSheetInput, CheckInsOut, ItemOut, MessageRowOut} from '@setpoint/shared';
 import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {KeyboardEvent as ReactKeyboardEvent, ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {serverNow, timeZone as zoneOf} from '../../api/auth.ts';
 import {CHECK_INS_PATH, deleteCheckIn, setCheckIn} from '../../api/search.ts';
 import {getCached, refresh, updateCached, useResource} from '../../api/client.ts';
-import {conditionLine, taskCheckIn} from '../../logic/alfredPage.ts';
+import {conditionLine, emailCheckIn, taskCheckIn} from '../../logic/alfredPage.ts';
 import {askAgainOptions, askAgainPickStart} from '../../logic/askAgain.ts';
 import type {AskAgainChoice} from '../../logic/askAgain.ts';
 import {placeMenuAt, placeUnder} from '../../logic/contextMenu.ts';
@@ -124,6 +125,16 @@ export function checkInRow(item: ItemOut): MenuAction[] {
   const existing = item.kind === 'task' ? taskCheckIn(getCached<CheckInsOut>(CHECK_INS_PATH)?.upcoming, item.id) : null;
   if (existing) return [{id: 'check-in', label: `Check-in · ${checkInWhen(existing)}`, icon: 'schedule', run: () => openCheckIn(existing)}];
   return offersCheckIn(item) ? [{id: 'check-in', label: 'Check in on this', icon: 'schedule', run: () => checkInOnTask(item)}] : [];
+}
+
+/**
+ * An email's right-click and ⌘K row: its upcoming check-in, opening it, or Check in on this. `keywords`
+ * are the words ⌘K finds either by.
+ */
+export function emailCheckInRow(row: Pick<MessageRowOut, 'id' | 'subject'>, keywords: string): MenuAction {
+  const existing = emailCheckIn(getCached<CheckInsOut>(CHECK_INS_PATH)?.upcoming, row.id);
+  if (existing) return {id: 'check-in', group: 'make', label: `Check-in · ${checkInWhen(existing)}`, icon: 'schedule', keywords, run: () => openCheckIn(existing)};
+  return {id: 'check-in', group: 'make', label: 'Check in on this', icon: 'schedule', keywords, run: () => openCheckInSheet({kind: 'email', message_id: row.id, subject: row.subject})};
 }
 
 /** The sheet, mounted once in the app. */
