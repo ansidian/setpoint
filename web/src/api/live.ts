@@ -8,7 +8,7 @@
 // While the stream is down, Setpoint is offline. Read, Done, pin, snooze and a task's check are kept
 // and sent once it's back (api/queue.ts); every other change is refused at once (client.ts). If the stream is still down after a 2 s grace, the pill says since when and the page
 // dims but stays readable. The grace means a laptop waking or a Wi-Fi handoff never cries wolf.
-// Retry now reconnects at once.
+// Retry now reconnects at once, and so does the page being shown again.
 //
 // A launch drawn from kept answers (auth.ts, api/offline.ts) is offline from the start: the pill
 // shows at once, and says when Setpoint last answered.
@@ -39,19 +39,23 @@ let grace: number | undefined;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach(listener => listener());
 
+/** The grace from now: still down at its end, the page says so. A hidden page's starts when it's shown. */
+function startGrace() {
+  window.clearTimeout(grace);
+  if (document.visibilityState === 'hidden') return;
+  grace = window.setTimeout(() => {
+    offlineSince = downSince;
+    tell();
+  }, OFFLINE_GRACE_MS);
+}
+
 function setOffline(offline: boolean) {
   if (offline === (downSince !== null)) return;
   downSince = offline ? serverNow() : null;
   refuseWrites(offline ? OFFLINE_REFUSAL : null);
   window.clearTimeout(grace);
-  if (offline) {
-    grace = window.setTimeout(() => {
-      offlineSince = downSince;
-      tell();
-    }, OFFLINE_GRACE_MS);
-  } else {
-    offlineSince = null;
-  }
+  if (offline) startGrace();
+  else offlineSince = null;
   tell();
   // Back: whatever changed meanwhile shows, and the changes kept meanwhile go.
   if (!offline) {
@@ -151,4 +155,18 @@ window.addEventListener('offline', () => {
 });
 window.addEventListener('online', () => {
   if (source || timer !== undefined) retryNow();
+});
+
+// A page shown again (the home-screen app reopened after hours suspended, a tab come back to) opens
+// a fresh stream at once: its old one may have dropped meanwhile, and the browser's own next try
+// comes later than the grace. The grace doesn't run while the page is hidden, where a suspended
+// page's timer would come due the moment it wakes, and counts again from the return.
+document.addEventListener('visibilitychange', () => {
+  if (!source && timer === undefined) return;
+  if (document.visibilityState === 'hidden') {
+    window.clearTimeout(grace);
+    return;
+  }
+  if (downSince !== null && offlineSince === null) startGrace();
+  retryNow();
 });
