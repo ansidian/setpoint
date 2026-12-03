@@ -195,8 +195,6 @@ export const useAlfredChat = (key: string | null) => useSyncExternalStore(subscr
 export const useAlfredTabs = () => useSyncExternalStore(subscribe, () => tabsView);
 /** The selected tab's key. */
 export const useSelectedTab = () => useSyncExternalStore(subscribe, () => selected);
-/** The chat the selected tab is, for All chats and the page's way in. */
-export const windowConversation = () => selectedThread()?.conversation ?? null;
 /** Whether a chat is open as a tab here. */
 export const isTabOpen = (conversation: number) => order.some(key => threads.get(key)?.conversation === conversation);
 

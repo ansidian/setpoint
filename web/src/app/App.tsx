@@ -56,7 +56,6 @@ import {useServerTabs} from './search/alfred.ts';
 import {DraftsPage} from './compose/DraftsPage.tsx';
 import {AlfredPage} from './alfred/AlfredPage.tsx';
 import {CheckInBand} from './alfred/CheckInBand.tsx';
-import {goToAlfred} from './alfred/chats.ts';
 import {SnoozedPage} from './SnoozedPage.tsx';
 import {ScheduledPage} from './compose/ScheduledPage.tsx';
 
@@ -133,7 +132,7 @@ export function App({arrive = false}: {arrive?: boolean}) {
         if (goToJobs()) event.preventDefault();
       } else if (plainKey(event, '5') && !isPhone()) {
         event.preventDefault();
-        goToAlfred();
+        goTo('alfred');
       } else if (plainKey(event, '`') && !isPhone() && toggleSidebar()) {
         event.preventDefault();
       } else if (plainKey(event, '/') && selectSearch()) {

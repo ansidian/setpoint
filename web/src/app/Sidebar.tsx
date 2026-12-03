@@ -20,7 +20,6 @@ import {useResource} from '../api/client.ts';
 import {DRAFTS_PATH} from '../api/drafts.ts';
 import {COUNTS_PATH, markAllRead, SNOOZED_PATH} from '../api/mail.ts';
 import {CHECK_INS_PATH} from '../api/search.ts';
-import {goToAlfred} from './alfred/chats.ts';
 import {Count} from './Count.tsx';
 import {freshRoute} from '../logic/keptPlace.ts';
 import type {PlacePage} from '../logic/keptPlace.ts';
@@ -149,7 +148,7 @@ function AlfredNav({route, rail}: {route: Route; rail: boolean}) {
     run();
   };
   const alfred = (
-    <a className={rail && here ? 'nav alfred on' : 'nav alfred'} href="/alfred" aria-label={rail ? 'Alfred' : undefined} data-tip={rail ? 'Alfred · 5' : undefined} onClick={event => go(event, goToAlfred)}>
+    <a className={rail && here ? 'nav alfred on' : 'nav alfred'} href="/alfred" aria-label={rail ? 'Alfred' : undefined} data-tip={rail ? 'Alfred · 5' : undefined} onClick={event => go(event, () => goTo('alfred'))}>
       <Icon name="auto_awesome" alfred />
       <span className="grow">Alfred</span>
       {rail && ready > 0 && <span className="cnt num"><Count value={ready} /></span>}

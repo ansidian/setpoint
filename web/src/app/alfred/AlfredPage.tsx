@@ -40,7 +40,9 @@
 // do. An action on a row that isn't the open chat leaves the open chat as it is.
 //
 // While the page shows, it claims every chat (search/alfred.ts), so Alfred's window steps aside;
-// leaving it brings the window back on the chat last read here.
+// leaving it brings the window back on the chat last read here. Its ways in (`5`, the sidebar's row,
+// All chats in the window) go to the page as it was left, as the Inbox's do: a chat left open there
+// is open again, and otherwise none is, whatever tab the window has selected.
 //
 // Check-ins: Ready to read, Upcoming and Earlier. A ready row has Open conversation and Done; an
 // Upcoming row opens its editor in the right pane (what Alfred will check, its day and time, its

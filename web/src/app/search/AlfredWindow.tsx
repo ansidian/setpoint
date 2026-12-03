@@ -2,7 +2,7 @@
 // windows' row over any desktop page, while no place on screen shows the selected tab inline. Its
 // title bar is drawn as a composer window's: Alfred's mark, which folds the window to its bar and
 // back as the bar's own empty part does, then the tabs, each named by its chat and closed by its ×
-// (or a middle click), and + for New chat, then All chats, his page on the selected chat, and × to
+// (or a middle click), and + for New chat, then All chats, his page as it was left, and × to
 // put the window away on this device, its tabs left open, until a tab is chosen here
 // (search/alfred.ts). Folded, the tabs have no ×, so reaching to open the window can't close one. A
 // tab shows Alfred's mark twinkling while it's answering, and the unread dot when an answer landed
@@ -32,7 +32,7 @@ import {Icon} from '../../ui/Icon.tsx';
 import {useComposers} from '../compose/composer.ts';
 import {useAccounts} from '../accounts.ts';
 import {useNow} from '../clock.ts';
-import {navigate, useRoute} from '../router.ts';
+import {goTo, navigate, useRoute} from '../router.ts';
 import {toastFailure} from '../toast.ts';
 import type {AlfredTab} from './alfred.ts';
 import {alfredOf, closeTab, hideAlfredWindow, newTab, scopedEmail, selectTab, toggleAlfredMinimized, useAlfredMinimized, useAlfredTabs, useAlfredThread, useAlfredWindowed, useSelectedTab} from './alfred.ts';
@@ -40,7 +40,7 @@ import {AnswerCard} from './AnswerCard.tsx';
 import {motion} from '../../tokens.ts';
 import {AlfredDayBlock} from '../alfred/AlfredDay.tsx';
 import {chatActions, startRenaming} from '../alfred/AlfredPage.tsx';
-import {chatRoute, goToAlfred} from '../alfred/chats.ts';
+import {chatRoute} from '../alfred/chats.ts';
 import {openContextMenu} from '../ContextMenu.tsx';
 import type {MenuAction} from '../ContextMenu.tsx';
 import './search.css';
@@ -214,7 +214,7 @@ function TitleBar({minimized}: {minimized: boolean}) {
       <span className="alf-title-room" />
       <button className="ibtn sm" type="button" aria-label="All chats" data-tip="All chats · 5" onClick={event => {
         event.stopPropagation();
-        goToAlfred();
+        goTo('alfred');
       }}><Icon name="forum" size={16} /></button>
       <button className="ibtn sm" type="button" aria-label="Close the window" data-tip="Close the window" onClick={event => {
         event.stopPropagation();

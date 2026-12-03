@@ -8,9 +8,7 @@ import {timeZone as zoneOf, serverNow} from '../../api/auth.ts';
 import {CHECK_INS_PATH, chatsPath, checkInAgain, checkInDone, checkInMarkDone, checkInMarkDoneUndo} from '../../api/search.ts';
 import {scheduledWhen} from '../../logic/snooze.ts';
 import type {Route} from '../../logic/route.ts';
-import {goTo, navigate} from '../router.ts';
 import {showToast, toastFailure} from '../toast.ts';
-import {windowConversation} from '../search/alfred.ts';
 
 export type AlfredRoute = Extract<Route, {page: 'alfred'}>;
 
@@ -39,16 +37,6 @@ export const hideChat = (id: number) => set(new Set([...hidden, id]));
 export function showChat(id: number) {
   const next = new Set(hidden);
   if (next.delete(id)) set(next);
-}
-
-/**
- * Alfred's way in (`5`, the sidebar's row, All chats from his window): the chat his window has selected, or
- * with none, the page's kept place.
- */
-export function goToAlfred() {
-  const open = windowConversation();
-  if (open !== null) navigate(chatRoute(open));
-  else goTo('alfred');
 }
 
 /** Done on a check-in whose result waits: it closes, into Earlier. */

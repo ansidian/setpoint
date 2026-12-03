@@ -1,7 +1,7 @@
 // Alfred's page against the fake Anthropic (fakeAlfred.ts), on the seed's chats and check-ins:
 // Chats listed and a chat continued there; archive and unarchive, a delete's Undo and search across
 // Archived; the window stepping aside on the page and back on the chat last read, opened as a tab
-// that Chats then marks, and `5` and All chats landing on it with no caret placed; the window put
+// that Chats then marks, and `5` and All chats going back to the page as it was left, no chat opened for the window's tab and no caret placed; the window put
 // away by its × staying away across a reload, its tab still open; the same tabs on two devices, ⌘K
 // opening them and a close on one reaching the other; a check-in running at its time and showing in
 // Ready to read; one asked "only if it's not done" naming its task, on hold once it's ticked and
@@ -250,7 +250,7 @@ test('Alfred\'s page with the shell\'s keys: ⌘F searches the chats, or the ope
   }
 });
 
-test('Alfred\'s window steps aside on the page and comes back on the chat last read there, opened as a tab that Chats marks; 5 lands on the chat it has; its × puts it away across a reload', async () => {
+test('Alfred\'s window steps aside on the page and comes back on the chat last read there, opened as a tab that Chats marks; 5 and All chats go back to the page as it was left, with no chat opened for the window\'s tab; its × puts it away across a reload', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await chatsPage(setpoint);
@@ -261,7 +261,7 @@ test('Alfred\'s window steps aside on the page and comes back on the chat last r
     await alfredWindow(page).locator('.ans', {hasText: 'Thu, Dec 10 at 8:00 AM'}).waitFor();
     await alfredWindow(page).getByRole('tab', {name: 'CS 101 final', selected: true}).waitFor();
 
-    // All chats in the window's title, or 5: the page, on that chat, and the window steps aside.
+    // 5 goes back to the page as it was left, as the Inbox's key does: the chat left open there, and the window steps aside.
     await page.keyboard.press('5');
     await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
     assert.equal(await alfredWindow(page).count(), 0);
@@ -269,11 +269,19 @@ test('Alfred\'s window steps aside on the page and comes back on the chat last r
     // Chats marks it open as a tab, and only it.
     await row(page, 'CS 101 final').getByRole('img', {name: 'Open as a tab'}).waitFor();
     assert.equal(await list(page).getByRole('img', {name: 'Open as a tab'}).count(), 1);
-    await page.keyboard.press('1');
-    await alfredWindow(page).getByRole('button', {name: 'All chats'}).click();
-    await pane(page).locator('.rd-subj', {hasText: 'CS 101 final'}).waitFor();
-    assert.equal(await alfredWindow(page).count(), 0);
-    assert.notEqual(await focused(page), 'INPUT', 'arriving by All chats places no caret');
+    // Left with no chat open, the page comes back with none, whatever tab the window has selected:
+    // by All chats in the window's title, and by 5.
+    await page.keyboard.press('Escape');
+    await page.locator('.pane.idle .alf-day-mark').waitFor();
+    for (const arrive of [() => alfredWindow(page).getByRole('button', {name: 'All chats'}).click(), () => page.keyboard.press('5')]) {
+      await page.keyboard.press('1');
+      await alfredWindow(page).getByRole('tab', {name: 'CS 101 final', selected: true}).waitFor();
+      await arrive();
+      await page.locator('.pane.idle .alf-day-mark').waitFor();
+      assert.equal(await pane(page).locator('.rd-subj').count(), 0, 'no chat opened');
+      assert.equal(await alfredWindow(page).count(), 0);
+      assert.notEqual(await focused(page), 'INPUT', 'arriving places no caret');
+    }
 
     // Its × puts it away on this device, a reload too; the tab stays open on the server.
     await page.keyboard.press('1');
