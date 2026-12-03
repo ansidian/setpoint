@@ -17,6 +17,7 @@ import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {clearCache, setCached} from '../../src/api/client.ts';
 import {CHECK_INS_PATH} from '../../src/api/search.ts';
+import {AskAgain} from '../../src/app/alfred/AskAgain.tsx';
 import {CheckInBand} from '../../src/app/alfred/CheckInBand.tsx';
 import '../../src/app/alfred/alfred.css';
 import {openAlfredSheet} from '../../src/app/router.ts';
@@ -306,6 +307,17 @@ test('the band: Pick a time, the days gone by greyed out, Esc back to the choice
   await expect.element(band).not.toBeInTheDocument();
   dismissToast();
   await expect.poll(() => sent).toEqual([{method: 'POST', path: '/alfred/check-ins/2/again', body: {due_at: '2026-10-08T21:00:00.000Z'}}]);
+});
+
+test('Ask again near the left of what clips it: Pick a time\'s wider panel moves in, so none of it is cut off', async () => {
+  await render(<div data-testid="pane" style={{overflow: 'hidden', width: 600, height: 400, padding: 24}}><AskAgain dueAt="2026-10-07T16:00:00.000Z" onPick={async () => {}} /></div>);
+  await userEvent.click(page.getByRole('button', {name: 'Ask again'}));
+  await userEvent.click(page.getByRole('menuitem', {name: 'Pick a time…'}));
+  const panel = page.getByRole('dialog', {name: 'Ask again at'});
+  await expect.element(panel).toBeVisible();
+  const pane = page.getByTestId('pane').element().getBoundingClientRect();
+  await expect.poll(() => panel.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(pane.left);
+  expect(panel.element().getBoundingClientRect().right).toBeLessThanOrEqual(pane.right);
 });
 
 test('the band: Mark done only on a finding resting on one open task; it sends Mark done, says so with Undo, and brings the next; Undo sends the item its completion left', async () => {
