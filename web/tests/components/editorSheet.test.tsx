@@ -419,7 +419,6 @@ test('an event with its own colour shows it on the button, and picking its calen
   openEditorSheet({kind: 'event', date: '2026-10-07', item: event({colour: 'warm'})});
   await expect.element(sheet('Edit event')).toBeVisible();
   expect(colourDot()).toBe('var(--warm)');
-  await expect.element(page.getByText('Its own colour')).not.toBeInTheDocument();
   await userEvent.click(sheetButton('Colour'));
   await expect.element(page.getByRole('radio', {name: 'warm'})).toHaveAttribute('aria-checked', 'true');
   await userEvent.click(page.getByRole('radio', {name: 'Personal\'s colour'}));

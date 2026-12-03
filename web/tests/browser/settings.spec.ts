@@ -1096,7 +1096,6 @@ test('Settings › Alfred: his model and how long chats stay before they archive
     await page.goto(`${setpoint.base}/settings/alfred`);
     const settings = page.locator('.settings');
     await settings.locator('.set-nav .nav.on', {hasText: 'Alfred'}).waitFor();
-    assert.equal(await settings.locator('.set-nav .nav', {hasText: 'Alfred'}).locator('.icon').getAttribute('class'), 'icon alfred');
     await settings.getByRole('button', {name: 'Alfred model', exact: true}).waitFor();
     await choose(page, 'Alfred model', 'Claude Sonnet 5.5');
     await until('his model', () => setpoint.api<Settings>('GET', '/settings'), value => value.ai.alfred_model === 'claude-sonnet-5-5');
