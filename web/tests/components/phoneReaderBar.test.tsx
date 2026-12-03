@@ -16,7 +16,7 @@ const actions = (): ReaderBarActions => ({
   done: vi.fn(), trash: vi.fn(), reply: vi.fn(), replyAll: vi.fn(), forward: vi.fn(), markUnread: vi.fn(), snooze: vi.fn(), unsnooze: vi.fn(), addEvent: vi.fn(), addTask: vi.fn(), checkIn: vi.fn(), find: vi.fn(),
 });
 
-const PLAIN: ReaderBarEmail = {doneable: false, replyAll: false, sent: false, snoozeable: true, snoozed: null};
+const PLAIN: ReaderBarEmail = {doneable: false, replyAll: false, sent: false, snoozeable: true, snoozed: null, checkIn: null};
 // A snoozed email where the page changes or ends its snooze (Snoozed, the Inbox's search).
 const SNOOZED = {until: '2026-10-09T16:00:00.000Z', when: 'Fri 9:00 AM'};
 const MAKE = ['Add to calendar', 'Add as task'];
@@ -46,6 +46,7 @@ test.each([
   ['an email already snoozed: Snoozed with its return', {...PLAIN, snoozeable: false, snoozed: SNOOZED}, ['Forward', 'SnoozedFri 9:00 AM', FIND, ...MORE_MAKE, 'Mark unread']],
   ['an email already snoozed where the page can\'t change it', {...PLAIN, snoozeable: false}, ['Forward', FIND, ...MORE_MAKE, 'Mark unread']],
   ['sent mail: no Snooze and no read state', {...PLAIN, sent: true, snoozeable: false}, ['Forward', FIND, ...MORE_MAKE]],
+  ['a conversation with an upcoming check-in: Check-in with its time', {...PLAIN, checkIn: 'Tomorrow 9:00 AM'}, ['Forward', 'Snooze', FIND, ...MAKE, 'Check-inTomorrow 9:00 AM', 'Mark unread']],
 ])('More\'s rows: %s', async (_, email, rows) => {
   await draw(email);
   await page.getByRole('button', {name: 'More'}).click();
@@ -71,6 +72,7 @@ test.each([
 
 test.each([
   ['Snoozed', {...PLAIN, snoozeable: false, snoozed: SNOOZED}, 'snooze', 'violet'],
+  ['Check-in', {...PLAIN, checkIn: 'Tomorrow 9:00 AM'}, 'schedule', 'ink3'],
 ])('More\'s %s: its glyph and colour', (label, email, icon, tone) => {
   const row = moreRows(email, actions(), () => {}).find(one => one.label === label);
   expect(row && [row.icon, row.tone]).toEqual([icon, tone]);

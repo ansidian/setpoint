@@ -48,6 +48,8 @@ export interface EmailHandlers {
   snoozeKey?: boolean;
   // The reader's, when the open email has its sender's unsubscribe page: it opens that page.
   unsubscribe?: () => void;
+  // The reader's: the open conversation's emails, as an email there has no thread on its row.
+  conversation?: readonly number[];
 }
 
 /**
@@ -80,9 +82,9 @@ const replies = (on: EmailHandlers): MenuAction[] => [
 const askAction = (on: EmailHandlers, menu: boolean): MenuAction[] =>
   (menu ? [{id: 'ask', group: 'make', label: 'Ask about this email', icon: 'auto_awesome', keywords: 'alfred', run: on.ask}] : []);
 
-// Check in on this: a check-in on the email, set with no model call, or the one it has, opening it
-// (alfred/CheckInSheet.tsx).
-const checkInAction = (row: MessageRowOut): MenuAction => emailCheckInRow(row, 'alfred remind follow up reply check-in');
+// Check in on this: a check-in on the email, set with no model call, or the one its conversation has,
+// opening it (alfred/CheckInSheet.tsx).
+const checkInAction = (row: MessageRowOut, on: EmailHandlers): MenuAction => emailCheckInRow(row, 'alfred remind follow up reply check-in', on.conversation);
 
 /**
  * `gmail`: whether its account is Gmail's (false hides Open in Gmail, as null does until it's known).
@@ -100,7 +102,7 @@ export function emailActions(row: MessageRowOut, gmail: boolean | null, on: Emai
       ...replies(on),
       {id: 'event', group: 'make', label: 'Add to calendar', icon: 'event', run: () => on.propose('event')},
       {id: 'task', group: 'make', label: 'Add as task', icon: 'task_alt', run: () => on.propose('task')},
-      checkInAction(row),
+      checkInAction(row, on),
       ...askAction(on, menu),
     ];
   }
@@ -117,7 +119,7 @@ export function emailActions(row: MessageRowOut, gmail: boolean | null, on: Emai
     ...replies(on),
     {id: 'event', group: 'make', label: 'Add to calendar', icon: 'event', run: () => on.propose('event')},
     {id: 'task', group: 'make', label: 'Add as task', icon: 'task_alt', run: () => on.propose('task')},
-    checkInAction(row),
+    checkInAction(row, on),
     ...askAction(on, menu),
     ...(on.unsubscribe ? [{id: 'unsubscribe', group: 'tidy', label: 'Unsubscribe', icon: 'unsubscribe', run: on.unsubscribe} satisfies MenuAction] : []),
     ...ruleActions(row, rules),

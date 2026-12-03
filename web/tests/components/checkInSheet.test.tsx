@@ -220,6 +220,21 @@ test('an email\'s menu row: Check in on this, or its upcoming check-in, opening 
   window.history.replaceState(null, '', '/');
 });
 
+test('a list row whose conversation has a check-in on an earlier email names it, opening its editor', () => {
+  // The row stands for the conversation 29 → 31, placed by the reply 31; the check-in rests on 29.
+  const lease = {id: 31, subject: 'Re: Lease renewal terms', thread: {count: 2, ids: [29, 31], people: []}};
+  const source = {message_id: 29, account_id: 1, subject: 'Lease renewal terms', organisation: null, from_name: 'Parkside', received_at: SEED_NOW, pinned: false};
+  setCached(CHECK_INS_PATH, {ready: [], upcoming: [made({items: [], condition: [], sources: [source], set_from: 'email'})], earlier: []} satisfies CheckInsOut);
+  expect(emailCheckInRow({id: 31, subject: 'Re: Lease renewal terms'}, '').label).toBe('Check in on this');
+  // In the reader the row has no thread: the open conversation's emails are given instead.
+  expect(emailCheckInRow({id: 31, subject: 'Re: Lease renewal terms'}, '', [29, 31]).label).toBe('Check-in · Sat 9:00 AM');
+  const row = emailCheckInRow(lease, '');
+  expect(row.label).toBe('Check-in · Sat 9:00 AM');
+  row.run();
+  expect(window.location.pathname).toBe('/alfred/check-ins/12');
+  window.history.replaceState(null, '', '/');
+});
+
 test('the detail of a task with an upcoming check-in: its line, and the clock lit, opening its editor', async () => {
   setCached(CHECK_INS_PATH, {ready: [], upcoming: [made()], earlier: []} satisfies CheckInsOut);
   await render(

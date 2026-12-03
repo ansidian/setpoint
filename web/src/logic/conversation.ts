@@ -6,6 +6,9 @@ import type {ConversationPersonOut, MessageRowOut} from '@setpoint/shared';
 export const holds = (row: Pick<MessageRowOut, 'id' | 'thread'>, id: number): boolean =>
   row.id === id || (row.thread?.ids.includes(id) ?? false);
 
+/** A row's conversation's emails, oldest first: its thread's, or the one email where it has none (the reader's). */
+export const conversationIds = (row: Pick<MessageRowOut, 'id' | 'thread'>): readonly number[] => row.thread?.ids ?? [row.id];
+
 /** The row among `rows` whose conversation email `id` is in, the row placed by it first. */
 export function rowHolding<T extends Pick<MessageRowOut, 'id' | 'thread'>>(rows: Iterable<T>, id: number): T | undefined {
   let found: T | undefined;
