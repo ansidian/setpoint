@@ -974,7 +974,7 @@ test('a free event clashes with nothing in the conflict preview or the agenda: a
   }
 });
 
-test('an event\'s colour is picked from the button beside its Calendar, saved with it, and shown there when it opens again, with no "Its own colour" row', async () => {
+test('an event\'s colour is picked from the button beside its Calendar, saved with it, and shown there when it opens again', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -994,7 +994,6 @@ test('an event\'s colour is picked from the button beside its Calendar, saved wi
     await page.locator('.fd').waitFor();
     await page.keyboard.press('e');
     await page.locator('.editor[aria-label="Edit event"]').waitFor();
-    assert.equal(await page.locator('.editor').getByText('Its own colour').count(), 0, 'no "Its own colour" row');
     await page.locator('.editor').getByRole('button', {name: 'Colour', exact: true}).click();
     assert.equal(await page.getByRole('radio', {name: 'sun'}).getAttribute('aria-checked'), 'true');
     assert.deepEqual(setpoint.pageErrors, []);

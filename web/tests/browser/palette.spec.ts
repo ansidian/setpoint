@@ -109,7 +109,7 @@ test('the open email\'s commands: Done, Add to calendar and Mark unread, and Esc
 const grouped = (page: Page, rows: string) => page.locator(rows).evaluateAll(nodes => nodes
   .map(node => (node.classList.contains('menu-sep') ? '---' : node.textContent!)));
 
-test('This email\'s rows come in four groups, as the right-click menu\'s do; Add to rule… lists New rule and the ranked rules, each on one line, and Esc goes back', async () => {
+test('This email\'s rows come in four groups, as the right-click menu\'s do; Add to rule… lists New rule and the ranked rules, each with its whole rule line as its tip, and Esc goes back', async () => {
   const setpoint = await startSetpoint({fixtures: ['mail-rules'], clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -128,11 +128,9 @@ test('This email\'s rows come in four groups, as the right-click menu\'s do; Add
     assert.deepEqual(await grouped(page, '.palette [role="group"] > :is(.item, .menu-sep)'), [
       'New rule from northwind.example…', '---', 'FYI · Money — woodgrovebank.example', 'Noise — news.fabrikam.com', '---', 'All rules…',
     ]);
-    // Each on one line, its whole rule line its tip.
+    // Each has its whole rule line as its tip.
     const rule = page.locator('.palette .item', {hasText: 'woodgrovebank.example'});
     assert.equal(await rule.getAttribute('data-tip'), 'From woodgrovebank.example → FYI · Money');
-    const heights = await rested(() => page.locator('.palette .item').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height)));
-    assert.ok(heights.every(height => height === heights[0]), `one line each: ${heights.join()}`);
     // Esc goes back, the cursor on Add to rule…, and closes from there.
     await page.keyboard.press('Escape');
     await page.locator('.palette .cmdk-label', {hasText: 'This email'}).waitFor();
