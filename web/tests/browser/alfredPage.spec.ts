@@ -4,7 +4,7 @@
 // that Chats then marks, and `5` and All chats going back to the page as it was left, no chat opened for the window's tab and no caret placed; the window put
 // away by its × staying away across a reload, its tab still open; the same tabs on two devices, ⌘K
 // opening them and a close on one reaching the other; a check-in running at its time and showing in
-// Ready to read; one asked "only if it's not done" naming its task, on hold once it's ticked and
+// Ready to read; a seeded reminder in its editor and arriving with no run; one asked "only if it's not done" naming its task, on hold once it's ticked and
 // skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
 // open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
 // row cursor's keys; and the phone's Alfred tab, a chat row there swiping for Archive and Delete.
@@ -344,7 +344,7 @@ test('a check-in runs at its time in a chat of its own, and shows in Ready to re
     const group = (name: string) => page.getByRole('group', {name});
     await group('Upcoming').locator('.alf-ci', {hasText: 'Has Parkside confirmed'}).waitFor();
     assert.equal(await group('Ready to read').locator('.alf-ci').count(), 1);
-    assert.deepEqual(await page.locator('.alf-checkins .gh').allTextContents(), ['Ready to read1', 'Upcoming2', 'Earlier']);
+    assert.deepEqual(await page.locator('.alf-checkins .gh').allTextContents(), ['Ready to read1', 'Upcoming3', 'Earlier']);
 
     // Its time comes (the server's clock holds at the seed's moment).
     const parkside = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.find(one => one.what.startsWith('Has Parkside'))!;
@@ -397,6 +397,34 @@ test('a check-in asked "only if it\'s not done": its row names the task, its tic
     await group('Earlier').locator('.alf-ci', {hasText: 'Has Parkside confirmed'}).locator('.how', {hasText: 'Skipped · Renew car registration was done'}).waitFor({timeout: 10_000});
     assert.equal(runsAsked(), 0);
     assert.equal(await group('Ready to read').locator('.alf-ci', {hasText: 'Has Parkside confirmed'}).count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('a seeded reminder: under Upcoming, opened in its editor with its words; at its time it\'s Ready to read with no run, and nothing leads to a chat', async () => {
+  const {setpoint, runsAsked, stop} = await withAlfred();
+  try {
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/alfred/check-ins`);
+    const group = (name: string) => page.getByRole('group', {name});
+    const upcoming = group('Upcoming').locator('.alf-ci', {hasText: 'Call the dentist about moving your cleaning'});
+    await upcoming.click();
+    const editor = page.getByRole('form', {name: 'Check-in'});
+    await editor.locator('.ed-title', {hasText: 'Reminder'}).waitFor();
+    assert.equal(await editor.getByRole('textbox', {name: 'What to remind you of'}).inputValue(), 'Call the dentist about moving your cleaning');
+    await editor.locator('.alf-asked', {hasText: 'Just remind me on the 22nd at 4'}).waitFor();
+    await page.getByRole('button', {name: 'Close editor'}).click();
+
+    const reminder = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.find(one => one.set_from === 'reminder')!;
+    await setpoint.api('PATCH', `/alfred/check-ins/${reminder.check_in_id}`, {due_at: SEED_NOW});
+    const ready = group('Ready to read').locator('.alf-ci', {hasText: 'Call the dentist about moving your cleaning'});
+    await ready.getByRole('button', {name: 'Ask again'}).waitFor({timeout: 10_000});
+    await ready.getByRole('button', {name: 'Done'}).waitFor();
+    assert.equal(await ready.getByRole('button', {name: 'Open conversation'}).count(), 0);
+    assert.equal(await ready.locator('.chat').count(), 0);
+    assert.equal(runsAsked(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

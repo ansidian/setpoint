@@ -18,6 +18,11 @@
 // task with no date is refused, and the result says back the date he counted from. The item joins
 // the ones it rests on. Nothing ties the time to the item: if it moves, the check-in stays.
 //
+// Marked as a reminder (the user asked outright for only a reminder, no task), it rests on nothing:
+// `what` is what to remind them of, and the emails, items and condition given are dropped. At its
+// time it is Ready to read with those words, with no run (checkIns.ts). Resting on nothing isn't
+// enough to make one: unmarked, it is a check-in that runs.
+//
 // Nothing is kept until his answer is: the check-in goes in with the turn, in the same write, so a
 // Stop, a failure or the step limit sets up nothing. The turn keeps a record of it as he set it up,
 // so his answer's card says what became of it: still waiting (its time changed in Check-ins or
@@ -44,6 +49,7 @@ export interface PreparedCheckIn {
   sourceIds: number[];
   itemSources: AnswerItemOut[];
   condition: ConditionTask[];
+  reminder: boolean;
 }
 
 /** What set_check_in needs beyond the other tools' context. */
@@ -104,6 +110,11 @@ export function runCheckInTool(context: CheckInContext, input: Record<string, un
   if (counted && 'refused' in counted) return fail(counted.refused);
   const due = checkInDue(input.date, input.time, context.store.timeZone, context.now);
   if ('refused' in due) return fail(due.refused);
+  const reminder = input.reminder === true;
+  if (reminder) {
+    context.checkIns.push({title, what, asked: quoted.question, askedAt: quoted.at, note, dueAt: due.due_at, sourceIds: [], itemSources: [], condition: [], reminder});
+    return ok({ready: true, reminder: true, what, runs: toolWhen(due.due_at, context.store.timeZone), ...(counted ? {counted_from: counted.said} : {}), saved: 'when you answer; the user can change its words or time, or cancel it'});
+  }
   const ids = Array.isArray(input.source_ids) ? input.source_ids.map(Number) : [];
   const sourceIds = [...new Set(ids.filter(id => Number.isSafeInteger(id) && context.seen.has(id)))];
   const keys = Array.isArray(input.item_keys) ? input.item_keys.filter((key): key is string => typeof key === 'string') : [];
@@ -114,7 +125,7 @@ export function runCheckInTool(context: CheckInContext, input: Record<string, un
   for (const task of named.tasks) {
     if (!itemSources.some(item => item.id === task.item_id)) itemSources.push(context.items.get(String(task.item_id)) ?? conditionSource(context.store, task.item_id));
   }
-  context.checkIns.push({title, what, asked: quoted.question, askedAt: quoted.at, note, dueAt: due.due_at, sourceIds, itemSources, condition: named.tasks});
+  context.checkIns.push({title, what, asked: quoted.question, askedAt: quoted.at, note, dueAt: due.due_at, sourceIds, itemSources, condition: named.tasks, reminder});
   return ok({
     ready: true, what, runs: toolWhen(due.due_at, context.store.timeZone), ...(counted ? {counted_from: counted.said} : {}),
     ...(named.tasks.length ? {skipped_if_done: named.tasks.map(task => (task.day ? `${task.title} (due ${task.day})` : task.title))} : {}),
@@ -127,7 +138,7 @@ export function keepCheckIns(store: Store, conversationId: number, createdAt: st
   return prepared.map(one => {
     const row = store.db.insert(t.alfredCheckIns).values({
       conversationId, title: one.title, what: one.what, asked: one.asked, askedAt: one.askedAt, note: one.note,
-      sourceIds: one.sourceIds, itemSources: one.itemSources, condition: one.condition, dueAt: one.dueAt, createdAt,
+      sourceIds: one.sourceIds, itemSources: one.itemSources, condition: one.condition, dueAt: one.dueAt, createdAt, setFrom: one.reminder ? 'reminder' : null,
     }).returning({id: t.alfredCheckIns.id}).get();
     return {check_in_id: row.id, what: one.what, due_at: one.dueAt};
   });

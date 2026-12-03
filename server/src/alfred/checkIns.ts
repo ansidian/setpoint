@@ -13,14 +13,18 @@
 // policy; one past its retries, or one that can't be asked at all (no key), is Ready to read with
 // its error, and no chat. A restart while one runs runs it again (the engine requeues it).
 //
+// A reminder (set_from 'reminder', settingCheckIns.ts) rests on nothing and has nothing to check: at
+// its time it is Ready to read with its words, with no model call and no chat, so it needs no key
+// and never closes quietly. Asked again, it arrives the same way.
+//
 // One asked for "only if it's not done" is decided once at its time: every task its condition names
 // done (domain/checkInCondition.ts), it closes as skipped, with no run and no push; otherwise it runs,
 // told how each named task stands (a deleted one is gone, and he says so). A task unticked after
 // that leaves it closed.
 //
 // Ready to read sends a push (Settings › Notifications' Alfred's check-ins): the check-in's name, and
-// the finding's first sentence with a tap opening the run's chat, or "Couldn't check: …" with one
-// opening Check-ins. A quiet close, or a failure still to be tried again, sends nothing.
+// the finding's first sentence with a tap opening the run's chat, or "Couldn't check: …" (a
+// reminder's own words) with one opening Check-ins. A quiet close, or a failure still to be tried again, sends nothing.
 import {and, asc, eq, inArray, lte} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {firstSentence, runChatName, runOpening} from '../domain/alfredChats.ts';
@@ -84,6 +88,16 @@ export class CheckInWorker implements JobWorker {
     const row = store.db.select().from(t.alfredCheckIns).where(eq(t.alfredCheckIns.id, id)).get();
     // Deleted, changed to later, or already run.
     if (!row || row.status !== 'upcoming' || row.dueAt > isoNow(store)) return finishJob(store, job.id);
+    // A reminder has nothing to check: Ready to read with its words, with no run, no chat and no key needed.
+    if (row.setFrom === 'reminder') {
+      const ranAt = isoNow(store);
+      transaction(store, () => {
+        store.db.update(t.alfredCheckIns).set({status: 'ready', ranAt, error: null}).where(eq(t.alfredCheckIns.id, id)).run();
+        finishJob(store, job.id);
+        noteLive(store, {type: 'alfred', conversations: row.conversationId ? [row.conversationId] : [], check_ins: [id]});
+      });
+      return this.push({kind: 'check_in', title: row.title, body: row.what, link: {to: 'check_ins'}, dedupe: `check_in:${id}:${ranAt}`});
+    }
     // "Only if it's not done", decided once: every named task done closes it, skipped, with no run and no push.
     const condition = conditionStates(store, [row]).get(id)!;
     if (condition.met) {

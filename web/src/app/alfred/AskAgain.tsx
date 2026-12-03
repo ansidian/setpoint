@@ -98,11 +98,11 @@ export function CheckInTimeFields({dueAt, now, timeZone: zone, save, onDone, alw
   );
 }
 
-/** Ask again's button, and its menu (desktop) or sheet (phone). `dueAt` is when it last ran. */
-export function AskAgain({dueAt, phone = false, onPick}: {dueAt: string; phone?: boolean; onPick: (at: string) => Promise<void>}) {
+/** Ask again's button, and its menu (desktop) or sheet (phone). `dueAt` is when it last ran. `small` on a list's row. */
+export function AskAgain({dueAt, phone = false, small = false, onPick}: {dueAt: string; phone?: boolean; small?: boolean; onPick: (at: string) => Promise<void>}) {
   const [open, setOpen] = useState(false);
   const button = (
-    <button className="btn out" type="button" aria-haspopup={phone ? 'dialog' : 'menu'} aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button className={small ? 'btn out sm' : 'btn out'} type="button" aria-haspopup={phone ? 'dialog' : 'menu'} aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon name="schedule" size={16} />Ask again
     </button>
   );

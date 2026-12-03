@@ -10,7 +10,7 @@ import {alfredTools} from '../src/alfred/prompt.ts';
 import * as t from '../src/db/schema.ts';
 import {isoNow} from '../src/store.ts';
 import type {FakeAnswer, FakeRequest} from './fakeModels.ts';
-import {answer, checkInRow, idOf, MINUTE, pageWorld, runDue} from './alfredWorld.ts';
+import {answer, checkInRow, DAY, idOf, MINUTE, pageWorld, runDue} from './alfredWorld.ts';
 import type {World} from './helpers.ts';
 import {ask} from './helpers.ts';
 
@@ -142,6 +142,57 @@ describe('a check-in the user asks for', () => {
     expect(out.body.answer).toContain('Tue 2026-10-06 09:00 has already passed: it\'s Wed 2026-10-07 09:12 now.');
     expect(out.body.check_ins).toEqual([]);
     expect(checkIns(w)).toEqual([]);
+  });
+});
+
+describe('a reminder the user asks for outright', () => {
+  const JUST = 'Just remind me Friday to call the dentist, no task';
+  const remind = (input: Record<string, unknown> = {}) => setCheckIn({owner_instruction: JUST, what: 'Call the dentist', title: 'Call the dentist', note: '', reminder: true, ...input});
+
+  test('marked as a reminder, it is set with their words and its time, resting on nothing, and at its time arrives with no model call', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const lease = idOf(w, 'Lease renewal terms');
+    // Emails and a condition given anyway aren't kept: a reminder rests on nothing.
+    script(fake, () => ({calls: [remind({source_ids: [lease], only_if_not_done: ['no-such-key']})]}));
+    const out = await ask(c, {question: JUST, message_id: lease});
+    expect(out.status).toBe(200);
+    expect(out.body.answer).toBe('I’ll check Fri 2026-10-09 09:00.');
+    const [row] = checkIns(w);
+    expect(row).toMatchObject({setFrom: 'reminder', what: 'Call the dentist', asked: JUST, dueAt: FRIDAY_9, sourceIds: [], itemSources: [], condition: []});
+    expect(out.body.check_ins).toEqual([expect.objectContaining({check_in_id: row!.id, due_at: FRIDAY_9, check_in: expect.objectContaining({status: 'upcoming', set_from: 'reminder'})})]);
+
+    const asked = fake.requests.length;
+    w.advance(2 * DAY);
+    await runDue(w, worker);
+    expect(checkInRow(w, row!.id)).toMatchObject({status: 'ready', runConversationId: null, error: null});
+    expect(fake.requests).toHaveLength(asked);
+  });
+
+  test('a reminder\'s time already past is refused, and nothing is set up', async () => {
+    const {w, c, fake} = await pageWorld();
+    script(fake, () => ({calls: [remind({date: '2026-10-06'})]}));
+    const out = await ask(c, {question: JUST});
+    expect(out.body.answer).toContain('has already passed');
+    expect(checkIns(w)).toEqual([]);
+  });
+
+  test('unmarked and resting on nothing, it is still a check-in that runs', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    script(fake, () => ({calls: [setCheckIn({owner_instruction: 'Check Friday whether anything from Jordan came in', what: 'Has anything from Jordan come in?', title: 'Jordan'})]}));
+    await ask(c, {question: 'Check Friday whether anything from Jordan came in'});
+    const [row] = checkIns(w);
+    expect(row).toMatchObject({setFrom: null, sourceIds: [], itemSources: []});
+    const asked = fake.requests.length;
+    w.advance(2 * DAY);
+    fake.answer(() => answer({text: 'Nothing from Jordan.'}));
+    await runDue(w, worker);
+    expect(fake.requests).toHaveLength(asked + 1);
+    expect(checkInRow(w, row!.id)).toMatchObject({status: 'ready', finding: 'Nothing from Jordan.'});
+  });
+
+  test('the tool offers the mark', () => {
+    const tool = alfredTools().find(one => one.name === 'set_check_in')!;
+    expect(Object.keys(tool.schema.properties as object)).toContain('reminder');
   });
 });
 

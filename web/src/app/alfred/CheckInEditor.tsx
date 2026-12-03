@@ -1,7 +1,7 @@
 // An upcoming check-in's editor, the calendar editor's shell in the right pane (on the phone, its
 // full-screen sheet with Save in the top bar): what Alfred will check, its day and time (the
 // editor's own day and time pickers), the task it's skipped for when asked "only if it's not done",
-// its chat, and the user's words with when they said them.
+// its chat, and the user's words with when they said them. A reminder's says what to remind them of.
 // Save (⌘Enter) keeps the change; Cancel (Esc) or × leaves it. Delete takes it off at once, its
 // toast's Undo bringing it back (it's deleted once the toast goes).
 import type {CheckInOut, CheckInsOut} from '@setpoint/shared';
@@ -10,7 +10,7 @@ import type {FormEvent} from 'react';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {refresh, updateCached} from '../../api/client.ts';
 import {CHECK_INS_PATH, changeCheckIn, deleteCheckIn} from '../../api/search.ts';
-import {askedWords, checkInProblem, conditionLine, pastWhen} from '../../logic/alfredPage.ts';
+import {askedWords, checkInProblem, conditionLine, isReminder, pastWhen} from '../../logic/alfredPage.ts';
 import {dayTitle} from '../../logic/calendar.ts';
 import {clockLabel, parseClock, parseDay, timeChoices} from '../../logic/compose.ts';
 import {instantAt, localDate, minutesOf} from '../../logic/format.ts';
@@ -59,7 +59,8 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
   const [saving, setSaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const dueAt = instantAt(date, minutes, zone);
-  const problem = checkInProblem(what, dueAt, now);
+  const reminder = isReminder(checkIn);
+  const problem = checkInProblem(what, dueAt, now, reminder);
   const changed = what.trim() !== checkIn.what || dueAt !== checkIn.due_at;
   const today = localDate(now, zone);
   // "Only if it's not done": the task it names, or that it's done and it's skipped.
@@ -104,10 +105,10 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
     <div className="ed-scroll">
       <div className="eg alf-eg">
         <span />
-        <span className="flabel">What Alfred will check</span>
+        <span className="flabel">{reminder ? 'What to remind you of' : 'What Alfred will check'}</span>
         <Icon name="auto_awesome" size={17} alfred />
         <label className="field area">
-          <textarea aria-label="What Alfred will check" rows={3} value={what} maxLength={500} onChange={event => setWhat(event.target.value)} />
+          <textarea aria-label={reminder ? 'What to remind you of' : 'What Alfred will check'} rows={3} value={what} maxLength={500} onChange={event => setWhat(event.target.value)} />
         </label>
       </div>
       <div className="eg">
@@ -152,7 +153,7 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
         <span className="alf-asked">{askedWords(checkIn)} <span className="ink3">· {pastWhen(checkIn.asked_at, now, zone)}</span></span>
       </div>
       {/* One set with Check in on this: the user's own note, when they wrote one. */}
-      {checkIn.set_from && checkIn.note && (
+      {(checkIn.set_from === 'task' || checkIn.set_from === 'email') && checkIn.note && (
         <div className="eg">
           <Icon name="edit_note" size={17} />
           <span className="alf-asked">{checkIn.note}</span>
@@ -163,7 +164,7 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
 
   if (sheet) {
     return (
-      <Sheet title="Check-in" onClose={onClose} action={{label: 'Save', onClick: save, disabled: Boolean(problem) || saving}}>
+      <Sheet title={reminder ? 'Reminder' : 'Check-in'} onClose={onClose} action={{label: 'Save', onClick: save, disabled: Boolean(problem) || saving}}>
         <form className="editor ph-editor alf-editor" onSubmit={(event: FormEvent) => event.preventDefault()}>
           {fields}
           <div className="ed-foot"><button type="button" className="btn quiet danger" onClick={remove}><Icon name="delete" size={16} />Delete check-in</button></div>
@@ -177,7 +178,7 @@ export function CheckInEditor({checkIn, sheet = false, onClose}: {checkIn: Check
       save();
     }}>
       <div className="ed-head">
-        <span className="grow ed-title">Check-in</span>
+        <span className="grow ed-title">{reminder ? 'Reminder' : 'Check-in'}</span>
         <button type="button" className="ibtn" aria-label="Delete check-in" data-hint="e" data-tip="Delete · E" onClick={remove}><Icon name="delete" /></button>
         <button type="button" className="ibtn" aria-label="Close editor" data-tip="Close · Esc" onClick={onClose}><Icon name="close" /></button>
       </div>

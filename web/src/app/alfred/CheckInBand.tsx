@@ -17,14 +17,15 @@
 // chosen, on every device (the `alfred` live event refreshes Check-ins). On Alfred's page, the one
 // whose run chat is open isn't shown: opening it reads it. A run that couldn't go says why, with
 // Done alone. The launch loads Check-ins before the app draws, so one waiting then is there from the
-// first paint; one that comes later folds in.
+// first paint; one that comes later folds in. A reminder says "Reminder" and its own words, with Ask
+// again and Done: it has no chat to open.
 import type {CheckInOut, CheckInsOut} from '@setpoint/shared';
 import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import type {CSSProperties, MouseEvent} from 'react';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {CHECK_INS_PATH} from '../../api/search.ts';
-import {askedWords, bandCheckIn, findingParts, pastWhen} from '../../logic/alfredPage.ts';
+import {askedWords, bandCheckIn, findingParts, isReminder, pastWhen} from '../../logic/alfredPage.ts';
 import {cornerGlow, GLOW_MS, glowFor} from '../../logic/checkInGlow.ts';
 import {fullTimestamp} from '../../logic/format.ts';
 import type {Route} from '../../logic/route.ts';
@@ -153,7 +154,7 @@ export function CheckInBand({route}: {route: Route}) {
       <Icon name="auto_awesome" size={18} alfred />
       <div className="ci-lines">
         <span className="ci-l1">
-          <span className="ci-h">Check-in</span>
+          <span className="ci-h">{isReminder(checkIn) ? 'Reminder' : 'Check-in'}</span>
           {count > 1 && <span className="ci-n num"> · 1 of {count}</span>}
           <span className="ci-words"> · {askedWords(checkIn)}</span>
           <span className="ci-when num" data-tip={fullTimestamp(checkIn.asked_at, zone)}> · {pastWhen(checkIn.asked_at, now, zone)}</span>
@@ -193,7 +194,7 @@ export function PhoneCheckInCard({waiting}: {waiting: {checkIn: CheckInOut; coun
     <section ref={card} className={checkIn.error ? 'ci-card failed' : 'ci-card'} aria-label="Check-in ready to read" data-id={checkIn.check_in_id}>
       <div className="ci-head">
         <Icon name="auto_awesome" size={16} alfred />
-        <span className="ci-h">Check-in</span>
+        <span className="ci-h">{isReminder(checkIn) ? 'Reminder' : 'Check-in'}</span>
         {count > 1 && <span className="ci-n num">1 of {count}</span>}
       </div>
       <p className="ci-words">{askedWords(checkIn)} <span className="ci-when num">· {pastWhen(checkIn.asked_at, now, zone)}</span></p>

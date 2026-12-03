@@ -14,7 +14,7 @@ import type {AnswerCheckInOut} from '@setpoint/shared';
 import {useState} from 'react';
 import {refresh, useResource} from '../../api/client.ts';
 import {answerCheckInPath, CHECK_INS_PATH, changeCheckIn} from '../../api/search.ts';
-import {checkInCardLine, conditionLine} from '../../logic/alfredPage.ts';
+import {checkInCardLine, conditionLine, isReminder} from '../../logic/alfredPage.ts';
 import {fullTimestamp} from '../../logic/format.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
@@ -61,7 +61,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
       aria-label="Check-in" data-check-in={card.check_in_id}>
       <div className="card-h">
         <Icon name={shown.state === 'held' || shown.state === 'skipped' ? 'task_alt' : shown.state === 'closed' || shown.state === 'quiet' ? 'check' : 'schedule'} size={16} />
-        <span className="card-title">Check-in</span>
+        <span className="card-title">{checkIn && isReminder(checkIn) ? 'Reminder' : 'Check-in'}</span>
         <span className="card-sub">· {shown.line}</span>
       </div>
       <div className="card-b">
@@ -78,7 +78,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
             {/* Once it ran, the header's "Ran …" says when. */}
             {(upcoming || gone) && <div className="chip-when num" data-tip={fullTimestamp(dueAt, zone)}>{snoozeWhen(dueAt, now, zone)}</div>}
             {condition && <div className="chip-meta"><div className="checkin-if">{condition}</div></div>}
-            {checkIn && (shown.state === 'ready' || shown.state === 'closed' || shown.state === 'quiet' || shown.state === 'failed') && (
+            {checkIn && !isReminder(checkIn) && (shown.state === 'ready' || shown.state === 'closed' || shown.state === 'quiet' || shown.state === 'failed') && (
               <div className="chip-meta"><div className="checkin-finding" data-find={mark}>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding}</div></div>
             )}
             {upcoming && (

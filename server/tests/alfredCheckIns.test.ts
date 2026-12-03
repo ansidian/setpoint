@@ -174,6 +174,56 @@ describe('a check-in with something to say sends a push', () => {
   });
 });
 
+describe('a reminder: a check-in that rests on nothing, marked so', () => {
+  const later = (w: Awaited<ReturnType<typeof pageWorld>>['w'], ms: number) => new Date(w.store.now().getTime() + ms).toISOString();
+  const reminder = (w: Awaited<ReturnType<typeof pageWorld>>['w'], conversationId: number | null, inMs: number) => setUp(w, conversationId, inMs, {
+    title: 'Call the dentist', what: 'Call the dentist about the crown', asked: 'Just remind me to call the dentist at 4, no task', note: '', sourceIds: [], setFrom: 'reminder',
+  });
+
+  test('at its time it is Ready to read with its words and a push opening Check-ins, with no model call and no chat, even with no key', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    w.store.db.delete(t.secrets).run();
+    const id = reminder(w, null, 10 * MINUTE);
+    await runDue(w, worker);
+    expect(checkInRow(w, id).status).toBe('upcoming');
+    w.advance(10 * MINUTE);
+    await runDue(w, worker);
+
+    expect(checkInRow(w, id)).toMatchObject({status: 'ready', ranAt: isoNow(w.store), runConversationId: null, error: null, closedAs: null});
+    expect(fake.requests).toEqual([]);
+    expect(w.store.db.select().from(t.alfredConversations).all()).toEqual([]);
+    expect(push.shown().map(({title, body, navigate}) => [title, body, navigate])).toEqual([['Call the dentist', 'Call the dentist about the crown', `${PUBLIC}/alfred/check-ins`]]);
+    const listed = (await c.send('GET', '/api/alfred/check-ins')).body;
+    expect(listed.ready).toEqual([expect.objectContaining({check_in_id: id, set_from: 'reminder', what: 'Call the dentist about the crown', run: null, error: null, mark_done: null})]);
+    // Once only.
+    await runDue(w, worker);
+    expect(push.pushed).toHaveLength(1);
+  });
+
+  test('Ask again sets it for later, and it arrives the same way', async () => {
+    const {w, c, fake, worker} = await pageWorld();
+    const push = await pushedDevice(w.store);
+    const id = reminder(w, null, 0);
+    await runDue(w, worker);
+    const again = await c.send('POST', `/api/alfred/check-ins/${id}/again`, {body: {due_at: later(w, DAY)}});
+    expect(again.body).toMatchObject({status: 'upcoming', due_at: later(w, DAY)});
+    w.advance(DAY);
+    await runDue(w, worker);
+    expect(checkInRow(w, id)).toMatchObject({status: 'ready', ranAt: isoNow(w.store), runConversationId: null, error: null});
+    expect(fake.requests).toEqual([]);
+    expect(push.shown().map(shown => shown.body)).toEqual(['Call the dentist about the crown', 'Call the dentist about the crown']);
+  });
+
+  test('Done closes it as done', async () => {
+    const {w, c, worker} = await pageWorld();
+    const id = reminder(w, null, 0);
+    await runDue(w, worker);
+    expect((await c.send('POST', `/api/alfred/check-ins/${id}/done`)).status).toBeLessThan(300);
+    expect(checkInRow(w, id)).toMatchObject({status: 'closed', closedAs: 'done'});
+  });
+});
+
 describe('Ask again', () => {
   const later = (w: Awaited<ReturnType<typeof pageWorld>>['w'], ms: number) => new Date(w.store.now().getTime() + ms).toISOString();
 

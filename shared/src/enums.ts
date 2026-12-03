@@ -153,8 +153,12 @@ export type CheckInStatus = (typeof CHECK_IN_STATUSES)[number];
  */
 export const CHECK_IN_CLOSINGS = ['done', 'read', 'quiet', 'skipped'] as const;
 export type CheckInClosing = (typeof CHECK_IN_CLOSINGS)[number];
-/** What a check-in set with Check in on this was set from, with no chat or model: a task or an email. */
-export const CHECK_IN_SHEET_SOURCES = ['task', 'email'] as const;
+/**
+ * What a check-in set with Check in on this was set from, with no chat or model: a task or an email.
+ * Or a reminder, which Alfred sets when asked for only that: it rests on nothing and at its time is
+ * Ready to read with its words, with no model call.
+ */
+export const CHECK_IN_SHEET_SOURCES = ['task', 'email', 'reminder'] as const;
 export type CheckInSheetSource = (typeof CHECK_IN_SHEET_SOURCES)[number];
 /** Check in on this's times: Tomorrow, In 3 days, Next week (Ask again's), or a picked moment. */
 export const CHECK_IN_SHEET_CHOICES = ['tomorrow', 'days3', 'week', 'pick'] as const;
