@@ -17,6 +17,11 @@
 // bottom sheet of Reply, Reply all, Forward, Add to calendar and Add as task (phone/ReaderBar.tsx ›
 // emailRows). The composer is the phone's own sheet over the reader, so the foot never holds it.
 //
+// Drafts' pane draws it `bare` under a reply's or a forward's draft (DraftConversation in
+// Reader.tsx): no tools on its emails and only the docked composer at its foot, since the draft is the
+// answer. The email the draft answers (`answered`) opens expanded, whatever the load says, and the
+// rest follow the load's rule, not an earlier opening's, since Drafts opens nothing.
+//
 // Body and MoreMenu are the reader's too (Reader.tsx), on other pages' panes.
 //
 // Find in email (search/find.ts) counts every email: an expanded one's sender line, paragraphs and
@@ -59,7 +64,7 @@ import {useKept} from './keptPlace.ts';
 /** A card asked for on one email of the conversation: a proposal, or Alfred about it. */
 export type CardAsk = (id: number, card: ItemKind | 'ask') => void;
 
-export function ConversationStack({conversation, accounts, now, timeZone, marks, from, composer, onCard}: {
+export function ConversationStack({conversation, accounts, now, timeZone, marks, from, composer, onCard, bare = false, answered: drafted = null}: {
   conversation: MailConversationOut;
   accounts: Map<number, AccountOut>;
   now: number;
@@ -70,16 +75,20 @@ export function ConversationStack({conversation, accounts, now, timeZone, marks,
   from: FromOut | undefined;
   composer: OpenComposer | null;
   onCard: CardAsk;
+  // Drafts' stack: no tools on its emails, and nothing at its foot but the docked composer.
+  bare?: boolean;
+  // The email a draft answers, expanded as it opens.
+  answered?: number | null;
 }) {
   const phone = usePhone();
   const {emails} = conversation;
   // Each email's expanded state as this opening decided it, then as the user changed it. Until the
   // opening's answer is in, the emails show as the latest load has them.
-  const opening = openingOf(conversation.opened_id);
+  const opening = bare ? undefined : openingOf(conversation.opened_id);
   const [seeded, setSeeded] = useState<Map<number, boolean> | null>(null);
   if (!seeded && opening) setSeeded(new Map(opening.emails.map(email => [email.id, email.expanded])));
   const [toggled, setToggled] = useKept<Map<number, boolean>>(`earlier:${conversation.opened_id}`, () => new Map());
-  const expanded = (email: MailConversationOut['emails'][number]) => toggled.get(email.id) ?? seeded?.get(email.id) ?? email.expanded;
+  const expanded = (email: MailConversationOut['emails'][number]) => toggled.get(email.id) ?? (email.id === drafted || (seeded?.get(email.id) ?? email.expanded));
   const toggle = (id: number, open: boolean) => setToggled(state => new Map(state).set(id, open));
   // Find opens a collapsed email to reach a match in it, and folds it back as it ends.
   useEffect(() => {
@@ -97,15 +106,15 @@ export function ConversationStack({conversation, accounts, now, timeZone, marks,
   // here, so the foot offers neither the Draft line nor a second Reply.
   const windowed = useComposers().some(one => one.floating && one.messageId !== null && byId.has(one.messageId));
   const docked = answering !== null && !phone;
-  const draft = !windowed ? conversation.draft : null;
-  const reply = !windowed && !conversation.draft ? answered : undefined;
+  const draft = !windowed && !bare ? conversation.draft : null;
+  const reply = !windowed && !bare && !conversation.draft ? answered : undefined;
   return (
     <div className="cv">
       {emails.map((email, position) => {
         const opened = email.id === conversation.opened_id;
         const quoted = findsQuoted(position, emails.length);
         return expanded(email)
-          ? <ExpandedEmail key={email.id} email={email} opened={opened} accounts={accounts} now={now} timeZone={timeZone} marks={marks} from={from} findQuoted={quoted} onCollapse={() => toggle(email.id, false)} onCard={onCard} />
+          ? <ExpandedEmail key={email.id} email={email} opened={opened} bare={bare} accounts={accounts} now={now} timeZone={timeZone} marks={marks} from={from} findQuoted={quoted} onCollapse={() => toggle(email.id, false)} onCard={onCard} />
           : <CollapsedEmail key={email.id} email={email} opened={opened} accounts={accounts} now={now} timeZone={timeZone} findQuoted={quoted} onExpand={() => toggle(email.id, true)} />;
       })}
       {(docked || draft || reply) && (
@@ -175,9 +184,11 @@ function CollapsedEmail({email, opened, accounts, now, timeZone, findQuoted, onE
 }
 
 /** An expanded email: its head and tools, its security facts, its body and its files. */
-function ExpandedEmail({email, opened, accounts, now, timeZone, marks, from, findQuoted, onCollapse, onCard}: {
+function ExpandedEmail({email, opened, bare, accounts, now, timeZone, marks, from, findQuoted, onCollapse, onCard}: {
   email: MailConversationOut['emails'][number];
   opened: boolean;
+  // No tools: Drafts' stack.
+  bare: boolean;
   accounts: Map<number, AccountOut>;
   now: number;
   timeZone: string;
@@ -230,7 +241,7 @@ function ExpandedEmail({email, opened, accounts, now, timeZone, marks, from, fin
             </span>
           )}
         </div>
-        {phone ? (
+        {bare ? null : phone ? (
           <div className="cv-tools">
             <EmailSheetButton from={email.from_name} on={{
               reply: () => startComposer({kind: 'reply', message_id: email.id}),

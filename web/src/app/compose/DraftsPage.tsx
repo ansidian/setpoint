@@ -3,8 +3,11 @@
 // its age. A draft whose send the provider refused says so in `alert`, one being sent says Sending.
 // One scheduled to send later isn't here but on Scheduled (ScheduledPage.tsx).
 //
-// A row opens its draft in the pane (/drafts/4): a reply's or a forward's under its email, which
-// stays readable above it, a new message's by itself. J and K move the cursor, Enter opens, C writes a
+// A row opens its draft in the pane (/drafts/4): a reply's or a forward's under its conversation,
+// stacked above it as the Inbox reader stacks one (bare: no tools, no summary, no actions), the email
+// it answers expanded and the composer in view at its foot; under its email when that stands alone; a
+// new message's by itself. Every way in opens it so: a row, the address, Open, a window docked back,
+// Scheduled's Cancel send and Open on Alfred's card. Reading it here marks nothing read. J and K move the cursor, Enter opens, C writes a
 // new message, Esc closes the composer (the draft kept), then the pane.
 //
 // In a narrow window an open draft covers the list, and the empty pane comes over it only from the
@@ -49,7 +52,7 @@ import {useMailMenu} from '../phone/mailMenu.ts';
 import {mailTitle} from '../../logic/mailMenu.ts';
 import {useSwipes} from '../phone/swipe.tsx';
 import type {SwipeAct} from '../phone/swipe.tsx';
-import {EmailOnly, PaneEdge} from '../Reader.tsx';
+import {DraftConversation, PaneEdge} from '../Reader.tsx';
 import {useReadingPaneWidth} from '../readingPane.ts';
 import {navigate} from '../router.ts';
 import {SelectionPane} from '../SelectionPane.tsx';
@@ -348,15 +351,14 @@ export function DraftCard({row, accounts, now, timeZone, notice}: {row: DraftRow
   );
 }
 
-/** The open draft: under its email for a reply or a forward, by itself for a new message. */
+/** The open draft: under its conversation for a reply or a forward, by itself for a new message. */
 function DraftPane({open, accounts, timeZone}: {open: OpenComposer; accounts: ReturnType<typeof useAccounts>['byId']; timeZone: string}) {
   const width = useReadingPaneWidth();
   const now = useNow();
   return (
     <section className={open.messageId === null ? 'pane writing' : 'pane'} aria-label="Draft" style={{'--readingPane': `${width}px`} as CSSProperties}>
       <PaneEdge width={width} />
-      {open.messageId !== null && <EmailOnly id={open.messageId} accounts={accounts} now={now} timeZone={timeZone} />}
-      <ComposerPlace composerKey={open.key} />
+      {open.messageId !== null ? <DraftConversation id={open.messageId} open={open} accounts={accounts} now={now} timeZone={timeZone} /> : <ComposerPlace composerKey={open.key} />}
     </section>
   );
 }

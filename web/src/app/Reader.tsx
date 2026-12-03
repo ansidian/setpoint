@@ -21,7 +21,13 @@
 // email on the phone. The reader holds the email as find's target and runs find over its scroller.
 //
 // EmailOnly is the email without the rest, for a pane on a page that isn't mail: its head and its
-// body, with no tools, actions, slot or commands of its own.
+// body, with no tools, actions, slot or commands of its own (Jobs' email pane).
+//
+// DraftConversation is Drafts' pane under a reply's or a forward's draft: the account band and the
+// subject over the conversation stacked bare (no tools, actions or summary), the composer at its
+// foot, in view as the pane opens and held there while the emails above take their height, until
+// the user scrolls. An email that stands alone shows as EmailOnly, the composer docked under it.
+// Neither marks anything read.
 import type {AccountOut, CheckInsOut, DraftsOut, FromOut, ItemKind, MailConversationOut, MessageOut, MessageRowOut, ProposalOut, ProposalPrefillFailure, RuleOut} from '@setpoint/shared';
 import {Fragment, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
@@ -50,6 +56,8 @@ import {ReaderBar} from './phone/ReaderBar.tsx';
 import {openEditorSheet} from './phone/EditorSheet.tsx';
 import {checkInWhen, openCheckIn, openCheckInSheet} from './alfred/CheckInSheet.tsx';
 import {answerKey, showEmail, useOpenComposer} from './compose/composer.ts';
+import type {OpenComposer} from './compose/composer.ts';
+import {ComposerPlace} from './compose/Composer.tsx';
 import {Body, ConversationStack, MoreMenu} from './ConversationStack.tsx';
 import {copyText, openContextMenu} from './ContextMenu.tsx';
 import {emailActions} from './emailActions.ts';
@@ -433,6 +441,82 @@ export function EmailOnly({id, travel = null, accounts, now, timeZone}: {
         <Email key={id} listed={message} message={message} load={load} accounts={accounts} now={now} timeZone={timeZone} marks={[]} />
       </Swap>
     </>
+  );
+}
+
+/**
+ * A draft's pane in Drafts (`open`, a reply or a forward on email `id`): its conversation stacked,
+ * the composer at its foot, or the one email with the composer docked under it. Until the
+ * conversation is in, skeletons, the composer docked under them. Reading it here turns nothing read.
+ */
+export function DraftConversation({id, open, accounts, now, timeZone}: {
+  id: number;
+  open: OpenComposer;
+  accounts: Map<number, AccountOut>;
+  now: number;
+  timeZone: string;
+}) {
+  const load = {path: conversationPath(id), ...useResource<MailConversationOut>(conversationPath(id))};
+  const failed = useLoadFailed([load]);
+  const conversation = load.data?.emails.some(email => email.id === id) ? load.data : undefined;
+  const email = conversation?.emails.find(one => one.id === id);
+  if (conversation && email && conversation.emails.length > 1) {
+    return (
+      <>
+        <AccountBand listed={email} accounts={accounts} now={now} timeZone={timeZone} />
+        <FootInView key={id}>
+          <div className="rd-head"><h1 className="rd-subj">{email.subject}</h1></div>
+          <ConversationStack conversation={conversation} accounts={accounts} now={now} timeZone={timeZone} marks={[]} from={undefined} composer={open} onCard={() => {}} bare answered={id} />
+        </FootInView>
+      </>
+    );
+  }
+  return (
+    <>
+      {conversation || failed ? <EmailOnly id={id} accounts={accounts} now={now} timeZone={timeZone} /> : (
+        <>
+          <AccountBand listed={undefined} accounts={accounts} now={now} timeZone={timeZone} />
+          <div className="rd-scroll"><HeadSkeleton /><div className="rd-body"><BodySkeleton /></div></div>
+        </>
+      )}
+      <ComposerPlace composerKey={open.key} />
+    </>
+  );
+}
+
+/**
+ * The scroller of a conversation with the composer at its foot: it opens with the composer in view
+ * (its foot at the pane's foot, or its top at the pane's top when it's taller), and holds it there
+ * while what's above takes its height (frames, images), until the user scrolls, clicks or types.
+ */
+function FootInView({children}: {children: ReactNode}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    const inner = content.current;
+    if (!box || !inner) return;
+    const reach = () => {
+      const foot = box.querySelector<HTMLElement>('.cv-foot');
+      if (!foot) return;
+      const top = box.scrollTop + foot.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      box.scrollTop = Math.max(0, foot.offsetHeight > box.clientHeight ? top : top + foot.offsetHeight - box.clientHeight);
+    };
+    const resized = new ResizeObserver(reach);
+    const stop = () => {
+      resized.disconnect();
+      listening();
+    };
+    const listening = onUserScroll(box, stop);
+    resized.observe(inner);
+    resized.observe(box);
+    reach();
+    return stop;
+  }, []);
+  return (
+    <div className="rd-scroll" ref={scroller}>
+      <div ref={content} className="rd-swap">{children}</div>
+    </div>
   );
 }
 

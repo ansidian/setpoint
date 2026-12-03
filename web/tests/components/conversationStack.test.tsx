@@ -2,7 +2,9 @@
 // through later loads), every other email collapsed to its sender, paperclip, time and first words,
 // a click on a collapsed email expanding it and one on an expanded email's head folding it back, and
 // the foot's Reply answering the newest email someone else sent, a saved draft's line in its place, and
-// no foot while a composer is popped out on the conversation. The server is faked at `fetch`.
+// no foot while a composer is popped out on the conversation. Drafts' bare stack: no tools on its
+// emails, no Reply box or Draft line, and the email the draft answers expanded whatever the load
+// says. The server is faked at `fetch`.
 import type {ConversationMessageOut, MailConversationOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, expect, test, vi} from 'vitest';
@@ -124,4 +126,17 @@ test('a composer popped out on the conversation takes its foot away, Draft line 
     closeComposer(11);
     return page.getByRole('button', {name: /Reply to Theo Walsh/}).query() !== null;
   }).toBe(true);
+});
+
+test('Drafts\' bare stack has no tools on its emails and no Reply box or Draft line, and the answered email opens expanded though the load says collapsed', async () => {
+  const emails = [1, 2, 3, 4, 5].map(id => email(id, {expanded: id === 1 || id === 5}));
+  const shown = {...conversation(emails, 3), draft: {id: 5, message_id: 3}};
+  serve(shown);
+  await render(<div className="pane" style={{width: 680}}><ConversationStack conversation={shown} accounts={new Map()} now={NOW} timeZone={SEED_TIME_ZONE} marks={[]} from={undefined} composer={null} onCard={vi.fn()} bare answered={3} /></div>);
+  expect(shape()).toBe('1E 2c 3E 4c 5E');
+  expect(document.querySelectorAll('.cv-tools, .cv-tools button')).toHaveLength(0);
+  expect(document.querySelector('.cv-reply, .cv-draft')).toBeNull();
+  // A click on its head still folds it.
+  await userEvent.click(document.querySelector('.cv-mail[data-email="3"] .cv-head .name')!);
+  expect(shape()).toBe('1E 2c 3c 4c 5E');
 });
