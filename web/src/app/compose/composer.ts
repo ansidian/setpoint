@@ -755,11 +755,14 @@ export function discardFromCard(draftId: number, onBack: (draft: DraftOut) => vo
 }
 
 /**
- * A draft card's Open in Alfred's answer: the composer in a window of its own over the page, so his
- * answer stays (on the phone, its sheet). A scheduled one opens on Scheduled.
+ * A draft card's Open in Alfred's answer. A reply goes to Drafts, open in the pane under its
+ * conversation (one up in a window docks there); Alfred's window stays up over it, and his page left
+ * brings his window up on the chat. A new message opens in a window of its own over the page, so his
+ * answer stays. On the phone, the composer's sheet. A scheduled one opens on Scheduled.
  */
-export function openFromCard(draftId: number, scheduled: boolean) {
+export function openFromCard(draftId: number, kind: 'reply' | 'new', scheduled: boolean) {
   if (isPhone() || scheduled) openDraft(draftId);
+  else if (kind === 'reply') navigate({page: 'drafts', open: draftId});
   else popOutDrafts([draftId]);
 }
 

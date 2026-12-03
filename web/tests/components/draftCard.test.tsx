@@ -2,14 +2,16 @@
 // goes from, then Open and Discard while it waits in Drafts. Edited, it says so and keeps both;
 // scheduled, Open only; sending, neither; failed, both; sent or deleted, muted with nothing to
 // press. A card a later answer rewrote shows only there. It reads the draft as Drafts has it now, so
-// what the server says replaces what the answer said. Discard deletes it at once, and the toast's
-// Undo starts it again, the card following the draft it now is. The server is faked at fetch.
+// what the server says replaces what the answer said. Open on a reply goes to Drafts, where it opens
+// under its conversation; on a new email it opens a window. Discard deletes it at once, and the
+// toast's Undo starts it again, the card following the draft it now is. The server is faked at fetch.
 import type {AccountOut, AnswerDraftOut, AnswerOut, DraftOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {clearCache} from '../../src/api/client.ts';
+import {closeComposerAt, openComposers} from '../../src/app/compose/composer.ts';
 import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
 import type {Alfred} from '../../src/app/search/state.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
@@ -35,6 +37,9 @@ const DRAFT_OUT: DraftOut = {
   body: [paragraph('Hi Theo,'), paragraph('Is there parking near the cabin?')], quote: null, removed_attachments: [], files: [], write: null, created_at: SEED_NOW, updated_at: SEED_NOW, send: null,
 };
 
+const NEW_DRAFT: AnswerDraftOut = {...DRAFT, index: 0, draft_id: 42, kind: 'new', message_id: null, subject: 'Cabin weekend plans'};
+const NEW_OUT: DraftOut = {...DRAFT_OUT, id: 42, kind: 'new', message_id: null, subject: 'Cabin weekend plans'};
+
 /** The server: the card as it says it stands (`now`), the draft, and what was sent. */
 let now: AnswerDraftOut = DRAFT;
 let sent: {method: string; path: string; body: unknown}[] = [];
@@ -59,11 +64,14 @@ beforeEach(() => {
     }
     if (path === '/alfred/turns/7/drafts/0') return json(now);
     if (path === '/mail/drafts/40') return json(DRAFT_OUT);
+    if (path === '/mail/drafts/42') return json(NEW_OUT);
     if (path.endsWith('/ai')) return json({keys: {anthropic: true}});
     return json([]);
   });
 });
 afterEach(() => {
+  for (const one of openComposers()) closeComposerAt(one.key);
+  window.history.replaceState(null, '', '/');
   dismissToast();
   vi.restoreAllMocks();
 });
@@ -100,6 +108,22 @@ test.each([
   await expect.element(theCard().getByText(line)).toBeVisible();
   expect(buttons()).toEqual(actions);
   if (change.state === 'sent' || change.state === 'deleted') expect(document.querySelector('.draft-prop')!.classList.contains('gone')).toBe(true);
+});
+
+test('Open on a reply goes to Drafts with it open, and opens no window', async () => {
+  await shown();
+  await userEvent.click(theCard().getByRole('button', {name: 'Open'}));
+  await expect.poll(() => window.location.pathname).toBe('/drafts/40');
+  expect(openComposers().filter(one => one.floating)).toEqual([]);
+});
+
+test('Open on a new email opens it in a window, the page as it was', async () => {
+  now = NEW_DRAFT;
+  const before = window.location.pathname;
+  await shown([NEW_DRAFT]);
+  await userEvent.click(page.getByRole('region', {name: 'Draft email'}).getByRole('button', {name: 'Open'}));
+  await expect.poll(() => openComposers().map(one => [one.draftId, one.floating])).toEqual([[42, true]]);
+  expect(window.location.pathname).toBe(before);
 });
 
 test('a card a later answer rewrote shows only there', async () => {

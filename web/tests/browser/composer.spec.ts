@@ -3,7 +3,8 @@
 // toast and brought back by Undo as it was; a send the provider refused, back on its email with the
 // provider's words and Try again; a draft that outlives a reload, its row saying "Draft"; a new
 // message from C in a window, kept in Drafts, its sidebar row and its page; Drafts with none and its
-// New message; From's alias and Sent's account; a composer left with nothing written, which leaves
+// New message; a reply in Drafts under its whole conversation, which opening it there leaves
+// unread; From's alias and Sent's account; a composer left with nothing written, which leaves
 // no draft; a forward, its attachment taken off; a file attached by the attach button, kept on the
 // server through a pop-out and Discard's Undo and held with the reply; a reply popped out, kept up
 // while other mail and Calendar show, and docked back on its email; a reply under an email taller
@@ -50,6 +51,17 @@ const answered = async (page: Page) => {
   await composer(page).locator('.cmp-from > button').waitFor();
   await body(page).waitFor();
 };
+
+/** The cabin conversation's emails, oldest first: Theo's, then the user's answers, in turn. */
+function cabin(setpoint: Setpoint): number[] {
+  const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
+  try {
+    database.exec('PRAGMA busy_timeout = 5000');
+    return (database.prepare('SELECT id FROM messages WHERE thread_id = \'seed-thread-cabin\' ORDER BY received_at').all() as {id: number}[]).map(row => row.id);
+  } finally {
+    database.close();
+  }
+}
 
 async function openEmail(setpoint: Setpoint, id: number): Promise<Page> {
   const page = await setpoint.page('target');
@@ -212,12 +224,14 @@ test('Drafts with none says so, and its New message writes one in a window, as C
   }
 });
 
-test('Drafts lists the newest first: a reply opens under its email, a refused one says "Couldn\'t send"; From offers Business\'s alias, and C on Sent starts from its account', async () => {
+test('Drafts lists the newest first: a reply opens under its conversation, a refused one says "Couldn\'t send"; From offers Business\'s alias, and C on Sent starts from its account', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
-    const dinner = await idOf(setpoint, 'Dinner Friday?');
-    const reply = await setpoint.api<DraftOut>('POST', '/mail/drafts', {kind: 'reply', message_id: dinner});
-    await setpoint.api('PATCH', `/mail/drafts/${reply.id}`, {body: [{type: 'paragraph', runs: [{text: 'Blue Door works.', marks: [], href: null}]}]});
+    // A reply to Theo's third email, which the conversation's load leaves collapsed.
+    const emails = cabin(setpoint);
+    const answered = emails[4]!;
+    const reply = await setpoint.api<DraftOut>('POST', '/mail/drafts', {kind: 'reply', message_id: answered});
+    await setpoint.api('PATCH', `/mail/drafts/${reply.id}`, {body: [{type: 'paragraph', runs: [{text: 'Board games and a cooler, done.', marks: [], href: null}]}]});
     const refused = await setpoint.api<DraftOut>('POST', '/mail/drafts', {kind: 'new'});
     await setpoint.api('PATCH', `/mail/drafts/${refused.id}`, {to: [{name: null, address: 'nobody@refused.example'}], subject: 'Hello'});
     const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
@@ -231,11 +245,15 @@ test('Drafts lists the newest first: a reply opens under its email, a refused on
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/drafts`);
     await page.locator('.drafts-list .row').nth(1).waitFor();
-    assert.deepEqual(await page.locator('.drafts-list .row .subj b').allTextContents(), ['Hello', 'Re: Dinner Friday?']);
+    assert.deepEqual(await page.locator('.drafts-list .row .subj b').allTextContents(), ['Hello', 'Re: Cabin weekend in November']);
     await page.locator('.drafts-list .row', {hasText: 'Hello'}).locator('.drafted', {hasText: 'Couldn\'t send'}).waitFor();
-    await page.locator('.drafts-list .row', {hasText: 'Re: Dinner Friday?'}).click();
-    await page.locator('.pane .rd-subj', {hasText: 'Dinner Friday?'}).waitFor();
-    await body(page).filter({hasText: 'Blue Door works.'}).waitFor();
+    await page.locator('.drafts-list .row', {hasText: 'Re: Cabin weekend in November'}).click();
+    // Its whole conversation stacked above it, the email it answers expanded, the composer at its foot.
+    await page.locator('.pane .cv-foot .composer').getByRole('textbox', {name: 'Message'}).filter({hasText: 'Board games and a cooler, done.'}).waitFor();
+    assert.equal(await page.locator('.pane .rd-subj').textContent(), 'Re: Cabin weekend in November');
+    assert.deepEqual(await page.locator('.pane .cv > [data-email]').evaluateAll(found => found.map(one => Number((one as HTMLElement).dataset.email))), emails);
+    assert.ok(await page.locator(`.pane .cv-mail[data-email="${answered}"]`).isVisible(), 'the email it answers is expanded');
+    assert.equal(await page.locator('.pane .cv-tools, .pane .cv-reply, .pane .cv-draft').count(), 0, 'no tools, no Reply box, no Draft line');
 
     // From: each account with its addresses, Business's alias under it.
     // The menu lists what From's own load brought, so it's opened once that is in.
@@ -253,6 +271,31 @@ test('Drafts lists the newest first: a reply opens under its email, a refused on
     await page.keyboard.press('c');
     await page.locator('.cmp-window .composer').waitFor();
     assert.equal(await composer(page).locator('.cmp-from > button').textContent(), 'iClouduser@example.net');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a reply opened in Drafts under its conversation leaves the conversation unread', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const emails = cabin(setpoint);
+    const reply = await setpoint.api<DraftOut>('POST', '/mail/drafts', {kind: 'reply', message_id: emails.at(-2)!});
+    await setpoint.api('PATCH', `/mail/drafts/${reply.id}`, {body: [{type: 'paragraph', runs: [{text: 'See you Friday.', marks: [], href: null}]}]});
+    const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
+    const unread = () => (database.prepare('SELECT id FROM messages WHERE thread_id = \'seed-thread-cabin\' AND unread = 1 ORDER BY received_at').all() as {id: number}[]).map(row => row.id);
+    try {
+      database.exec('PRAGMA busy_timeout = 5000');
+      database.prepare('UPDATE messages SET unread = 1 WHERE thread_id = \'seed-thread-cabin\'').run();
+      const page = await setpoint.page('target');
+      await page.goto(`${setpoint.base}/drafts/${reply.id}`);
+      await page.locator('.pane .cv-foot .composer').getByRole('textbox', {name: 'Message'}).filter({hasText: 'See you Friday.'}).waitFor();
+      await setpoint.idle();
+      assert.deepEqual(unread(), emails, 'every email still unread');
+    } finally {
+      database.close();
+    }
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

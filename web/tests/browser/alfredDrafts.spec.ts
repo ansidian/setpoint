@@ -1,7 +1,8 @@
 // Alfred's drafts against the fake Anthropic (fakeAlfred.ts), Help me write's body its `writer`:
 // asked for a reply to Theo, he finds the thread and the draft waits in Drafts, its card in his answer.
-// Open puts it in the composer (a window on the desktop, the composer's sheet on the phone) with his
-// words, and Discard takes it out of Drafts at once, the toast's Undo bringing it back and the card
+// Open puts it in the composer with his words: on the desktop Drafts, the reply under its
+// conversation and his window up on the chat, Back returning to his page; on the phone the
+// composer's sheet, and Discard takes it out of Drafts at once, the toast's Undo bringing it back and the card
 // following it. He never sends: nothing here presses Send.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
@@ -62,7 +63,7 @@ async function discardAndUndo(page: Page, setpoint: Setpoint, press: 'click' | '
   await until('the card names it', () => page.locator('.draft-prop').getAttribute('data-draft'), id => id === String(back!.id));
 }
 
-test('Alfred\'s draft: asked on his page, his reply waits in Drafts with its card; Open shows it in a composer window, and Discard\'s Undo brings it back', async () => {
+test('Alfred\'s draft: asked on his page, his reply waits in Drafts with its card; Open shows it on Drafts under its conversation, his window up on the chat, and Discard\'s Undo brings it back', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await setpoint.page({width: 1677, height: 1050});
@@ -80,14 +81,19 @@ test('Alfred\'s draft: asked on his page, his reply waits in Drafts with its car
     assert.equal(draft!.snippet, 'Hi Theo, Is there parking near the cabin? Thanks!');
     assert.equal(draft!.send_state, null, 'it waits, never sent');
 
-    // Open: the composer in a window, his words in it, the chat still beside it.
+    // Open: Drafts, the reply under its conversation with his words in it, his window up on the chat.
     await card(page).getByRole('button', {name: 'Open'}).click();
-    const window = page.locator('.cmp-window');
-    await window.getByRole('textbox', {name: 'Message'}).filter({hasText: 'Is there parking near the cabin?'}).waitFor();
-    assert.equal(await window.locator('.cmp-title-text').textContent(), 'Re: Cabin weekend in November');
-    assert.ok(await card(page).isVisible(), 'his answer stays');
-    await window.getByRole('button', {name: 'Close'}).click();
-    await until('the window closes', () => window.count(), count => count === 0);
+    const pane = page.getByRole('region', {name: 'Draft', exact: true});
+    await pane.locator('.cv-foot .composer').getByRole('textbox', {name: 'Message'}).filter({hasText: 'Is there parking near the cabin?'}).waitFor();
+    assert.equal(new URL(page.url()).pathname, `/drafts/${draft!.id}`);
+    assert.equal(await pane.locator('.rd-subj').textContent(), 'Re: Cabin weekend in November');
+    assert.ok(await pane.locator('.cv > [data-email]').count() > 1, 'the whole conversation above it');
+    assert.equal(await page.locator('.cmp-window').count(), 0, 'no window');
+    await page.getByRole('region', {name: 'Alfred\'s window'}).getByRole('region', {name: 'Draft reply'}).waitFor();
+    // Back returns to his page.
+    await page.goBack();
+    await until('his page is back, his window gone', () => page.getByRole('region', {name: 'Alfred\'s window'}).count(), count => count === 0);
+    await card(page).waitFor();
 
     await discardAndUndo(page, setpoint, 'click');
     assert.deepEqual(setpoint.pageErrors, []);

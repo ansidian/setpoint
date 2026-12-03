@@ -1,5 +1,6 @@
 // A draft Alfred wrote, in his answer: who it's to, its subject and first lines as a Drafts row
-// shows them, the account it goes from, then Open (the composer, to edit and send) and Discard (it
+// shows them, the account it goes from, then Open (the composer, to edit and send: a reply's on
+// Drafts under its conversation, a new message's in a window, composer.ts › openFromCard) and Discard (it
 // goes at once, the toast's Undo bringing it back). It reads the draft as Drafts has it now, and
 // every draft's change refreshes it (logic/live.ts), so it says when the user edited it, when it's
 // sending or scheduled or failed, and when it was sent or deleted, here or on another device, and
@@ -78,7 +79,7 @@ export function DraftCard({draft: given, accounts, now, timeZone: zone, phone = 
         {draft.lines && <div className="chip-meta"><div className="draft-lines" data-find={mark}>{draft.lines}</div></div>}
         {(opens || discards) && (
           <div className="chip-acts">
-            {opens && <button type="button" className="btn" onClick={() => openFromCard(draft.draft_id, scheduled)}>Open</button>}
+            {opens && <button type="button" className="btn" onClick={() => openFromCard(draft.draft_id, draft.kind, scheduled)}>Open</button>}
             {discards && <button type="button" className="btn quiet" onClick={discard}>Discard</button>}
           </div>
         )}
