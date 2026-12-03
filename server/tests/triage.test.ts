@@ -211,6 +211,22 @@ describe('which model reads an email', () => {
     expect(world.store.db.select().from(t.aiUsage).where(eq(t.aiUsage.messageId, id)).all().map(row => row.model)).toEqual(['claude-haiku-5-5']);
   });
 
+  test('whichever model reads it must write the summary: the tool takes a string there, never null', async () => {
+    const {fake, world, deliver} = await setup();
+    setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
+    upsRule(world);
+    fake.answer(() => decision());
+    deliver(UPS);
+    deliver({fromName: 'Northwind', fromAddress: 'news@northwind.example', subject: 'New posts', bodyText: 'Three new posts this week.'});
+    await world.drain();
+    expect(fake.requests).toHaveLength(2);
+    for (const request of fake.requests) {
+      const schema = (request.body as {tools: {input_schema: {properties: Record<string, unknown>; required: string[]}}[]}).tools[0]!.input_schema;
+      expect(schema.properties.summary).toEqual({type: 'string'});
+      expect(schema.required).toContain('summary');
+    }
+  });
+
   test.each<[string, (world: Awaited<ReturnType<typeof setup>>['world']) => void, Parameters<Awaited<ReturnType<typeof setup>>['deliver']>[0], string]>([
     // name, the rules and settings, the email, the triage source
     ['no rule decides it', () => {}, {subject: 'Northwind Engineering Digest · October'}, 'cheap_model'],
