@@ -69,8 +69,17 @@ const subscribe = (listener: () => void) => {
 
 export const closeContextMenu = () => state && set(null);
 
+// Where the menu whose pick is running was opened, in the page's pixels, only while that pick runs.
+let picking: {x: number; y: number} | null = null;
+
+/**
+ * Where the right-click menu was, at the pointer, while one of its items runs: what that item opens
+ * (Check in on this) opens there. Null from anywhere else (⌘K, a key).
+ */
+export const pickedFrom = () => picking;
+
 // The page's zoom (styles.css: 1.075 from 1440 px, 1.25 from 2200): the pointer is in the window's pixels, the menu's place in the page's.
-const zoom = () => (document.documentElement as HTMLElement & {currentCSSZoom?: number}).currentCSSZoom || 1;
+export const zoom = () => (document.documentElement as HTMLElement & {currentCSSZoom?: number}).currentCSSZoom || 1;
 
 /** Whether a right-click on `owner` is Setpoint's: not with ⌥, not on a link or field inside it, not on selected text. */
 export function takesContextMenu(event: ReactMouseEvent, owner: Element): boolean {
@@ -197,9 +206,17 @@ function Menu({open}: {open: Open}) {
       setCursor(firstEnabled(action.items));
       return;
     }
+    const from = {x: open.x, y: open.y};
     close();
     // Once the menu has gone and focus is back, so it acts on the page (as ⌘K's commands do).
-    requestAnimationFrame(action.run);
+    requestAnimationFrame(() => {
+      picking = from;
+      try {
+        action.run();
+      } finally {
+        picking = null;
+      }
+    });
   };
   const step = (delta: 1 | -1) => {
     for (let at = cursor + delta, tries = 0; tries < actions.length; at += delta, tries++) {

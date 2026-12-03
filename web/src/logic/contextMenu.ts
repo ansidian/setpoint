@@ -24,6 +24,29 @@ export function placeMenuAt(point: {x: number; y: number}, size: {width: number;
   };
 }
 
+// How far under (or over) its button a popup placed by `placeUnder` hangs.
+export const UNDER_GAP = 4;
+
+/**
+ * Where a popup opened from a button rests (Check in on this from the task detail's clock): under
+ * it, lined up with its left edge. One that would run past the bottom opens above it instead when
+ * there's more room there, one past the right lines up with its right edge, and either way it stays
+ * 8 px inside the window.
+ */
+export function placeUnder(button: {left: number; right: number; top: number; bottom: number}, size: {width: number; height: number}, viewport: {width: number; height: number}): MenuPlace {
+  const below = viewport.height - MENU_MARGIN - button.bottom - UNDER_GAP;
+  const above = button.top - UNDER_GAP - MENU_MARGIN;
+  const up = size.height > below && above > below;
+  const right = button.left + size.width > viewport.width - MENU_MARGIN;
+  const clamp = (value: number, room: number, length: number) => Math.max(MENU_MARGIN, Math.min(value, room - length - MENU_MARGIN));
+  return {
+    left: clamp(right ? button.right - size.width : button.left, viewport.width, size.width),
+    top: clamp(up ? button.top - UNDER_GAP - size.height : button.bottom + UNDER_GAP, viewport.height, size.height),
+    right,
+    up,
+  };
+}
+
 /**
  * Whether a menu hanging under its anchor opens upward instead (ui/popover.ts › placeMenu):
  * when its foot would run past what can show it and there's more room above the anchor than below.

@@ -253,7 +253,9 @@
 
 /* Check in on this (CheckInSheet.tsx): on the desktop a dialog where ⌘K sits, over its light scrim;
    what it's on, "Only if it's not done" with its switch, a note, then Ask again's times. */
-.pop.checkin-sheet { position: fixed; left: 50%; top: 18vh; transform: translateX(-50%); z-index: 41; width: 360px; padding: 12px 6px 6px; display: flex; flex-direction: column; gap: 8px; }
+/* Anchored (`.at`) it's placed where it was opened from; with no anchor, centred as ⌘K sits. */
+.pop.checkin-sheet { position: fixed; z-index: 41; width: 360px; padding: 12px 6px 6px; display: flex; flex-direction: column; gap: 8px; }
+.pop.checkin-sheet:not(.at) { left: 50%; top: 18vh; transform: translateX(-50%); }
 .checkin-sheet > .ask-again-title { padding: 0 10px; }
 .checkin-sheet-head { display: flex; flex-direction: column; gap: 10px; padding: 0 10px; }
 .checkin-sheet-on { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink); }

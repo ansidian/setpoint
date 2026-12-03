@@ -1,9 +1,12 @@
 // Check in on this (CheckInSheet.tsx). On the desktop a dialog: what it's on, a task's "Only if it's
 // not done" switch saying what skips it (a repeating task by its occurrence's day) or an email's
 // question, a note, and Ask again's times from 9:00 AM. A time sets it at once, said in a toast whose
-// Undo deletes it; Pick a time's pickers, Esc back from them and Esc again to close. On the phone, a
-// bottom sheet. A task's menu row and detail: Check in on this where it offers one, and its upcoming
-// check-in instead where it has one, opening its editor. The server is faked at fetch.
+// Undo deletes it; Pick a time's pickers, Esc back from them and Esc again to close. Opened from a
+// right-click menu's row, at the pointer and from a button, under it, with no scrim, a press outside
+// closing it, wholly on screen near the window's edge; with no anchor, centred over its scrim. On
+// the phone, a bottom sheet. A task's menu row and detail: Check in on this where it offers one, and
+// its upcoming check-in instead where it has one, opening its editor. The server is faked at fetch.
+import type {MouseEvent} from 'react';
 import type {CheckInOut, CheckInsOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -12,9 +15,11 @@ import {render} from 'vitest-browser-react';
 import {clearCache, getCached, setCached} from '../../src/api/client.ts';
 import {CHECK_INS_PATH} from '../../src/api/search.ts';
 import '../../src/app/alfred/alfred.css';
-import {CheckInSheetHost, checkInRow, checkInOnTask, openCheckInSheet} from '../../src/app/alfred/CheckInSheet.tsx';
+import {CheckInSheetHost, checkInRow, closeCheckInSheet, checkInOnTask, openCheckInSheet, under} from '../../src/app/alfred/CheckInSheet.tsx';
 import '../../src/app/calendar/detail/detail.css';
+import '../../src/app/palette/palette.css';
 import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
+import {ContextMenu, openContextMenu} from '../../src/app/ContextMenu.tsx';
 import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
 
@@ -56,6 +61,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  closeCheckInSheet();
   vi.useRealTimers();
   dismissToast();
   clearCache();
@@ -76,6 +82,57 @@ test('on a task: what it\'s on, "only if it\'s not done" on, saying what skips i
   await expect.element(page.getByRole('switch', {name: 'Only if it’s not done'})).toHaveAttribute('aria-checked', 'true');
   await expect.element(dialog().getByText('Skipped if Pay rent is done first')).toBeVisible();
   expect(times()).toEqual(TIMES);
+});
+
+test('with no anchor (as from ⌘K): centred over its scrim, a press on the scrim closing it', async () => {
+  await host();
+  checkInOnTask(task());
+  await expect.element(dialog()).toBeVisible();
+  const scrim = document.querySelector<HTMLElement>('.palette-scrim');
+  expect(scrim).not.toBeNull();
+  await userEvent.click(scrim!, {position: {x: 4, y: 4}});
+  await expect.element(dialog()).not.toBeInTheDocument();
+});
+
+test('from a task\'s right-click menu near the window\'s bottom right: no scrim, wholly on screen, and a press outside closes it', async () => {
+  await page.viewport(1280, 800);
+  await render(
+    <>
+      <div className="row" style={{position: 'fixed', right: 4, bottom: 4, width: 120, height: 24}}
+        onContextMenu={(event: MouseEvent<HTMLDivElement>) => openContextMenu(event, event.currentTarget, checkInRow(task()))}>Pay rent</div>
+      <ContextMenu />
+      <CheckInSheetHost />
+    </>,
+  );
+  await userEvent.click(page.getByText('Pay rent'), {button: 'right', position: {x: 110, y: 20}});
+  await page.getByRole('menuitem', {name: 'Check in on this'}).click();
+  await expect.element(dialog()).toBeVisible();
+  expect(document.querySelector('.palette-scrim')).toBeNull();
+  const sheet = document.querySelector('.checkin-sheet')!.getBoundingClientRect();
+  expect([sheet.left >= 0, sheet.top >= 0, sheet.right <= window.innerWidth, sheet.bottom <= window.innerHeight]).toEqual([true, true, true, true]);
+  // Its times are in it, not cut by its edge.
+  const last = page.getByRole('menuitem', {name: 'Pick a time…'}).element().getBoundingClientRect();
+  expect(last.bottom <= sheet.bottom && last.right <= sheet.right).toBe(true);
+  await userEvent.click(document.body, {position: {x: 20, y: 20}});
+  await expect.element(dialog()).not.toBeInTheDocument();
+});
+
+test('from a button: under it, not over it; the button pressed again closes it', async () => {
+  await page.viewport(1280, 800);
+  await render(
+    <>
+      <button type="button" aria-label="Clock" style={{position: 'fixed', left: 40, top: 40, width: 28, height: 28}}
+        onClick={event => checkInOnTask(task(), under(event.currentTarget))} />
+      <CheckInSheetHost />
+    </>,
+  );
+  const clock = page.getByRole('button', {name: 'Clock'});
+  await clock.click();
+  await expect.element(dialog()).toBeVisible();
+  expect(document.querySelector('.palette-scrim')).toBeNull();
+  expect(document.querySelector('.checkin-sheet')!.getBoundingClientRect().top >= clock.element().getBoundingClientRect().bottom).toBe(true);
+  await clock.click();
+  await expect.element(dialog()).not.toBeInTheDocument();
 });
 
 test('a repeating task: what skips it is its occurrence, by its day', async () => {

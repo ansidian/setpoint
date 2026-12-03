@@ -1,7 +1,7 @@
 // Where a right-click's menu opens, as a table: down and right from the pointer, to its left past
 // the window's right, upward past its bottom, and always 8 px inside the window.
 import {describe, expect, test} from 'vitest';
-import {menuInside, opensUp, placeMenuAt} from '../src/logic/contextMenu.ts';
+import {menuInside, opensUp, placeMenuAt, placeUnder} from '../src/logic/contextMenu.ts';
 
 const WINDOW = {width: 1677, height: 1050};
 const MENU = {width: 220, height: 380};
@@ -19,6 +19,25 @@ describe('placeMenuAt', () => {
 
   test('a menu taller than the room above and below: down from the pointer, held inside the bottom', () => {
     expect(placeMenuAt({x: 400, y: 200}, {width: 220, height: 900}, WINDOW)).toEqual({left: 400, top: 142, right: false, up: false});
+  });
+});
+
+// A popup opened from a button (Check in on this from the detail's clock): under it from its left
+// edge, above it past the bottom when there's more room there, from its right edge past the right,
+// and always 8 px inside the window.
+describe('placeUnder', () => {
+  const button = (left: number, top: number) => ({left, right: left + 28, top, bottom: top + 28});
+  test.each([
+    ['room below: under it, from its left edge', button(400, 300), {left: 400, top: 332, right: false, up: false}],
+    ['near the bottom: above it', button(400, 900), {left: 400, top: 516, right: false, up: true}],
+    ['near the right: from its right edge', button(1600, 300), {left: 1408, top: 332, right: true, up: false}],
+    ['the bottom right corner: both', button(1600, 900), {left: 1408, top: 516, right: true, up: true}],
+  ])('%s', (_, anchor, place) => {
+    expect(placeUnder(anchor, MENU, WINDOW)).toEqual(place);
+  });
+
+  test('a popup taller than the room above and below, more room below: under it, held inside the bottom', () => {
+    expect(placeUnder(button(400, 200), {width: 220, height: 900}, WINDOW)).toEqual({left: 400, top: 142, right: false, up: false});
   });
 });
 
