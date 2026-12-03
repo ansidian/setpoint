@@ -5,7 +5,7 @@
 import {and, eq} from 'drizzle-orm';
 import {describe, expect, test, vi} from 'vitest';
 import * as t from '../src/db/schema.ts';
-import {failureOf, headSummary, PENDING_MS, summaryState} from '../src/domain/conversationSummary.ts';
+import {clipSummary, failureOf, headSummary, PENDING_MS, SUMMARY_LIMIT, summaryState} from '../src/domain/conversationSummary.ts';
 import type {StoredSummary, SummaryEmail} from '../src/domain/conversationSummary.ts';
 import {conversationDetail} from '../src/queries/mail.ts';
 import {setSecret} from '../src/secrets/store.ts';
@@ -17,6 +17,28 @@ import type {FakeAnswer, FakeRequest} from './fakeModels.ts';
 import {triageWorld} from './triageWorld.ts';
 
 vi.setConfig({testTimeout: 30_000});
+
+describe('a summary the model wrote is kept whole up to the limit, and cut at a whole word past it', () => {
+  const words = (count: number) => Array.from({length: count}, (_, index) => `word${index}`).join(' ');
+  const long = `${'Timesheets approved by Dana Lee, Sam Ortiz and Kim Park and accepted for payment on'.padEnd(SUMMARY_LIMIT - 6, 'x')} 12/1/2026 today`;
+  test.each([
+    ['a short one stands', 'Cabin Nov 13, $140 each', 'Cabin Nov 13, $140 each'],
+    ['whitespace folds to one line', '  Cabin\n Nov 13,\t$140 each ', 'Cabin Nov 13, $140 each'],
+    ['exactly the limit stands', 'x'.repeat(SUMMARY_LIMIT), 'x'.repeat(SUMMARY_LIMIT)],
+    ['past the limit, the last whole word that fits, never half a date', long, `${long.slice(0, SUMMARY_LIMIT - 6)}…`],
+    ['a comma or stop before the cut goes', `${'a'.repeat(SUMMARY_LIMIT - 10)}, ${'b'.repeat(30)}`, `${'a'.repeat(SUMMARY_LIMIT - 10)}…`],
+    ['one word longer than the limit is cut where it must be', 'y'.repeat(SUMMARY_LIMIT + 20), `${'y'.repeat(SUMMARY_LIMIT - 1)}…`],
+    ['nothing written', '   ', null],
+    ['not words at all', 42, null],
+  ] as const)('%s', (_name, written, expected) => expect(clipSummary(written)).toBe(expected));
+
+  test('the limit holds whatever is written, and 150 characters of words stand whole', () => {
+    expect(clipSummary(words(60))!.length).toBeLessThanOrEqual(SUMMARY_LIMIT);
+    const fits = words(22);
+    expect(fits.length).toBeGreaterThan(140);
+    expect(clipSummary(fits)).toBe(fits);
+  });
+});
 
 describe('when a conversation\'s summary is due', () => {
   const email = (id: number, fields: Partial<SummaryEmail> = {}): SummaryEmail => ({

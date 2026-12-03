@@ -8,7 +8,7 @@
 import type {ConversationSummaryOut} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
-import {failureOf, headSummary, summaryEmails, summaryState} from '../domain/conversationSummary.ts';
+import {clipSummary, failureOf, headSummary, summaryEmails, summaryState} from '../domain/conversationSummary.ts';
 import type {StoredSummary, SummaryFailure, SummaryState} from '../domain/conversationSummary.ts';
 import {asProviderError} from '../sync/errors.ts';
 import {anthropicClient} from '../providers/ai/index.ts';
@@ -22,7 +22,6 @@ import {recordUsage} from './worker.ts';
 export const CONVERSATION_MODEL = 'claude-haiku-5-5';
 
 const MAX_OUTPUT_TOKENS = 200;
-const SUMMARY_LIMIT = 140;
 
 export const CONVERSATION_SYSTEM = `You sum up one email conversation for the user's personal inbox. Answer only with the submit_conversation_summary tool.
 
@@ -101,13 +100,6 @@ export function conversationInput(subject: string, emails: Pick<ThreadRow, 'rece
   ].join('\n');
 }
 
-const clip = (value: unknown): string | null => {
-  if (typeof value !== 'string') return null;
-  const clean = value.replace(/\s+/g, ' ').trim();
-  if (!clean) return null;
-  return clean.length > SUMMARY_LIMIT ? `${clean.slice(0, SUMMARY_LIMIT - 1).trimEnd()}…` : clean;
-};
-
 export interface ConversationWriterOptions {
   endpoints: AiEndpoints;
   timeoutMs?: number;
@@ -138,7 +130,7 @@ export async function writeConversationSummary(store: Store, messageId: number, 
       maxOutputTokens: MAX_OUTPUT_TOKENS, signal,
     });
     recordUsage(store, answer, newest.id, 'mail_conversations');
-    summary = clip(answer.toolInput?.summary);
+    summary = clipSummary(answer.toolInput?.summary);
   } catch (error) {
     console.error(`Conversation summary after email ${messageId}`, error);
     // Setpoint stopping isn't a failure of the call.

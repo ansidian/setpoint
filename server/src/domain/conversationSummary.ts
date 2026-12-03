@@ -13,6 +13,24 @@
 // gets no rewrite and no why.
 import type {ConversationSummaryOut, SummaryFailureCause} from '@setpoint/shared';
 
+/** The longest summary kept. The writer is asked for under 100 characters, more when it must name several people. */
+export const SUMMARY_LIMIT = 200;
+
+/**
+ * What the model wrote, as it's kept: on one line, whole up to the limit. Past it, cut after the
+ * last whole word that fits (a word longer than the limit where it must be), so it never ends on
+ * half a word or half a date, with "…". Null when nothing usable was written.
+ */
+export function clipSummary(written: unknown): string | null {
+  if (typeof written !== 'string') return null;
+  const clean = written.replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  if (clean.length <= SUMMARY_LIMIT) return clean;
+  const head = clean.slice(0, SUMMARY_LIMIT - 1);
+  const space = clean[SUMMARY_LIMIT - 1] === ' ' ? head.length : head.lastIndexOf(' ');
+  return `${(space > 0 ? head.slice(0, space) : head).replace(/[\s,.;:–—-]+$/, '')}…`;
+}
+
 export interface SummaryEmail {
   id: number;
   receivedAt: string;
