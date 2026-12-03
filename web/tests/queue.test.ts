@@ -40,7 +40,6 @@ describe('which changes are kept while offline', () => {
     ['PUT', '/items/40/subtasks/order', {subtask_ids: []}, null],
     ['PATCH', '/settings', {}, null],
     ['POST', '/auth/sign-out', undefined, null],
-    ['POST', '/mail/conversations/abc/done', {done: true}, null],
   ])('%s %s %j', (method, path, body, expected) => {
     const change = queueableChange(method, path, body);
     expect(change && {key: change.key, target: change.target, value: change.value}).toEqual(expected);

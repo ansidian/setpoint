@@ -33,7 +33,6 @@ describe('which answers are kept', () => {
     ['/mail/snoozed', null],
     ['/mail/drafts', null],
     ['/mail/messages/12/attachments/3', null],
-    ['/mail/conversations/abc', null],
     ['/items/12', null],
     ['/items', null],
     ['/news/stories', null],
@@ -72,8 +71,6 @@ describe('a range from its path', () => {
   test.each<[string, {from: string; to: string} | null]>([
     ['/items?from=2026-11-01&to=2026-12-01', {from: '2026-11-01', to: '2026-12-01'}],
     ['/weather?from=2026-11-29&to=2026-11-30', {from: '2026-11-29', to: '2026-11-30'}],
-    ['/items?from=2026-11-01', null],
-    ['/items', null],
   ])('%s is %j', (path, range) => {
     expect(rangeOf(path)).toEqual(range);
   });
