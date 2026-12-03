@@ -4,7 +4,8 @@
 // that Chats then marks, and `5` and All chats going back to the page as it was left, no chat opened for the window's tab and no caret placed; the window put
 // away by its × staying away across a reload, its tab still open; the same tabs on two devices, ⌘K
 // opening them and a close on one reaching the other; a check-in running at its time and showing in
-// Ready to read; a seeded reminder in its editor and arriving with no run; one asked "only if it's not done" naming its task, on hold once it's ticked and
+// Ready to read; a seeded reminder in its editor and arriving with no run; "remind me to…" set as a
+// reminder from his task proposal, in its place in the chat and under Upcoming, with no task; one asked "only if it's not done" naming its task, on hold once it's ticked and
 // skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
 // open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
 // row cursor's keys; and the phone's Alfred tab, a chat row there swiping for Archive and Delete.
@@ -13,7 +14,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {ChatsOut, CheckInsOut} from '@setpoint/shared';
+import type {ChatsOut, CheckInsOut, ItemsOut} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
@@ -23,10 +24,16 @@ import {swipe} from './phoneHelpers.ts';
 
 after(cleanUp);
 
-/** Any question: an answer naming it; a check-in's run: what it found. */
-function pageAlfred({question}: AlfredTurn): Call {
+const PLUMBER = 'remind me to call the plumber Tuesday at 3';
+
+/** Any question: an answer naming it; "remind me to…": a task proposal; a check-in's run: what it found. */
+function pageAlfred({question, results}: AlfredTurn): Call {
   if (question.includes('Check-in. The user asked')) return {name: 'answer', input: {found: true, text: 'Parkside hasn’t confirmed it yet. Nothing new since Sep 30.', source_ids: []}};
   const asked = question.split('The user\'s question: ').at(-1)!.trim();
+  if (asked === PLUMBER) {
+    if (!results.some(result => 'ready' in result)) return {name: 'propose_item', input: {owner_instruction: PLUMBER, kind: 'task', title: 'Call the plumber', date: '2026-10-13', start_time: '15:00'}};
+    return {name: 'answer', input: {found: true, text: 'I\'ve set up a task for you to review: Call the plumber, Tue Oct 13 at 3:00 PM.', source_ids: [], name: 'Plumber'}};
+  }
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
 }
 
@@ -425,6 +432,40 @@ test('a seeded reminder: under Upcoming, opened in its editor with its words; at
     assert.equal(await ready.getByRole('button', {name: 'Open conversation'}).count(), 0);
     assert.equal(await ready.locator('.chat').count(), 0);
     assert.equal(runsAsked(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('"remind me to…": his task proposal set as a reminder instead, shown in its place in the chat and after a reload, under Upcoming, with no task made', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await chatsPage(setpoint);
+    await page.getByLabel('Ask Alfred').fill(PLUMBER);
+    await page.keyboard.press('Enter');
+    const chip = pane(page).getByRole('region', {name: 'Proposal: add as task'});
+    await chip.getByRole('button', {name: 'Remind me instead'}).click();
+    const reminder = pane(page).getByRole('region', {name: 'Check-in', exact: true});
+    await reminder.locator('.card-title', {hasText: 'Reminder'}).waitFor();
+    assert.equal(await reminder.locator('.chip-what').textContent(), 'Call the plumber');
+    assert.equal(await reminder.locator('.chip-when').textContent(), 'Tue 3:00 PM');
+    await reminder.getByRole('button', {name: 'Cancel'}).waitFor();
+    assert.equal(await chip.count(), 0);
+
+    // Read back, it's the same, in the proposal's place.
+    await page.reload();
+    await reminder.locator('.card-title', {hasText: 'Reminder'}).waitFor();
+    assert.equal(await pane(page).getByRole('region', {name: /^Proposal/}).count(), 0);
+
+    // Under Upcoming in Check-ins, in its chat; and no task.
+    await page.goto(`${setpoint.base}/alfred/check-ins`);
+    const upcoming = page.getByRole('group', {name: 'Upcoming'}).locator('.alf-ci', {hasText: 'Call the plumber'});
+    await upcoming.locator('.chat', {hasText: 'Plumber'}).waitFor();
+    const set = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.find(one => one.what === 'Call the plumber')!;
+    assert.equal(set.set_from, 'reminder');
+    const items = await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-13&to=2026-10-14');
+    assert.equal(items.items.filter(item => item.title === 'Call the plumber').length, 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

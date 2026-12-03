@@ -32,7 +32,7 @@ import type {ShownFix} from '../../api/search.ts';
 import {AI_PATH} from '../../api/settings.ts';
 import {addDays, age, fullTimestamp} from '../../logic/format.ts';
 import type {Route} from '../../logic/route.ts';
-import {alfredStepDone, alfredStepLine, answerItemWhen, answerSegments, searchedLine, replacedTurns, shownProposals, shownSources, showsQuestion} from '../../logic/search.ts';
+import {alfredStepDone, alfredStepLine, answerItemWhen, answerSegments, searchedLine, offersReminder, replacedTurns, shownProposals, shownSources, showsQuestion} from '../../logic/search.ts';
 import type {AskStep} from '@setpoint/shared';
 import {Icon} from '../../ui/Icon.tsx';
 import {ItemCard} from '../calendar/detail/ItemCard.tsx';
@@ -44,7 +44,7 @@ import {foldAway} from '../fold.ts';
 import {Bar, Sk} from '../states/Loading.tsx';
 import {ThreadSkeleton} from '../states/Skeletons.tsx';
 import {openSettings} from '../settings/store.ts';
-import {actedKey, markActed, useActed} from './acted.ts';
+import {actedKey, markActed, remindInstead, useActed, useReminded} from './acted.ts';
 import {CheckInCard} from './CheckInCard.tsx';
 import {DraftCard} from './DraftCard.tsx';
 import {FixSteps} from './FixSteps.tsx';
@@ -108,6 +108,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   const {turns, waiting, error, failed} = alfred;
   // Each turn's proposals still standing: a later one replaces an earlier one not created or saved.
   const acted = useActed();
+  const reminded = useReminded();
   const shown = shownProposals(turns, acted);
   // A turn whose card a later one replaced: its line is past, so it's muted.
   const replaced = replacedTurns(turns, acted);
@@ -235,18 +236,26 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                 {turn.applications.map(application => <ApplicationRow key={application.application_id} application={application} opens={!phone} />)}
               </div>
             )}
-            {shown[index]!.map(({turn_id, index, proposal}) => (
+            {turn.proposals.map((proposal, at) => {
+              const key = actedKey(turn.turn_id, at);
+              // One set as a reminder instead shows the reminder in its place.
+              const reminder = (proposal.reminder === undefined ? undefined : turn.check_ins?.[proposal.reminder]) ?? reminded.get(key);
+              if (reminder) return <CheckInCard key={key} card={reminder} now={now} timeZone={timeZone} phone={phone} reminder />;
+              if (!shown[index]!.some(one => one.index === at)) return null;
               // On the phone, a compact card whose Add opens the editor sheet.
-              <ProposalChip key={actedKey(turn_id, index)} proposal={proposal} now={now} timeZone={timeZone} phone={phone}
-                done={acted.has(actedKey(turn_id, index))} onActed={() => markActed(turn_id, index)} />
-            ))}
+              return (
+                <ProposalChip key={key} proposal={proposal} now={now} timeZone={timeZone} phone={phone}
+                  done={acted.has(key)} onActed={() => markActed(turn.turn_id, at)}
+                  onRemind={offersReminder(proposal) ? input => remindInstead(turn.turn_id, at, input) : undefined} />
+              );
+            })}
             {turn.fixes.length > 0 && (
               <FixSteps fixes={turn.fixes} evidence={fix => (fix.evidence.length ? fix.evidence.map(source => sourceRow(source)) : null)}
                 onActed={(index, applied) => void alfredFixActed(turn.turn_id, index, applied).catch(() => {})}
                 onShown={index => setViewing({turn_id: turn.turn_id, index})} />
             )}
             {turn.drafts?.map(one => <DraftCard key={`${one.turn_id}:${one.index}`} draft={one} accounts={accounts} now={now} timeZone={timeZone} phone={phone} />)}
-            {turn.check_ins?.map(one => <CheckInCard key={`${one.turn_id}:${one.index}`} card={one} now={now} timeZone={timeZone} phone={phone} />)}
+            {turn.check_ins?.filter(one => !turn.proposals.some(proposal => proposal.reminder === one.index)).map(one => <CheckInCard key={`${one.turn_id}:${one.index}`} card={one} now={now} timeZone={timeZone} phone={phone} />)}
             {pane?.after?.(turn.turn_id)}
           </Fragment>
         ))}

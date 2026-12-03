@@ -9,6 +9,7 @@
 //   POST /api/alfred/ask                    AskInput           text/event-stream of AskEvent: the question answered as it's written
 //   POST /api/alfred/asks/:ask_id/stop                         204 (stops that question where it is)
 //   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, or a fix applied or undone)
+//   POST /api/alfred/turns/:id/proposals/:index/reminder ProposalReminderInput AnswerCheckInOut (a new task's proposal set as a reminder instead)
 //   POST /api/proposals/from-message        ProposalInput      ProposalOut (Add to calendar / Add as task)
 //   POST /api/proposals/prefill             ProposalInput      ProposalPrefillOut (the same, filled by a model)
 //   POST /api/calendar/search               CalendarSearchInput CalendarSearchOut
@@ -389,6 +390,9 @@ export interface ProposalOut {
   acted?: boolean;
   // In an Alfred answer: a later answer in the thread proposed again before this was acted on, so it's gone.
   replaced?: boolean;
+  // In an Alfred answer: set as a reminder instead of created (it's `acted` too), the reminder being
+  // the turn's check-in at this index, which shows in the proposal's place.
+  reminder?: number;
 }
 
 /** Bold runs in an answer ("By **Oct 31, 2026**, …"): UTF-16 offsets into `answer`, end exclusive. */
@@ -537,6 +541,18 @@ export interface ConversationOut {
  */
 export const alfredActedInput = z.strictObject({turn_id: id, index: z.int().min(0).max(20), fix: z.boolean().default(false), acted: z.boolean().default(true)});
 export type AlfredActedInput = z.infer<typeof alfredActedInput>;
+
+/**
+ * POST /api/alfred/turns/:id/proposals/:index/reminder: a new task's proposal from the user's words,
+ * with a day and no repeat, set as a reminder instead of created: its title and day as they stand
+ * (edited in its card), at `due_at`, or 9:00 AM on `due_date` with no time. No task is made.
+ */
+export const proposalReminderInput = z.strictObject({
+  title: z.string().trim().min(1, 'Give it a title first').max(500, 'At most 500 characters'),
+  due_date: localDate,
+  due_at: instant.nullable(),
+});
+export type ProposalReminderInput = z.infer<typeof proposalReminderInput>;
 
 /** POST /api/proposals/from-message: Add to calendar / Add as task, pre-filled from the email. */
 export const proposalInput = z.strictObject({message_id: id, kind: z.enum(ITEM_KINDS)});
