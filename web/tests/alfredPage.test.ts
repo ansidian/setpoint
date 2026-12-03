@@ -105,17 +105,21 @@ describe('a task\'s upcoming check-in, as its detail and menu show it', () => {
   });
 });
 
-describe('an email\'s upcoming check-in, as its menu shows it', () => {
+describe('a conversation\'s upcoming check-in, as its emails\' menus show it', () => {
   const source = (message_id: number) => ({message_id, account_id: 1, subject: 'Lease renewal terms', organisation: null, from_name: 'Parkside', received_at: SEED_NOW, pinned: false});
   const friday = checkIn({check_in_id: 3, items: [], condition: [], sources: [source(31)]});
   const monday = checkIn({check_in_id: 4, items: [], condition: [], sources: [source(31)], due_at: zoned('2026-10-12', '09:00')});
+  const laterMonday = checkIn({check_in_id: 5, items: [], condition: [], sources: [source(33)], due_at: zoned('2026-10-12', '09:00')});
+  // The conversation: email 31, then the reply 33.
   test.each([
     ['none', [], null],
-    ['one resting on it', [friday], 3],
-    ['one on another email', [checkIn({items: [], condition: [], sources: [source(32)]})], null],
+    ['one on the later email', [laterMonday], 5],
+    ['one on another conversation', [checkIn({items: [], condition: [], sources: [source(32)]})], null],
+    ['one on an earlier email, found from a later one', [friday], 3],
     ['the soonest of two', [monday, friday], 3],
+    ['the soonest of two on different emails', [laterMonday, friday], 3],
   ])('%s', (_, upcoming, id) => {
-    expect(emailCheckIn(upcoming, 31)?.check_in_id ?? null).toBe(id);
+    expect(emailCheckIn(upcoming, [31, 33])?.check_in_id ?? null).toBe(id);
   });
 });
 

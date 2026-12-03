@@ -30,6 +30,7 @@ import {askAgainOptions, askAgainPickStart} from '../../logic/askAgain.ts';
 import type {AskAgainChoice} from '../../logic/askAgain.ts';
 import {placeMenuAt, placeUnder} from '../../logic/contextMenu.ts';
 import type {MenuPlace} from '../../logic/contextMenu.ts';
+import {conversationIds} from '../../logic/conversation.ts';
 import {instantAt, localDate} from '../../logic/format.ts';
 import {scheduledWhen, snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
@@ -128,11 +129,12 @@ export function checkInRow(item: ItemOut): MenuAction[] {
 }
 
 /**
- * An email's right-click and ⌘K row: its upcoming check-in, opening it, or Check in on this. `keywords`
- * are the words ⌘K finds either by.
+ * An email's right-click and ⌘K row: its conversation's upcoming check-in, opening it, or Check in on
+ * this, set on the email itself. `keywords` are the words ⌘K finds either by; `conversation` the
+ * conversation's emails, the row's thread's unless the reader names them.
  */
-export function emailCheckInRow(row: Pick<MessageRowOut, 'id' | 'subject'>, keywords: string): MenuAction {
-  const existing = emailCheckIn(getCached<CheckInsOut>(CHECK_INS_PATH)?.upcoming, row.id);
+export function emailCheckInRow(row: Pick<MessageRowOut, 'id' | 'subject' | 'thread'>, keywords: string, conversation = conversationIds(row)): MenuAction {
+  const existing = emailCheckIn(getCached<CheckInsOut>(CHECK_INS_PATH)?.upcoming, conversation);
   if (existing) return {id: 'check-in', group: 'make', label: `Check-in · ${checkInWhen(existing)}`, icon: 'schedule', keywords, run: () => openCheckIn(existing)};
   return {id: 'check-in', group: 'make', label: 'Check in on this', icon: 'schedule', keywords, run: () => openCheckInSheet({kind: 'email', message_id: row.id, subject: row.subject})};
 }

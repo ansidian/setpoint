@@ -32,7 +32,8 @@ import {CHECK_INS_PATH, prefillFromMessage, proposeFromMessage} from '../api/sea
 import {RULES_PATH} from '../api/settings.ts';
 import {hasOthers} from '../logic/composer.ts';
 import {fullTimestamp, localDate, readerTime, trashLeft} from '../logic/format.ts';
-import {holds, replyTarget} from '../logic/conversation.ts';
+import {emailCheckIn} from '../logic/alfredPage.ts';
+import {conversationIds, holds, replyTarget} from '../logic/conversation.ts';
 import {factRows, fitTools, mailboxState, READING_PANE, readerActions, readerSummary, senderLine, summaryTile} from '../logic/reader.ts';
 import type {ToolsNeed, ToolsSize} from '../logic/reader.ts';
 import {snoozeable, snoozedLine, snoozeWhen} from '../logic/snooze.ts';
@@ -47,7 +48,7 @@ import {CreatedItemCard} from './CreatedItem.tsx';
 import {CodeCard} from './Code.tsx';
 import {ReaderBar} from './phone/ReaderBar.tsx';
 import {openEditorSheet} from './phone/EditorSheet.tsx';
-import {openCheckInSheet} from './alfred/CheckInSheet.tsx';
+import {checkInWhen, openCheckIn, openCheckInSheet} from './alfred/CheckInSheet.tsx';
 import {answerKey, showEmail, useOpenComposer} from './compose/composer.ts';
 import {Body, ConversationStack, MoreMenu} from './ConversationStack.tsx';
 import {copyText, openContextMenu} from './ContextMenu.tsx';
@@ -207,15 +208,20 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
   // ⌘K's This email (board 20): the tools, the actions and Mark unread, which closes the reader so
   // the email stays unread. It draws from the email's row too, as the tools do, so it's there at
   // once. It is the same list as the row's right-click menu and More (emailActions.ts).
-  const handlers = {...actions, propose: cards.propose, ask: cards.ask, snoozeMenu: canSnooze || snoozedMenu,
+  // The conversation's emails, which its check-in rests on: the open conversation's, until it's in
+  // the row it was opened from, else the one email.
+  const emailIds = conversation ? conversation.emails.map(email => email.id) : row && holds(row, id) ? conversationIds(row) : [id];
+  const handlers = {...actions, propose: cards.propose, ask: cards.ask, snoozeMenu: canSnooze || snoozedMenu, conversation: emailIds,
     // As R, A and F: the conversation's newest email someone else sent.
     reply: () => answerKey(id, 'reply'),
     ...(replyAll ? {replyAll: () => answerKey(id, 'reply_all')} : {}),
     forward: () => answerKey(id, 'forward'),
     ...(unsubscribeUrl ? {unsubscribe: () => openUnsubscribe(unsubscribeUrl)} : {})};
   const {data: rules} = useResource<RuleOut[]>(RULES_PATH);
-  // Its check-in row names one set while it's open, so the list is drawn again when they change.
-  useResource<CheckInsOut>(phone ? null : CHECK_INS_PATH);
+  // Its check-in row (⌘K's, the phone's More) names the conversation's while it's open, so the
+  // reader is drawn again when they change.
+  const {data: checkIns} = useResource<CheckInsOut>(CHECK_INS_PATH);
+  const checkIn = emailCheckIn(checkIns?.upcoming, emailIds);
   const offered = listed ? emailActions(listed, gmail, handlers, 'palette', rules, sentMail) : [];
   useCommands(() => (listed ? {
     context: {label: listed.subject, colour: accounts.get(listed.account_id)?.colour ?? 'ink3'},
@@ -305,11 +311,12 @@ export function Reader({id, travel = null, row, accounts, now, timeZone, canStep
         <div data-theme="night" className="ph-acts">
           {listed && (
             <ReaderBar email={{doneable: !!doneable, replyAll, sent: sentMail, snoozeable: snoozes,
-              snoozed: phoneSnoozed ? {until: snoozedUntil!, when: snoozeWhen(snoozedUntil!, now, timeZone)} : null}} on={{
+              snoozed: phoneSnoozed ? {until: snoozedUntil!, when: snoozeWhen(snoozedUntil!, now, timeZone)} : null,
+              checkIn: checkIn ? checkInWhen(checkIn) : null}} on={{
               done: actions.done, trash: actions.trash, markUnread: actions.markUnread, snooze: until => actions.snooze?.(until), unsnooze: () => actions.unsnooze?.(),
               addEvent: () => openEditorSheet({kind: 'event', date: localDate(now, timeZone), message: id}),
               addTask: () => openEditorSheet({kind: 'task', date: localDate(now, timeZone), message: id}),
-              checkIn: () => openCheckInSheet({kind: 'email', message_id: id, subject: listed.subject}),
+              checkIn: () => (checkIn ? openCheckIn(checkIn) : openCheckInSheet({kind: 'email', message_id: id, subject: listed.subject})),
               reply: () => answerKey(id, 'reply'),
               replyAll: () => answerKey(id, 'reply_all'),
               forward: () => answerKey(id, 'forward'),
