@@ -3,6 +3,7 @@
 // stream at once, not at the browser's next try, and the 2 s grace counts from the return, so the
 // pill shows only if Setpoint still can't be reached then. The stream is faked at `EventSource`
 // and the page's hiding at `document.visibilityState`, the browser's boundary.
+import {STREAM_RETRY_MS} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {render} from 'vitest-browser-react';
 import {OFFLINE_GRACE_MS, startLive, stopLive, useOfflineSince, writesRefused} from '../../src/api/live.ts';
@@ -84,6 +85,22 @@ test('a stream dropped while the page was hidden shows no pill on the return, an
   show('visible');
   await expect.poll(pill).toBe('none');
   vi.advanceTimersByTime(OFFLINE_GRACE_MS - 1);
+  latest().ready();
+  vi.advanceTimersByTime(OFFLINE_GRACE_MS);
+  await expect.poll(writesRefused).toBe(false);
+  expect(pill()).toBe('none');
+});
+
+test('a fresh stream that fails before it\'s up is tried again by the page after 1 s, inside the grace, and shows no pill', async () => {
+  await render(<Probe />);
+  show('hidden');
+  show('visible');
+  const failed = latest();
+  failed.drop();
+  expect(FakeStream.opened).toHaveLength(2);
+  vi.advanceTimersByTime(STREAM_RETRY_MS);
+  expect(FakeStream.opened).toHaveLength(3);
+  expect(failed.readyState).toBe(FakeStream.CLOSED);
   latest().ready();
   vi.advanceTimersByTime(OFFLINE_GRACE_MS);
   await expect.poll(writesRefused).toBe(false);

@@ -43,7 +43,8 @@ export interface ReadyOut {
 }
 
 /**
- * The `retry` each connection sends: how long the browser waits before it tries a dropped stream
- * again. Under the grace with room for the new stream to answer, so one lost connection shows nothing.
+ * How long a lost stream waits before it's tried again: the web's own wait, and the `retry` each
+ * connection sends the browser. Under the grace with room for the new stream to answer, so one lost
+ * connection shows nothing.
  */
 export const STREAM_RETRY_MS = 1000;

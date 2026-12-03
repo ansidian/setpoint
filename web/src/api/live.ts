@@ -1,7 +1,7 @@
 // Live updates: one Server-Sent Events stream, GET /api/events, while the user is signed in
 // (shared/src/api/live.ts). Each event names what changed, and the app refetches only what it
-// shows of that (logic/live.ts). `resync` refetches everything on screen. After a dropped
-// connection the browser reconnects on its own with the last id. A stream that's refused (the
+// shows of that (logic/live.ts). `resync` refetches everything on screen. After a lost
+// connection the page reconnects after a second with the last id. A stream that's refused (the
 // server down, or the session gone) reconnects after a few seconds and asks whether it's still
 // signed in.
 //
@@ -13,7 +13,7 @@
 // A launch drawn from kept answers (auth.ts, api/offline.ts) is offline from the start, and its pill
 // says when Setpoint last answered: at once with the browser's network down, else after the grace,
 // which a launch whose first ask was lost (a phone just woken) gets back inside (Root asks again).
-import {LIVE_EVENT_TYPES, OFFLINE_GRACE_MS} from '@setpoint/shared';
+import {LIVE_EVENT_TYPES, OFFLINE_GRACE_MS, STREAM_RETRY_MS} from '@setpoint/shared';
 import type {LiveEvent} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import {pathsForEvent} from '../logic/live.ts';
@@ -108,10 +108,14 @@ function connect() {
   stream.onerror = () => {
     if (source !== stream) return;
     setOffline(true);
-    if (stream.readyState !== EventSource.CLOSED) return;
+    // Turned away (the server down behind its proxy, or the session gone), or the connection lost.
+    // A lost one the page tries again itself: the browser's own next try waits the server's `retry`
+    // only on a stream that had been up, and longer on a fresh one.
+    const refused = stream.readyState === EventSource.CLOSED;
+    stream.close();
     source = null;
-    onRefused();
-    timer = window.setTimeout(connect, RECONNECT_MS);
+    if (refused) onRefused();
+    timer = window.setTimeout(connect, refused ? RECONNECT_MS : STREAM_RETRY_MS);
   };
 }
 
