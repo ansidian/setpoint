@@ -23,25 +23,26 @@ import {swipe} from './phoneHelpers.ts';
 
 after(cleanUp);
 
-// Check-in runs asked of the model, in all.
-let runsAsked = 0;
-
 /** Any question: an answer naming it; a check-in's run: what it found. */
 function pageAlfred({question}: AlfredTurn): Call {
-  if (question.includes('Check-in. The user asked')) runsAsked += 1;
   if (question.includes('Check-in. The user asked')) return {name: 'answer', input: {found: true, text: 'Parkside hasn’t confirmed it yet. Nothing new since Sep 30.', source_ids: []}};
   const asked = question.split('The user\'s question: ').at(-1)!.trim();
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
 }
 
 async function withAlfred(clock: 'seed' | 'frozen' = 'frozen') {
-  const fake = await fakeAlfred(pageAlfred);
+  // Check-in runs asked of this check's own fake: the file's checks run side by side.
+  let runsAsked = 0;
+  const fake = await fakeAlfred(turn => {
+    if (turn.question.includes('Check-in. The user asked')) runsAsked += 1;
+    return pageAlfred(turn);
+  });
   const setpoint = await startSetpoint({clock, env: {SETPOINT_DEV_AI_URL: fake.url}}).catch(async (error: unknown) => {
     await fake.close();
     throw error;
   });
   await setpoint.api('PUT', '/secrets/anthropic_api_key', {value: FAKE_ANTHROPIC_KEY});
-  return {setpoint, stop: async () => {
+  return {setpoint, runsAsked: () => runsAsked, stop: async () => {
     await setpoint.stop();
     await fake.close();
   }};
@@ -361,7 +362,7 @@ test('a check-in runs at its time in a chat of its own, and shows in Ready to re
 });
 
 test('a check-in asked "only if it\'s not done": its row names the task, its tick puts it on hold, and at its time it\'s skipped with no run', async () => {
-  const {setpoint, stop} = await withAlfred();
+  const {setpoint, runsAsked, stop} = await withAlfred();
   try {
     const parkside = (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.find(one => one.what.startsWith('Has Parkside'))!;
     // As set_check_in keeps it, on the seed's open task.
@@ -385,10 +386,9 @@ test('a check-in asked "only if it\'s not done": its row names the task, its tic
     await upcoming.locator('.how', {hasText: 'Skipped · Renew car registration is done'}).waitFor();
 
     // Its time comes with the task still done: skipped, with no run.
-    const before = runsAsked;
     await setpoint.api('PATCH', `/alfred/check-ins/${parkside.check_in_id}`, {due_at: SEED_NOW});
     await group('Earlier').locator('.alf-ci', {hasText: 'Has Parkside confirmed'}).locator('.how', {hasText: 'Skipped · Renew car registration was done'}).waitFor({timeout: 10_000});
-    assert.equal(runsAsked, before);
+    assert.equal(runsAsked(), 0);
     assert.equal(await group('Ready to read').locator('.alf-ci', {hasText: 'Has Parkside confirmed'}).count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
