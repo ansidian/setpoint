@@ -1184,7 +1184,9 @@ export const alfredCheckIns = sqliteTable('alfred_check_ins', {
   runs: text('runs', {mode: 'json'}).$type<{turn_id: number; ran_at: string}[]>().notNull().default(sql`'[]'`),
   error: text('error'),
   // Set with Check in on this from a task or an email (no chat, no model): `asked` is the sheet's
-  // words and `note` the user's own. Null for one Alfred set up.
+  // words and `note` the user's own. 'reminder' for a reminder Alfred set (settingCheckIns.ts),
+  // which rests on nothing and is Ready to read at its time with no model call. Null for any other
+  // one Alfred set up.
   setFrom: text('set_from', {enum: CHECK_IN_SHEET_SOURCES}),
   createdAt: text('created_at').notNull(),
 }, table => [

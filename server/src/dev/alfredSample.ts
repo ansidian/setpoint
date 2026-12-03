@@ -1,6 +1,6 @@
 // The sample's Alfred: a few chats over the sample's mail, kept as he would have kept them, and a
-// check-in in each of Check-ins' groups: one Ready to read (run this morning), two Upcoming, and two
-// Earlier (closed quietly, and Done). Two chats are archived. Everything is invented, timed around
+// check-in in each of Check-ins' groups: one Ready to read (run this morning), three Upcoming (the
+// last a reminder, which rests on nothing), and two Earlier (closed quietly, and Done). Two chats are archived. Everything is invented, timed around
 // the seed's clock (Wed Oct 7, 9:12 AM), and inside Settings › Alfred's 30 days, so the first pass
 // archives nothing and runs nothing.
 import {eq} from 'drizzle-orm';
@@ -46,6 +46,9 @@ const CHATS: Chat[] = [
   {key: 'bill-run', name: 'Check-in · Proseware bill', turns: [
     {at: ['2026-10-03', '09:00'], q: 'Has the Proseware bill come?', a: 'Your Proseware bill of $89.99 is ready. Autopay pays it on Oct 21.', sources: ['Bill is ready'], bold: ['$89.99']},
   ]},
+  {key: 'dentist', name: 'Dentist reminder', turns: [
+    {at: ['2026-10-06', '20:40'], q: 'Just remind me on the 22nd at 4 to call the dentist about moving my cleaning, no task', a: 'I’ll remind you Thu, Oct 22 at 4:00 PM to call the dentist about moving your cleaning.'},
+  ]},
   {key: 'warranty', name: 'Tailspin warranty', archived: ['2026-09-29', '09:00'], turns: [
     {at: ['2026-08-30', '13:40'], q: 'Did I send the warranty claim to Tailspin?', a: 'Yes, Aug 30 at 1:22 PM, from iCloud.', sources: ['Warranty claim'], bold: ['Aug 30 at 1:22 PM']},
   ]},
@@ -56,7 +59,7 @@ const CHATS: Chat[] = [
 
 type CheckIn = {
   source: string; run?: string; title: string; what: string; asked: string; askedAt: At; note: string; sources: string[]; due: At;
-  status: 'upcoming' | 'ready' | 'closed'; closedAs?: 'done' | 'quiet'; closedAt?: At; finding?: string;
+  status: 'upcoming' | 'ready' | 'closed'; closedAs?: 'done' | 'quiet'; closedAt?: At; finding?: string; reminder?: boolean;
 };
 
 const CHECK_INS: CheckIn[] = [
@@ -72,6 +75,9 @@ const CHECK_INS: CheckIn[] = [
     asked: 'The day before, check if they’ve sent the call link', askedAt: ['2026-10-05', '18:31'],
     note: 'Data Engineer I interview, Tue Oct 20 at 2:00 PM by video. Their confirmation said a link would follow.',
     sources: ['Interview confirmed: Data Engineer I'], due: ['2026-10-19', '09:00'], status: 'upcoming'},
+  {source: 'dentist', title: 'Call the dentist', what: 'Call the dentist about moving your cleaning',
+    asked: 'Just remind me on the 22nd at 4 to call the dentist about moving my cleaning, no task', askedAt: ['2026-10-06', '20:40'], note: '',
+    sources: [], due: ['2026-10-22', '16:00'], status: 'upcoming', reminder: true},
   {source: 'dinner', run: 'dinner-run', title: 'Sam’s booking', what: 'Has Sam booked the table at Blue Door for Friday?',
     asked: 'Check tonight whether Sam booked it', askedAt: ['2026-10-06', '12:11'], note: 'Dinner Friday at Blue Door at 7; Sam offered to book.',
     sources: ['Dinner Friday?'], due: ['2026-10-06', '18:00'], status: 'closed', closedAs: 'quiet', closedAt: ['2026-10-06', '18:00'],
@@ -124,7 +130,7 @@ export function seedAlfred(db: Db, iso: (at: At) => string) {
       conversationId: chats.get(one.source)!, runConversationId: one.run ? chats.get(one.run)! : null, title: one.title, what: one.what,
       asked: one.asked, askedAt: iso(one.askedAt), note: one.note, sourceIds: one.sources.map(idOf), dueAt: iso(one.due), status: one.status,
       closedAs: one.closedAs ?? null, ranAt: one.run ? iso(one.due) : null, closedAt: one.closedAt ? iso(one.closedAt) : null,
-      finding: one.finding ?? null, createdAt: iso(one.askedAt),
+      finding: one.finding ?? null, setFrom: one.reminder ? 'reminder' : null, createdAt: iso(one.askedAt),
     }).run();
   }
 }

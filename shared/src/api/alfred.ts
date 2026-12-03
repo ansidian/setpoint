@@ -128,7 +128,9 @@ export interface CheckInOut {
   // Waiting to be read and resting on one task that is still open: Mark done completes it. Null otherwise.
   mark_done: CheckInMarkDoneOut | null;
   // Set with Check in on this, from a task or an email, with no chat: `asked` is then the sheet's
-  // words ("Check in on this · In 3 days") and `note` the user's own. Null for one Alfred set.
+  // words ("Check in on this · In 3 days") and `note` the user's own. 'reminder' for a reminder
+  // Alfred set (their words in `asked`, what to remind them of in `what`), which never runs: Ready
+  // to read at its time, with no chat. Null for any other one Alfred set.
   set_from: CheckInSheetSource | null;
 }
 

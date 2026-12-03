@@ -336,6 +336,33 @@ test('the band: a run that couldn\'t go says why, with Done alone', async () => 
   await expect.element(band.getByRole('button', {name: 'Ask again'})).not.toBeInTheDocument();
 });
 
+const reminder = () => checkIn({check_in_id: 6, title: 'Call the dentist', what: 'Call the dentist about the crown', asked: 'Just remind me at 4 to call the dentist, no task', status: 'ready', ran_at: SEED_NOW, set_from: 'reminder'});
+
+test('the band: a reminder says Reminder, the user\'s words and its own, with Ask again and Done and no way to a chat', async () => {
+  checkIns = {ready: [reminder()], upcoming: [], earlier: []};
+  setCached(CHECK_INS_PATH, checkIns);
+  await render(<div className="main"><CheckInBand route={INBOX} /></div>);
+  const band = page.getByRole('region', {name: 'Check-in ready to read'});
+  await expect.poll(textOf(band)).toContain('Reminder · “Just remind me at 4 to call the dentist, no task”');
+  await expect.poll(textOf(band)).toContain('Call the dentist about the crown');
+  await expect.poll(textOf(band)).not.toContain('Couldn’t');
+  await expect.element(band.getByRole('button', {name: 'Ask again'})).toBeVisible();
+  await expect.element(band.getByRole('button', {name: 'Done'})).toBeVisible();
+  await expect.poll(() => band.getByRole('button').all().length).toBe(2);
+});
+
+test('the phone: a reminder\'s card has its words with Ask again and Done, and no Open conversation', async () => {
+  await page.viewport(390, 844);
+  checkIns = {ready: [reminder()], upcoming: [], earlier: []};
+  setCached(CHECK_INS_PATH, checkIns);
+  await render(<div className="main" style={{position: 'relative', height: 844}}><PhoneAlfred route={INBOX} /></div>);
+  const phoneCard = page.getByRole('region', {name: 'Check-in ready to read'});
+  await expect.poll(textOf(phoneCard)).toContain('Call the dentist about the crown');
+  await expect.element(phoneCard.getByRole('button', {name: 'Ask again'})).toBeVisible();
+  await expect.element(phoneCard.getByRole('button', {name: 'Done'})).toBeVisible();
+  await expect.poll(() => phoneCard.getByRole('button').all().length).toBe(2);
+});
+
 test('the band: a re-run that couldn\'t go keeps Done alone, though its chat is there', async () => {
   checkIns = {ready: [ready(2, SEED_NOW, {error: 'Alfred needs an Anthropic key in Settings › AI.'})], upcoming: [], earlier: []};
   setCached(CHECK_INS_PATH, checkIns);

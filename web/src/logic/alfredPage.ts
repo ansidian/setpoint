@@ -61,21 +61,29 @@ export function conditionTasks(condition: readonly Pick<CheckInConditionTaskOut,
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 }
 
+/** A reminder Alfred set: it rests on nothing, has no run and no chat to open, and shows its words. */
+export const isReminder = (checkIn: Pick<CheckInOut, 'set_from'>) => checkIn.set_from === 'reminder';
+
+/** One set with Check in on this, from a task or an email, with no chat. */
+const fromSheet = (checkIn: Pick<CheckInOut, 'set_from'>) => checkIn.set_from === 'task' || checkIn.set_from === 'email';
+
 /**
  * What the user asked for, as a check-in's band, card, editor and run chat say it: their words in
- * quotes, or for one set with Check in on this the sheet's own words, unquoted ("Check in on this ·
- * In 3 days").
+ * quotes (a reminder's too), or for one set with Check in on this the sheet's own words, unquoted
+ * ("Check in on this · In 3 days").
  */
-export const askedWords = (checkIn: Pick<CheckInOut, 'asked' | 'set_from'>) => (checkIn.set_from ? checkIn.asked : `“${checkIn.asked}”`);
+export const askedWords = (checkIn: Pick<CheckInOut, 'asked' | 'set_from'>) => (fromSheet(checkIn) ? checkIn.asked : `“${checkIn.asked}”`);
 
 /**
  * The chat a check-in's row names: a result's the chat it ran in, the others' the chat they were set
  * up in (either, failing the other). One set with Check in on this has none until it runs: "Check in on this".
+ * A reminder names its chat only while it's coming up: once it arrives, nothing on it leads to a chat.
  */
 export function checkInChatName(checkIn: Pick<CheckInOut, 'status' | 'chat' | 'run' | 'set_from'>): string | null {
+  if (isReminder(checkIn) && checkIn.status !== 'upcoming') return null;
   const ready = checkIn.status === 'ready';
   const name = ready ? checkIn.run?.name ?? checkIn.chat?.name : checkIn.chat?.name ?? checkIn.run?.name;
-  return name ?? (checkIn.set_from ? 'Check in on this' : null);
+  return name ?? (fromSheet(checkIn) ? 'Check in on this' : null);
 }
 
 /**
@@ -125,8 +133,8 @@ export function closedLine(checkIn: Pick<CheckInOut, 'closed_as' | 'closed_at' |
 }
 
 /** The editor's Save: refused with its reason, or null when it can go. A time past runs it at once, so it's refused. */
-export function checkInProblem(what: string, dueAt: string, now: number): string | null {
-  if (!what.trim()) return 'Say what Alfred will check';
+export function checkInProblem(what: string, dueAt: string, now: number, reminder = false): string | null {
+  if (!what.trim()) return reminder ? 'Say what to remind you of' : 'Say what Alfred will check';
   if (what.trim().length > 500) return 'At most 500 characters';
   if (Date.parse(dueAt) <= now) return 'Pick a time still to come';
   return null;
@@ -172,9 +180,10 @@ export function bandCheckIn<T extends Pick<CheckInOut, 'check_in_id' | 'ran_at' 
   return waiting[0] ? {checkIn: waiting[0], count: waiting.length} : null;
 }
 
-/** A run's answer as the band shows it: its first sentence (`finding`), bold, then the rest. */
-export function findingParts(checkIn: Pick<CheckInOut, 'finding' | 'result' | 'error'>): {lead: string; rest: string} {
+/** A run's answer as the band shows it: its first sentence (`finding`), bold, then the rest. A reminder's, its words. */
+export function findingParts(checkIn: Pick<CheckInOut, 'finding' | 'result' | 'error'> & Partial<Pick<CheckInOut, 'what' | 'set_from'>>): {lead: string; rest: string} {
   if (checkIn.error) return {lead: 'Couldn’t check.', rest: checkIn.error};
+  if (checkIn.set_from === 'reminder') return {lead: checkIn.what ?? '', rest: ''};
   const lead = checkIn.finding ?? '';
   const result = checkIn.result?.replace(/\s+/g, ' ').trim() ?? '';
   return {lead, rest: lead && result.startsWith(lead) ? result.slice(lead.length).trim() : ''};

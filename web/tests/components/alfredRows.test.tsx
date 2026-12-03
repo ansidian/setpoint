@@ -469,3 +469,22 @@ test('chatActions\' Delete on a chat with none open, and its Undo, stay on the p
   expect(pathname()).toBe('/alfred');
   expect(sent).toEqual([]);
 });
+
+test('a Ready reminder\'s row: its words, Reminder, Ask again and Done, and no way to a chat: no chat named, no Open conversation, and ↵ and a click open nothing', async () => {
+  const reminder = checkIn(3, {what: 'Call the dentist', set_from: 'reminder', status: 'ready', ran_at: '2026-10-07T16:00:00.000Z'});
+  checkIns = {ready: [reminder], upcoming: [], earlier: []};
+  window.history.replaceState(null, '', '/alfred/check-ins');
+  await render(<Routed />);
+  const row = checkInRow('Call the dentist');
+  await expect.element(row).toBeVisible();
+  await expect.element(row.getByText('Reminder', {exact: true})).toBeVisible();
+  await expect.element(row.getByRole('button', {name: 'Ask again'})).toBeVisible();
+  await expect.element(row.getByRole('button', {name: 'Done'})).toBeVisible();
+  expect(row.getByRole('button', {name: 'Open conversation'}).elements()).toEqual([]);
+  expect(row.getByText('Lease renewal').elements()).toEqual([]);
+  await userEvent.click(row.getByText('Call the dentist'));
+  await userEvent.keyboard('{Enter}');
+  expect(pathname()).toBe('/alfred/check-ins');
+  await userEvent.click(row, {button: 'right'});
+  expect(menuItems()).toEqual([['Done', 'H']]);
+});

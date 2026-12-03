@@ -47,7 +47,8 @@
 // All chats in the window) go to the page as it was left, as the Inbox's do: a chat left open there
 // is open again, and otherwise none is, whatever tab the window has selected.
 //
-// Check-ins: Ready to read, Upcoming and Earlier. A ready row has Open conversation and Done; an
+// Check-ins: Ready to read, Upcoming and Earlier. A ready row has Open conversation and Done (a
+// reminder's, Ask again and Done, with no chat to open); an
 // Upcoming row opens its editor in the right pane (what Alfred will check, its day and time, its
 // chat, and the user's words); an Earlier row says how it closed. On the phone (PhoneAlfredPage.tsx)
 // the same lists sit under the title menu.
@@ -59,7 +60,7 @@ import {getCached, refresh, updateCached, useResource} from '../../api/client.ts
 import {openMessage} from '../../api/mail.ts';
 import {archiveChat, CHECK_INS_PATH, chatsPath, conversationPath, deleteChat, readChat, renameChat} from '../../api/search.ts';
 import {age, fullTimestamp} from '../../logic/format.ts';
-import {askedWords, chatWordRuns, checkInChatName, closedLine, conditionLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {askedWords, chatWordRuns, checkInChatName, closedLine, conditionLine, isReminder, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {segments} from '../../logic/search.ts';
 import {scheduledWhen, snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
@@ -869,7 +870,8 @@ function CheckInRow({rowKey, checkIn, open, cur, now, timeZone, onPoint, onOpen}
       <span className="when num" data-tip={fullTimestamp(checkIn.ran_at ?? checkIn.due_at, timeZone)}>{when}</span>
       {ready && (
         <span className="l2 acts" onClick={event => event.stopPropagation()}>
-          <span className={checkIn.error ? 'finding failed' : 'finding'}>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding}</span>
+          <span className={checkIn.error ? 'finding failed' : 'finding'}>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : isReminder(checkIn) ? 'Reminder' : checkIn.finding}</span>
+          {isReminder(checkIn) && <AskAgain key={checkIn.check_in_id} dueAt={checkIn.due_at} small onPick={at => askAgainCheckIn(checkIn, at)} />}
           {checkIn.run && <button className="btn sm" type="button" data-hint={cur ? 'enter' : undefined} data-tip="Open conversation · ↵" onClick={() => navigate(chatRoute(checkIn.run!.conversation_id, checkIn.run!.archived))}>Open conversation</button>}
           <button className="btn out sm" type="button" data-hint={cur ? 'h' : undefined} data-tip="Done · H" onClick={() => markDone(checkIn)}><Icon name="check" size={16} />Done</button>
         </span>

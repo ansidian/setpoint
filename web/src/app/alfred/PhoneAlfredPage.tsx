@@ -13,7 +13,7 @@ import type {CheckInsOut, ConversationOut} from '@setpoint/shared';
 import {timeZone as zoneOf} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {CHECK_INS_PATH, conversationPath} from '../../api/search.ts';
-import {checkInChatName, closedLine, conditionLine, pastDay, pastWhen} from '../../logic/alfredPage.ts';
+import {checkInChatName, closedLine, conditionLine, isReminder, pastDay, pastWhen} from '../../logic/alfredPage.ts';
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {useNow} from '../clock.ts';
@@ -26,7 +26,8 @@ import {useSwipes} from '../phone/swipe.tsx';
 import type {SwipeAct} from '../phone/swipe.tsx';
 import {ChatRow, NewChatCard, OpenChat, chatActions, startRenaming, useChatActions, useChats} from './AlfredPage.tsx';
 import {CheckInEditor} from './CheckInEditor.tsx';
-import {chatRoute, markDone} from './chats.ts';
+import {AskAgain} from './AskAgain.tsx';
+import {askAgainCheckIn, chatRoute, markDone} from './chats.ts';
 import type {AlfredRoute} from './chats.ts';
 
 // A chat row's swipes, at the right edge: Archive or Unarchive, then Delete. Archive and Unarchive
@@ -168,7 +169,7 @@ function PhoneCheckIns({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
                     <div className="l1"><span className="from">{checkIn.what}</span></div>
                     <div className="r1"><span className="age num">{ready && checkIn.ran_at ? pastWhen(checkIn.ran_at, now, zone) : closed ? pastDay(checkIn.closed_at ?? checkIn.due_at, now, zone) : snoozeWhen(checkIn.due_at, now, zone)}</span></div>
                     <div className="l2">
-                      {ready ? <>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding} <span className="ink3">· {chat}</span></>
+                      {ready ? isReminder(checkIn) ? 'Reminder' : <>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding} <span className="ink3">· {chat}</span></>
                         : closed ? <span className="alf-how"><Icon name={checkIn.closed_as === 'skipped' ? 'task_alt' : 'check'} size={14} />{closedLine(checkIn, now, zone)}{chat && ` · ${chat}`}</span>
                           : condition ? <span className="alf-how">{checkIn.held && <Icon name="task_alt" size={14} />}{checkIn.held ? `Skipped · ${condition}` : condition}{chat && ` · ${chat}`}</span>
                             : chat}
@@ -176,6 +177,7 @@ function PhoneCheckIns({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
                     {ready && (
                       <div className="l3 alf-ph-acts" onClick={event => event.stopPropagation()}>
                         {checkIn.run && <button className="btn" type="button" onClick={() => openChat(checkIn.run!)}>Open conversation</button>}
+                        {isReminder(checkIn) && <AskAgain dueAt={checkIn.due_at} phone onPick={at => askAgainCheckIn(checkIn, at)} />}
                         <button className="btn out" type="button" onClick={() => markDone(checkIn)}><Icon name="check" size={17} />Done</button>
                       </div>
                     )}

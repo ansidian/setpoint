@@ -239,6 +239,16 @@ test('the new chat pane leaves out a check-in on hold, its task done; with only 
   await expect.element(page.getByText('No check-ins waiting')).toBeVisible();
 });
 
+test('the new chat pane: a Ready reminder\'s row shows its words, names no chat, and opens Check-ins', async () => {
+  checkIns = {ready: [checkIn({check_in_id: 6, what: 'Call the dentist', status: 'ready', ran_at: SEED_NOW, set_from: 'reminder'})], upcoming: [], earlier: []};
+  await render(<div className="content" style={{height: 700}}><AlfredDay onAsk={vi.fn()} /></div>);
+  const row = page.getByRole('region', {name: 'Ready to read'}).getByRole('button', {name: /Call the dentist/});
+  await expect.element(row).toBeVisible();
+  expect(row.getByText('Lease renewal').elements()).toEqual([]);
+  await userEvent.click(row);
+  expect(window.location.pathname).toBe('/alfred/check-ins');
+});
+
 test('the editor refuses a time already past, and Save sends only what changed', async () => {
   // The seed's clock (Wed Oct 7, 9:12 AM), running on with the real one.
   vi.useFakeTimers({shouldAdvanceTime: true});
