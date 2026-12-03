@@ -8,7 +8,7 @@
 // skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
 // open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
 // row cursor's keys and a row's right-click menu, an action on another row leaving the open chat
-// open; and the phone's Alfred tab.
+// open; and the phone's Alfred tab, a chat row there swiping for Archive and Delete.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -20,6 +20,7 @@ import type {Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
 import {cleanUp, drawn, holdToast, noResultWaiting, startSetpoint, test, until} from './harness.ts';
+import {swipe} from './phoneHelpers.ts';
 
 after(cleanUp);
 
@@ -432,5 +433,38 @@ test('the phone\'s Alfred tab: its title menu switches Chats and Check-ins, a ch
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();
+  }
+});
+
+test('on the phone a chat row swipes left for Archive and Delete; all the way archives it, with Undo bringing it back', async () => {
+  const setpoint = await startSetpoint();
+  try {
+    // No check-in result waiting: its card, above the tab bar, covers the list's foot.
+    await noResultWaiting(setpoint);
+    const page = await setpoint.page('iphone');
+    await page.goto(`${setpoint.base}/alfred`);
+    const lease = row(page, 'Lease renewal');
+    await lease.waitFor();
+    const archived = async () => (await setpoint.api<ChatsOut>('GET', '/alfred/chats?archived=1')).chats.some(chat => chat.name === 'Lease renewal');
+
+    // Part way, it rests open on Archive (at the edge) and Delete, opening nothing.
+    await swipe(lease, 300, 180);
+    await lease.locator('.sw-b', {hasText: 'Archive'}).waitFor();
+    assert.deepEqual(await lease.locator('.sw-b').allTextContents(), ['Archive', 'Delete']);
+    assert.equal(new URL(page.url()).pathname, '/alfred');
+
+    // All the way, as a finger does it (no click after): archived where the list is, with Undo.
+    await swipe(lease, 340, 30, false);
+    const toast = await holdToast(page);
+    assert.equal(await toast.textContent(), 'ArchivedUndo');
+    await until('archived', archived, value => value);
+    await lease.waitFor({state: 'detached'});
+    assert.equal(new URL(page.url()).pathname, '/alfred');
+    await toast.locator('button', {hasText: 'Undo'}).tap();
+    await until('back', archived, value => !value);
+    await lease.waitFor();
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
   }
 });

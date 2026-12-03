@@ -4,6 +4,9 @@
 // More with Rename, Archive or Unarchive, and Delete), its field pinned at the foot. Rename makes
 // the name a field at the top of the chat. An upcoming check-in opens its editor in the sheet, with
 // Save in the top bar; a ready or earlier one opens its chat, whose ‹ Check-ins goes back there.
+// A chat row swipes left (phone/swipe.tsx) for Archive, or Unarchive on an archived one, which a
+// full swipe runs, and Delete, each with Undo in its toast; a search's rows swipe by their own state.
+// Check-in rows don't swipe.
 import {useState} from 'react';
 import type {ReactNode} from 'react';
 import type {CheckInsOut, ConversationOut} from '@setpoint/shared';
@@ -14,15 +17,23 @@ import {checkInChatName, closedLine, conditionLine, pastDay, pastWhen} from '../
 import {snoozeWhen} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {useNow} from '../clock.ts';
-import {Sheet} from '../phone/Sheet.tsx';
 import {TitleMenu} from '../phone/TitleMenu.tsx';
 import {back, navigate, overList} from '../router.ts';
 import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
-import {ChatRow, NewChatCard, OpenChat, startRenaming, useChatActions, useChats} from './AlfredPage.tsx';
+import {Sheet} from '../phone/Sheet.tsx';
+import {useSwipes} from '../phone/swipe.tsx';
+import type {SwipeAct} from '../phone/swipe.tsx';
+import {ChatRow, NewChatCard, OpenChat, chatActions, startRenaming, useChatActions, useChats} from './AlfredPage.tsx';
 import {CheckInEditor} from './CheckInEditor.tsx';
 import {chatRoute, markDone} from './chats.ts';
 import type {AlfredRoute} from './chats.ts';
+
+// A chat row's swipes, at the right edge: Archive or Unarchive, then Delete. Archive and Unarchive
+// slide the row off where it leaves the list; in a search's results it stays, tagged or not.
+const archiveSwipe = (leaves: boolean): SwipeAct => ({id: 'archive', label: 'Archive', icon: 'archive', tone: 'accent', leaves});
+const unarchiveSwipe = (leaves: boolean): SwipeAct => ({id: 'archive', label: 'Unarchive', icon: 'unarchive', tone: 'accent', leaves});
+const DELETE_SWIPE: SwipeAct = {id: 'delete', label: 'Delete', icon: 'delete', tone: 'alert', leaves: true};
 
 export function PhoneAlfredPage({route}: {route: AlfredRoute}) {
   const title = route.section === 'check-ins' ? 'Check-ins' : route.archived ? 'Archived' : 'Chats';
@@ -43,6 +54,23 @@ function PhoneChats({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
   const [creating, setCreating] = useState(false);
   const now = useNow();
   const zone = zoneOf();
+  const listed = (key: string) => chats?.find(chat => String(chat.conversation_id) === key) ?? null;
+  const swipes = useSwipes({
+    enabled: true,
+    acts: key => {
+      const chat = listed(key);
+      if (!chat) return null;
+      const archived = chat.archived_at !== null;
+      return {lead: [], trail: [archived ? unarchiveSwipe(!searching) : archiveSwipe(!searching), DELETE_SWIPE]};
+    },
+    run: (key, act) => {
+      const chat = listed(key);
+      if (!chat) return;
+      const actions = chatActions(chat.conversation_id, chat.name, chat.archived_at !== null);
+      if (act.id === 'archive') actions.archive();
+      else actions.remove();
+    },
+  });
   return (
     <>
       <header data-theme="night" className="hd">
@@ -56,11 +84,12 @@ function PhoneChats({route, menu}: {route: AlfredRoute; menu: ReactNode}) {
         </label>
       </header>
       <div className="content alf-page">
-        <section className="list alf-chats" aria-label={route.archived ? 'Archived' : 'Chats'}>
+        <section className="list alf-chats" aria-label={route.archived ? 'Archived' : 'Chats'} onScroll={swipes.close} {...swipes.handlers}>
           {!chats ? (load.error && !load.data ? <LoadFailed what="Chats" loads={[load]} /> : <SearchSkeleton />) : chats.length === 0 ? (
             <div className="view-empty"><div className="ve-block"><p className="ve-head">{searching ? 'No chats with those words' : route.archived ? 'Nothing archived' : 'No chats yet'}</p></div></div>
           ) : chats.map(chat => (
             <ChatRow key={chat.conversation_id} chat={chat} open={false} now={now} timeZone={zone} query={settled}
+              swipeKey={String(chat.conversation_id)} tray={swipes.tray(String(chat.conversation_id))}
               onOpen={() => navigate(chatRoute(chat.conversation_id, chat.archived_at !== null && (route.archived === true || searching)))} />
           ))}
           {chats && !route.archived && !searching && archivedCount > 0 && (

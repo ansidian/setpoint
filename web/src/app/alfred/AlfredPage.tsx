@@ -305,16 +305,19 @@ function ChatsSection({route}: {route: AlfredRoute}) {
  * Alfred's window, its age, and its last answer (or what a search matched). A search's words are
  * highlighted in its name and what it matched, as the Inbox's results mark theirs.
  */
-export function ChatRow({chat, open, cur = false, tab = chat.tab, now, timeZone, query, onPoint, onOpen}: {
-  chat: ChatRowOut; open: boolean; cur?: boolean; tab?: boolean; now: number; timeZone: string; query: string; onPoint?: () => void; onOpen: () => void;
+export function ChatRow({chat, open, cur = false, tab = chat.tab, now, timeZone, query, swipeKey, tray, onPoint, onOpen}: {
+  chat: ChatRowOut; open: boolean; cur?: boolean; tab?: boolean; now: number; timeZone: string; query: string;
+  // On the phone, its key for the list's swipes (phone/swipe.tsx) and the tray behind it while swiped.
+  swipeKey?: string; tray?: ReactNode; onPoint?: () => void; onOpen: () => void;
 }) {
   const searching = query.trim() !== '';
   const classes = ['arow', 'alf-chat', chat.ready && 'unread', cur && 'cur', open && 'open'].filter(Boolean).join(' ');
   return (
-    <div className={classes} data-id={chat.conversation_id} role="button" tabIndex={0} aria-current={open || undefined}
+    <div className={classes} data-id={chat.conversation_id} data-swipe-key={swipeKey} role="button" tabIndex={0} aria-current={open || undefined}
       onMouseMove={() => !cur && onPoint?.()} onFocus={event => event.target === event.currentTarget && !cur && onPoint?.()} onClick={onOpen}
       // With a cursor (the desktop), the page's Enter opens the row under it, this one once focused.
       onKeyDown={onPoint ? undefined : event => event.key === 'Enter' && event.target === event.currentTarget && onOpen()}>
+      {tray}
       <span className="ud" />
       <div className="l1">
         <span className="from">{searching ? <Marked parts={segments(chat.name, chatWordRuns(chat.name, query))} /> : chat.name}</span>

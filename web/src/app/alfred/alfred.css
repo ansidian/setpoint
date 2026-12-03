@@ -77,6 +77,8 @@
 @media (max-width: 639px) {
   .alf-page { padding: 0; }
   .alf-chats .arow .l2 { -webkit-line-clamp: 2; line-clamp: 2; }
+  /* A chat row swipes (phone/swipe.tsx): a sideways drag is its swipe, an upright one the list's scroll. */
+  .alf-chats .arow { touch-action: pan-y; }
   .alf-fold { height: 44px; }
   .ph-sheet-top > .ph-sheet-more { grid-column: 3; justify-self: end; }
   /* A chat's name can be long: it takes the room between Back and More, cut with "…". */
