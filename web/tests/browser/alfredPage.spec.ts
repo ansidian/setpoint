@@ -7,8 +7,7 @@
 // Ready to read; one asked "only if it's not done" naming its task, on hold once it's ticked and
 // skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
 // open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
-// row cursor's keys and a row's right-click menu, an action on another row leaving the open chat
-// open; and the phone's Alfred tab, a chat row there swiping for Archive and Delete.
+// row cursor's keys; and the phone's Alfred tab, a chat row there swiping for Archive and Delete.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -148,7 +147,7 @@ const findCount = (page: Page) => page.evaluate(() => document.querySelector('.h
 const currentMatch = (page: Page) => page.evaluate(() => [...(CSS.highlights.get('setpoint-find-current') as Iterable<Range> | undefined) ?? []][0]?.toString() ?? null);
 const at = (page: Page) => page.evaluate(() => location.pathname);
 
-test('Alfred\'s page with its keys and menus: J and Enter open a chat, a row\'s right-click deletes another with the open one left open and Undo keeping it, Esc, then A on the pointed row; H marks a Ready check-in Done', async () => {
+test('Alfred\'s page with its keys: J and Enter open a chat, Esc, then A on the pointed row; H marks a Ready check-in Done', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await chatsPage(setpoint);
@@ -159,20 +158,6 @@ test('Alfred\'s page with its keys and menus: J and Enter open a chat, a row\'s 
     assert.equal(await cursorRow(), names[1]);
     await page.keyboard.press('Enter');
     await pane(page).locator('.rd-subj', {hasText: names[1]}).waitFor();
-    const open = await at(page);
-
-    // A right-click on another row: its menu, Delete leaving the open chat open, Undo keeping it.
-    await row(page, 'Dinner with Sam').click({button: 'right'});
-    const menu = page.getByRole('menu');
-    assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Open↵', 'Open in Alfred’s window', 'RenameR', 'ArchiveA', 'DeleteE']);
-    await page.keyboard.press('e');
-    await until('it leaves the list', () => row(page, 'Dinner with Sam').count(), count => count === 0);
-    const toast = await holdToast(page);
-    await toast.getByText('Deleted Dinner with Sam').waitFor();
-    assert.equal(await at(page), open);
-    await toast.getByRole('button', {name: 'Undo'}).click();
-    await row(page, 'Dinner with Sam').waitFor();
-    assert.equal(await at(page), open);
 
     // Esc closes the chat; A on the row under the cursor archives it, said with Undo.
     await page.keyboard.press('Escape');

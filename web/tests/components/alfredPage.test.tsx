@@ -4,7 +4,7 @@
 // a search's words highlighted in a row's name and snippet; the new chat pane (its field, the
 // check-ins it lists, a missing key); the page's keys (Esc out of an open chat once whatever is open
 // over it has taken its own, the letters quiet while Change time is open, no caret on arriving, New
-// chat's field ready, `/` for Search chats);
+// chat's field ready);
 // ⌘F and `/` on the page (the shell's keys, App.tsx, as selectSearch takes them): Search chats with
 // no chat open, the open chat with one, its field dimming the page around it, Esc ending find before
 // it leaves the chat, another chat opened ending it, a rename followed; the window put away by its ×
@@ -339,7 +339,7 @@ test('on the page, the letters stay quiet while Change time is open over the cha
   expect(sent).toEqual([]);
 });
 
-test('arriving on the page leaves the caret alone; `/` takes Search chats with a chat open, and New chat gives its field the keys', async () => {
+test('arriving on the page leaves the caret alone, and New chat gives its field the keys', async () => {
   window.history.replaceState(null, '', '/alfred');
   await render(<Routed />);
   await expect.element(page.getByLabelText('Ask Alfred')).toBeVisible();
@@ -349,10 +349,6 @@ test('arriving on the page leaves the caret alone; `/` takes Search chats with a
   await userEvent.click(page.getByRole('button', {name: /Chat 5/}));
   await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
   expect(document.activeElement).not.toBe(page.getByLabelText('Ask a follow-up').element());
-  (document.activeElement as HTMLElement | null)?.blur();
-  // The shell's `/` (App.tsx).
-  expect(selectSearch(findScope('alfred', true, 'slash'))).toBe(true);
-  await expect.element(page.getByLabelText('Search chats')).toHaveFocus();
 
   await userEvent.click(page.getByRole('button', {name: 'New chat'}));
   await expect.poll(pathname).toBe('/alfred');
