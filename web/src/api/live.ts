@@ -12,7 +12,7 @@
 //
 // A launch drawn from kept answers (auth.ts, api/offline.ts) is offline from the start: the pill
 // shows at once, and says when Setpoint last answered.
-import {LIVE_EVENT_TYPES} from '@setpoint/shared';
+import {LIVE_EVENT_TYPES, OFFLINE_GRACE_MS} from '@setpoint/shared';
 import type {LiveEvent} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import {pathsForEvent} from '../logic/live.ts';
@@ -28,8 +28,8 @@ let lastId: string | null = null;
 let timer: number | undefined;
 let onRefused: () => void = () => {};
 
-/** How long the stream may be down before the page says so. */
-export const OFFLINE_GRACE_MS = 2000;
+/** How long the stream may be down before the page says so (the contract's, which the server's retry stays under). */
+export {OFFLINE_GRACE_MS};
 
 /** Down since this moment (the server's clock), or null while the stream is up. Changes are refused meanwhile. */
 let downSince: number | null = null;

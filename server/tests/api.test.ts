@@ -1,6 +1,6 @@
 // The API over the seed, as the web app uses it: the live stream, commands with Try again and Move
 // back, items, settings and accounts, search and Places.
-import {DEFAULT_SETTINGS} from '@setpoint/shared';
+import {DEFAULT_SETTINGS, OFFLINE_GRACE_MS} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {and, eq} from 'drizzle-orm';
 import {failCommand} from '../src/commands/index.ts';
@@ -32,6 +32,15 @@ describe('the live stream', () => {
     const stream = await c.app.request('/api/events', {headers: {cookie: c.cookie!, 'last-event-id': 'deadbeef-12'}});
     const events = await readEvents(stream, seen => seen.length >= 2);
     expect(events.map(event => event.event)).toEqual(['resync', 'ready']);
+  });
+
+  test('a dropped stream is tried again inside the web\'s offline grace, so one lost connection never says Offline', async () => {
+    const w = world({seed: true});
+    const c = await signedIn(w);
+    const fresh = await readEvents(await c.app.request('/api/events', {headers: {cookie: c.cookie!}}), seen => seen.length >= 1);
+    const resumed = await readEvents(await c.app.request('/api/events', {headers: {cookie: c.cookie!, 'last-event-id': 'deadbeef-12'}}), seen => seen.length >= 2);
+    // Each connection says when to try again, and with room for the new stream to answer.
+    for (const first of [fresh[0]!, resumed[0]!]) expect(first.retry).toBeLessThanOrEqual(OFFLINE_GRACE_MS / 2);
   });
 });
 

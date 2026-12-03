@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {serveStatic} from '@hono/node-server/serve-static';
 import {
-  accountOrderInput, accountUpdateInput, gmailAuthorizeInput, icloudConnectInput, claimInput, commandListInput, credentialsInput, passkeyResponseInput, recoverInput, SECRET_NAMES, secretInput, settingsPatchInput, signInInput, signOutInput, pushSubscriptionInput, ATTACHMENTS_MAX_BYTES,
+  accountOrderInput, accountUpdateInput, gmailAuthorizeInput, icloudConnectInput, claimInput, commandListInput, credentialsInput, passkeyResponseInput, recoverInput, SECRET_NAMES, secretInput, settingsPatchInput, signInInput, signOutInput, pushSubscriptionInput, ATTACHMENTS_MAX_BYTES, STREAM_RETRY_MS,
 } from '@setpoint/shared';
 import type {
   ApiError, AccountOut, AuthStatusOut, GmailAuthorizeOut, HaStatusOut, ICloudConnectInput, MeOut, PushDeviceOut, PushKeyOut, ReadyOut, RecoveryCodesOut, SecretName, SignInOut,
@@ -568,9 +568,9 @@ export function createApp({store, webDir = null, publicUrl = null, production = 
         event.type === 'live' ? {event: event.event.type, id: event.id, data: JSON.stringify(event.event)} : {event: 'resync', id: event.id, data: '{}'};
       const unsubscribe = feed.subscribe(event => (event.type === 'closed' ? finish() : send(toMessage(event))));
       const missed = lastId === undefined ? [] : feed.since(lastId);
-      if (missed === null) send({event: 'resync', id: feed.lastId, data: '{}', retry: 3000});
+      if (missed === null) send({event: 'resync', id: feed.lastId, data: '{}', retry: STREAM_RETRY_MS});
       else for (const event of missed) send(toMessage(event));
-      send({event: 'ready', id: feed.lastId, data: JSON.stringify({last_id: feed.lastId} satisfies ReadyOut), retry: 3000});
+      send({event: 'ready', id: feed.lastId, data: JSON.stringify({last_id: feed.lastId} satisfies ReadyOut), retry: STREAM_RETRY_MS});
       const timer = setInterval(() => {
         if (!alive()) return finish();
         send(': keep-alive\n\n');

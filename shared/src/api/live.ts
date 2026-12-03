@@ -35,6 +35,15 @@ export type LiveEventCheck = [LiveEvent['type']] extends [LiveEventType] ? ([Liv
  * - `ping` every 25 s shows an open tab the stream still works.
  */
 export const STREAM_EVENTS = ['ready', 'resync', 'ping'] as const;
+
+/** How long the web lets the stream be down before it says Offline: a blip under this shows nothing. */
+export const OFFLINE_GRACE_MS = 2000;
 export interface ReadyOut {
   last_id: string;
 }
+
+/**
+ * The `retry` each connection sends: how long the browser waits before it tries a dropped stream
+ * again. Under the grace with room for the new stream to answer, so one lost connection shows nothing.
+ */
+export const STREAM_RETRY_MS = 1000;

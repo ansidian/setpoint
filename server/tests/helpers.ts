@@ -123,10 +123,10 @@ export async function ask(c: {send: ReturnType<typeof client>['send']}, body: un
 }
 
 /** Reads SSE events from a stream until `until` says stop. */
-export async function readEvents(response: globalThis.Response, until: (events: {event: string; data: unknown; id?: string}[]) => boolean) {
+export async function readEvents(response: globalThis.Response, until: (events: {event: string; data: unknown; id?: string; retry?: number}[]) => boolean) {
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
-  const events: {event: string; data: unknown; id?: string}[] = [];
+  const events: {event: string; data: unknown; id?: string; retry?: number}[] = [];
   let buffer = '';
   while (!until(events)) {
     const {value, done} = await reader.read();
@@ -137,7 +137,7 @@ export async function readEvents(response: globalThis.Response, until: (events: 
       const block = buffer.slice(0, end);
       buffer = buffer.slice(end + 2);
       const fields = Object.fromEntries(block.split('\n').filter(line => line && !line.startsWith(':')).map(line => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim()]));
-      if (fields.event) events.push({event: fields.event, data: JSON.parse(fields.data ?? 'null'), id: fields.id});
+      if (fields.event) events.push({event: fields.event, data: JSON.parse(fields.data ?? 'null'), id: fields.id, ...(fields.retry ? {retry: Number(fields.retry)} : {})});
     }
   }
   await reader.cancel();
