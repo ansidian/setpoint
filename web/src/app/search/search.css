@@ -227,6 +227,11 @@ div.src.app:hover { background: var(--sub); }
 .srcs .more:hover { background: var(--sub); color: var(--ink2); }
 .turn-sep { height: 1px; background: var(--hair); margin: 4px 0 2px; flex: none; }
 .q { align-self: flex-end; max-width: 70%; padding: 6px 12px; border-radius: var(--r-card); background: var(--sub2); color: var(--ink); user-select: text; -webkit-user-select: text; }
+/* The latest answer's choices: outline pills at the reply's side, where a pressed one lands as the
+   user's message. A long one wraps rather than being cut, as its words are what's sent. */
+.choices { align-self: flex-end; max-width: 85%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.answer .card-b > .choices { animation: turn-in var(--dur-medium) var(--ease); }
+.choices .btn { height: auto; min-height: 26px; padding-block: 4px; white-space: normal; text-align: left; flex: 0 1 auto; }
 .waiting { display: flex; align-items: center; gap: 8px; color: var(--ink3); font-size: 12.5px; height: 22px; }
 /* Alfred's trail while it works: each step done is a 20 px row, its tool's 14 px glyph, in ink3.
    What it's doing now shimmers, ink sweeping through ink3. Two bars hold the answer's place. Once

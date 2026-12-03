@@ -23,6 +23,12 @@
 // through `answer`'s `name`, and an archived one takes no follow-up. A check-in's run (checkIns.ts)
 // is a question of its own in a new chat, from its saved context alone. A check-in Alfred sets up when
 // the user asks (settingCheckIns.ts) goes in with the answer that set it up, as a draft does.
+//
+// An answer that asks which of a few things the user means keeps the choices it offers (2 to 4, its
+// `answer`'s `choices`), none in a check-in's run. A follow-up the page says was pressed counts as
+// pressed only when its words are among the choices of the answer before it. A pressed choice's
+// words are Alfred's, perhaps written after reading mail, so they are never among the messages a
+// tool that creates something may quote as the user's own (`owner_instruction`), then or later.
 import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskStep, EmphasisOut, ProposalOut} from '@setpoint/shared';
 import {asc, eq, inArray} from 'drizzle-orm';
 import {withBody} from '../db/bodies.ts';
@@ -31,6 +37,7 @@ import {costMicros} from '../domain/aiCost.ts';
 import {localDay, localTime} from '../domain/time.ts';
 import {toolWhen} from '../domain/checkInTime.ts';
 import {givenName, RUN_GUIDE} from '../domain/alfredChats.ts';
+import {answerChoices, wasPressed} from '../domain/alfredChoices.ts';
 import {notFound, SetpointError} from '../errors.ts';
 import {AI_ENDPOINTS, anthropicConversation} from '../providers/ai/index.ts';
 import type {AiEndpoints, ConverseTurn, StreamedTurn, ToolCall, ToolResult} from '../providers/ai/index.ts';
@@ -236,7 +243,7 @@ export function present(store: Store, conversationId: number, turn: Turn): Answe
   return {
     conversation_id: conversationId, turn_id: turn.id, at: turn.at, question: turn.question, answer: turn.answer, emphasis: turn.emphasis,
     sources: sourcesOf(store, turn.sourceIds), items: turn.itemSources, applications: turn.applicationSources, searched: turn.searched, proposals: turn.proposals, fixes,
-    trail: turn.trail, stopped: turn.stopped, drafts: presentDrafts(store, turn.id, turn.drafts), check_ins: presentCheckIns(store, turn.id, turn.checkIns),
+    trail: turn.trail, stopped: turn.stopped, choices: turn.choices, pressed: turn.pressed, drafts: presentDrafts(store, turn.id, turn.drafts), check_ins: presentCheckIns(store, turn.id, turn.checkIns),
   };
 }
 
@@ -303,6 +310,8 @@ interface Final {
   name: string | null;
   // A check-in's run: nothing the user needs to read.
   quiet: boolean;
+  // The choices it offers when it asks which one the user means, as Setpoint keeps them (none when they fail).
+  choices: string[];
 }
 
 function finalOf(input: Record<string, unknown> | null): Final {
@@ -319,10 +328,11 @@ function finalOf(input: Record<string, unknown> | null): Final {
     emphasis: phrases.filter((phrase): phrase is string => typeof phrase === 'string'),
     name: givenName(input?.name),
     quiet: input?.quiet === true,
+    choices: answerChoices(input?.choices),
   };
 }
 
-type AskInput = {question: string; conversation_id?: number; message_id?: number; context?: AskContext; fix?: {turn_id: number; index: number}; ask_id?: string; tab?: boolean};
+type AskInput = {question: string; conversation_id?: number; message_id?: number; context?: AskContext; fix?: {turn_id: number; index: number}; ask_id?: string; tab?: boolean; choice?: boolean};
 
 /**
  * A check-in's run, asked by the server (checkIns.ts): a new chat named `name`, its first message
@@ -421,10 +431,15 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   const opening = thread?.transcript.note ? `${thread.transcript.note}\n\n${firstText}` : firstText;
   items = client.continueWith(items, opening, thread?.transcript.pending ?? []);
 
+  // A press of one of the choices the answer before it offered: Alfred's words, not the user's.
+  const pressed = input.choice === true && wasPressed(input.question, earlier.at(-1)?.choices ?? []);
+  // The user's own messages, the only ones a tool that creates something may quote: never a pressed
+  // choice, this one or an earlier one.
+  const own = [...earlier.filter(turn => !turn.pressed).map(turn => ({question: turn.question, at: turn.at})), ...(pressed ? [] : [{question: input.question, at: now}])];
   const context: ToolContext = {
     store, read: [], searched: [], proposals: [], invites: new Map(), files: new Map(), documents: new Set(), items: new Map(), registered, applications: new Map(), fixes: [],
     seen: new Set([...(thread?.transcript.seen ?? []), ...(scope !== null ? [scope] : []), ...(checkIn?.seen ?? [])]),
-    questions: [...earlier.map(turn => turn.question), input.question],
+    questions: own.map(one => one.question),
   };
   const system = alfredSystem(localDay(now, store.timeZone), store.timeZone, registered, savedPlaces(store), checkIn ? RUN_GUIDE : null);
   const tools = alfredTools(registered, checkIn !== null);
@@ -432,7 +447,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   const drafting: DraftingContext | null = checkIn ? null : {store, questions: context.questions, seen: context.seen, drafts: [], earlier: earlierDrafts(earlier)};
   // The check-in Alfred sets up: none in a run, which can never set up another.
   const settingUp: CheckInContext | null = checkIn ? null : {
-    store, now, asked: [...earlier.map(turn => ({question: turn.question, at: turn.at})), {question: input.question, at: now}], seen: context.seen, items: context.items!, checkIns: [],
+    store, now, asked: own, seen: context.seen, items: context.items!, checkIns: [],
   };
 
   const stopper = new AbortController();
@@ -535,7 +550,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
           nudged = true;
           items = client.continueWith(items, ANSWER_NUDGE);
         } else {
-          final = {found: Boolean(turn.text.trim()), text: turn.text.trim(), sourceIds: [], itemKeys: [], applicationIds: [], emphasis: [], name: null, quiet: false};
+          final = {found: Boolean(turn.text.trim()), text: turn.text.trim(), sourceIds: [], itemKeys: [], applicationIds: [], emphasis: [], name: null, quiet: false, choices: []};
         }
       }
     } catch (error) {
@@ -562,6 +577,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     return save({
       answer: found ? final.text : null, emphasis: found ? emphasisOf(final.text, final.emphasis) : [],
       sourceIds, itemSources, applicationSources, searched, proposals, fixes,
+      // A check-in's run asks the user nothing, so it offers none; nor does an answer that couldn't find it.
+      choices: found && !checkIn ? final.choices : [],
     }, null, final.name, quiet, drafting?.drafts ?? [], settingUp?.checkIns ?? []);
 
     /**
@@ -617,7 +634,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         const {kept: drafts} = keepDrafts(store, written);
         // And his check-ins go in with the answer that set them up.
         const checkIns = keepCheckIns(store, conversationId, now, setUp);
-        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, trail, ...answered, drafts, checkIns}).returning().get();
+        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, pressed, trail, ...answered, drafts, checkIns}).returning().get();
         // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside
         // the write, so a Create pressed while Alfred answered stands.
         if (answered.proposals?.length) replaceEarlier(store, conversationId, turn.id);

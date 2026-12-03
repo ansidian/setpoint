@@ -324,6 +324,17 @@ export function readerMarks(open: number | null, results: readonly SearchResultO
   return results.find(result => result.id === open)?.reasons.flatMap(reason => reason.matched) ?? [];
 }
 
+/**
+ * The choices a turn shows as buttons: the chat's latest answer's, once it's in and only while the
+ * chat takes a reply. An answer with a later turn, one still on its way, a stopped one and any in an
+ * archived chat show only their text.
+ */
+export function shownChoices(turns: Pick<AnswerOut, 'choices' | 'stopped'>[], index: number, {waiting, readOnly}: {waiting: boolean; readOnly: boolean}): string[] {
+  const turn = turns[index];
+  if (!turn || index !== turns.length - 1 || waiting || readOnly || turn.stopped) return [];
+  return turn.choices ?? [];
+}
+
 /** Whether the turn shows its question: every follow-up, and the first when it isn't in the search field. */
 export const showsQuestion = (index: number, scoped: boolean) => index > 0 || scoped;
 

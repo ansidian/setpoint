@@ -119,7 +119,7 @@ describe('a check-in the user asks for', () => {
     await ask(c, {question: 'Anything new?'});
     const request = fake.requests[0]!;
     expect(request.system).toContain('only the task their condition is about');
-    expect(request.system).toContain('ask which before setting it');
+    expect(request.system).toContain('ask which, with choices, before setting it');
     expect(request.system).toContain('leave only_if_not_done out, and the run reads the state then');
     expect(JSON.stringify(request.body.tools)).toContain('"only_if_not_done"');
   });

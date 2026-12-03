@@ -25,8 +25,13 @@ import {swipe} from './phoneHelpers.ts';
 after(cleanUp);
 
 const PLUMBER = 'remind me to call the plumber Tuesday at 3';
+const DENTIST = 'when is my dentist appointment?';
+const DENTIST_CHOICES = ['Dentist · Tue Oct 13, 3:00 PM', 'Dentist cleaning · Thu Oct 15, 10:00 AM'];
 
-/** Any question: an answer naming it; "remind me to…": a task proposal; a check-in's run: what it found. */
+/**
+ * Any question: an answer naming it; "remind me to…": a task proposal; the dentist: which of two
+ * events, as choices; a check-in's run: what it found.
+ */
 function pageAlfred({question, results}: AlfredTurn): Call {
   if (question.includes('Check-in. The user asked')) return {name: 'answer', input: {found: true, text: 'Parkside hasn’t confirmed it yet. Nothing new since Sep 30.', source_ids: []}};
   const asked = question.split('The user\'s question: ').at(-1)!.trim();
@@ -34,6 +39,7 @@ function pageAlfred({question, results}: AlfredTurn): Call {
     if (!results.some(result => 'ready' in result)) return {name: 'propose_item', input: {owner_instruction: PLUMBER, kind: 'task', title: 'Call the plumber', date: '2026-10-13', start_time: '15:00'}};
     return {name: 'answer', input: {found: true, text: 'I\'ve set up a task for you to review: Call the plumber, Tue Oct 13 at 3:00 PM.', source_ids: [], name: 'Plumber'}};
   }
+  if (asked === DENTIST) return {name: 'answer', input: {found: true, text: 'You have two dentist visits coming up. Which one do you mean?', source_ids: [], choices: DENTIST_CHOICES, name: 'Dentist'}};
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
 }
 
@@ -103,6 +109,35 @@ test('Alfred\'s page: the sidebar\'s Alfred with Chats and Check-ins, every chat
     await pane(page).locator('.ans', {hasText: 'Noted: Where is dinner on Friday?'}).waitFor();
     await until('open by its id', () => Promise.resolve(new URL(page.url()).pathname), pathname => /^\/alfred\/\d+$/.test(pathname));
     await row(page, 'A new chat').waitFor();
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page: an answer asking which of two events offers them as buttons, there again after a reload; one pressed is sent as the next message and Alfred answers it', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await chatsPage(setpoint);
+    await page.getByLabel('Ask Alfred').fill(DENTIST);
+    await page.keyboard.press('Enter');
+    const choices = pane(page).getByRole('group', {name: 'Choices'});
+    await choices.waitFor();
+    assert.deepEqual(await choices.getByRole('button').allTextContents(), DENTIST_CHOICES);
+    await until('open by its id', () => Promise.resolve(new URL(page.url()).pathname), pathname => /^\/alfred\/\d+$/.test(pathname));
+    const id = Number(new URL(page.url()).pathname.split('/').at(-1));
+
+    // Until a reply, they're there again when the chat is read back.
+    await page.reload();
+    await pane(page).locator('.ans', {hasText: 'Which one do you mean?'}).waitFor();
+    await choices.waitFor();
+
+    await choices.getByRole('button', {name: DENTIST_CHOICES[0]}).click();
+    await pane(page).locator('.q', {hasText: DENTIST_CHOICES[0]}).waitFor();
+    await pane(page).locator('.ans', {hasText: `Noted: ${DENTIST_CHOICES[0]}`}).waitFor();
+    assert.equal(await choices.count(), 0, 'the older answer shows only its text');
+    const chat = await setpoint.api<{turns: {question: string; choices?: string[]; pressed?: boolean}[]}>('GET', `/alfred/conversations/${id}`);
+    assert.deepEqual(chat.turns.map(turn => [turn.question, turn.choices, turn.pressed]), [[DENTIST, DENTIST_CHOICES, false], [DENTIST_CHOICES[0], [], true]]);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

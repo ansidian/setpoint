@@ -236,6 +236,27 @@ describe('Alfred proposes Jobs fixes', () => {
     expect(said()).not.toContain('looking at your proposed fix');
   });
 
+  test('a fix can\'t quote a pressed choice\'s words, which are Alfred\'s; the earlier typed message it can', async () => {
+    const {w, c, fake} = await jobsWorld();
+    const fabrikam = applicationId(w, 'Fabrikam', 'Data Analyst');
+    const typed = 'set the Fabrikam one to offer';
+    const choices = ['Fabrikam · Data Analyst', 'Fabrikam · Data Engineer'];
+    const fix = (instruction: string) => (request: FakeRequest) => {
+      const said = resultsOf(request).at(-1);
+      if (said && !('shown' in said)) return {calls: [{name: 'answer', input: {found: true, text: said.error ? String(said.error) : 'One fix.', source_ids: []}}]};
+      return {calls: [{name: 'propose_fix', input: {owner_instruction: instruction, action: 'set_status', application_id: fabrikam, status: 'offer'}}]};
+    };
+    for (const [instruction, fixes] of [[choices[0]!, 0], [typed, 1]] as const) {
+      fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Which one?', source_ids: [], choices}}]}));
+      const first = (await ask(c, {question: typed})).body;
+      fake.answer(fix(instruction));
+      const out = (await ask(c, {question: choices[0], conversation_id: first.conversation_id, choice: true})).body;
+      expect(out.pressed).toBe(true);
+      expect(out.fixes).toHaveLength(fixes);
+      if (!fixes) expect(out.answer).toContain('owner_instruction must be one of the user\'s own messages');
+    }
+  });
+
   test('a fix must quote the user\'s own message: an email\'s words or none are refused', () => {
     const w = world({seed: true});
     const fabrikam = applicationId(w, 'Fabrikam', 'Data Analyst');

@@ -572,7 +572,7 @@ export function dropChat(conversation: number) {
 
 // ---- Asking ----
 
-function send(key: string, question: string, fix: ShownFix | null = null) {
+function send(key: string, question: string, fix: ShownFix | null = null, choice = false) {
   const thread = threads.get(key);
   const asked = question.trim();
   if (!thread || !asked || thread.restoring || thread.archived || thread.waiting !== null) return;
@@ -588,7 +588,7 @@ function send(key: string, question: string, fix: ShownFix | null = null) {
   };
   // A thread's first question carries what was on screen where it was asked.
   const context = conversation === null && origin.kind === 'page' ? origin.context : null;
-  sendQuestion(asked, {conversation, message: scopedEmail(origin), context, fix, ask: askId, tab: asTab}, {
+  sendQuestion(asked, {conversation, message: scopedEmail(origin), context, fix, ask: askId, tab: asTab, choice}, {
     step: step => {
       const open = current();
       if (open) put(key, {...open, step, trail: withStep(open.trail, step)});
@@ -653,7 +653,7 @@ export function alfredOf(open: AlfredThread | null): Alfred {
     words: open?.words ?? null, stopping: open?.stopping ?? false, readOnly: open?.archived ?? false,
     error: open?.error ?? null, failed: open?.failed ?? null,
     start: question => (open ? send(open.key, question ?? '') : startAlfred({kind: 'search'}, question)),
-    ask: (question, fix) => (open ? send(open.key, question, fix ?? null) : undefined),
+    ask: (question, fix, choice) => (open ? send(open.key, question, fix ?? null, choice ?? false) : undefined),
     stop: () => stopAlfred(open?.key ?? null),
     close: () => (isTab ? closeTab(open.key) : closePageChat()),
   };
