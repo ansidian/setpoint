@@ -26,7 +26,7 @@
 //
 // An answer that asks which of a few things the user means keeps the choices it offers (2 to 4, its
 // `answer`'s `choices`), none in a check-in's run. A follow-up the page says was pressed counts as
-// pressed only when its words are among the choices of the answer before it. A pressed choice's
+// pressed only when its words are among the choices this chat's answers offered. A pressed choice's
 // words are Alfred's, perhaps written after reading mail, so they are never among the messages a
 // tool that creates something may quote as the user's own (`owner_instruction`), then or later.
 import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskStep, EmphasisOut, ProposalOut} from '@setpoint/shared';
@@ -431,8 +431,9 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   const opening = thread?.transcript.note ? `${thread.transcript.note}\n\n${firstText}` : firstText;
   items = client.continueWith(items, opening, thread?.transcript.pending ?? []);
 
-  // A press of one of the choices the answer before it offered: Alfred's words, not the user's.
-  const pressed = input.choice === true && wasPressed(input.question, earlier.at(-1)?.choices ?? []);
+  // A press of one of the choices this chat's answers offered: Alfred's words, not the user's. Any
+  // answer's counts, not only the latest: a page not yet showing a reply sent elsewhere still offers them.
+  const pressed = input.choice === true && wasPressed(input.question, earlier.flatMap(turn => turn.choices));
   // The user's own messages, the only ones a tool that creates something may quote: never a pressed
   // choice, this one or an earlier one.
   const own = [...earlier.filter(turn => !turn.pressed).map(turn => ({question: turn.question, at: turn.at})), ...(pressed ? [] : [{question: input.question, at: now}])];

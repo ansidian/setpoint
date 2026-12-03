@@ -6,11 +6,12 @@
 // card), at its time, or 9:00 AM on its day with no time; a moment already past is refused.
 //
 // It's a check-in that rests on nothing, marked as a reminder (settingCheckIns.ts), set in the chat
-// the proposal is in, on the user's question that turn. The turn keeps it among its check-ins, and
+// the proposal is in, on the user's own message that asked for it: that turn's question, or after a
+// pressed choice (Alfred's words) the latest the user typed before it. The turn keeps it among its check-ins, and
 // the proposal is acted on with `reminder` naming it, so the answer shows it in the proposal's place
 // and Alfred's next question is told a reminder was set and no task was made (ask.ts).
 import type {AnswerCheckInOut, ProposalOut, ProposalReminderInput} from '@setpoint/shared';
-import {eq} from 'drizzle-orm';
+import {and, desc, eq, lte} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {DEFAULT_CHECK_IN_TIME} from '../domain/checkInTime.ts';
 import {zonedInstant} from '../domain/time.ts';
@@ -35,8 +36,12 @@ export function setProposalReminder(store: Store, turnId: number, index: number,
     const dueAt = input.due_at ?? zonedInstant(input.due_date, DEFAULT_CHECK_IN_TIME, store.timeZone);
     if (Date.parse(dueAt) <= Date.parse(now)) throw conflict('reminder_passed', 'That time has already passed.');
     const what = input.title;
+    // The user's own message it rests on: a pressed choice's words are Alfred's.
+    const asked = turn.pressed ? store.db.select({question: t.alfredTurns.question, at: t.alfredTurns.at}).from(t.alfredTurns)
+      .where(and(eq(t.alfredTurns.conversationId, turn.conversationId), lte(t.alfredTurns.id, turn.id), eq(t.alfredTurns.pressed, false)))
+      .orderBy(desc(t.alfredTurns.id)).get() ?? turn : turn;
     const id = store.db.insert(t.alfredCheckIns).values({
-      conversationId: turn.conversationId, title: what.slice(0, 60), what, asked: turn.question, askedAt: turn.at, note: '',
+      conversationId: turn.conversationId, title: what.slice(0, 60), what, asked: asked.question, askedAt: asked.at, note: '',
       sourceIds: [], itemSources: [], condition: [], dueAt, createdAt: now, setFrom: 'reminder',
     }).returning({id: t.alfredCheckIns.id}).get().id;
     const checkIns = [...turn.checkIns, {check_in_id: id, what, due_at: dueAt}];

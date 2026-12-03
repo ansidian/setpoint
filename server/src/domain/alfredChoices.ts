@@ -2,8 +2,9 @@
 // few things the user means. A set is kept only when it is 2 to 4 choices, each words of its own,
 // distinct and short; any other set is dropped whole, and the answer shows without buttons. A press
 // sends the choice's words as the next question, and it counts as pressed only when those words are
-// among the choices of the answer before it. Words compare as the tools compare a quoted message
-// (spacing and case aside), so a press is never missed for a difference a quote would ignore.
+// among the choices the chat's answers offered (the latest's, or an older one's on a page that hadn't
+// yet shown the reply). Words compare as the tools compare a quoted message (spacing and case
+// aside), so a press is never missed for a difference a quote would ignore.
 
 /** The most characters a choice has: it names one thing ("Dentist · Tue 3:00 PM"). */
 export const CHOICE_MAX = 60;
@@ -26,5 +27,5 @@ export function answerChoices(given: unknown): string[] {
   return choices;
 }
 
-/** Whether a question the page says was pressed is one of the choices the answer before it offered. */
+/** Whether a question the page says was pressed is one of the choices offered. */
 export const wasPressed = (question: string, offered: string[]) => offered.some(choice => sameWords(choice, question));

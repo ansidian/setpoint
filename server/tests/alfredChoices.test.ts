@@ -4,7 +4,8 @@
 // as the next question, and the server checks them against the choices of the answer before it. A
 // pressed choice's words are Alfred's, so no tool may quote them as the user's own message: a
 // proposal, a draft and a check-in quoting them are refused, while the earlier typed message, the
-// same words typed and a "press" of words that weren't offered all count.
+// same words typed and a "press" of words that weren't offered all count. A choice an older answer
+// offered counts as pressed too, and a reminder set from a later proposal records the typed message.
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {answerChoices, CHOICE_MAX} from '../src/domain/alfredChoices.ts';
@@ -176,15 +177,30 @@ describe('a pressed choice is not the user\'s own ask', () => {
     expect(out.body.proposals).toHaveLength(1);
   });
 
-  test('a choice offered by an older answer, pressed later, is typed: only the answer before it counts', async () => {
+  test('a choice an older answer offered, pressed later (a page not yet showing the reply), is pressed too, and can\'t be quoted', async () => {
     const world = await choicesWorld();
+    const typed = 'move the dentist one to Tuesday at 3';
     asking(world.fake, [DENTIST, CLEANING]);
-    const first = await ask(world.c, {question: 'when is my dentist appointment?'});
+    const first = await ask(world.c, {question: typed});
     asking(world.fake, []);
-    await ask(world.c, {question: 'and the cleaning?', conversation_id: first.body.conversation_id});
-    script(world.fake, answer({text: 'Tue.'}));
+    await ask(world.c, {question: 'the Tuesday one', conversation_id: first.body.conversation_id});
+    script(world.fake, proposal(DENTIST));
     const out = await ask(world.c, {question: DENTIST, conversation_id: first.body.conversation_id, choice: true});
-    expect(out.body.pressed).toBe(false);
+    expect(out.body.pressed).toBe(true);
+    expect(out.body.answer).toContain(REFUSED);
+    expect(out.body.proposals).toEqual([]);
+  });
+
+  test('a task proposed after a press and set as a reminder instead records the typed message that asked for it, not the pressed words', async () => {
+    const world = await choicesWorld();
+    const typed = 'remind me to call the dentist Tuesday';
+    const task = call('propose_item', {owner_instruction: typed, kind: 'task', title: 'Call the dentist', date: '2026-10-13'});
+    const {first, out} = await pressed(world, typed, [DENTIST, CLEANING], task);
+    expect(out.body.proposals).toHaveLength(1);
+    const set = await world.c.send('POST', `/api/alfred/turns/${out.body.turn_id}/proposals/0/reminder`, {body: {title: 'Call the dentist', due_date: '2026-10-13', due_at: null}});
+    expect(set.status).toBe(200);
+    const row = world.w.store.db.select().from(t.alfredCheckIns).where(eq(t.alfredCheckIns.id, set.body.check_in_id)).get()!;
+    expect(row).toMatchObject({asked: typed, askedAt: first.body.at});
   });
 
   test('a later typed question still can\'t have the pressed words quoted', async () => {
