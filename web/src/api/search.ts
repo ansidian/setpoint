@@ -2,7 +2,7 @@
 // because a search, an answer and a proposal belong to the screen that asked for them. Create is
 // the one change here. It is a command: pending until its provider confirms it, failed with the
 // provider's words.
-import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, CheckInSheetInput, CommandOut, MarkDoneUndoInput, AnswerDraftOut, DraftRestoredInput} from '@setpoint/shared';
+import type {AnswerOut, AskContext, AskEvent, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, CheckInSheetInput, CommandOut, MarkDoneUndoInput, AnswerDraftOut, DraftRestoredInput, AnswerCheckInOut, ProposalReminderInput} from '@setpoint/shared';
 import {afterPending, ApiFailure, getJson, sendJson, sendNow, setCached, streamJson} from './client.ts';
 import {refreshItems} from './items.ts';
 
@@ -92,6 +92,10 @@ export const alfredConversation = (id: number) => getJson<ConversationOut>(`/alf
 
 /** An answer's proposal was created or saved: a later one in the thread leaves it be. */
 export const alfredActed = (turnId: number, index: number) => sendJson<void>('POST', '/alfred/acted', {turn_id: turnId, index});
+
+/** A new task's proposal set as a reminder instead of created: the reminder, as the answer's check-in card shows it. */
+export const proposalReminder = (turnId: number, index: number, input: ProposalReminderInput) =>
+  sendJson<AnswerCheckInOut>('POST', `/alfred/turns/${turnId}/proposals/${index}/reminder`, input);
 
 /** An answer's fix was applied (or undone): the next question says so. */
 export const alfredFixActed = (turnId: number, index: number, acted: boolean) => sendJson<void>('POST', '/alfred/acted', {turn_id: turnId, index, fix: true, acted});

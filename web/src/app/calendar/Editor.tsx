@@ -13,7 +13,7 @@
 // following or All events in place of the footer before it saves. Alfred's change to an item opens
 // it so, his changes filled in and marked as his, the scope he picked chosen. Nothing is created or
 // changed until ⌘Enter.
-import type {CalendarOut, Colour, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ItemsOut, PlaceSuggestionOut, ProposalChangeOut, ProposalOut, RecurringScope, Settings, TodoistLabelOut, TodoistProjectOut} from '@setpoint/shared';
+import type {CalendarOut, Colour, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ItemsOut, PlaceSuggestionOut, ProposalChangeOut, ProposalOut, ProposalReminderInput, RecurringScope, Settings, TodoistLabelOut, TodoistProjectOut} from '@setpoint/shared';
 import {allSavedPlaces, isFree, proposalConflict, savedPlaceFor, TODOIST_COLOURS} from '@setpoint/shared';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject} from 'react';
@@ -38,7 +38,7 @@ import {addDays, clockTime, instantAt} from '../../logic/format.ts';
 import {calendarMoveChoices, DEFAULT_SCOPE, scopeChoices} from '../../logic/scope.ts';
 import {lineOffsets, linePassed, rowReminders, taskTimeMinutes} from '../../logic/reminders.ts';
 import {useNow} from '../clock.ts';
-import {placeChoices, projectChoice, projectMenu, rankMatches} from '../../logic/search.ts';
+import {placeChoices, projectChoice, projectMenu, rankMatches, REMIND_INSTEAD, reminderInput, reminderPassed} from '../../logic/search.ts';
 import type {PlaceChoice} from '../../logic/search.ts';
 import {motion} from '../../tokens.ts';
 import {Icon} from '../../ui/Icon.tsx';
@@ -80,6 +80,8 @@ export interface EditorOpen {
   change?: ProposalChangeOut;
   // Alfred's proposal opened on the phone: called once its Create or Save goes through.
   onActed?: () => void;
+  // Alfred's new task proposal opened on the phone, when it offers Remind me instead: sets it as a reminder.
+  onRemind?: (input: ProposalReminderInput) => void;
 }
 
 /** Where a new event was put on the week view: its time when the line names none. */
@@ -204,6 +206,8 @@ export interface EditorCard {
   // fills them. Then, if it didn't come, why, in red in the head.
   filling?: boolean;
   missed?: {line: string; tip: string | null} | null;
+  // In an answer, a new task proposal that offers Remind me instead: sets it as a reminder.
+  onRemind?: (input: ProposalReminderInput) => void;
 }
 
 export function Editor({open, calendars, today, timeZone, dayItems, handed, onPreview, onCreate, onSave, onDelete, onClose, onEscape, onDirty, onKeep, place, card, sheet = false}: EditorProps) {
@@ -722,6 +726,23 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   // The model's answer sweeps in (`sks`). Missed, the rules' values only fade in (`ska`).
   const sk = filling ? ' skf' : arrived ? (card?.missed ? ' ska' : ' sks') : '';
   const title = editing ? `Edit ${noun}` : `New ${noun}`;
+  // Remind me instead, on Alfred's new task proposal (its card or the phone's sheet) while the draft
+  // is still a one-off task with a day: its title, day and time as they stand. Greyed out once that
+  // moment has passed.
+  const onRemind = card?.onRemind ?? open.onRemind;
+  const remindAt = draft.start === null ? null : instantAt(draft.date, draft.start, timeZone);
+  const remindPassed = reminderPassed(draft.date, remindAt, now, timeZone);
+  const remind = onRemind && !editing && draft.kind === 'task' && !draft.undated && draft.repeat === null && (
+    <button type="button" className="btn quiet" disabled={card?.pending || filling} aria-disabled={remindPassed || undefined} data-tip={remindPassed ? 'Already passed' : undefined}
+      onClick={() => {
+        if (remindPassed || card?.pending) return;
+        const problem = tooLong.title ?? (draft.title.trim() ? null : 'Give it a title first');
+        if (card) setCardProblem(problem);
+        if (!problem) onRemind(reminderInput(draft.title, draft.date, remindAt));
+      }}>
+      {REMIND_INSTEAD}
+    </button>
+  );
   const legends = (
     <>
       {draft.fromEmail.length > 0 && <span className="legend"><Icon name="mail" size={14} /><span>From the email</span></span>}
@@ -1171,13 +1192,14 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
             onConfirm={submit} onCancel={() => setAsking(false)} />
         </div>
       ) : sheet ? (
-        (draft.fromEmail.length > 0 || draft.fromAlfred.length > 0 || updating) && <div className="ed-foot">{legends}</div>
+        (remind || draft.fromEmail.length > 0 || draft.fromAlfred.length > 0 || updating) && <div className="ed-foot">{remind}{legends}</div>
       ) : (
         <div className="ed-foot">
           <button type="submit" className="btn" disabled={card ? card.pending || filling : editing ? !!(projectProblem || tooLong.title || tooLong.place) : !ready}>
             {card?.pending && <span className="spin"><Icon name="progress_activity" size={16} /></span>}
             {editing ? 'Save' : `Create ${noun}`}<span className="kbd">⌘Enter</span>
           </button>
+          {remind}
           <button type="button" className="btn quiet" onClick={onClose}>Cancel<span className="kbd">Esc</span></button>
           {legends}
         </div>

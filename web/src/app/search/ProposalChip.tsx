@@ -9,8 +9,14 @@
 // Time to Leave), and a change's was-line under it, struck; the calendar he named is its home. A
 // Create or Save that goes through, here or after Edit, is recorded (`onActed`), and a chip acted on
 // elsewhere (the phone's sheet) is gone (`done`).
+//
+// A new task from the user's words with a day (offersReminder) also has Remind me instead
+// (`onRemind`), here, on its card and on the phone's sheet: it sets the reminder at the proposal's
+// day and time with its title, as they stand, and creates no task. The answer then shows the
+// reminder in the chip's place. Its moment already past, it's greyed out ("Already passed"), and a
+// failure stays in the chip with its words, as Create's does.
 import {TODOIST_COLOURS} from '@setpoint/shared';
-import type {CalendarOut, CommandOut, ProposalOut, RecurringScope, Settings, TodoistProjectOut} from '@setpoint/shared';
+import type {CalendarOut, CommandOut, ProposalOut, ProposalReminderInput, RecurringScope, Settings, TodoistProjectOut} from '@setpoint/shared';
 import {useRef, useState} from 'react';
 import type {CSSProperties} from 'react';
 import {useResource} from '../../api/client.ts';
@@ -18,7 +24,7 @@ import {CALENDARS_PATH, createSettled, SETTINGS_PATH, TODOIST_PROJECTS_PATH, upd
 import {detailWhen} from '../../logic/detail.ts';
 import {createInput, emptyDraft, fromProposal} from '../../logic/editorDraft.ts';
 import {localDate} from '../../logic/format.ts';
-import {failedLine, proposalHome, proposalSummary} from '../../logic/search.ts';
+import {failedLine, proposalHome, proposalSummary, REMIND_INSTEAD, reminderInput, reminderPassed} from '../../logic/search.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {colourVar} from '../accounts.ts';
 import {foldAway} from '../fold.ts';
@@ -27,13 +33,15 @@ import {ProposalCard} from './ProposalCard.tsx';
 
 const SCOPE_WORDS: Record<RecurringScope, string> = {this: 'This event only', following: 'This and following events', all: 'All events in the series'};
 
-export function ProposalChip({proposal, now, timeZone, phone = false, done = false, onActed}: {
+export function ProposalChip({proposal, now, timeZone, phone = false, done = false, onActed, onRemind}: {
   proposal: ProposalOut;
   now: number;
   timeZone: string;
   phone?: boolean;
   done?: boolean;
   onActed?: () => void;
+  // Offered (a new task with a day): sets it as a reminder instead. Throws with its words when refused.
+  onRemind?: (input: ProposalReminderInput) => Promise<void>;
 }) {
   const task = proposal.kind === 'task';
   const {change} = proposal;
@@ -47,7 +55,7 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
   const host = useRef<HTMLElement>(null);
   const today = localDate(now, timeZone);
   if (closed || done) return null;
-  if (editing && !phone) return <ProposalCard proposal={proposal} now={now} timeZone={timeZone} inAnswer onCancel={() => setEditing(false)} onActed={onActed} />;
+  if (editing && !phone) return <ProposalCard proposal={proposal} now={now} timeZone={timeZone} inAnswer onCancel={() => setEditing(false)} onActed={onActed} onRemind={onRemind} />;
 
   const defaultProject = projects?.find(one => one.name === settings?.todoist.default_project)?.name ?? projects?.find(one => one.inbox)?.name ?? null;
   const home = proposalHome(proposal.item, calendars, defaultProject);
@@ -81,10 +89,24 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
       onActed?.();
     }
   }
+  // Set as a reminder instead: the chip waits, then the answer shows the reminder in its place.
+  const day = proposal.item.due_date;
+  const passed = day !== null && reminderPassed(day, proposal.item.due_at, now, timeZone);
+  async function remind() {
+    if (pending || !onRemind || day === null || passed) return;
+    setPending(true);
+    setFailed(null);
+    try {
+      await onRemind(reminderInput(proposal.item.title, day, proposal.item.due_at));
+    } catch (error) {
+      setFailed((error as Error).message);
+    }
+    setPending(false);
+  }
   const edit = () => {
     if (!phone) setEditing(true);
     else if (change) openEditorSheet({kind: proposal.kind, date: today, item: change.item, change, onActed});
-    else openProposalSheet(proposal, today, timeZone, onActed);
+    else openProposalSheet(proposal, today, timeZone, onActed, onRemind);
   };
 
   const wasTitle = change && change.changes.title !== undefined ? change.item.title : null;
@@ -131,6 +153,11 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
           {canApprove && (
             <button type="button" className="btn" disabled={pending} onClick={() => void approve()}>
               {pending && <span className="spin"><Icon name="progress_activity" size={16} /></span>}{action}
+            </button>
+          )}
+          {onRemind && day !== null && (
+            <button type="button" className="btn quiet" disabled={pending} aria-disabled={passed || undefined} data-tip={passed ? 'Already passed' : undefined} onClick={() => void remind()}>
+              {REMIND_INSTEAD}
             </button>
           )}
           <button type="button" className={canApprove ? 'btn quiet' : 'btn'} disabled={pending} onClick={edit}>Edit</button>

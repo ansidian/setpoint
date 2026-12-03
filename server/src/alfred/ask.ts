@@ -29,6 +29,7 @@ import {withBody} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
 import {costMicros} from '../domain/aiCost.ts';
 import {localDay, localTime} from '../domain/time.ts';
+import {toolWhen} from '../domain/checkInTime.ts';
 import {givenName, RUN_GUIDE} from '../domain/alfredChats.ts';
 import {notFound, SetpointError} from '../errors.ts';
 import {AI_ENDPOINTS, anthropicConversation} from '../providers/ai/index.ts';
@@ -388,7 +389,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   // Proposals the user created or saved since Alfred last heard: said before the follow-up, each once,
   // so a change to one goes to the item now on the calendar.
   const noted = new Set(thread?.transcript.noted ?? []);
-  const acted = earlier.flatMap(turn => turn.proposals.flatMap((proposal, index) => (proposal.acted && !noted.has(`${turn.id}:${index}`) ? [{key: `${turn.id}:${index}`, proposal}] : [])));
+  const acted = earlier.flatMap(turn => turn.proposals.flatMap((proposal, index) => (proposal.acted && !noted.has(`${turn.id}:${index}`) ? [{key: `${turn.id}:${index}`, turn, proposal}] : [])));
   // Fixes applied since, keyed apart from the proposals ("fix:turn:index"). One undone after it was
   // said is said as undone, and its key goes, so applying it again is said again. Fixes aren't
   // replaced: each stands on its own.
@@ -396,7 +397,12 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   const applied = earlier.flatMap(turn => turn.fixes.flatMap((fix, index) => (fix.acted && !noted.has(fixKey(turn.id, index)) ? [{key: fixKey(turn.id, index), fix}] : [])));
   const undone = earlier.flatMap(turn => turn.fixes.flatMap((fix, index) => (!fix.acted && noted.has(fixKey(turn.id, index)) ? [{key: fixKey(turn.id, index), fix}] : [])));
   const actedLine = [
-    ...acted.map(({proposal}) => `The user ${proposal.change ? 'saved the proposed change to' : 'created the proposed'} ${proposal.kind} ${JSON.stringify(proposal.item.title)}.`),
+    ...acted.map(({turn, proposal}) => {
+      // Set as a reminder instead: its words and time as set, which may have been edited.
+      const set = proposal.reminder === undefined ? undefined : turn.checkIns[proposal.reminder];
+      if (set) return `The user set a reminder instead of creating the proposed task ${JSON.stringify(proposal.item.title)}, so no task was created: ${JSON.stringify(set.what)}, ${toolWhen(set.due_at, store.timeZone)}${set.gone ? ', which they have since cancelled' : ''}.`;
+      return `The user ${proposal.change ? 'saved the proposed change to' : 'created the proposed'} ${proposal.kind} ${JSON.stringify(proposal.item.title)}.`;
+    }),
     ...applied.map(({fix}) => `The user applied the proposed fix ${JSON.stringify(fix.line)}.`),
     ...undone.map(({fix}) => `The user undid the fix ${JSON.stringify(fix.line)}.`),
   ].join(' ');

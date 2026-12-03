@@ -2,10 +2,10 @@
 // asks, the results line, each reason's parts, the highlighted runs, what the reader highlights,
 // and how a proposal's time reads.
 import {parseOperators, searchTokens} from '@setpoint/shared';
-import type {AnswerItemOut, AnswerOut, AskContext, CalendarOut, PlaceSuggestionOut, SavedPlace, Colour, ItemOut, ProposalItemOut, ProposalOut, AskStep, ProposalPrefillFailure, CalendarMatchReasonOut, CalendarSearchResultOut, HighlightOut, MatchReasonOut, SearchChip, SearchOut, SearchResultOut, SearchSuggestionOut, SourceProvider} from '@setpoint/shared';
+import type {AnswerItemOut, AnswerOut, AskContext, CalendarOut, PlaceSuggestionOut, SavedPlace, Colour, ItemOut, ProposalItemOut, ProposalOut, ProposalReminderInput, AskStep, ProposalPrefillFailure, CalendarMatchReasonOut, CalendarSearchResultOut, HighlightOut, MatchReasonOut, SearchChip, SearchOut, SearchResultOut, SearchSuggestionOut, SourceProvider} from '@setpoint/shared';
 import {timeRange} from './calendar.ts';
 import {describeRule, describeTaskRepeat} from './compose.ts';
-import {clockTime, localDate} from './format.ts';
+import {clockTime, instantAt, localDate} from './format.ts';
 import {placeName} from './place.ts';
 import {reminderLines} from './reminders.ts';
 import {refusalWords} from './providerWords.ts';
@@ -633,3 +633,25 @@ export function placeChoices(short: string | null, query: string, saved: readonl
   if (query.length < 2) return null;
   return {key: `search:${query}`, query, list: [...mine(query), ...(found?.query === query ? found.list : [])]};
 }
+
+/**
+ * Whether Alfred's proposal can be set as a reminder instead of created: a new task from the user's
+ * own words, with a day and no repeat (a reminder doesn't repeat), not yet acted on or replaced.
+ * Setpoint decides, not Alfred. The server refuses the rest in its own words.
+ */
+export function offersReminder(proposal: ProposalOut): boolean {
+  return proposal.kind === 'task' && proposal.message_id === null && !proposal.change && proposal.item.due_date !== null
+    && !proposal.item.repeat && !proposal.acted && !proposal.replaced;
+}
+
+/** The button that sets a new task's proposal as a reminder instead, on the chip, its card and the phone's sheet. */
+export const REMIND_INSTEAD = 'Remind me instead';
+
+/** What setting a task's proposal as a reminder sends, from its title, day and time as they stand. */
+export const reminderInput = (title: string, day: string, at: string | null): ProposalReminderInput => ({title: title.trim(), due_date: day, due_at: at});
+
+/** The moment a reminder set from a task's day and time would come: its time, else 9:00 AM on its day, as a check-in's. */
+export const reminderDue = (day: string, at: string | null, timeZone: string) => at ?? instantAt(day, 9 * 60, timeZone);
+
+/** Whether that moment has already passed, so the button is greyed out ("Already passed"). */
+export const reminderPassed = (day: string, at: string | null, now: number, timeZone: string) => Date.parse(reminderDue(day, at, timeZone)) <= now;

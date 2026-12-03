@@ -1,7 +1,7 @@
 // Search's routes, Alfred's and the proposals from an email, and Places' suggestions. Mounted under
 // /api behind the session (app.ts).
 import {
-  alfredActedInput, chatPatchInput, markDoneUndoInput, draftRestoredInput, checkInAgainInput, checkInPatchInput, checkInSheetInput, tabInput, placeInput, placesInput, askInput, proposalInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
+  alfredActedInput, chatPatchInput, markDoneUndoInput, draftRestoredInput, checkInAgainInput, checkInPatchInput, checkInSheetInput, tabInput, placeInput, placesInput, askInput, proposalInput, proposalReminderInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
 } from '@setpoint/shared';
 import type {AskEvent} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
@@ -13,6 +13,7 @@ import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
 import {answerDraft, draftRestored} from '../alfred/drafting.ts';
 import {commandPresenter} from '../commands/index.ts';
 import {answerCheckIn} from '../alfred/settingCheckIns.ts';
+import {setProposalReminder} from '../alfred/proposalReminder.ts';
 import {setCheckInFromSheet} from '../alfred/sheetCheckIn.ts';
 import {archiveChat, askAgain, changeCheckIn, closeCheckIn, markCheckInDone, undoMarkDone, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
@@ -154,6 +155,11 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     if (fix) fixActed(store, turn_id, index, acted);
     else proposalActed(store, turn_id, index);
     return c.body(null, 204);
+  });
+  // A new task's proposal set as a reminder instead, shown in its place as his check-ins are.
+  api.post('/alfred/turns/:id/proposals/:index/reminder', async c => {
+    const input = parse(proposalReminderInput, await body(c));
+    return c.json(setProposalReminder(store, id(c.req.param('id')), draftIndex(c.req.param('index')), input));
   });
   // A draft Alfred wrote, as his answer's card shows it, and Discard's Undo starting it again.
   api.get('/alfred/turns/:id/drafts/:index', c => c.json(answerDraft(store, id(c.req.param('id')), draftIndex(c.req.param('index')))));

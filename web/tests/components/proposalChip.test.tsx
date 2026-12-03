@@ -6,11 +6,14 @@
 // sends only what differs from the item. Nothing is sent before Create or Save, and either one
 // going through tells the server the proposal was acted on. What Alfred set beyond the title, day,
 // times and place shows on one line (a change's was-line struck), and in the full card marked as
-// his. The server is faked at fetch: the calendars, the days' items and the commands.
-import type {AnswerOut, CalendarOut, ItemOut, ProposalOut} from '@setpoint/shared';
+// his. A new task with a day has Remind me instead, on the chip and its card: it sends only the
+// reminder, with the title and time as they stand, and the reminder takes the chip's place; refused,
+// the chip says why and stays. The server is faked at fetch: the calendars, the days' items, the
+// commands and the reminder.
+import type {AnswerCheckInOut, AnswerOut, CalendarOut, ItemOut, ProposalOut} from '@setpoint/shared';
 import {DEFAULT_SETTINGS, SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
-import {page} from 'vitest/browser';
+import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
 import type {Alfred} from '../../src/app/search/state.ts';
@@ -47,16 +50,43 @@ const alfredWith = (turns: AnswerOut[]): Alfred => ({open: true, turns, waiting:
 const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200, headers: {'content-type': 'application/json'}});
 const confirmed = {id: 1, target: 'item', target_id: 7, kind: 'item_update', state: 'confirmed', provider: 'google', provider_message: null, retry: null, can_retry: false, can_move_back: false, previous: null, created_at: SEED_NOW, settled_at: SEED_NOW};
 
+const PLUMBER: ProposalOut = {
+  kind: 'task', message_id: null, from_email: [], conflict: null,
+  item: {kind: 'task', calendar_id: 4, title: 'Call the plumber', all_day: true, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: '2026-10-13', due_at: '2026-10-13T22:00:00.000Z', time_zone: SEED_TIME_ZONE, place: null, project: null},
+};
+// The reminder as the server answers it: the words and time sent, waiting.
+const reminderCard = (path: string, body: {title: string; due_at: string | null}): AnswerCheckInOut => {
+  const [, turnId] = /turns\/(\d+)\//.exec(path)!;
+  const due = body.due_at ?? '2026-10-13T16:00:00.000Z';
+  return {
+    turn_id: Number(turnId), index: 0, check_in_id: 40, what: body.title, due_at: due, gone: null,
+    check_in: {
+      check_in_id: 40, conversation_id: 1, conversation_name: 'Plumber', archived: false, title: body.title, what: body.title, asked: 'remind me to call the plumber Tuesday at 3', asked_at: SEED_NOW,
+      note: '', due_at: due, status: 'upcoming', ran_at: null, finding: null, error: null, run: null, sources: [], items: [], condition: [], mark_done: null, set_from: 'reminder',
+    } as unknown as AnswerCheckInOut['check_in'],
+  };
+};
+let refuse = false;
+let reminded: AnswerCheckInOut | null = null;
+
 let sent: {method: string; path: string; body: unknown}[] = [];
 beforeEach(() => {
   sent = [];
+  refuse = false;
+  reminded = null;
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
     const method = init?.method ?? 'GET';
     if (method !== 'GET') {
       sent.push({method, path: url.pathname.replace(/^\/api/, ''), body: init?.body ? JSON.parse(String(init.body)) : null});
+      if (url.pathname.endsWith('/reminder')) {
+        if (refuse) return new Response(JSON.stringify({error: {code: 'reminder_passed', message: 'That time has already passed.'}}), {status: 409, headers: {'content-type': 'application/json'}});
+        reminded = reminderCard(url.pathname, JSON.parse(String(init!.body)));
+        return json(reminded);
+      }
       return url.pathname.endsWith('/alfred/acted') ? new Response(null, {status: 204}) : json(confirmed);
     }
+    if (url.pathname.includes('/check-ins/') && reminded) return json(reminded);
     if (url.pathname.endsWith('/calendars')) return json(CALENDARS);
     if (url.pathname.endsWith('/items')) return json({from: url.searchParams.get('from'), to: url.searchParams.get('to'), items: url.searchParams.get('from') === '2026-10-09' ? [gym] : []});
     if (url.pathname.endsWith('/settings')) return json({...DEFAULT_SETTINGS, reminders: {event_minutes_before: null, task_time: null}, time_to_leave: {enabled: true, buffer_minutes: 5}, todoist: {default_project: null}});
@@ -65,7 +95,10 @@ beforeEach(() => {
     return json([]);
   });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const card = (list: AnswerOut[]) => <div style={{width: 560}}><AnswerCard alfred={alfredWith(list)} scoped={false} openId={null} accounts={new Map()} now={NOW} timeZone={SEED_TIME_ZONE} onOpen={vi.fn()} /></div>;
 const show = (proposal: ProposalOut) => render(card([answer(proposal)]));
@@ -143,4 +176,66 @@ test('a change of reminders says them as they become, and under it as they were'
   await expect.element(chip.getByText('1 hour before')).toBeVisible();
   const was = chip.getByText('10 min before');
   await expect.element(was).toBeVisible();
+});
+
+const reminderPost = (body: unknown, turnId = turns) => ({method: 'POST', path: `/alfred/turns/${turnId}/proposals/0/reminder`, body});
+
+test('Remind me instead on a new task with a day: sends only the reminder, its title and time, and the reminder takes the chip\'s place', async () => {
+  await show(PLUMBER);
+  const chip = page.getByRole('region', {name: 'Proposal: add as task'});
+  await expect.element(chip.getByRole('button', {name: 'Remind me instead'})).toBeVisible();
+  expect(sent).toEqual([]);
+  await chip.getByRole('button', {name: 'Remind me instead'}).click();
+  // No task: nothing goes to /items, and nothing more is said to /acted (the server records it).
+  await expect.poll(() => sent).toEqual([reminderPost({title: 'Call the plumber', due_date: '2026-10-13', due_at: '2026-10-13T22:00:00.000Z'})]);
+  await expect.element(page.getByRole('region', {name: 'Proposal: add as task'})).not.toBeInTheDocument();
+  const reminder = page.getByRole('region', {name: 'Check-in'});
+  await expect.element(reminder.getByText('Reminder', {exact: true})).toBeVisible();
+  await expect.element(reminder.getByText('Call the plumber')).toBeVisible();
+  await expect.element(reminder.getByRole('button', {name: 'Cancel'})).toBeVisible();
+});
+
+test('Remind me instead from the full card sends the title and time as edited there', async () => {
+  // The card reads the clock itself: the seed's, running on.
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  vi.setSystemTime(NOW);
+  await show(PLUMBER);
+  await page.getByRole('region', {name: 'Proposal: add as task'}).getByRole('button', {name: 'Edit'}).click();
+  const full = page.getByRole('form', {name: 'Proposal: add as task'});
+  await userEvent.fill(full.getByLabelText('Describe the task'), 'Call the plumber about the leak');
+  const time = full.getByLabelText('Start', {exact: true});
+  await userEvent.clear(time);
+  await userEvent.type(time, '5p{Enter}');
+  await full.getByRole('button', {name: 'Remind me instead'}).click();
+  await expect.poll(() => sent).toEqual([reminderPost({title: 'Call the plumber about the leak', due_date: '2026-10-13', due_at: '2026-10-14T00:00:00.000Z'})]);
+  await expect.element(page.getByRole('region', {name: 'Check-in'}).getByText('Call the plumber about the leak')).toBeVisible();
+});
+
+test('a refusal stays in the chip with its words; a moment already past is greyed out and sends nothing', async () => {
+  refuse = true;
+  await show(PLUMBER);
+  const chip = page.getByRole('region', {name: 'Proposal: add as task'});
+  await chip.getByRole('button', {name: 'Remind me instead'}).click();
+  await expect.element(chip.getByText('That time has already passed.')).toBeVisible();
+  await expect.element(chip.getByText('Call the plumber')).toBeVisible();
+
+  const today: ProposalOut = {...PLUMBER, item: {...PLUMBER.item, due_date: '2026-10-07', due_at: null}};
+  await show(today);
+  const past = page.getByRole('region', {name: 'Proposal: add as task'}).last().getByRole('button', {name: 'Remind me instead'});
+  await expect.element(past).toHaveAttribute('aria-disabled', 'true');
+  await expect.element(past).toHaveAttribute('data-tip', 'Already passed');
+  sent = [];
+  // Greyed out, it's no target for a pointer: pressed anyway, it sends nothing.
+  past.element().dispatchEvent(new MouseEvent('click', {bubbles: true}));
+  await expect.element(past).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
+test('no Remind me instead on an event, a change, a task from an email or one with no day', async () => {
+  for (const proposal of [DENTIST, CHANGE, {...PLUMBER, message_id: 12, from_email: ['title' as const]}, {...PLUMBER, item: {...PLUMBER.item, due_date: null, due_at: null}}]) {
+    const {unmount} = await show(proposal);
+    await expect.element(page.getByRole('region', {name: /^Proposal/}).getByRole('button', {name: 'Edit'})).toBeVisible();
+    expect(page.getByRole('button', {name: 'Remind me instead'}).elements()).toHaveLength(0);
+    unmount();
+  }
 });

@@ -8,7 +8,7 @@
 // Alfred's proposal card (`openProposalSheet`, the draft his answer proposed).
 // An invitation of two or more events opens the review instead (importRun.ts's `openReview`), which
 // shows here too. The shell draws one `PhoneSheets`.
-import type {CalendarOut, ItemOut, ItemsOut, ProposalOut, RecurringScope} from '@setpoint/shared';
+import type {CalendarOut, ItemOut, ItemsOut, ProposalOut, ProposalReminderInput, RecurringScope} from '@setpoint/shared';
 import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
@@ -27,6 +27,7 @@ import {CreatedItemDetail} from '../CreatedItem.tsx';
 import type {IconName} from '../../ui/glyphs.ts';
 import {BottomSheet, SheetChoice} from './BottomSheet.tsx';
 import {createFromSheet, deleteWithUndo, saveFromSheet} from './itemActions.ts';
+import {toastFailure} from '../toast.ts';
 import './editorSheet.css';
 
 type Opened = EditorOpen & {seq: number};
@@ -56,9 +57,14 @@ export function openEditorSheet(open: EditorOpen) {
  * Opens the editor sheet on a proposal as it stands, Alfred's in an answer: his title, day, times
  * and place, not the email's own reading of them again (`message` would ask the server for that).
  */
-export function openProposalSheet(proposal: ProposalOut, today: string, zone: string, onActed?: () => void) {
+export function openProposalSheet(proposal: ProposalOut, today: string, zone: string, onActed?: () => void, onRemind?: (input: ProposalReminderInput) => Promise<void>) {
   const draft = fromProposal(emptyDraft(proposal.kind, today), {proposal, reminders: null, newProject: false}, zone);
-  openEditorSheet({kind: proposal.kind, date: draft.date, kept: {draft, kind: proposal.kind}, onActed});
+  // Remind me instead closes the sheet, as Create does; the answer shows the reminder, and a refusal is said in a toast.
+  const remind = onRemind && ((input: ProposalReminderInput) => {
+    closeEditorSheet();
+    void onRemind(input).catch(toastFailure('Failed to set the reminder'));
+  });
+  openEditorSheet({kind: proposal.kind, date: draft.date, kept: {draft, kind: proposal.kind}, onActed, ...(remind ? {onRemind: remind} : {})});
 }
 
 export const closeEditorSheet = () => set(null);

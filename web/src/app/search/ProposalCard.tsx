@@ -11,11 +11,14 @@
 // which shows its detail in the card's place (CreatedItem.tsx), once the item has been read.
 //
 // In Alfred's answer it opens from his proposal chip's Edit (ProposalChip.tsx), and Cancel goes back to it.
+// A new task's has Remind me instead (`onRemind`) beside Create while it's still a one-off task with a
+// day: the reminder is set with its title and time as edited, waiting in the card as Create does,
+// and the answer shows it in the card's place.
 //
 // Opened from the reader, the model's prefill may be on its way (`fill`): the fields wait locked
 // under skeletons, then fill with its answer, or unlock as the rules filled them with a red line in
 // the head saying the prefill didn't come.
-import type {CalendarOut, CommandOut, ItemChanges, ItemCreateInput, ItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
+import type {CalendarOut, CommandOut, ItemChanges, ItemCreateInput, ItemOut, ProposalOut, ProposalReminderInput, RecurringScope} from '@setpoint/shared';
 import {useRef, useState} from 'react';
 import {getJson, refresh, setCached, useResource} from '../../api/client.ts';
 import {CALENDARS_PATH, createSettled, itemPath, TODOIST_PROJECTS_PATH, updateSettled} from '../../api/items.ts';
@@ -29,7 +32,7 @@ import {foldAway} from '../fold.ts';
 const NO_ITEMS = () => [];
 const nothing = () => {};
 
-export function ProposalCard({proposal, now, timeZone, onClose, onCancel, onActed, onCreated, inAnswer = false, fill = null}: {
+export function ProposalCard({proposal, now, timeZone, onClose, onCancel, onActed, onRemind, onCreated, inAnswer = false, fill = null}: {
   proposal: ProposalOut;
   // The reader's prefill: on its way, or why it didn't come. Null when it's in or there's none.
   fill?: 'waiting' | PrefillMiss | null;
@@ -42,6 +45,8 @@ export function ProposalCard({proposal, now, timeZone, onClose, onCancel, onActe
   onCancel?: () => void;
   // In an answer: its Create or Save went through.
   onActed?: () => void;
+  // In an answer, a new task's: sets it as a reminder instead. Throws with its words when refused.
+  onRemind?: (input: ProposalReminderInput) => Promise<void>;
   // In the reader: its Create went through, the new item read. The reader takes the card away.
   onCreated?: (id: number) => void;
 }) {
@@ -99,10 +104,23 @@ export function ProposalCard({proposal, now, timeZone, onClose, onCancel, onActe
   const save = (item: ItemOut, changes: ItemChanges, scope: RecurringScope) =>
     send(() => updateSettled(item.id, {changes, scope, occurrence_start: item.occurrence_start}));
   const change = proposal.change;
+  // The reminder set, the answer shows it in the card's place; refused, the card says why.
+  async function remind(input: ProposalReminderInput) {
+    if (pending || !onRemind) return;
+    setPending(true);
+    setFailed(null);
+    try {
+      await onRemind(input);
+    } catch (error) {
+      setFailed((error as Error).message);
+    }
+    setPending(false);
+  }
 
   return (
     <Editor open={{kind: proposal.kind, date: localDate(now, timeZone), ...(change ? {item: change.item, change} : {})}} calendars={calendars} today={localDate(now, timeZone)} timeZone={timeZone}
       dayItems={NO_ITEMS} handed={false} onPreview={nothing} onCreate={input => void create(input)} onSave={(item, changes, scope) => void save(item, changes, scope)} onDelete={nothing} onClose={onCancel ?? close}
-      card={{proposal, pending, failed, quiet: inAnswer, form, filling: fill === 'waiting', missed: fill && fill !== 'waiting' ? prefillMissLine(fill) : null}} />
+      card={{proposal, pending, failed, quiet: inAnswer, form, filling: fill === 'waiting', missed: fill && fill !== 'waiting' ? prefillMissLine(fill) : null,
+        ...(onRemind ? {onRemind: (input: ProposalReminderInput) => void remind(input)} : {})}} />
   );
 }

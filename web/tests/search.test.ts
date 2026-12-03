@@ -6,7 +6,7 @@ import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
   operatorAt, operatorMarks, operatorValues, withOperatorPick,
-  FOLD_OPENS_UNDER, answerItemWhen, firstSection, nextAsk, foldFor, foldStartsOpen, leftOutSection, mentionsLine, resultSections, standsForWords, wordsBack, sameSuggestion, asksForSuggestion, suggestionKey, toggledFold, alfredQuestion, typedAfter, withStep, calendarResultGroups, calendarResultLine, failedLine, prefillMissLine, proposalHome, proposalSummary, replacedTurns, shownProposals, finishedWords, resultDay, phraseRuns, namesProject, projectChoice, projectMatches, projectMenu, rankMatches, queryParts, readerMarks, reasonParts, resultSender, resultsLine, searchedLine, segments, showsQuestion, shownCalendarReasons, shownReasons, shownSources,
+  FOLD_OPENS_UNDER, answerItemWhen, firstSection, nextAsk, foldFor, foldStartsOpen, leftOutSection, mentionsLine, resultSections, standsForWords, wordsBack, sameSuggestion, asksForSuggestion, suggestionKey, toggledFold, alfredQuestion, typedAfter, withStep, calendarResultGroups, calendarResultLine, failedLine, offersReminder, prefillMissLine, proposalHome, reminderPassed, proposalSummary, replacedTurns, shownProposals, finishedWords, resultDay, phraseRuns, namesProject, projectChoice, projectMatches, projectMenu, rankMatches, queryParts, readerMarks, reasonParts, resultSender, resultsLine, searchedLine, segments, showsQuestion, shownCalendarReasons, shownReasons, shownSources,
 } from '../src/logic/search.ts';
 import type {Run} from '../src/logic/search.ts';
 
@@ -615,6 +615,35 @@ describe('proposalSummary: Alfred\'s chip\'s line for what he set beyond the tit
     expect(proposalSummary(change, zone)).toEqual({now: '1 hour before', was: '10 min before'});
     const cleared = {...change, item: {...change.item, reminders: []}, change: {...change.change, changes: {reminders: []}}};
     expect(proposalSummary(cleared, zone)).toEqual({now: 'No reminders', was: '10 min before'});
+  });
+});
+
+describe('offersReminder: which of Alfred\'s proposals can be set as a reminder instead', () => {
+  const item = {kind: 'task' as const, calendar_id: 9, title: 'Call the plumber', all_day: true, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: '2026-10-13', due_at: null, time_zone: zone, place: null, project: null};
+  const task: ProposalOut = {kind: 'task', message_id: null, from_email: [], conflict: null, item};
+  const event: ProposalOut = {...task, kind: 'event', item: {...item, kind: 'event', all_day: false, starts_at: '2026-10-13T22:00:00.000Z', ends_at: '2026-10-13T23:00:00.000Z', due_date: null}};
+  const change = {item: {...item, id: 4} as unknown as ItemOut, changes: {title: 'Call the plumber back'}, scope: 'this' as const};
+  test.each<[string, ProposalOut, boolean]>([
+    ['a new task from the user\'s words, with a day', task, true],
+    ['the same with a time', {...task, item: {...item, due_at: '2026-10-13T22:30:00.000Z'}}, true],
+    ['a task with no day', {...task, item: {...item, due_date: null}}, false],
+    ['a repeating task (a reminder doesn\'t repeat)', {...task, item: {...item, repeat: 'every tue'}}, false],
+    ['an event', event, false],
+    ['a change to an existing task', {...task, change}, false],
+    ['a task from an email', {...task, message_id: 12, from_email: ['title']}, false],
+    ['one already acted on', {...task, acted: true}, false],
+    ['one replaced by a later answer', {...task, replaced: true}, false],
+  ])('%s', (_name, proposal, expected) => {
+    expect(offersReminder(proposal)).toBe(expected);
+  });
+
+  test.each<[string, string, string | null, boolean]>([
+    ['a later day', '2026-10-13', null, false],
+    ['today with no time is 9:00 AM, already past at 9:12', '2026-10-07', null, true],
+    ['today at a later time', '2026-10-07', '2026-10-07T17:00:00.000Z', false],
+    ['today at a time already past', '2026-10-07', '2026-10-07T16:00:00.000Z', true],
+  ])('reminderPassed: %s', (_name, day, at, expected) => {
+    expect(reminderPassed(day, at, Date.parse(SEED_NOW), zone)).toBe(expected);
   });
 });
 

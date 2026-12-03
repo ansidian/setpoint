@@ -167,14 +167,16 @@ function AskAgainMenu({dueAt, onPick, onClose}: {dueAt: string; onPick: (at: str
   };
   if (picking) {
     return (
-      <div ref={ref} className="pop ask-again-pick" role="dialog" aria-label="Ask again at" onKeyDown={onKeyDown}>
+      // Its own element (`key`), so it's placed again as it opens: it's wider than the choices, and
+      // drawn into their element it kept their place and could run out past the left.
+      <div key="pick" ref={ref} className="pop ask-again-pick" role="dialog" aria-label="Ask again at" onKeyDown={onKeyDown}>
         <div className="ask-again-title">Ask again at</div>
         <CheckInTimeFields dueAt={askAgainPickStart(dueAt, now, zone)} now={now} timeZone={zone} always save={at => onPick(at).then(onClose)} onDone={() => setPicking(false)} />
       </div>
     );
   }
   return (
-    <div ref={ref} className="pop menu snooze-list" role="menu" aria-label="Ask again" onKeyDown={onKeyDown}>
+    <div key="choices" ref={ref} className="pop menu snooze-list" role="menu" aria-label="Ask again" onKeyDown={onKeyDown}>
       {askAgainOptions(dueAt, now, zone).map(option => (
         <button key={option.choice} type="button" role="menuitem" className="menu-i" onClick={() => pick(option.at)}>
           <span className="grow">{option.label}</span>

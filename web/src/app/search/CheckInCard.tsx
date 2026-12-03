@@ -25,7 +25,8 @@ import {navigate} from '../router.ts';
 import {showToast} from '../toast.ts';
 import {useFindMark} from './find.ts';
 
-export function CheckInCard({card: given, now, timeZone: zone, phone = false, onOpenChat}: {card: AnswerCheckInOut; now: number; timeZone: string; phone?: boolean; onOpenChat?: () => void}) {
+// A proposal set as a reminder instead (`reminder`) stays one once it's cancelled or deleted, when the check-in itself is gone.
+export function CheckInCard({card: given, now, timeZone: zone, phone = false, reminder = false, onOpenChat}: {card: AnswerCheckInOut; now: number; timeZone: string; phone?: boolean; reminder?: boolean; onOpenChat?: () => void}) {
   const path = answerCheckInPath(given.turn_id, given.index);
   const {data} = useResource<AnswerCheckInOut>(path);
   const card = data ?? given;
@@ -39,13 +40,14 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
   const gone = shown.state === 'cancelled' || shown.state === 'deleted';
   const condition = checkIn && !gone ? conditionLine(checkIn, now, zone) : null;
   const dueAt = checkIn?.due_at ?? card.due_at;
+  const asReminder = reminder || (checkIn !== null && isReminder(checkIn));
 
   const cancel = () => {
     if (!checkIn) return;
     setCancelling(true);
     setChanging(false);
     removeCheckIn(checkIn, {
-      words: 'Cancelled check-in',
+      words: asReminder ? 'Cancelled reminder' : 'Cancelled check-in',
       onUndo: () => setCancelling(false),
       onGone: () => void refresh(path).finally(() => setCancelling(false)),
     });
@@ -61,7 +63,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
       aria-label="Check-in" data-check-in={card.check_in_id}>
       <div className="card-h">
         <Icon name={shown.state === 'held' || shown.state === 'skipped' ? 'task_alt' : shown.state === 'closed' || shown.state === 'quiet' ? 'check' : 'schedule'} size={16} />
-        <span className="card-title">{checkIn && isReminder(checkIn) ? 'Reminder' : 'Check-in'}</span>
+        <span className="card-title">{asReminder ? 'Reminder' : 'Check-in'}</span>
         <span className="card-sub">· {shown.line}</span>
       </div>
       <div className="card-b">
@@ -78,7 +80,7 @@ export function CheckInCard({card: given, now, timeZone: zone, phone = false, on
             {/* Once it ran, the header's "Ran …" says when. */}
             {(upcoming || gone) && <div className="chip-when num" data-tip={fullTimestamp(dueAt, zone)}>{snoozeWhen(dueAt, now, zone)}</div>}
             {condition && <div className="chip-meta"><div className="checkin-if">{condition}</div></div>}
-            {checkIn && !isReminder(checkIn) && (shown.state === 'ready' || shown.state === 'closed' || shown.state === 'quiet' || shown.state === 'failed') && (
+            {checkIn && !asReminder && (shown.state === 'ready' || shown.state === 'closed' || shown.state === 'quiet' || shown.state === 'failed') && (
               <div className="chip-meta"><div className="checkin-finding" data-find={mark}>{checkIn.error ? `Couldn’t check: ${checkIn.error}` : checkIn.finding}</div></div>
             )}
             {upcoming && (
