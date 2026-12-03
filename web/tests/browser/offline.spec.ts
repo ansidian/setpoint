@@ -9,7 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {AllOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
-import {cleanUp, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, pauseClock, startSetpoint, test, until} from './harness.ts';
 
 after(cleanUp);
 
@@ -108,6 +108,52 @@ test('offline, a cold launch draws the Inbox, an HTML email opened online and th
     await page.context().setOffline(true);
     await page.reload();
     await until('the mark and the pill', () => page.locator('.boot .offline-pill').textContent(), text => text === 'Can’t reach Setpoint, retryingRetry now');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a launch whose first ask is lost (a phone just woken) draws what\'s kept, asks again inside the grace and never shows the pill', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as {pills: string[]}).pills = seen;
+      new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(node => {
+        if (node instanceof HTMLElement && node.matches('.offline-pill')) seen.push(node.textContent ?? '');
+      }))).observe(document, {childList: true, subtree: true});
+    });
+    // The page's clock is the check's: the second ask and the grace come when the check says.
+    await page.clock.install();
+    await page.goto(`${setpoint.base}/inbox`);
+    await page.locator('.list .row').first().waitFor();
+    await until('the Inbox is kept', () => keptAnswers(page), kept => kept.some(key => key.startsWith('/mail/')));
+
+    // The next launch: nothing reaches Setpoint, though the browser's network is up.
+    let lost = true;
+    await page.route(/\/api\/(me|events)/, route => (lost ? route.abort('connectionrefused') : route.continue()));
+    await pauseClock(page);
+    const asked = page.waitForRequest(request => request.url().endsWith('/api/me'));
+    await page.goto(`${setpoint.base}/inbox`);
+    await asked;
+    await page.locator('.list .row').first().waitFor();
+    assert.equal(await page.locator('.boot').count(), 0, 'the app, not the mark');
+
+    // A second later it asks again, and Setpoint answers: the stream opens at once.
+    lost = false;
+    const answered = page.waitForResponse(response => response.url().endsWith('/api/me') && response.ok());
+    const stream = page.waitForResponse(response => response.url().includes('/api/events') && response.ok());
+    await page.clock.runFor(1000);
+    await answered;
+    await stream;
+    await setpoint.idle();
+    // Past the grace, no pill came and nothing dims.
+    await page.clock.runFor(2500);
+    await setpoint.idle();
+    assert.deepEqual(await page.evaluate(() => (window as unknown as {pills: string[]}).pills), []);
+    assert.equal(await page.locator('.main.offline').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

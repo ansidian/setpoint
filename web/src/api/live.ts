@@ -10,8 +10,9 @@
 // dims but stays readable. The grace means a laptop waking or a Wi-Fi handoff never cries wolf.
 // Retry now reconnects at once, and so does the page being shown again.
 //
-// A launch drawn from kept answers (auth.ts, api/offline.ts) is offline from the start: the pill
-// shows at once, and says when Setpoint last answered.
+// A launch drawn from kept answers (auth.ts, api/offline.ts) is offline from the start, and its pill
+// says when Setpoint last answered: at once with the browser's network down, else after the grace,
+// which a launch whose first ask was lost (a phone just woken) gets back inside (Root asks again).
 import {LIVE_EVENT_TYPES, OFFLINE_GRACE_MS} from '@setpoint/shared';
 import type {LiveEvent} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
@@ -121,8 +122,12 @@ function connect() {
 export function startLive(refused: () => void, offlineFrom: number | null = null) {
   onRefused = refused;
   if (offlineFrom !== null && downSince === null) {
-    downSince = offlineSince = offlineFrom;
+    downSince = offlineFrom;
     refuseWrites(OFFLINE_REFUSAL);
+    // The browser's network up, the launch's ask may be one lost connection (a phone just woken):
+    // the grace, as for any drop. Down, the pill at once.
+    if (navigator.onLine) startGrace();
+    else offlineSince = offlineFrom;
     tell();
   }
   if (source || timer !== undefined) return;

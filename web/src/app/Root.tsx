@@ -2,13 +2,16 @@
 // Then it shows the app with live updates while the user is signed in, or the sign-in card. Either
 // fades in after the mark. A 401 later swaps the app for the card and keeps the address. If Setpoint
 // is unreachable at launch, it shows the app from what this device kept (api/offline.ts) under the
-// offline pill, or with nothing kept, the mark and the pill. It asks again every few seconds, and as
-// soon as the network is back, until Setpoint answers. Signing in, the card stays over the
+// offline pill, or with nothing kept, the mark and the pill. It asks again after a second (inside the
+// pill's grace, for a launch whose first ask was lost), then every few seconds, and as soon as the
+// network is back, until Setpoint answers. An answer after a launch from kept answers opens the
+// live stream at once. Signing in, the card stays over the
 // app for the 180 ms it takes to scale away while the app fades in. The app icon's number follows
 // the Unread while signed in and clears on signing out (appBadge.ts).
-import {useEffect, useState} from 'react';
+import {STREAM_RETRY_MS} from '@setpoint/shared';
+import {useEffect, useRef, useState} from 'react';
 import {checkSession, keptLaunchSince, useAuth, useKeptLaunch} from '../api/auth.ts';
-import {RECONNECT_MS, startLive, stopLive} from '../api/live.ts';
+import {RECONNECT_MS, retryNow, startLive, stopLive} from '../api/live.ts';
 import {motion, skeleton} from '../tokens.ts';
 import {AlfredInk} from '../ui/Icon.tsx';
 import {App} from './App.tsx';
@@ -57,13 +60,25 @@ export function Root() {
   useEffect(() => {
     if (!asking) return;
     const retry = () => void checkSession();
+    const soon = window.setTimeout(retry, STREAM_RETRY_MS);
     const timer = window.setInterval(retry, RECONNECT_MS);
     window.addEventListener('online', retry);
     return () => {
+      window.clearTimeout(soon);
       window.clearInterval(timer);
       window.removeEventListener('online', retry);
     };
   }, [asking]);
+
+  // Setpoint answered after a launch from kept answers: the stream now, not at its next try.
+  const wasKept = useRef(false);
+  useEffect(() => {
+    if (keptLaunch !== null) wasKept.current = true;
+    else if (wasKept.current && auth === 'in') {
+      wasKept.current = false;
+      retryNow();
+    }
+  }, [keptLaunch, auth]);
 
   if (auth === 'checking') return <Boot />;
   if (auth === 'unreachable') return <Unreachable />;
