@@ -3,10 +3,11 @@
 // row below when its row leaves), the keys on the open chat or else the row under the cursor (E, A
 // and R on a chat, quiet on an archived one's R and while a field has the keys; H on a Ready
 // check-in, E on an Upcoming one, quiet in its editor), each key's hint in its button's tip, the
-// right-click menus by row kind, and an action on a row that isn't the open chat leaving the open
-// chat as it is (chatActions' Delete and its Undo). A chat row's Open in Alfred's window opens it as
-// a tab, its ring at once, and isn't offered on a row that's a tab or archived; Delete closes a
-// chat's tab at once and its Undo opens it again. The server is faked at fetch.
+// right-click menus by row kind, a menu taking its own keys, and an action on a row that isn't the
+// open chat leaving the open chat as it is (Delete and its Undo; with no chat open, chatActions'
+// Delete and its Undo stay on the page). A chat row's Open in Alfred's window opens it as a tab, its
+// ring at once, and isn't offered on a row that's a tab or archived. Delete closing a chat's tab is
+// alfredThread.test.tsx's, from the tab's menu. The server is faked at fetch.
 import type {ChatRowOut, CheckInOut, ConversationOut} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -18,7 +19,7 @@ import type {AlfredRoute} from '../../src/app/alfred/chats.ts';
 import '../../src/app/alfred/alfred.css';
 import {ContextMenu, closeContextMenu} from '../../src/app/ContextMenu.tsx';
 import {navigate, useRoute} from '../../src/app/router.ts';
-import {isTabOpen, resetAlfred, syncTabs} from '../../src/app/search/alfred.ts';
+import {isTabOpen, resetAlfred} from '../../src/app/search/alfred.ts';
 import {closeFind} from '../../src/app/search/find.ts';
 import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
@@ -225,7 +226,7 @@ test('a key with a chat open acts on it, not on the row under the cursor: E goes
   expect(sent).toEqual([{method: 'POST', path: '/alfred/conversations/5/archive'}]);
 });
 
-test('a chat row\'s menu: Open, Rename, Archive and Delete with their keys; Delete on it with another chat open leaves that chat open, on Delete and on its Undo', async () => {
+test('a chat row\'s menu: Open, Rename, Archive and Delete with their keys; its E with another chat open deletes the row\'s chat and leaves the open one open, on Delete and on its Undo', async () => {
   await onChats('/alfred/5');
   await expect.element(pane().getByText('Answer 5.')).toBeVisible();
   await userEvent.click(chatRow(6), {button: 'right'});
@@ -233,7 +234,8 @@ test('a chat row\'s menu: Open, Rename, Archive and Delete with their keys; Dele
   expect(menuItems()).toEqual([['Open', '↵'], ['Open in Alfred’s window', null], ['Rename', 'R'], ['Archive', 'A'], ['Delete', 'E']]);
   expect(cursor()).toBe('Chat 6');
 
-  await userEvent.click(page.getByRole('menuitem', {name: /Delete/}));
+  // The menu takes E: a bare E would delete the open chat.
+  await userEvent.keyboard('e');
   await expect.element(page.getByText('Deleted Chat 6')).toBeVisible();
   await expect.element(chatRow(6)).not.toBeInTheDocument();
   expect(pathname()).toBe('/alfred/5');
@@ -398,29 +400,13 @@ test('Check-ins\' Enter: a Ready row opens its conversation, an Earlier one the 
   await expect.element(page.getByRole('form', {name: 'Check-in'})).toBeVisible();
 });
 
-test.each([
-  ['the open chat', '/alfred/5', {deleted: '/alfred', undone: '/alfred/5'}],
-  ['another chat than the open one', '/alfred/6', {deleted: '/alfred/6', undone: '/alfred/6'}],
-  ['a chat with none open', '/alfred', {deleted: '/alfred', undone: '/alfred'}],
-])('chatActions\' Delete on %s, and its Undo', async (_, at, {deleted, undone}) => {
-  window.history.replaceState(null, '', at);
+test('chatActions\' Delete on a chat with none open, and its Undo, stay on the page', async () => {
+  window.history.replaceState(null, '', '/alfred');
   await render(<ToastPill />);
   chatActions(5, 'Chat 5', false).remove();
   await expect.element(page.getByText('Deleted Chat 5')).toBeVisible();
-  expect(pathname()).toBe(deleted);
+  expect(pathname()).toBe('/alfred');
   await userEvent.click(page.getByRole('button', {name: 'Undo'}));
-  expect(pathname()).toBe(undone);
+  expect(pathname()).toBe('/alfred');
   expect(sent).toEqual([]);
-});
-
-test('chatActions\' Delete on a chat open as a tab closes its tab at once, and its Undo opens it again', async () => {
-  syncTabs({tabs: [{conversation_id: 5, name: 'Chat 5', message_id: null, turns: 1}]});
-  await render(<ToastPill />);
-  chatActions(5, 'Chat 5', false).remove();
-  await expect.element(page.getByText('Deleted Chat 5')).toBeVisible();
-  expect(isTabOpen(5)).toBe(false);
-  expect(sent).toEqual([{method: 'DELETE', path: '/alfred/tabs/5'}]);
-  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
-  expect(isTabOpen(5)).toBe(true);
-  expect(sent).toEqual([{method: 'DELETE', path: '/alfred/tabs/5'}, {method: 'POST', path: '/alfred/tabs'}]);
 });
