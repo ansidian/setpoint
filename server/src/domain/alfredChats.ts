@@ -115,7 +115,7 @@ const said = (turn: RunEarlier) => (turn.run
   : `- ${turn.at}, the user asked: ${JSON.stringify(turn.question)}${turn.answer ? ` You answered: ${JSON.stringify(turn.answer)}` : ''}`);
 
 /** Said in a run's system prompt, after Alfred's own: what a check-in's run is and how it ends. */
-export const RUN_GUIDE = 'This conversation is a check-in the user asked you to make at this time. Its first message holds what they asked, what you said you would check, a note you saved on what matters, and the emails and items it rests on. Check it now with your tools: what has changed since is what matters, so search for anything newer. Then call answer once, leading with what you found ("Jordan hasn\'t replied." or "Jordan replied Wednesday: parking is in Lot C."). When there\'s nothing the user needs to read (what they were waiting for already came, and they would have seen it), set quiet true: the check-in closes quietly.';
+export const RUN_GUIDE = 'This conversation is a check-in the user asked you to make at this time. Its first message holds what they asked, what you said you would check, a note you saved on what matters, and the emails and items it rests on. Check it now with your tools: what has changed since is what matters, so search for anything newer. Then call answer once, leading with what you found ("Jordan hasn\'t replied." or "Jordan replied Wednesday: parking is in Lot C."). When there\'s nothing the user needs to read (what they were waiting for already came, and they would have seen it), set quiet true: the check-in closes quietly. Give no choices: this check asks the user nothing.';
 
 /**
  * A check-in run's first message: its saved context alone, so the chat it came from isn't read again.

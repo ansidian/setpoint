@@ -235,8 +235,8 @@ export interface Alfred {
   failed: string | null;
   /** Opens the card, empty (Ask about this email) or with a first question. */
   start: (question?: string) => void;
-  // A follow-up, with the fix on screen when one is.
-  ask: (question: string, fix?: ShownFix | null) => void;
+  // A follow-up, with the fix on screen when one is; `choice` when it's a choice of the latest answer, pressed.
+  ask: (question: string, fix?: ShownFix | null, choice?: boolean) => void;
   // Stop: the question on its way stops where it is.
   stop?: () => void;
   close: () => void;

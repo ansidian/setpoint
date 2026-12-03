@@ -1138,6 +1138,11 @@ export const alfredTurns = sqliteTable('alfred_turns', {
   trail: text('trail', {mode: 'json'}).$type<AskStep[]>().notNull().default(sql`'[]'`),
   // The user stopped it part way: `answer` is the words written by then, or null.
   stopped: integer('stopped', {mode: 'boolean'}).notNull().default(false),
+  // The choices the answer offers when it asks which of a few things the user means: 2 to 4, or none.
+  choices: text('choices', {mode: 'json'}).$type<string[]>().notNull().default(sql`'[]'`),
+  // Its question was a pressed choice of the answer before it: Alfred's words, which no tool may quote
+  // as the user's own message.
+  pressed: integer('pressed', {mode: 'boolean'}).notNull().default(false),
 }, table => [index('alfred_turns_conversation').on(table.conversationId)]);
 
 /**

@@ -62,12 +62,13 @@ export interface AskHeard {
 /**
  * A question, answered as Alfred writes it. A follow-up names its conversation, and Ask about this
  * email names the email. A new chat asked in a tab of Alfred's window (`tab`) opens as a tab on every
- * device with its first answer. It resolves to the answer, a stopped one too, or fails with the server's words.
+ * device with its first answer. A follow-up sent by pressing one of the latest answer's choices says
+ * so (`choice`). It resolves to the answer, a stopped one too, or fails with the server's words.
  */
-export async function askAlfred(question: string, {conversation, message, context, fix, ask, tab}: {conversation?: number | null; message?: number | null; context?: AskContext | null; fix?: ShownFix | null; ask?: string; tab?: boolean} = {}, heard?: AskHeard): Promise<AnswerOut> {
+export async function askAlfred(question: string, {conversation, message, context, fix, ask, tab, choice}: {conversation?: number | null; message?: number | null; context?: AskContext | null; fix?: ShownFix | null; ask?: string; tab?: boolean; choice?: boolean} = {}, heard?: AskHeard): Promise<AnswerOut> {
   let answer: AnswerOut | null = null;
   await streamJson<AskEvent>('/alfred/ask', {
-    question, ...(conversation ? {conversation_id: conversation} : {}), ...(message ? {message_id: message} : {}), ...(context ? {context} : {}), ...(conversation && fix ? {fix} : {}), ...(ask ? {ask_id: ask} : {}), ...(tab && !conversation ? {tab: true} : {}),
+    question, ...(conversation ? {conversation_id: conversation} : {}), ...(message ? {message_id: message} : {}), ...(context ? {context} : {}), ...(conversation && fix ? {fix} : {}), ...(ask ? {ask_id: ask} : {}), ...(tab && !conversation ? {tab: true} : {}), ...(conversation && choice ? {choice: true} : {}),
   }, event => {
     if (event.type === 'step') heard?.step(event.step);
     else if (event.type === 'words') heard?.words(event.text);

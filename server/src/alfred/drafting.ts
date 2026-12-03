@@ -55,6 +55,8 @@ export interface EarlierDraft {
 /** What the draft tools need beyond the other tools' context. */
 export interface DraftingContext {
   store: Store;
+  // The user's own messages in this conversation (never a pressed choice): what a draft may quote, and
+  // where an address they typed is found.
   questions: string[];
   seen: Set<number>;
   // The drafts written this question (one at most), and the chat's earlier ones, oldest first.

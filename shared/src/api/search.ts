@@ -242,6 +242,9 @@ export const askInput = z.strictObject({
   ask_id: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
   // A new chat asked from Alfred's window: it opens as a tab once its first answer is kept.
   tab: z.boolean().optional(),
+  // A follow-up sent by pressing one of the latest answer's choices. The server counts it as pressed
+  // only when the question is among that answer's choices.
+  choice: z.boolean().optional(),
 });
 
 /** What Alfred is doing for a question: the tool it last ran, or nothing before its first. */
@@ -442,6 +445,13 @@ export interface AnswerOut {
   // The user stopped it part way. `answer` is then the words he had written, or null for none, and
   // it has no sources, proposals or fixes.
   stopped: boolean;
+  // When he asks which of a few things the user means, the choices he offers (2 to 4), each sent as
+  // the user's next message when pressed; shown only under a chat's latest answer. Missing from a
+  // turn saved before he could offer them.
+  choices?: string[];
+  // Its question was one of the answer before it's choices, pressed: shown as the user's message, but
+  // Alfred's words, so nothing he creates can rest on it.
+  pressed?: boolean;
 }
 
 /**

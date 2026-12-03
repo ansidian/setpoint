@@ -57,7 +57,7 @@ export interface ToolContext {
   read: number[];
   // What this question searched, as the field shows it ("Northwind · Rejection · Mar 2026").
   searched: string[];
-  // The user's messages in this conversation, this one last.
+  // The user's own messages in this conversation, this one last: never a pressed choice, whose words are Alfred's.
   questions: string[];
   proposals: ProposalOut[];
   // The invite of an email a proposal is asked for, read before the tool runs (the tools

@@ -6,7 +6,7 @@ import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
   operatorAt, operatorMarks, operatorValues, withOperatorPick,
-  FOLD_OPENS_UNDER, answerItemWhen, firstSection, nextAsk, foldFor, foldStartsOpen, leftOutSection, mentionsLine, resultSections, standsForWords, wordsBack, sameSuggestion, asksForSuggestion, suggestionKey, toggledFold, alfredQuestion, typedAfter, withStep, calendarResultGroups, calendarResultLine, failedLine, offersReminder, prefillMissLine, proposalHome, reminderPassed, proposalSummary, replacedTurns, shownProposals, finishedWords, resultDay, phraseRuns, namesProject, projectChoice, projectMatches, projectMenu, rankMatches, queryParts, readerMarks, reasonParts, resultSender, resultsLine, searchedLine, segments, showsQuestion, shownCalendarReasons, shownReasons, shownSources,
+  FOLD_OPENS_UNDER, answerItemWhen, firstSection, nextAsk, foldFor, foldStartsOpen, leftOutSection, mentionsLine, resultSections, standsForWords, wordsBack, sameSuggestion, asksForSuggestion, suggestionKey, toggledFold, alfredQuestion, typedAfter, withStep, calendarResultGroups, calendarResultLine, failedLine, offersReminder, prefillMissLine, proposalHome, reminderPassed, proposalSummary, replacedTurns, shownProposals, finishedWords, resultDay, phraseRuns, namesProject, projectChoice, projectMatches, projectMenu, rankMatches, queryParts, readerMarks, reasonParts, resultSender, resultsLine, searchedLine, segments, showsQuestion, shownChoices, shownCalendarReasons, shownReasons, shownSources,
 } from '../src/logic/search.ts';
 import type {Run} from '../src/logic/search.ts';
 
@@ -662,5 +662,22 @@ describe('shownProposals and replacedTurns: a later proposal replaces an earlier
   ])('%s', (_name, turns, acted, expected, muted) => {
     expect(shown(turns, acted)).toEqual(expected);
     expect(replacedTurns(turns, new Set(acted))).toEqual(muted);
+  });
+});
+
+describe('shownChoices: which answers show their choices as buttons', () => {
+  const CHOICES = ['Dentist · Tue 3:00 PM', 'Cleaning · Thu 10:00 AM'];
+  const asked = {choices: CHOICES, stopped: false};
+  const plain = {choices: [], stopped: false};
+  test.each<[string, {choices?: string[]; stopped: boolean}[], number, {waiting: boolean; readOnly: boolean}, string[]]>([
+    ['the latest, with choices', [plain, asked], 1, {waiting: false, readOnly: false}, CHOICES],
+    ['one with a later turn', [asked, plain], 0, {waiting: false, readOnly: false}, []],
+    ['one with none', [plain], 0, {waiting: false, readOnly: false}, []],
+    ['one saved before choices were kept', [{stopped: false}], 0, {waiting: false, readOnly: false}, []],
+    ['the latest while a reply is on its way', [asked], 0, {waiting: true, readOnly: false}, []],
+    ['a stopped one', [{choices: CHOICES, stopped: true}], 0, {waiting: false, readOnly: false}, []],
+    ['one in an archived chat', [asked], 0, {waiting: false, readOnly: true}, []],
+  ])('%s', (_name, turns, index, state, shown) => {
+    expect(shownChoices(turns, index, state)).toEqual(shown);
   });
 });

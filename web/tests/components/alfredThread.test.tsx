@@ -32,7 +32,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200,
 
 // Each question sent, and its answer (or the server's refusal), held until the check lets it go.
 // `stream` opens its stream, for events the check sends before the answer.
-let asked: {question: string; conversation: number | null; tab: boolean; ask: string; stream: () => ReturnType<typeof heldAsk>; answer: (text: string, fields?: Partial<AnswerOut>) => void; refuse: (code: string) => void}[] = [];
+let asked: {question: string; conversation: number | null; tab: boolean; choice: boolean; ask: string; stream: () => ReturnType<typeof heldAsk>; answer: (text: string, fields?: Partial<AnswerOut>) => void; refuse: (code: string) => void}[] = [];
 // Each ask id Stop was pressed for, and each tab opened or closed on the server.
 let stops: string[] = [];
 let tabsSent: string[] = [];
@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
     if (url.pathname.endsWith('/alfred/ask')) {
-      const body = JSON.parse(String(init?.body)) as {question: string; conversation_id?: number; ask_id: string; tab?: boolean};
+      const body = JSON.parse(String(init?.body)) as {question: string; conversation_id?: number; ask_id: string; tab?: boolean; choice?: boolean};
       return new Promise<Response>(resolve => {
         let held: ReturnType<typeof heldAsk> | null = null;
         const stream = () => {
@@ -62,7 +62,7 @@ beforeEach(() => {
           return held;
         };
         asked.push({
-          question: body.question, conversation: body.conversation_id ?? null, tab: body.tab ?? false, ask: body.ask_id, stream,
+          question: body.question, conversation: body.conversation_id ?? null, tab: body.tab ?? false, choice: body.choice ?? false, ask: body.ask_id, stream,
           answer: (text, fields = {}) => {
             const open = stream();
             open.send({type: 'answer', answer: {conversation_id: body.conversation_id ?? 5, turn_id: ++turnIds, at: new Date().toISOString(), question: body.question, answer: text, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false, ...fields} satisfies AnswerOut});
@@ -486,4 +486,52 @@ test('a tab with no chat yet has Close only: New chat\'s empty tab, and one whos
   await expect.poll(() => asked.length).toBe(2);
   await userEvent.click(strip().getByRole('tab', {name: 'When is dinner?'}), {button: 'right'});
   expect(menuItems().map(([label]) => label)).toEqual(['Close', 'Open on Alfred’s page', 'Rename', 'Archive', 'Delete']);
+});
+
+const choices = () => inline().getByRole('group', {name: 'Choices'});
+const CHOICES = ['Dentist · Tue 3:00 PM', 'Cleaning · Thu 10:00 AM'];
+
+test('a press sends the choice\'s words as the next message, said to be pressed, and the buttons go as he starts answering', async () => {
+  await render(<Shell place />);
+  startAlfred(SEARCH, 'When is my dentist appointment?');
+  await expect.poll(() => asked.length).toBe(1);
+  asked[0]!.answer('Two coming up. Which one?', {choices: CHOICES});
+  await expect.element(choices()).toBeVisible();
+  await userEvent.click(choices().getByRole('button', {name: CHOICES[0]}));
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked[1]).toMatchObject({question: CHOICES[0], conversation: 5, choice: true});
+  // It shows as the user's message, and the buttons are gone while he answers.
+  await expect.element(inline().getByText(CHOICES[0]!, {exact: true})).toBeVisible();
+  expect(choices().query()).toBeNull();
+  asked[1]!.answer('With Dr. Lee.');
+  await expect.element(inline().getByText('With Dr. Lee.')).toBeVisible();
+  // The older answer shows only its text.
+  expect(choices().query()).toBeNull();
+});
+
+test('typing a reply instead removes them too, sent as typed', async () => {
+  await render(<Shell place />);
+  startAlfred(SEARCH, 'When is my dentist appointment?');
+  await expect.poll(() => asked.length).toBe(1);
+  asked[0]!.answer('Two coming up. Which one?', {choices: CHOICES});
+  await expect.element(choices()).toBeVisible();
+  await userEvent.type(inline().getByLabelText('Ask a follow-up'), 'the Tuesday one{Enter}');
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked[1]).toMatchObject({question: 'the Tuesday one', choice: false});
+  expect(choices().query()).toBeNull();
+  asked[1]!.answer('With Dr. Lee.');
+  await expect.element(inline().getByText('With Dr. Lee.')).toBeVisible();
+  expect(choices().query()).toBeNull();
+});
+
+test('they\'re ordinary buttons for the keyboard: Tab reaches one and Enter presses it', async () => {
+  await render(<Shell place />);
+  startAlfred(SEARCH, 'When is my dentist appointment?');
+  await expect.poll(() => asked.length).toBe(1);
+  asked[0]!.answer('Two coming up. Which one?', {choices: CHOICES});
+  await expect.element(choices()).toBeVisible();
+  (choices().getByRole('button', {name: CHOICES[1]}).element() as HTMLElement).focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked[1]).toMatchObject({question: CHOICES[1], choice: true});
 });

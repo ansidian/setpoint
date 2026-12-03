@@ -56,7 +56,7 @@ export interface PreparedCheckIn {
 export interface CheckInContext {
   store: Store;
   now: string;
-  // The user's messages in this chat with when each was asked, this one last.
+  // The user's own messages in this chat with when each was asked, this one last: never a pressed choice.
   asked: {question: string; at: string}[];
   seen: Set<number>;
   // The events and tasks list_items and search_calendar gave this question, by key.

@@ -397,6 +397,10 @@
   .ph-title-pop .menu-i > .ph-title-count { margin-left: auto; color: var(--ink3); font-size: 13px; }
   .ph-title-pop .menu-i > .ph-title-count + .ph-title-check { margin-left: 0; }
   .ph-title-pop .menu-i[aria-checked="false"] > .ph-title-check { visibility: hidden; }
+  /* Alfred's choices: each a whole fingertip's target on a row of its own, drawn at --ph-tap with a
+     clear gap between them, so the target is what shows and a tap never lands on the next one. */
+  .choices { max-width: 100%; flex-direction: column; align-items: flex-end; gap: 10px; }
+  .choices .btn { min-height: var(--ph-tap); padding: 10px 16px; font-size: 15px; }
   /* A row with its own ×: Alfred's open chats in his sheet's title menu. */
   .ph-title-row { display: flex; align-items: center; gap: 2px; }
   .ph-title-row > .menu-i { flex: 1 1 auto; width: auto; min-width: 0; }

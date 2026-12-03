@@ -12,7 +12,9 @@
 // takes the place of its ↵: the answer stops where it is. Then the trail folds away and the answer
 // fades up. A stopped turn keeps its trail and the words written, and says Stopped.
 // A long list of sources shows its first five and Show all. Proposals in an answer show as the
-// proposal chip, a draft he wrote as its card (DraftCard.tsx), a check-in he set up as its card (CheckInCard.tsx), and a registered module's fixes (Jobs') one at a time, each a chip with its evidence emails. While the thread is read back after a reload, a skeleton holds its place and the
+// proposal chip, a draft he wrote as its card (DraftCard.tsx), a check-in he set up as its card (CheckInCard.tsx), and a registered module's fixes (Jobs') one at a time, each a chip with its evidence emails.
+// When the latest answer asks which of a few things the user means, its choices follow it as buttons,
+// each sending its words as the next message; they go once any reply is sent, and an archived chat shows none. While the thread is read back after a reload, a skeleton holds its place and the
 // field is dimmed. In Alfred's window the card has no header of its own: the window's title bar,
 // with its tabs, is it (AlfredWindow.tsx). On the phone an item's row opens its detail on the Agenda instead, and the follow-up
 // field takes the keys only when tapped, so no keyboard rises on its own. In the phone's sheet the
@@ -32,7 +34,7 @@ import type {ShownFix} from '../../api/search.ts';
 import {AI_PATH} from '../../api/settings.ts';
 import {addDays, age, fullTimestamp} from '../../logic/format.ts';
 import type {Route} from '../../logic/route.ts';
-import {alfredStepDone, alfredStepLine, answerItemWhen, answerSegments, searchedLine, offersReminder, replacedTurns, shownProposals, shownSources, showsQuestion} from '../../logic/search.ts';
+import {alfredStepDone, alfredStepLine, answerItemWhen, answerSegments, searchedLine, offersReminder, replacedTurns, shownChoices, shownProposals, shownSources, showsQuestion} from '../../logic/search.ts';
 import type {AskStep} from '@setpoint/shared';
 import {Icon} from '../../ui/Icon.tsx';
 import {ItemCard} from '../calendar/detail/ItemCard.tsx';
@@ -256,6 +258,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
             )}
             {turn.drafts?.map(one => <DraftCard key={`${one.turn_id}:${one.index}`} draft={one} accounts={accounts} now={now} timeZone={timeZone} phone={phone} />)}
             {turn.check_ins?.filter(one => !turn.proposals.some(proposal => proposal.reminder === one.index)).map(one => <CheckInCard key={`${one.turn_id}:${one.index}`} card={one} now={now} timeZone={timeZone} phone={phone} />)}
+            <Choices choices={shownChoices(turns, index, {waiting: asking || loading, readOnly})} onPress={choice => alfred.ask(choice, viewing, true)} />
             {pane?.after?.(turn.turn_id)}
           </Fragment>
         ))}
@@ -374,6 +377,20 @@ function ApplicationRow({application, opens}: {application: AnswerApplicationOut
   return (
     <button type="button" className="src app" data-application={application.application_id}
       onClick={() => navigate({page: 'jobs', open: application.application_id})}>{content}</button>
+  );
+}
+
+/**
+ * The latest answer's choices when he asks which one the user means: each a button that sends its
+ * words as their next message. They go as he starts answering it, or once any reply is sent.
+ */
+function Choices({choices, onPress}: {choices: string[]; onPress: (choice: string) => void}) {
+  const mark = useFindMark();
+  if (!choices.length) return null;
+  return (
+    <div className="choices" role="group" aria-label="Choices">
+      {choices.map(choice => <button key={choice} type="button" className="btn out sm" data-find={mark} onClick={() => onPress(choice)}>{choice}</button>)}
+    </div>
   );
 }
 
