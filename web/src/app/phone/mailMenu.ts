@@ -9,6 +9,7 @@ import {mailMenu} from '../../logic/mailMenu.ts';
 import type {MailHere} from '../../logic/mailMenu.ts';
 import type {InboxView} from '../../logic/route.ts';
 import {inDrafts} from '../../logic/selection.ts';
+import {useSendingDrafts} from '../compose/composer.ts';
 import {navigate} from '../router.ts';
 import type {TitleMenuRow} from './TitleMenu.tsx';
 
@@ -22,7 +23,8 @@ export function useMailMenu(place: MailPlace): TitleMenuRow[] {
   const {data: snoozed} = useResource<SnoozedOut>(SNOOZED_PATH);
   // Drafts counts what's being written: a draft scheduled to send is Scheduled's, on the desktop, and
   // an email being sent is no one's.
-  const writing = drafts?.drafts.filter(inDrafts).length ?? 0;
+  const sent = useSendingDrafts();
+  const writing = drafts?.drafts.filter(row => inDrafts(row) && !sent.has(row.id)).length ?? 0;
   const groups = mailMenu(place, {
     unread: place.page === 'inbox' ? place.unread : counts?.unread ?? 0,
     attention: place.page === 'inbox' ? place.attention : counts?.attention ?? 0,

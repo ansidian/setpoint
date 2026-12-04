@@ -26,6 +26,7 @@ import type {PlacePage} from '../logic/keptPlace.ts';
 import type {Route} from '../logic/route.ts';
 import {routePath} from '../logic/route.ts';
 import {inDrafts, scheduledAt} from '../logic/selection.ts';
+import {useSendingDrafts} from './compose/composer.ts';
 import {Icon, Mark} from '../ui/Icon.tsx';
 import {CalendarSidebar} from './calendar/CalendarSidebar.tsx';
 import {openContextMenu} from './ContextMenu.tsx';
@@ -176,8 +177,9 @@ export function Sidebar({route}: {route: Route}) {
   const {data: drafts} = useResource<DraftsOut>(DRAFTS_PATH);
   const {data: snoozed} = useResource<SnoozedOut>(SNOOZED_PATH);
   // The server lists emails being sent and scheduled ones with the drafts: each count takes its own.
+  const sent = useSendingDrafts();
   const scheduled = drafts?.drafts.filter(row => scheduledAt(row)).length ?? 0;
-  const writing = drafts?.drafts.filter(inDrafts).length ?? 0;
+  const writing = drafts?.drafts.filter(row => inDrafts(row) && !sent.has(row.id)).length ?? 0;
   const folded = useRail();
   const foldable = useSidebarFoldable();
   const {peek, onPointerOver, onPointerLeave} = usePeek(folded && foldable);

@@ -62,7 +62,7 @@ import {DescriptionText} from '../calendar/DescriptionText.tsx';
 import {LoadFailed, useArrival, useLoadFailed} from '../states/Loading.tsx';
 import {AllSkeleton, BodySkeleton} from '../states/Skeletons.tsx';
 import {ComposerPlace} from './Composer.tsx';
-import {closeComposer, discardDrafts, newMessage, openDraft, popOutDrafts, useOpenComposer} from './composer.ts';
+import {closeComposer, discardDrafts, newMessage, openDraft, popOutDrafts, useOpenComposer, useSendingDrafts} from './composer.ts';
 import type {OpenComposer} from './composer.ts';
 import {ScrollThumb} from '../ScrollThumb.tsx';
 
@@ -106,7 +106,8 @@ export function DraftsPage({route}: {route: DraftsRoute}) {
     const ids = new Set(listed?.map(row => row.id));
     if ([...going].some(id => !ids.has(id))) setGoing(new Set([...going].filter(id => ids.has(id))));
   }
-  const rows = useMemo(() => (listed ?? []).filter(row => !going.has(row.id) && inDrafts(row)), [listed, going]);
+  const sent = useSendingDrafts();
+  const rows = useMemo(() => (listed ?? []).filter(row => !going.has(row.id) && !sent.has(row.id) && inDrafts(row)), [listed, going, sent]);
   const stops = useMemo(() => rows.map((row): Stop => ({key: `draft:${row.id}`, kind: 'row', group: 'all', id: row.id})), [rows]);
   const failed = useLoadFailed([load]);
   const composer = useOpenComposer();
