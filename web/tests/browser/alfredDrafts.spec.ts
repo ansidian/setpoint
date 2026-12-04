@@ -1,5 +1,5 @@
-// Alfred's drafts against the fake Anthropic (fakeAlfred.ts), Help me write's body its `writer`:
-// asked for a reply to Theo, he finds the thread and the draft waits in Drafts, its card in his answer.
+// Alfred's drafts against the fake Anthropic (fakeAlfred.ts), the body written by him in his second
+// step: asked for a reply to Theo, he finds the thread and the draft waits in Drafts, its card in his answer.
 // Open puts it in the composer with his words: on the desktop Drafts, the reply under its
 // conversation and his window up on the chat, Back returning to his page; on the phone the
 // composer's sheet, and Discard takes it out of Drafts at once, the toast's Undo bringing it back and the card
@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {after} from 'node:test';
 import type {DraftsOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
-import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
+import {draftStep, FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
 import {cleanUp, holdToast, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
@@ -19,17 +19,18 @@ after(cleanUp);
 const QUESTION = 'Draft a reply to Theo asking about parking';
 const BODY = 'Hi Theo,\n\nIs there parking near the cabin?\n\nThanks!';
 
-/** The reply question: searches Theo, drafts a reply on his thread, then says it's in Drafts. */
+/** The reply question: searches Theo, readies a reply on his thread and writes it, then says it's in Drafts. */
 function draftsAlfred({question, results}: AlfredTurn): Call {
   const asked = question.split('The user\'s question: ').at(-1)!.trim();
   const searched = results.find(result => 'searched' in result) as {results: {message_id: number}[]} | undefined;
   if (!searched) return {name: 'search_mail', input: {query: 'Theo'}};
-  if (!results.some(result => 'ready' in result)) return {name: 'draft_email', input: {owner_instruction: asked, kind: 'reply', message_id: searched.results[0]!.message_id}};
+  const step = draftStep(results, {name: 'draft_email', input: {owner_instruction: asked, kind: 'reply', message_id: searched.results[0]!.message_id}}, BODY);
+  if (step) return step;
   return {name: 'answer', input: {found: true, text: 'A reply to Theo is in Drafts for you to open, edit and send.', source_ids: [], name: 'Theo · parking'}};
 }
 
 async function withAlfred() {
-  const fake = await fakeAlfred(draftsAlfred, {writer: () => ({name: 'write_draft', input: {text: BODY}})});
+  const fake = await fakeAlfred(draftsAlfred);
   const setpoint = await startSetpoint({env: {SETPOINT_DEV_AI_URL: fake.url}}).catch(async (error: unknown) => {
     await fake.close();
     throw error;

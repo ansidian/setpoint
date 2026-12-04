@@ -56,12 +56,11 @@ import {enabledRegistrations} from './registered.ts';
 import type {AlfredRegistration} from './registered.ts';
 import {attachmentAsked, runTool} from './tools.ts';
 import type {ToolContext} from './tools.ts';
-import {CHECK_IN_TOOL_NAME, DRAFT_TOOL_NAMES} from './prompt.ts';
+import {CHECK_IN_TOOL_NAME, DRAFT_TOOL_NAMES, WRITE_BODY_TOOL_NAME} from './prompt.ts';
 import {keepCheckIns, presentCheckIns, runCheckInTool} from './settingCheckIns.ts';
 import type {CheckInContext, PreparedCheckIn} from './settingCheckIns.ts';
-import {earlierDrafts, keepDrafts, presentDrafts, replyingTo, runDraftTool} from './drafting.ts';
+import {earlierDrafts, keepDrafts, presentDrafts, replyingTo, runDraftTool, runWriteBody, UNWRITTEN, unwritten} from './drafting.ts';
 import type {DraftingContext, PreparedDraft} from './drafting.ts';
-import type {WriteOptions} from './write.ts';
 
 export interface AlfredOptions {
   // The provider's base URL. Tests point it at a fake on 127.0.0.1.
@@ -72,11 +71,9 @@ export interface AlfredOptions {
   engine?: SyncEngine | null;
   // Tools a removable module registers (Jobs', from server.ts), offered while it's on.
   registered?: AlfredRegistration[];
-  // Help me write's, for the drafts Alfred writes (its endpoints, and a dev run's canned draft).
-  writing?: WriteOptions;
 }
 
-/** Model turns per question before Alfred gives up (help me write's draft too) */
+/** Model turns per question before Alfred gives up (writing a draft's body takes them too) */
 export const MAX_STEPS = 10;
 
 // The questions in flight that can be stopped, by the page's ask id.
@@ -107,7 +104,7 @@ export const STOPPED_RESULT = 'Stopped by the user.';
 export const STOPPED_NOTE = 'The user stopped your last answer before you finished it.';
 /** Added when that answer had prepared a proposal or a fix: a stopped turn shows none. */
 export const STOPPED_UNSHOWN = 'Nothing you proposed in it was shown to them.';
-/** Added when that answer had written a draft, or begun one: a stopped turn keeps none. */
+/** Added when that answer had readied a draft, written or not: a stopped turn keeps none. */
 export const STOPPED_UNSAVED = 'No draft from it was saved to Drafts.';
 /** Added when that answer had set up a check-in: a stopped turn keeps none. */
 export const STOPPED_NO_CHECK_IN = 'No check-in from it was set up.';
@@ -463,6 +460,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     let final: Final | null = null;
     let pending: ToolResult[] = [];
     let nudged = false;
+    // Told the draft it readied has no body yet (once).
+    let unwrittenSaid = false;
     // The trail, as the card shows it: each step once, a step taken twice in a row shown once.
     const trail: AskStep[] = [];
     // Stopped: the answer's words written so far, null for none.
@@ -487,7 +486,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         const turn: StreamedTurn = await client.converseStream({
           model, system, tools, transcript: items, maxOutputTokens: MAX_OUTPUT_TOKENS, signal,
         }, call => {
-          if (call.name !== 'answer') return;
+          // An answer that will be refused for an unwritten draft isn't shown as it's written.
+          if (call.name !== 'answer' || (unwritten(drafting) && !unwrittenSaid)) return;
           const words = partialString(call.partialJson, 'text');
           if (words !== null) heard(words.trimStart());
         });
@@ -516,17 +516,23 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
               results.push(stoppedResult(call));
               continue;
             }
+            if (call.name === 'answer' && !final && unwritten(drafting) && !unwrittenSaid) {
+              // A draft readied and never written: he's told once, to write it or say he didn't.
+              unwrittenSaid = true;
+              results.push({id: call.id, output: JSON.stringify({error: UNWRITTEN}), error: true});
+              continue;
+            }
             if (call.name === 'answer' && !final) {
               final = finalOf(call.input);
               results.push({id: call.id, output: JSON.stringify({shown: true})});
               continue;
             }
             took(stepOf(store, call.name, call.input, registered));
-            if ((DRAFT_TOOL_NAMES as readonly string[]).includes(call.name)) {
-              // Help me write writes the body; a Stop meanwhile ends it, keeping nothing.
-              const outcome = drafting ? await runDraftTool(drafting, call.name, call.input, options.writing ?? {endpoints: options.endpoints, timeoutMs: options.timeoutMs}, signal) : {output: JSON.stringify({error: `There's no tool called ${call.name}.`}), error: true};
-              if (outcome === 'stopped') results.push(stoppedResult(call));
-              else results.push({id: call.id, output: outcome.output, ...(outcome.error ? {error: true} : {})});
+            if ((DRAFT_TOOL_NAMES as readonly string[]).includes(call.name) || call.name === WRITE_BODY_TOOL_NAME) {
+              // He readies the draft, then writes its body himself.
+              const outcome = !drafting ? {output: JSON.stringify({error: `There's no tool called ${call.name}.`}), error: true}
+                : call.name === WRITE_BODY_TOOL_NAME ? runWriteBody(drafting, call.input) : runDraftTool(drafting, call.name, call.input);
+              results.push({id: call.id, output: outcome.output, ...(outcome.error ? {error: true} : {})});
               continue;
             }
             if (call.name === CHECK_IN_TOOL_NAME) {
@@ -600,7 +606,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     /** The stopped turn, kept: its trail and the words written, and the thread ready to go on from it. */
     function keepStopped(words: string | null): AnswerOut {
       const proposed = context.proposals.length > 0 || (context.fixes?.length ?? 0) > 0;
-      const wrote = (drafting?.drafts.length ?? 0) > 0 || drafting?.interrupted === true;
+      const wrote = (drafting?.drafts.length ?? 0) > 0;
       const setUp = (settingUp?.checkIns.length ?? 0) > 0;
       return save({answer: words, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], stopped: true},
         [STOPPED_NOTE, proposed && STOPPED_UNSHOWN, wrote && STOPPED_UNSAVED, setUp && STOPPED_NO_CHECK_IN].filter(Boolean).join(' '));

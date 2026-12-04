@@ -1,12 +1,18 @@
 // Alfred's drafts: a reply or a new email he writes when the user's own message asks for one, saved
-// to Drafts with his answer, never sent. draft_email finds who it goes to and from which account
-// (domain/alfredDrafts.ts), and Help me write (write.ts) writes the body from the user's message, with
-// its own model, evidence and usage purpose. revise_draft rewrites the chat's latest draft from a
-// follow-up ("make it shorter"), until the user has edited it themselves: then it's theirs.
+// to Drafts with his answer, never sent. It takes two steps. draft_email finds who it goes to and from
+// which account (domain/alfredDrafts.ts) and writes nothing: its result hands him what Help me write
+// reads (write.ts: the email answered, the last few emails with that person) and its rules for the
+// body. Then he writes the body himself with write_body, with the whole chat in front of him, so what
+// it found is in the draft. He may write it once more to correct it before he answers; the last is
+// kept. revise_draft readies the chat's latest draft for a follow-up ("make it shorter"), its body so
+// far in the result, until the user has edited it themselves: then it's theirs. When the user asks for
+// that draft again in the other form (the reply as a new email, or the reverse), draft_email with
+// replaces_last writes the new one in its place: kept with the answer, the earlier one leaves Drafts
+// and its card gives way, unless the user edited it meanwhile.
 //
-// The body is written while Alfred answers, but nothing is kept until his answer is: the draft goes
-// into Drafts in the same write as the turn, so a Stop, a failure or the step limit leaves Drafts as
-// it was. A check-in's run has no user's message to ask for one, so it has neither tool.
+// Nothing is kept until his answer is: the draft goes into Drafts in the same write as the turn, so a
+// Stop, a failure or the step limit leaves Drafts as it was, and a draft addressed but never written
+// keeps nothing. A check-in's run has no user's message to ask for one, so it has none of the tools.
 //
 // The card his answer shows reads the draft as Drafts has it now (`presentDraft`): its recipients,
 // subject and first lines, and whether it waits as he wrote it, was edited, is sending, was sent or
@@ -15,23 +21,29 @@
 // (`draftRestored`). Nothing here sends: the user's Send in the composer does.
 import type {AnswerDraftOut, Recipient} from '@setpoint/shared';
 import {fillAnswer} from '@setpoint/shared/draftFill';
-import {plainText} from '@setpoint/shared/richText';
+import {plainText, writeMarkdown} from '@setpoint/shared/richText';
 import type {Block} from '@setpoint/shared/richText';
 import {and, desc, eq, isNull, sql} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import type {StoredDraft} from '../db/schema.ts';
 import {draftState, editedSince, newEmailAccount, replyTarget, resolvePerson} from '../domain/alfredDrafts.ts';
 import type {SeenPerson} from '../domain/alfredDrafts.ts';
-import {conflict, notFound, SetpointError} from '../errors.ts';
-import {createDraft, fromOptions, isEmptyDraft, sendAddresses, updateDraft} from '../sending/drafts.ts';
+import {conflict, notFound} from '../errors.ts';
+import {createDraft, discardDraft, fromOptions, isEmptyDraft, sendAddresses, updateDraft} from '../sending/drafts.ts';
 import type {DraftRow} from '../sending/drafts.ts';
 import {conversationOf} from '../queries/thread.ts';
 import {isoNow, noteLive} from '../store.ts';
 import type {Store} from '../store.ts';
-import {writeFor} from './write.ts';
-import type {WriteOptions} from './write.ts';
+import {blocksOf, DRAFT_RULES, draftEvidence} from './write.ts';
 
-/** A draft written for this question, kept with the answer. */
+/** Where an earlier draft of the chat is: its answer, its place there, and its draft. */
+interface DraftPlace {
+  turnId: number;
+  index: number;
+  draftId: number;
+}
+
+/** A draft readied for this question, kept with the answer once its body is written. */
 export interface PreparedDraft {
   kind: 'reply' | 'new';
   messageId: number | null;
@@ -40,9 +52,13 @@ export interface PreparedDraft {
   to: Recipient[];
   cc: Recipient[];
   subject: string;
-  body: Block[];
-  // A rewrite: the record it rewrites, by its turn and place.
-  revises?: {turnId: number; index: number; draftId: number};
+  // Null until write_body gives it; how many times it was given.
+  body: Block[] | null;
+  writes: number;
+  // A rewrite: the record it rewrites.
+  revises?: DraftPlace;
+  // A redo in the other form: the earlier draft it takes the place of.
+  supersedes?: DraftPlace;
 }
 
 /** A draft an earlier answer in this chat wrote. */
@@ -59,11 +75,9 @@ export interface DraftingContext {
   // where an address they typed is found.
   questions: string[];
   seen: Set<number>;
-  // The drafts written this question (one at most), and the chat's earlier ones, oldest first.
+  // The draft readied this question (one at most), and the chat's earlier ones, oldest first.
   drafts: PreparedDraft[];
   earlier: EarlierDraft[];
-  // Stopped while Help me write wrote one: nothing was kept.
-  interrupted?: boolean;
 }
 
 type Outcome = {output: string; error: boolean};
@@ -108,8 +122,10 @@ function wroteFrom(store: Store, address: string) {
     .orderBy(desc(t.messages.receivedAt)).limit(20).all();
 }
 
-/** A draft as Help me write reads it, before it's in Drafts. */
-function unsaved(store: Store, draft: Omit<PreparedDraft, 'body' | 'revises'>): DraftRow {
+type Addressed = Pick<PreparedDraft, 'kind' | 'messageId' | 'accountId' | 'fromAddress' | 'to' | 'cc' | 'subject'>;
+
+/** A draft as the emails it reads are found for it, before it's in Drafts. */
+function unsaved(store: Store, draft: Addressed): DraftRow {
   const now = isoNow(store);
   return {
     id: 0, kind: draft.kind, messageId: draft.messageId, accountId: draft.accountId, fromAddress: draft.fromAddress,
@@ -152,7 +168,7 @@ function refused(context: DraftingContext, input: Record<string, unknown>): Outc
 }
 
 /** Where draft_email's email goes, from which account, or why not. */
-function addressed(context: DraftingContext, input: Record<string, unknown>): Omit<PreparedDraft, 'body' | 'revises'> | Outcome {
+function addressed(context: DraftingContext, input: Record<string, unknown>): Addressed | Outcome {
   const {store} = context;
   const addresses = sendAddresses(store);
   if (input.kind === 'reply') {
@@ -191,67 +207,145 @@ function addressed(context: DraftingContext, input: Record<string, unknown>): Om
   return {kind: 'new', messageId: null, accountId, fromAddress: addresses.get(accountId)![0]!.address, to: [found.person], cc: [], subject};
 }
 
+/** Why the chat's latest draft can't change now, or null with its row. */
+function latestDraft(context: DraftingContext): {last: EarlierDraft; row: DraftRow} | {why: 'none' | 'sent' | 'deleted' | 'sending' | 'edited'} {
+  const last = context.earlier.filter(one => !one.record.replaced).at(-1);
+  if (!last) return {why: 'none'};
+  const row = context.store.db.select().from(t.drafts).where(eq(t.drafts.id, last.record.draft_id)).get();
+  if (!row) return {why: last.record.sent ? 'sent' : 'deleted'};
+  if (row.sendState === 'held' || row.sendState === 'sending') return {why: 'sending'};
+  if (editedSince(last.record.written, {to: row.toRecipients, subject: row.subject, body: row.body})) return {why: 'edited'};
+  return {last, row};
+}
+
+const SEPARATE = 'You may write a separate draft instead (leave replaces_last out), and say the earlier one is still in Drafts.';
+
+/** Why draft_email can't replace the chat's latest draft with one of `kind`, or the place of the one it replaces. */
+function replacing(context: DraftingContext, kind: unknown): DraftPlace | Outcome {
+  const latest = latestDraft(context);
+  if ('why' in latest) {
+    return fail({
+      none: 'You haven\'t written a draft in this conversation to replace; leave replaces_last out.',
+      sent: 'That draft was sent, so it can\'t be replaced. You may write a separate draft (leave replaces_last out), and say the earlier one went.',
+      deleted: 'The user deleted that draft from Drafts, so there\'s nothing to replace: leave replaces_last out.',
+      sending: `That draft is being sent, so it can't be replaced. ${SEPARATE}`,
+      edited: `The user has edited that draft themselves, so it's theirs and stays. ${SEPARATE}`,
+    }[latest.why]);
+  }
+  if (latest.last.record.kind === kind) return fail(`Your last draft is already ${kind === 'reply' ? 'a reply' : 'a new email'}; use revise_draft to change it.`);
+  return {turnId: latest.last.turnId, index: latest.last.index, draftId: latest.row.id};
+}
+
 /**
- * Runs draft_email or revise_draft: the body written by Help me write, held for the answer. Stopped
- * while it writes, the result is `stopped` and nothing is held.
+ * What the body is written from, for the draft just readied: who it's from and to, the email it
+ * answers, the last few emails with that person, and the rules. The emails join the chat's seen ones,
+ * so the answer may cite them.
  */
-export async function runDraftTool(context: DraftingContext, name: string, input: Record<string, unknown> | null, writing: WriteOptions, signal: AbortSignal): Promise<Outcome | 'stopped'> {
+function brief(context: DraftingContext, draft: Addressed, more: Record<string, unknown>, next: string) {
+  const {store} = context;
+  const row = unsaved(store, draft);
+  const evidence = draftEvidence(store, row);
+  if (draft.messageId !== null) context.seen.add(draft.messageId);
+  for (const id of evidence.history_ids) context.seen.add(id);
+  const from = sendAddresses(store).get(draft.accountId)?.find(one => one.address === draft.fromAddress);
+  return {
+    addressed: true, kind: draft.kind, from: from?.name ? `${from.name} <${draft.fromAddress}>` : draft.fromAddress, to: draft.to.map(named),
+    ...(draft.cc.length ? {cc: draft.cc.map(named)} : {}), subject: draft.subject, ...more,
+    ...(evidence.email ? {email: evidence.email} : {}),
+    ...(evidence.to ? evidence.history.length ? {latest_with_them: evidence.history} : {latest_with_them: `There are no earlier emails with ${named(evidence.to)}.`} : {}),
+    rules: ['Write the body as the user, in the first person, using what this conversation found as well as these emails.', ...DRAFT_RULES],
+    next,
+  };
+}
+
+const WRITE_NEXT = 'Now write the body with write_body. Nothing is in Drafts until you answer.';
+
+/**
+ * Runs draft_email or revise_draft: the draft readied for this question, its body not yet written.
+ * Its result is what the body is written from.
+ */
+export function runDraftTool(context: DraftingContext, name: string, input: Record<string, unknown> | null): Outcome {
   if (!input) return fail('The arguments weren\'t a JSON object.');
   const no = refused(context, input);
   if (no) return no;
-  const prompt = text(input.owner_instruction);
-  let draft: Omit<PreparedDraft, 'body'>;
-  let body: Block[] = [];
   if (name === 'revise_draft') {
-    const last = context.earlier.filter(one => !one.record.replaced).at(-1);
-    if (!last) return fail('You haven\'t written a draft in this conversation; use draft_email.');
-    const row = context.store.db.select().from(t.drafts).where(eq(t.drafts.id, last.record.draft_id)).get();
-    if (!row) return fail(last.record.sent ? 'That draft was sent; it can\'t change now.' : 'The user deleted that draft from Drafts. Say so, and offer to write a new one.');
-    if (row.sendState === 'held' || row.sendState === 'sending') return fail('That draft is being sent; it can\'t change now.');
-    if (editedSince(last.record.written, {to: row.toRecipients, subject: row.subject, body: row.body})) {
-      return fail('The user has edited that draft themselves, so it\'s theirs now. Say so, and that Help me write in the composer can still change it. Don\'t rewrite it.');
+    const latest = latestDraft(context);
+    if ('why' in latest) {
+      return fail({
+        none: 'You haven\'t written a draft in this conversation; use draft_email.',
+        sent: 'That draft was sent; it can\'t change now.',
+        deleted: 'The user deleted that draft from Drafts. Say so, and offer to write a new one.',
+        sending: 'That draft is being sent; it can\'t change now.',
+        edited: 'The user has edited that draft themselves, so it\'s theirs now. Say so, and that Help me write in the composer can still change it. Don\'t rewrite it.',
+      }[latest.why]);
     }
-    draft = {kind: last.record.kind, messageId: row.messageId, accountId: row.accountId, fromAddress: row.fromAddress, to: row.toRecipients, cc: row.ccRecipients, subject: row.subject, revises: {turnId: last.turnId, index: last.index, draftId: row.id}};
-    body = row.body;
-  } else {
-    const where = addressed(context, input);
-    if ('output' in where) return where;
-    draft = where;
+    const {last, row} = latest;
+    const draft: PreparedDraft = {
+      kind: last.record.kind, messageId: row.messageId, accountId: row.accountId, fromAddress: row.fromAddress, to: row.toRecipients, cc: row.ccRecipients, subject: row.subject,
+      body: null, writes: 0, revises: {turnId: last.turnId, index: last.index, draftId: row.id},
+    };
+    context.drafts.push(draft);
+    return ok(brief(context, draft, {body_so_far: writeMarkdown(row.body).trim()}, 'Now write the new body with write_body, keeping whatever of the body so far the ask doesn\'t change. Nothing changes in Drafts until you answer.'));
   }
-  let blocks: Block[];
-  try {
-    ({blocks} = await writeFor(context.store, {...unsaved(context.store, draft), body}, {prompt, body, selection: null}, {...writing, signal}));
-  } catch (error) {
-    if (signal.aborted) {
-      context.interrupted = true;
-      return 'stopped';
-    }
-    if (error instanceof SetpointError) return fail(`The draft couldn't be written: ${error.message}`);
-    throw error;
+  let supersedes: DraftPlace | undefined;
+  if (input.replaces_last === true) {
+    const place = replacing(context, input.kind);
+    if ('output' in place) return place;
+    supersedes = place;
   }
-  if (signal.aborted) {
-    context.interrupted = true;
-    return 'stopped';
-  }
-  context.drafts.push({...draft, body: blocks});
+  const where = addressed(context, input);
+  if ('output' in where) return where;
+  const draft: PreparedDraft = {...where, body: null, writes: 0, ...(supersedes ? {supersedes} : {})};
+  context.drafts.push(draft);
+  return ok(brief(context, draft, supersedes ? {replaces: 'your last draft: once you answer, it leaves Drafts. Say you replaced it.'} : {}, WRITE_NEXT));
+}
+
+/** A body may be written twice for a question: the second corrects the first. */
+const MAX_WRITES = 2;
+
+/** Runs write_body: the readied draft's body, in Markdown, held for the answer. */
+export function runWriteBody(context: DraftingContext, input: Record<string, unknown> | null): Outcome {
+  const draft = context.drafts.at(-1);
+  if (!draft) return fail('There\'s no draft to write: call draft_email (or revise_draft) first.');
+  if (draft.writes >= MAX_WRITES) return fail('You\'ve written this body twice already; answer now. The last one is kept.');
+  const blocks = typeof input?.text === 'string' ? blocksOf(input.text) : [];
+  if (!blocks.length || !plainText(blocks).trim()) return fail('text is empty.');
+  draft.body = blocks;
+  draft.writes += 1;
   return ok({ready: true, kind: draft.kind, to: draft.to.map(named), subject: draft.subject, first_lines: firstLines(blocks), saved_to: 'Drafts, when you answer'});
+}
+
+/** Said when the answer comes while the draft readied for it has no body yet. Refused once. */
+export const UNWRITTEN = 'You readied a draft but haven\'t written its body. Write it with write_body, or answer saying you didn\'t write it: nothing goes into Drafts without a body.';
+
+/** Whether a draft was readied for this question and never written. */
+export const unwritten = (context: DraftingContext | null) => context?.drafts.some(draft => draft.body === null) ?? false;
+
+/** The earlier draft's row and record as they stand, while it's his as he wrote it: not edited, sending or gone. */
+function stillHis(store: Store, place: DraftPlace) {
+  const row = store.db.select().from(t.drafts).where(eq(t.drafts.id, place.draftId)).get();
+  const turn = store.db.select({drafts: t.alfredTurns.drafts}).from(t.alfredTurns).where(eq(t.alfredTurns.id, place.turnId)).get();
+  const record = turn?.drafts[place.index];
+  if (!row || !record || row.sendState === 'held' || row.sendState === 'sending' || editedSince(record.written, {to: row.toRecipients, subject: row.subject, body: row.body})) return null;
+  return row;
 }
 
 /**
  * The drafts written for a question go into Drafts, inside the write that keeps the answer: a new
  * one started and filled, a rewrite saved over the draft (unless the user edited it meanwhile, or
- * it went). Answers what the turn keeps, and the earlier records the rewrite replaced.
+ * it went). A redo in the other form takes the earlier draft out of Drafts once it's kept, unless the
+ * user edited it meanwhile. One readied but never written keeps nothing. Answers what the turn keeps,
+ * and the earlier records the rewrite or redo replaced.
  */
 export function keepDrafts(store: Store, drafts: PreparedDraft[]): {kept: StoredDraft[]; replaced: {turnId: number; index: number}[]} {
   const kept: StoredDraft[] = [];
   const replaced: {turnId: number; index: number}[] = [];
   for (const draft of drafts) {
+    if (!draft.body) continue;
     const written = {to: draft.to, subject: draft.subject, body: draft.body};
     if (draft.revises) {
-      const row = store.db.select().from(t.drafts).where(eq(t.drafts.id, draft.revises.draftId)).get();
-      const turn = store.db.select({drafts: t.alfredTurns.drafts}).from(t.alfredTurns).where(eq(t.alfredTurns.id, draft.revises.turnId)).get();
-      const record = turn?.drafts[draft.revises.index];
-      if (!row || !record || row.sendState === 'held' || row.sendState === 'sending' || editedSince(record.written, {to: row.toRecipients, subject: row.subject, body: row.body})) continue;
+      const row = stillHis(store, draft.revises);
+      if (!row) continue;
       updateDraft(store, row.id, {body: draft.body});
       kept.push({draft_id: row.id, kind: draft.kind, message_id: row.messageId, account_id: row.accountId, written: {to: row.toRecipients, subject: row.subject, body: draft.body}});
       replaced.push({turnId: draft.revises.turnId, index: draft.revises.index});
@@ -264,6 +358,12 @@ export function keepDrafts(store: Store, drafts: PreparedDraft[]): {kept: Stored
       ...(draft.kind === 'new' ? {from: {account_id: draft.accountId, address: draft.fromAddress}, to: draft.to, subject: draft.subject} : {}), body: draft.body,
     });
     kept.push({draft_id: row.id, kind: draft.kind, message_id: draft.messageId, account_id: draft.accountId, written});
+    // The earlier draft it was asked for in place of leaves Drafts, while it's still as he wrote it.
+    const earlier = draft.supersedes && stillHis(store, draft.supersedes);
+    if (earlier) {
+      discardDraft(store, earlier.id);
+      replaced.push({turnId: draft.supersedes!.turnId, index: draft.supersedes!.index});
+    }
   }
   for (const one of replaced) {
     const turn = store.db.select({drafts: t.alfredTurns.drafts}).from(t.alfredTurns).where(eq(t.alfredTurns.id, one.turnId)).get();
@@ -273,7 +373,7 @@ export function keepDrafts(store: Store, drafts: PreparedDraft[]): {kept: Stored
   return {kept, replaced};
 }
 
-/** A chat's drafts, oldest first, for revise_draft. */
+/** A chat's drafts, oldest first, for revise_draft and a redo. */
 export function earlierDrafts(turns: {id: number; drafts: StoredDraft[]}[]): EarlierDraft[] {
   return turns.flatMap(turn => turn.drafts.map((record, index) => ({turnId: turn.id, index, record})));
 }

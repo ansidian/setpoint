@@ -1,6 +1,7 @@
 // A fake Anthropic on 127.0.0.1 for the browser checks (server/tests/fakeModels.ts is the full one).
 // It is Anthropic's Messages API, answering Alfred's turns with the tool calls a test scripts, so
-// board 07 can show Alfred answering, and help me write's turns with the calls a `writer` scripts. It also answers a suggestion's reading of a search with
+// board 07 can show Alfred answering (a draft of his in two steps: `draftStep`), and the composer's
+// help me write's turns with the calls a `writer` scripts. It also answers a suggestion's reading of a search with
 // invented readings of the seed's mail (`SEED_READINGS`), and a proposal's prefill with invented
 // fields for the seed's mail (`SEED_PREFILLS`). Setpoint reaches it through SETPOINT_DEV_AI_URL, which only a
 // dev run accepts. With the key set, triage and the history pass ask it too. The fake tells them
@@ -257,6 +258,17 @@ export function streamedAnswer(text: string): Record<string, unknown> {
   const last = events.at(-1);
   if (last?.type !== 'answer' || !last.answer) throw new Error(`Alfred's stream ended without an answer: ${text}`);
   return last.answer;
+}
+
+/**
+ * Alfred's draft, in his two steps: `readies` (draft_email or revise_draft) first; once its result
+ * says the draft is readied, he writes `body` with write_body; once that's written, null, for the
+ * script to answer.
+ */
+export function draftStep(results: Record<string, unknown>[], readies: Call, body: string): Call | null {
+  if (results.some(result => result.ready === true && 'first_lines' in result)) return null;
+  if (results.some(result => result.addressed === true)) return {name: 'write_body', input: {text: body}};
+  return readies;
 }
 
 const LEASE = 'When does my lease renewal need to be signed?';

@@ -1,5 +1,6 @@
 // Alfred's drafts over the seed, with the model faked at the HTTP boundary (tests/fakeModels.ts):
-// Alfred's turns stream, and Help me write's turn (the body) is the fake's `write_draft` call. The
+// Alfred's turns stream. He readies the draft with draft_email (or revise_draft), then writes its
+// body himself with write_body; Help me write (the composer's `write_draft`) is never asked. The
 // seed's Theo Walsh thread is the reply (his last email is 55, on the Personal account), Sam Lee wrote
 // to the user and the user wrote to Sam Ortiz, so "Sam" is two people. Sending goes through the send
 // worker's own path on the dev provider: no test sends mail or reaches a provider.
@@ -9,7 +10,9 @@ import type {Block as RichBlock} from '@setpoint/shared/richText';
 import {and, eq, lte} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {askRun, STOPPED_NOTE, STOPPED_UNSAVED} from '../src/alfred/ask.ts';
+import {markDraftSent} from '../src/alfred/draftSent.ts';
 import {alfredTools} from '../src/alfred/prompt.ts';
+import {DRAFT_RULES} from '../src/alfred/write.ts';
 import * as t from '../src/db/schema.ts';
 import {devProvider} from '../src/providers/dev/index.ts';
 import {setSecret} from '../src/secrets/store.ts';
@@ -35,21 +38,32 @@ const isWriter = (request: FakeRequest) => (request.body.tools as {name: string}
 // The earlier answer's own result ({shown}), which a follow-up's first request carries, isn't one.
 const results = (request: FakeRequest) => blocksOf(request.body.messages.at(-1)).filter(block => block.type === 'tool_result')
   .map(block => JSON.parse(String(block.content)) as Record<string, unknown>).filter(result => !('shown' in result));
+/** Every tool result since the user's latest words: this question's, so far. */
+function sinceAsked(request: FakeRequest) {
+  const messages = request.body.messages as {role: string; content: string | Block[]}[];
+  const from = messages.findLastIndex(message => message.role === 'user' && blocksOf(message).some(block => block.type === 'text'));
+  return messages.slice(from).flatMap(message => blocksOf(message).filter(block => block.type === 'tool_result'))
+    .map(block => JSON.parse(String(block.content)) as Record<string, unknown>).filter(result => !('shown' in result));
+}
+/** The result a tool call of this question got, by what it carries. */
+const resultWith = (fake: {requests: FakeRequest[]}, key: string) => fake.requests.flatMap(sinceAsked).findLast(result => key in result);
 /** The latest user words in the request. */
 const asked = (request: FakeRequest) => blocksOf(request.body.messages.at(-1)).filter(block => block.type === 'text').map(block => block.text).join('');
 const answer = (text: string): FakeAnswer => ({calls: [{name: 'answer', input: {found: true, text, source_ids: [], name: 'Theo · parking'}}]});
 const call = (name: string, input: Record<string, unknown>): FakeAnswer => ({calls: [{name, input}]});
 
+const write = (text: string) => call('write_body', {text});
+
 /**
- * The fake as Alfred and Help me write: Alfred makes `first` (a call, or several), then answers with
- * what the tool said; Help me write writes `body`.
+ * The fake as Alfred: he makes `first` (a call, or several); once a draft is readied he writes `body`
+ * (or does what `body` says); then he answers with what this question's tools said.
  */
 function script(fake: Awaited<ReturnType<typeof fakeModels>>, first: (request: FakeRequest) => FakeAnswer, body: string | ((request: FakeRequest) => FakeAnswer) = BODY) {
   fake.answer(request => {
-    if (isWriter(request)) return typeof body === 'string' ? call('write_draft', {text: body}) : body(request);
     const said = results(request);
     if (!said.length) return first(request);
-    return answer(said.map(one => (one.error ? String(one.error) : 'Ready in Drafts.')).join(' '));
+    if (said.some(one => one.addressed)) return typeof body === 'string' ? write(body) : body(request);
+    return answer(sinceAsked(request).filter(one => !one.addressed).map(one => (one.error ? String(one.error) : 'Ready in Drafts.')).join(' '));
   });
 }
 
@@ -76,7 +90,7 @@ const card = async (c: Awaited<ReturnType<typeof draftWorld>>['c'], turnId: numb
 const replyTo = (question = REPLY): FakeAnswer => call('draft_email', {owner_instruction: question, kind: 'reply', message_id: THEO});
 
 describe('a reply Alfred drafts', () => {
-  test('it answers Theo\'s newest email from the account it came to, its body Help me write\'s, saved to Drafts with the answer and recorded under mail_drafts', async () => {
+  test('it answers Theo\'s newest email from the account it came to, its body his own from the write step, saved to Drafts with the answer and recorded under alfred', async () => {
     const {w, c, fake} = await draftWorld();
     const before = drafts(w).length;
     script(fake, () => replyTo());
@@ -91,13 +105,66 @@ describe('a reply Alfred drafts', () => {
     const row = draftRow(w, out.body.drafts[0].draft_id)!;
     expect(row).toMatchObject({kind: 'reply', messageId: THEO, accountId: PERSONAL, sendState: null});
     expect(plain(row.body)).toBe(BODY);
-    // Help me write's ask is the user's own message, and its evidence is Theo's email.
-    const written = fake.requests.find(isWriter)!;
-    expect(JSON.stringify(written.body.messages[0])).toContain(`The user asks: ${REPLY}`);
-    expect(JSON.stringify(written.body.messages[0])).toContain('<email_content message_id=\\"55\\">');
-    expect(w.store.db.select().from(t.aiUsage).all().map(row => row.purpose).sort()).toEqual(['alfred', 'alfred', 'mail_drafts']);
+    // No separate writer: the body is his, and every call is his, under alfred.
+    expect(fake.requests.some(isWriter)).toBe(false);
+    expect(w.store.db.select().from(t.aiUsage).all().map(row => row.purpose)).toEqual(['alfred', 'alfred', 'alfred']);
+    // The write step adds no line of its own to the trail.
+    expect(out.body.trail).toEqual([{tool: 'draft_email', kind: 'reply', to: 'Theo Walsh'}]);
     // Read back later, the card is the same.
     expect((await c.send('GET', `/api/alfred/conversations/${out.body.conversation_id}`)).body.turns[0].drafts).toEqual(out.body.drafts);
+  });
+
+  test('draft_email writes nothing: its result hands him the email answered, his last three emails with Theo and the writing rules, and those emails can be cited', async () => {
+    const {c, fake} = await draftWorld();
+    let history: number[] = [];
+    script(fake, () => replyTo(), request => {
+      const brief = results(request).find(one => one.addressed)!;
+      history = (brief.latest_with_them as string[]).map(one => Number(/message_id="(\d+)"/.exec(one)![1]));
+      return write(BODY);
+    });
+    const out = (await ask(c, {question: REPLY, message_id: THEO})).body;
+    const brief = resultWith(fake, 'addressed')!;
+    expect(brief).toMatchObject({kind: 'reply', to: ['Theo Walsh <theo.walsh@example.org>'], subject: 'Re: Cabin weekend in November'});
+    expect(brief).not.toHaveProperty('ready');
+    expect(brief.email).toContain('<email_content message_id="55">');
+    expect(history.length).toBeGreaterThan(0);
+    expect(history.length).toBeLessThanOrEqual(3);
+    expect(history).not.toContain(THEO);
+    expect(brief.rules).toEqual(expect.arrayContaining([...DRAFT_RULES]));
+    expect(brief.next).toContain('write_body');
+    // Those emails are the chat's now: a follow-up's answer may cite one.
+    fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'From his earlier email.', source_ids: [history[0]]}}]}));
+    const next = (await ask(c, {question: 'what did he say before?', conversation_id: out.conversation_id})).body;
+    expect(next.sources.map((one: {message_id: number}) => one.message_id)).toContain(history[0]);
+  });
+
+  test('a body written twice keeps the second; a third is refused', async () => {
+    const {w, c, fake} = await draftWorld();
+    let writes = 0;
+    fake.answer(request => {
+      const said = results(request);
+      if (!said.length) return replyTo();
+      if (said.some(one => one.addressed) || (said.some(one => one.ready) && writes < 3)) {
+        writes += 1;
+        return write(`Version ${writes}`);
+      }
+      return answer(sinceAsked(request).filter(one => one.error).map(one => String(one.error)).join(' ') || 'Ready in Drafts.');
+    });
+    const out = (await ask(c, {question: REPLY, message_id: THEO})).body;
+    expect(writes).toBe(3);
+    expect(out.answer).toContain('You\'ve written this body twice already');
+    expect(out.drafts).toEqual([expect.objectContaining({lines: 'Version 2'})]);
+    expect(plain(draftRow(w, out.drafts[0].draft_id)!.body)).toBe('Version 2');
+  });
+
+  test('a write with nothing readied is refused, and nothing is kept', async () => {
+    const {w, c, fake} = await draftWorld();
+    const before = drafts(w).length;
+    script(fake, () => write(BODY));
+    const out = (await ask(c, {question: REPLY, message_id: THEO})).body;
+    expect(out.answer).toContain('There\'s no draft to write: call draft_email (or revise_draft) first.');
+    expect(out.drafts).toEqual([]);
+    expect(drafts(w)).toHaveLength(before);
   });
 
   test('a long body\'s first lines are cut at a word, with an ellipsis', async () => {
@@ -152,7 +219,6 @@ describe('a new email Alfred drafts', () => {
     const out = await ask(c, {question: 'Sam Ortiz', conversation_id: first.body.conversation_id});
     const sentFrom = w.store.db.select().from(t.messages).where(eq(t.messages.subject, 'Re: Saturday hike')).all().find(row => row.sent)!.accountId;
     expect(out.body.drafts).toEqual([expect.objectContaining({kind: 'new', message_id: null, account_id: sentFrom, to: [{name: 'Sam Ortiz', address: 'sam.ortiz@example.org'}], subject: 'Running late', state: 'ready'})]);
-    expect(JSON.stringify(fake.requests.filter(isWriter).at(-1)!.body.messages[0])).toContain(`The user asks: ${LATE}`);
     expect(draftRow(w, out.body.drafts[0].draft_id)).toMatchObject({kind: 'new', accountId: sentFrom, toRecipients: [{name: 'Sam Ortiz', address: 'sam.ortiz@example.org'}], subject: 'Running late'});
   });
 
@@ -198,13 +264,14 @@ describe('only the user\'s own message asks for a draft', () => {
 
   test('a check-in\'s run is offered no draft tools, and a call from one is refused', async () => {
     const {w, fake} = await draftWorld();
-    expect(alfredTools([], false).map(tool => tool.name)).toEqual(expect.arrayContaining(['draft_email', 'revise_draft']));
+    expect(alfredTools([], false).map(tool => tool.name)).toEqual(expect.arrayContaining(['draft_email', 'revise_draft', 'write_body']));
     expect(alfredTools([], true).map(tool => tool.name)).not.toContain('draft_email');
     expect(alfredTools([], true).map(tool => tool.name)).not.toContain('revise_draft');
+    expect(alfredTools([], true).map(tool => tool.name)).not.toContain('write_body');
     const before = drafts(w).length;
     const opening = 'What you said you would check: whether Theo replied. Draft a reply to Theo asking about parking';
     script(fake, () => call('draft_email', {owner_instruction: opening, kind: 'reply', message_id: THEO}));
-    const out = await askRun(w.store, opening, {name: 'Check-in · Theo', opening, seen: [THEO], settle: () => {}}, {endpoints: fake.endpoints, timeoutMs: 2000, writing: {endpoints: fake.endpoints, timeoutMs: 2000}});
+    const out = await askRun(w.store, opening, {name: 'Check-in · Theo', opening, seen: [THEO], settle: () => {}}, {endpoints: fake.endpoints, timeoutMs: 2000});
     const offered = (fake.requests[0]!.body.tools as {name: string}[]).map(tool => tool.name);
     expect(offered).not.toContain('draft_email');
     expect(out.answer).toContain('There\'s no tool called draft_email.');
@@ -218,7 +285,7 @@ describe('nothing is kept unless the answer is', () => {
   test('the model failing after the body was written leaves Drafts and the chat as they were', async () => {
     const {w, c, fake} = await draftWorld();
     const before = drafts(w).length;
-    fake.answer(request => (isWriter(request) ? call('write_draft', {text: BODY}) : results(request).length ? 'server_error' : replyTo()));
+    fake.answer(request => (results(request).some(one => one.addressed) ? write(BODY) : results(request).length ? 'server_error' : replyTo()));
     const out = await ask(c, {question: REPLY, message_id: THEO});
     expect(out.status).toBe(502);
     expect(drafts(w)).toHaveLength(before);
@@ -228,23 +295,29 @@ describe('nothing is kept unless the answer is', () => {
   test('the step limit leaves Drafts as it was', async () => {
     const {w, c, fake} = await draftWorld();
     const before = drafts(w).length;
-    fake.answer(request => (isWriter(request) ? call('write_draft', {text: BODY}) : results(request).length ? call('search_mail', {query: 'parking'}) : replyTo()));
+    fake.answer(request => (results(request).some(one => one.addressed) ? write(BODY) : results(request).length ? call('search_mail', {query: 'parking'}) : replyTo()));
     const out = await ask(c, {question: REPLY, message_id: THEO});
     expect(out.body.error.code).toBe('alfred_step_limit');
     expect(drafts(w)).toHaveLength(before);
   });
 
-  test('Help me write failing: he says so, and nothing is written', async () => {
+  test('readied but never written: his answer is refused once, then kept with no draft', async () => {
     const {w, c, fake} = await draftWorld();
     const before = drafts(w).length;
-    script(fake, () => replyTo(), () => 'overloaded');
+    script(fake, () => replyTo(), () => answer('A reply to Theo is in Drafts.'));
     const out = await ask(c, {question: REPLY, message_id: THEO});
-    expect(out.body.answer).toContain('The draft couldn\'t be written');
+    expect(out.status).toBe(200);
+    expect(out.body.answer).toContain('You readied a draft but haven\'t written its body.');
+    // The refused answer's words were never shown as they came.
+    const words = out.events.flatMap(event => (event.type === 'words' ? [(event as {text: string}).text] : []));
+    expect(words.some(one => one.includes('A reply to Theo is in Drafts.'))).toBe(false);
+    expect(words.at(-1)).toContain('You readied a draft');
     expect(out.body.drafts).toEqual([]);
     expect(drafts(w)).toHaveLength(before);
+    expect(fake.requests.some(isWriter)).toBe(false);
   });
 
-  test('Stop while the body is written: the turn is kept stopped, no draft, and the next question hears it wasn\'t saved', async () => {
+  test('Stop while he writes the body: the turn is kept stopped, no draft, and the next question hears it wasn\'t saved', async () => {
     const {w, c, fake} = await draftWorld();
     const before = drafts(w).length;
     let writing: () => void = () => {};
@@ -271,7 +344,7 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
     return {...world, out, draftId: out.drafts[0].draft_id as number};
   }
 
-  test('"make it shorter" rewrites it in place from its body so far; the earlier card gives way to the new one', async () => {
+  test('"make it shorter" hands him the body so far and he rewrites it in place; the earlier card gives way to the new one', async () => {
     const {w, c, fake, out, draftId} = await drafted();
     const before = drafts(w).length;
     script(fake, () => call('revise_draft', {owner_instruction: 'make it shorter'}), 'Parking near the cabin?');
@@ -280,7 +353,12 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
     expect(next.drafts).toEqual([expect.objectContaining({draft_id: draftId, lines: 'Parking near the cabin?', state: 'ready'})]);
     expect(drafts(w)).toHaveLength(before);
     expect(plain(draftRow(w, draftId)!.body)).toBe('Parking near the cabin?');
-    expect(JSON.stringify(fake.requests.filter(isWriter).at(-1)!.body.messages[0])).toContain('Is there parking near the cabin?');
+    // revise_draft hands him the body as it stands, the emails and the rules; he writes the new one.
+    const brief = resultWith(fake, 'body_so_far')!;
+    expect(brief.body_so_far).toBe(BODY);
+    expect(brief.email).toContain('<email_content message_id="55">');
+    expect(brief.rules).toEqual(expect.arrayContaining([...DRAFT_RULES]));
+    expect(fake.requests.some(isWriter)).toBe(false);
     expect(await card(c, out.turn_id)).toMatchObject({replaced: true});
     // A second rewrite rewrites the newest card's draft.
     script(fake, () => call('revise_draft', {owner_instruction: 'friendlier'}), 'Hey Theo! Parking near the cabin?');
@@ -298,7 +376,7 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
     expect(next.answer).toContain('The user has edited that draft themselves, so it\'s theirs now.');
     expect(next.drafts).toEqual([]);
     expect(draftRow(w, draftId)!.body).toEqual([paragraph('My own words.')]);
-    expect(fake.requests.filter(isWriter)).toHaveLength(1);
+    expect(resultWith(fake, 'body_so_far')).toBeUndefined();
   });
 
   test('deleted from Drafts: a rewrite says so', async () => {
@@ -314,6 +392,80 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
     script(fake, () => call('revise_draft', {owner_instruction: 'make it shorter'}));
     const out = (await ask(c, {question: 'make it shorter'})).body;
     expect(out.answer).toContain('You haven\'t written a draft in this conversation; use draft_email.');
+  });
+});
+
+describe('asked again in the other form, his new draft replaces the earlier one', () => {
+  const AS_NEW = 'actually send that as a new email to Theo instead';
+  const asNew = (input: Record<string, unknown> = {}) => call('draft_email', {owner_instruction: AS_NEW, kind: 'new', to: 'Theo Walsh', subject: 'Parking at the cabin', replaces_last: true, ...input});
+
+  async function drafted() {
+    const world = await draftWorld();
+    script(world.fake, () => replyTo());
+    const out = (await ask(world.c, {question: REPLY, message_id: THEO})).body;
+    return {...world, out, draftId: out.drafts[0].draft_id as number};
+  }
+
+  test('a reply redone as a new email: kept with the answer, the unedited reply leaves Drafts and its card gives way', async () => {
+    const {w, c, fake, out, draftId} = await drafted();
+    const before = drafts(w).length;
+    script(fake, () => asNew(), 'Hi Theo,\n\nIs there parking near the cabin?');
+    const next = (await ask(c, {question: AS_NEW, conversation_id: out.conversation_id})).body;
+    expect(resultWith(fake, 'replaces')).toBeDefined();
+    expect(next.drafts).toEqual([expect.objectContaining({kind: 'new', message_id: null, to: [{name: 'Theo Walsh', address: 'theo.walsh@example.org'}], subject: 'Parking at the cabin', state: 'ready'})]);
+    expect(draftRow(w, draftId)).toBeUndefined();
+    expect(drafts(w)).toHaveLength(before);
+    expect(await card(c, out.turn_id)).toMatchObject({replaced: true});
+    // A follow-up now rewrites the new one.
+    script(fake, () => call('revise_draft', {owner_instruction: 'shorter'}), 'Parking?');
+    const third = (await ask(c, {question: 'shorter', conversation_id: out.conversation_id})).body;
+    expect(third.drafts[0]).toMatchObject({draft_id: next.drafts[0].draft_id, kind: 'new', lines: 'Parking?'});
+  });
+
+  test.each([
+    ['edited', 'The user has edited that draft themselves'],
+    ['held by Send', 'That draft is being sent'],
+    ['sent', 'That draft was sent'],
+  ] as const)('%s, the redo is refused and the earlier draft is untouched', async (state, refusal) => {
+    const {w, c, fake, out, draftId} = await drafted();
+    if (state === 'edited') await c.send('PATCH', `/api/mail/drafts/${draftId}`, {body: {body: [paragraph('My own words.')]}});
+    if (state === 'held by Send') expect((await c.send('POST', `/api/mail/drafts/${draftId}/send`)).status).toBe(200);
+    if (state === 'sent') {
+      // As the send worker leaves it: out of Drafts, his record marked sent.
+      markDraftSent(w.store, draftId);
+      w.store.db.delete(t.drafts).where(eq(t.drafts.id, draftId)).run();
+    }
+    const had = draftRow(w, draftId);
+    const before = drafts(w).length;
+    script(fake, () => asNew());
+    const next = (await ask(c, {question: AS_NEW, conversation_id: out.conversation_id})).body;
+    expect(next.answer).toContain(refusal);
+    expect(next.drafts).toEqual([]);
+    expect(draftRow(w, draftId)).toEqual(had);
+    expect(drafts(w)).toHaveLength(before);
+    expect(await card(c, out.turn_id)).not.toHaveProperty('replaced');
+  });
+
+  test('the same form again is refused toward revise_draft', async () => {
+    const {c, fake, out, draftId} = await drafted();
+    script(fake, () => call('draft_email', {owner_instruction: 'write it again', kind: 'reply', message_id: THEO, replaces_last: true}));
+    const next = (await ask(c, {question: 'write it again', conversation_id: out.conversation_id})).body;
+    expect(next.answer).toContain('Your last draft is already a reply; use revise_draft to change it.');
+    expect((await card(c, out.turn_id)).draft_id).toBe(draftId);
+  });
+
+  test('edited by the user between the call and the answer, both stay', async () => {
+    const {w, c, fake, out, draftId} = await drafted();
+    script(fake, () => asNew(), () => {
+      // The user edits the reply while he writes the new one.
+      w.store.db.update(t.drafts).set({body: [paragraph('My own words.')] as RichBlock[]}).where(eq(t.drafts.id, draftId)).run();
+      return write('Hi Theo,\n\nIs there parking near the cabin?');
+    });
+    const next = (await ask(c, {question: AS_NEW, conversation_id: out.conversation_id})).body;
+    expect(next.drafts).toEqual([expect.objectContaining({kind: 'new', state: 'ready'})]);
+    expect(draftRow(w, draftId)!.body).toEqual([paragraph('My own words.')]);
+    expect(await card(c, out.turn_id)).toMatchObject({state: 'edited'});
+    expect(await card(c, out.turn_id)).not.toHaveProperty('replaced');
   });
 });
 
