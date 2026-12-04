@@ -22,9 +22,9 @@ export function chooseAlfredModel(ai: Settings['ai'], keys: Record<AiProvider, b
 }
 
 /**
- * Help me write's model: Claude Opus 5.5, whatever Alfred is set to, since a draft goes out in the
- * user's name (the owner's choice; about $0.035 a simple draft, $0.07 with two lookups). It needs
- * the Anthropic key.
+ * Help me write's model, in the composer: Claude Opus 5.5, whatever Alfred is set to, since a draft
+ * goes out in the user's name (the owner's choice; about $0.035 a simple draft, $0.07 with two
+ * lookups). It needs the Anthropic key. Alfred writes his own drafts' bodies, with his own model.
  */
 export const DRAFT_MODEL = 'claude-opus-5-5';
 

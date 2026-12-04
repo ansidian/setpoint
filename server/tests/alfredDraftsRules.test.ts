@@ -76,7 +76,9 @@ describe('the account a new email goes from', () => {
 });
 
 const paragraph = (text: string) => [{type: 'paragraph' as const, runs: [{text, marks: [], href: null}]}];
-const WRITTEN = {to: [person('Theo Walsh', 'theo.walsh@example.org')], subject: 'Re: Cabin weekend', body: paragraph('Is there parking?')};
+const WRITTEN = {to: [person('Theo Walsh', 'theo.walsh@example.org')], cc: [], subject: 'Re: Cabin weekend', body: paragraph('Is there parking?')};
+// The draft as Drafts has it now: Alfred's drafts are written with no files.
+const NOW = {...WRITTEN, files: 0};
 
 describe('whether the user changed a draft since Alfred wrote it', () => {
   test.each([
@@ -87,16 +89,26 @@ describe('whether the user changed a draft since Alfred wrote it', () => {
     ['the subject changed', {subject: 'Parking'}, true],
     ['someone added', {to: [...WRITTEN.to, person('June Park', 'june.park@work.example.org')]}, true],
     ['the one it goes to changed', {to: [person('Theo Walsh', 'theo@walsh.example')]}, true],
+    ['someone added in Cc', {cc: [person('June Park', 'june.park@work.example.org')]}, true],
+    ['a file attached', {files: 1}, true],
   ])('%s', (_, change, edited) => {
-    expect(editedSince(WRITTEN, {...WRITTEN, ...change})).toBe(edited);
+    expect(editedSince(WRITTEN, {...NOW, ...change})).toBe(edited);
+  });
+
+  test('a draft written before its Cc was kept: its Cc is not compared, a file still is', () => {
+    const {cc: _cc, ...older} = WRITTEN;
+    expect(editedSince(older, {...NOW, cc: [person('June Park', 'june.park@work.example.org')]})).toBe(false);
+    expect(editedSince(older, {...NOW, files: 1})).toBe(true);
   });
 });
 
 describe('where a draft Alfred wrote stands', () => {
-  const now = (change: Partial<DraftNow> = {}): DraftNow => ({...WRITTEN, sendState: null, ...change});
+  const now = (change: Partial<DraftNow> = {}): DraftNow => ({...NOW, sendState: null, ...change});
   test.each([
     ['waiting as he wrote it', {written: WRITTEN}, now(), 'ready'],
     ['edited by the user', {written: WRITTEN}, now({body: paragraph('Mine now.')}), 'edited'],
+    ['given a Cc by the user', {written: WRITTEN}, now({cc: [person('June Park', 'june.park@work.example.org')]}), 'edited'],
+    ['a file attached by the user', {written: WRITTEN}, now({files: 1}), 'edited'],
     ['held by Send or Send later', {written: WRITTEN}, now({sendState: 'held'}), 'held'],
     ['sending, edited or not', {written: WRITTEN}, now({sendState: 'sending', subject: 'Parking'}), 'sending'],
     ['failed to send', {written: WRITTEN}, now({sendState: 'failed'}), 'failed'],

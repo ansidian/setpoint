@@ -21,7 +21,6 @@ const blocksOf = (message: {content: string | Block[]}) => (typeof message.conte
 /** The tool results the request's last message carries, parsed (an earlier answer's own {shown} left out). */
 const results = (request: FakeRequest) => blocksOf(request.body.messages.at(-1)).filter(block => block.type === 'tool_result')
   .map(block => JSON.parse(String(block.content)) as Record<string, unknown>).filter(result => !('shown' in result));
-const isWriter = (request: FakeRequest) => (request.body.tools as {name: string}[]).some(tool => tool.name === 'write_draft');
 const call = (name: string, input: Record<string, unknown>): FakeAnswer => ({calls: [{name, input}]});
 
 const DENTIST = 'Dentist · Tue 3:00 PM';
@@ -43,12 +42,12 @@ type ChoicesWorld = Awaited<ReturnType<typeof choicesWorld>>;
 /** Alfred answers with `choices` (and no tool call). */
 const asking = (fake: ChoicesWorld['fake'], choices: unknown, text = 'Which one?') => fake.answer(() => answer({text, choices, name: 'Which one'}));
 
-/** Alfred makes `first`, then answers with what the tool said; Help me write writes a short body. */
+/** Alfred makes `first`, writes a short body once a draft is readied, then answers with what the tool said. */
 function script(fake: ChoicesWorld['fake'], first: FakeAnswer) {
   fake.answer(request => {
-    if (isWriter(request)) return call('write_draft', {text: 'Hi,\n\nRunning late.'});
     const said = results(request);
     if (!said.length) return first;
+    if (said.some(one => one.addressed)) return call('write_body', {text: 'Hi,\n\nRunning late.'});
     return answer({text: said.map(one => (one.error ? String(one.error) : 'Done.')).join(' ')});
   });
 }

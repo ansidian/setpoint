@@ -1095,7 +1095,8 @@ export interface StoredDraft {
   kind: 'reply' | 'new';
   message_id: number | null;
   account_id: number;
-  written: {to: Recipient[]; subject: string; body: Block[]};
+  // As he wrote it. Its Cc is kept since a redo can replace it; an older record has none.
+  written: {to: Recipient[]; cc?: Recipient[]; subject: string; body: Block[]};
   sent?: boolean;
   replaced?: boolean;
 }
