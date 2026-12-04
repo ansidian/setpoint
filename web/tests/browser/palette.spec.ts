@@ -75,9 +75,17 @@ test('⌘K\'s Check in on this on the open email: centred, and once a time sets 
     await page.locator('.checkin-sheet [role="menuitem"]', {hasText: 'Tomorrow'}).click();
     await page.locator('.checkin-sheet').waitFor({state: 'detached'});
     await until('set', async () => (await setpoint.api<CheckInsOut>('GET', '/alfred/check-ins')).upcoming.some(one => one.set_from === 'email' && one.what.includes('Interview availability')), set => set);
-    await page.keyboard.press('Meta+k');
-    await page.locator('.palette').waitFor();
-    await until('its check-in named', () => items(page), offered => offered.includes('Check-in · Tomorrow 9:00 AM') && !offered.includes('Check in on this'));
+    // ⌘K takes its rows as it opens, and the page takes in the server's answer a moment after the
+    // server holds it, so each read opens ⌘K afresh.
+    const reopened = async () => {
+      await page.keyboard.press('Meta+k');
+      await page.locator('.palette').waitFor();
+      const offered = await items(page);
+      await page.keyboard.press('Escape');
+      await page.locator('.palette').waitFor({state: 'detached'});
+      return offered;
+    };
+    await until('its check-in named', reopened, offered => offered.includes('Check-in · Tomorrow 9:00 AM') && !offered.includes('Check in on this'));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
