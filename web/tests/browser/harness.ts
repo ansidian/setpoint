@@ -19,7 +19,7 @@ import path from 'node:path';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {describe as nodeDescribe, test as nodeTest} from 'node:test';
 import type {TestContext, TestOptions} from 'node:test';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
 import type {Browser, BrowserContext, Locator, Page, Request, Response} from 'playwright-core';
 import {holdForRun} from './lock.ts';
@@ -245,6 +245,9 @@ export interface Setpoint {
 const BUNDLE = process.env.SETPOINT_BROWSER_BUNDLE;
 const SERVER = BUNDLE ? path.join(BUNDLE, 'server.mjs') : 'server/src/server.ts';
 const TEMPLATE = BUNDLE ? path.join(BUNDLE, 'template.mjs') : 'server/src/dev/template.ts';
+// Loaded into every check's server first: its fetch reaches nothing past 127.0.0.1, so no check can
+// reach Anthropic or another provider, whatever key its data holds (a check that sets one included).
+const LOOPBACK_ONLY = pathToFileURL(path.join(ROOT, 'server', 'tests', 'loopbackOnly.ts')).href;
 
 function run(args: string[], env: NodeJS.ProcessEnv): string {
   const result = spawnSync(process.execPath, args, {cwd: ROOT, env, encoding: 'utf8'});
@@ -331,7 +334,7 @@ export async function startSetpoint({claim = true, fixtures = [], clock = 'seed'
   for (let attempt = 1; ; attempt += 1) {
     port = await freePort();
     env.SETPOINT_PORT = String(port);
-    server = spawn(process.execPath, [SERVER], {cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe']});
+    server = spawn(process.execPath, ['--import', LOOPBACK_ONLY, SERVER], {cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe']});
     errors = '';
     server.stderr!.on('data', chunk => (errors += chunk));
     const listening = `Setpoint listening on http://127.0.0.1:${port} `;
