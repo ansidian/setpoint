@@ -1,7 +1,8 @@
 // The model provider over plain HTTPS (bring your own key, set in Settings › AI): Anthropic's
 // Messages API, asked to answer through one forced tool. Triage uses it. Alfred uses its
 // conversation form at the end. The base URL is configurable so tests point it at a fake on
-// 127.0.0.1. No test or dev run reaches a real provider.
+// 127.0.0.1. No test reaches a real provider. A dev run does, with the dev key in Settings › AI,
+// unless SETPOINT_DEV_AI_URL points it at a fake.
 //
 // The forced tool, thinking off on Anthropic
 // (Sonnet 5 and Opus 5 think by default, which conflicts with a forced tool), the cacheable system

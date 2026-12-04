@@ -49,6 +49,9 @@ Todoist tasks.
   on any of these ports covers the rest. The API is the main checkout's code, so a slice that
   changes the server runs `npm run try -- --own`: its own Setpoint on a temporary copy of `data/dev`,
   removed when it stops.
+- Dev has a real Anthropic key (Settings › AI; `--own` and `--reset` keep it), so use it to try the
+  model features. Calls cost money: keep trials small. The history pass only starts by hand. Never
+  print or copy the key.
 - Don't add launch.json entries or `data/` copies. A check that needs its own instance runs it from
   your scratchpad and leaves nothing behind.
 - Pair the Chrome extension only when a check needs it (extension/README.md). The owner's own
@@ -61,8 +64,9 @@ Todoist tasks.
   cause is logic (state, timing, data), test that logic at the smallest level, not its appearance.
   There is no known-failing list.
 - Pure rules are tested as tables. Persistence runs against an ephemeral SQLite database.
-- Providers are faked at the HTTP or IMAP boundary: no test, seed or dev run reaches a real
-  provider, push service, Home Assistant or a model. No mocks of internal modules.
+- Providers are faked at the HTTP or IMAP boundary: no test or seed reaches a real provider, push
+  service, Home Assistant or a model, and a test's server fetches nothing past 127.0.0.1. Dev runs
+  reach none of them but the model (Dev server). No mocks of internal modules.
 - A widget's own behaviour goes to a component test (`web/tests/components/`); a browser check
   keeps what needs the app around it: the server, routing, layout across pages, journeys.
 - Assert what the screen does. A single value goes untested unless it's a relation that keeps

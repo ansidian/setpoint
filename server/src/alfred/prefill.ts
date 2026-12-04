@@ -12,8 +12,8 @@
 //   Anthropic key: the rules' proposal stands, and the reader says nothing.
 // - The call stays out of the AI usage ledger: it costs a fraction of a cent.
 //
-// A dev run with the dev AI fake (SETPOINT_DEV_AI_URL) and its key stored asks the fake. No test or
-// dev run reaches a real model.
+// A dev run asks Anthropic with the dev key, or the dev AI fake when SETPOINT_DEV_AI_URL is set. No
+// test reaches a real model.
 import type {ItemKind, ProposalPrefillFailure, ProposalPrefillOut} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {bodyOf} from '../db/bodies.ts';

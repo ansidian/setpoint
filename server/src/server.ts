@@ -71,7 +71,8 @@ const adapters = new Adapters({
 }, config.production ? null : devProvider({delayMs: 600, refuse: boardRefusals, held: holdFile ? () => fs.existsSync(holdFile) : undefined,
   down: downFile ? () => fs.existsSync(downFile) : undefined}));
 // Triage runs as jobs on the same engine. With no AI key, new mail waits in Unsorted.
-// Development only (config refuses it in production): every model call goes to a fake on the loopback.
+// SETPOINT_DEV_AI_URL, development only (config refuses it in production), sends every model call to
+// a fake on the loopback. Without it a dev run asks Anthropic with the dev key, as production does.
 const aiEndpoints = config.devAiUrl ? {anthropic: config.devAiUrl} : AI_ENDPOINTS;
 // Jobs reads what triage sorts in the accounts it lists. Triage's onSorted nudges its worker.
 // Its JD lookups read the hiring platforms and posting pages only in production.
@@ -91,7 +92,7 @@ const history = new HistoryExtractor({store, endpoints: aiEndpoints, startsItsel
 const newsImages = newsImagesDir(config.dataDir);
 const news = new NewsWorker({store, imagesDir: newsImages, ...(config.production ? {adapters: newsAdapters(), reader: newsReader()} : {})});
 // What News reads is sorted, grouped, written and ranked on the same engine, with the keys in
-// Settings › AI. A dev run asks the loopback fake, if anything.
+// Settings › AI, in a dev run too (or the loopback fake, with SETPOINT_DEV_AI_URL).
 const newsSort = new NewsSortWorker({store, endpoints: aiEndpoints});
 // Each USPS digest's scans, read from its source through the engine's adapters.
 const mailpiecesWorker = new MailpiecesWorker({store, fetchSource: (sourceId, message): Promise<Buffer | null> => engine.emailSource(sourceId, message)});

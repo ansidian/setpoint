@@ -30,6 +30,12 @@
 // Its data is the sample's, nothing real, apart from News. News is data/news-snapshot/'s real news
 // when the checkout has one (src/dev/newsSnapshot.ts). DEV_PASSWORD is a test value for this local
 // copy only.
+//
+// Its model calls are real: data/dev holds the owner's Anthropic key (Settings › AI, sealed by
+// data/dev/setpoint.key), so Alfred, drafts, triage and the other model features answer as in
+// production and cost money. --reset keeps the stored key (src/dev/seedFile.ts) and --own's copy
+// carries it. The one-time history pass never starts by itself here (src/triage/history.ts). The
+// key is never printed; Settings › AI says whether it's set.
 import {spawn, spawnSync} from 'node:child_process';
 import type {ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
