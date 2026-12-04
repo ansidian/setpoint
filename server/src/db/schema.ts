@@ -270,7 +270,8 @@ export const sendAs = sqliteTable('send_as', {
  * restart keeps it. A reply, reply all or forward answers one email, one draft per email and kind.
  *
  * Send holds it (`send_state` held) with a `send` job due at `send_at`; Undo takes the job back while
- * it waits. The job sends it through the account's provider (src/sending/worker.ts), and the draft
+ * it waits. `scheduled` says the hold is Send later's, a time the user gave, not Send's own few
+ * seconds: the page lists it on Scheduled until it has gone, and never works that out from the clock. The job sends it through the account's provider (src/sending/worker.ts), and the draft
  * is deleted only once the provider has accepted the email. `rfc822_id` is the Message-ID Setpoint
  * set, kept across Try again, and `attempted_at` says a send reached the provider: a send run again
  * after one (a restart, a retry) first asks the provider whether that Message-ID is already there,
@@ -302,6 +303,7 @@ export const drafts = sqliteTable('drafts', {
   updatedAt: text('updated_at').notNull(),
   sendState: text('send_state', {enum: SEND_STATES}),
   sendAt: text('send_at'),
+  scheduled: integer('scheduled', {mode: 'boolean'}).notNull().default(false),
   sendError: text('send_error'),
   rfc822Id: text('rfc822_id'),
   attemptedAt: text('attempted_at'),

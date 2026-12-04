@@ -528,7 +528,8 @@ export function newMessage(accountId?: number) {
 
 /**
  * Drafts' row: its draft opens in Drafts' pane, the caret in it. One up in a window docks there.
- * One scheduled to send later opens on Scheduled instead, to read; Cancel send there edits it.
+ * One scheduled to send later opens on Scheduled instead, to read; Cancel send there edits it. An
+ * email being sent opens nowhere.
  */
 export function openDraft(draftId: number) {
   const target = byDraft(draftId);
@@ -540,8 +541,9 @@ export function openDraft(draftId: number) {
     return;
   }
   void loadDraft(draftId).then(draft => {
-    if (draft.send && scheduledAt({send_state: draft.send.state, send_at: draft.send.send_at}, serverNow())) navigate({page: 'scheduled', open: draft.id}, {replace: true});
-    else show(draft);
+    if (draft.send && scheduledAt(draft.send)) navigate({page: 'scheduled', open: draft.id}, {replace: true});
+    // Being sent, it isn't a draft any more: nothing opens, and the pane stays empty.
+    else if (draft.send?.state !== 'held' && draft.send?.state !== 'sending') show(draft);
   }, toastFailure('Failed to open the draft'));
 }
 

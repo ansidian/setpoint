@@ -1,6 +1,6 @@
 // The composer's journeys, at the design target on a fresh seed each, the server's clock held at the
 // seed's moment so a held send stays held: Reply all from the keyboard, sent behind the "Sending"
-// toast and brought back by Undo as it was; a send the provider refused, back on its email with the
+// toast, in neither Drafts nor Scheduled meanwhile, and brought back by Undo as it was; a send the provider refused, back on its email with the
 // provider's words and Try again; a draft that outlives a reload, its row saying "Draft"; a new
 // message from C in a window, kept in Drafts, its sidebar row and its page; Drafts with none and its
 // New message; a reply in Drafts under its whole conversation, which opening it there leaves
@@ -70,7 +70,7 @@ async function openEmail(setpoint: Setpoint, id: number): Promise<Page> {
   return page;
 }
 
-test('A answers everyone: the composer opens under the email, ⌘Enter sends behind "Sending", and Undo brings it back as it was', async () => {
+test('A answers everyone: the composer opens under the email, ⌘Enter sends behind "Sending", in neither Drafts nor Scheduled, and Undo brings it back as it was', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const id = await idOf(setpoint, 'Dinner Friday?');
@@ -92,6 +92,13 @@ test('A answers everyone: the composer opens under the email, ⌘Enter sends beh
     const sent = await setpoint.api<DraftOut>('GET', `/mail/drafts/${held[0]!.id}`);
     assert.equal(sent.kind, 'reply_all');
     assert.deepEqual(sent.body, [{type: 'paragraph', runs: [{text: 'Friday works. See you at 7.', marks: [], href: null}]}]);
+    // Being sent, it isn't a draft: the foot offers neither the Draft line nor a second Reply, and the
+    // sidebar counts it on neither Drafts nor Scheduled.
+    await until('the foot offers nothing', () => page.locator('.cv-foot').count(), count => count === 0);
+    await setpoint.idle();
+    const nav = (name: string) => page.locator('.sb .nav', {hasText: name});
+    await until('no Drafts row', () => nav('Drafts').count(), count => count === 0);
+    assert.equal(await nav('Scheduled').count(), 0);
 
     await toast.locator('button', {hasText: 'Undo'}).click();
     await body(page).filter({hasText: 'Friday works. See you at 7.'}).waitFor();

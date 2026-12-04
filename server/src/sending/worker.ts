@@ -71,7 +71,7 @@ export class SendWorker implements JobWorker {
     // Undone or discarded meanwhile, or already settled.
     if (!draft || (draft.sendState !== 'held' && draft.sendState !== 'sending')) return finishJob(store, job.id);
     const sending = transaction(store, () => {
-      const row = store.db.update(t.drafts).set({sendState: 'sending', sendAt: null}).where(eq(t.drafts.id, draft.id)).returning().get()!;
+      const row = store.db.update(t.drafts).set({sendState: 'sending', sendAt: draft.scheduled ? draft.sendAt : null}).where(eq(t.drafts.id, draft.id)).returning().get()!;
       noteDraft(store, row);
       return row;
     });
@@ -88,7 +88,7 @@ export class SendWorker implements JobWorker {
       // again look for it first. After a refusal, or the unsure answer (the user checked), it sends.
       const keepMark = error?.kind === 'transient';
       transaction(store, () => {
-        const row = store.db.update(t.drafts).set({sendState: 'failed', sendError: message, ...(keepMark ? {} : {attemptedAt: null})})
+        const row = store.db.update(t.drafts).set({sendState: 'failed', sendAt: null, scheduled: false, sendError: message, ...(keepMark ? {} : {attemptedAt: null})})
           .where(eq(t.drafts.id, sending.id)).returning().get();
         if (row) noteDraft(store, row);
         finishJob(store, job.id);

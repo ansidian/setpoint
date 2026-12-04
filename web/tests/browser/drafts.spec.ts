@@ -1,6 +1,6 @@
 // Drafts' row menu and selection, at the design target on a fresh seed each with drafts made for the
 // check. A row's right-click has Open (docked, as a click), Pop out (a window, the page as it was)
-// and Discard with Undo; a draft being sent has no Discard. ⌘-click and ⇧-click select drafts: the
+// and Discard with Undo; an email being sent isn't a draft, and isn't listed. ⌘-click and ⇧-click select drafts: the
 // docked composer gives way to the selection's pane, a window stays up, Discard counts what can go
 // and one toast's Undo brings every one back, and Enter opens every selected draft in a window. ⌘A
 // in the docked composer selects its words; from the list, every draft. Send later's Tomorrow
@@ -49,7 +49,7 @@ async function makeDrafts(setpoint: Setpoint, made: {subject: string; to: Recipi
   return ids;
 }
 
-/** The draft as being sent: the server holds changes to it off, and nothing here sends it. */
+/** The draft as a plain Send's, at the provider: the server holds changes to it off, and nothing here sends it. */
 function markSending(setpoint: Setpoint, id: number) {
   const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
   try {
@@ -80,14 +80,15 @@ async function pick(page: Page, item: string) {
   await menu(page).waitFor({state: 'detached'});
 }
 
-test('a draft\'s right-click: Open docks it, Pop out opens a window and leaves the page, Discard has Undo; one being sent has no Discard', async () => {
+test('a draft\'s right-click: Open docks it, Pop out opens a window and leaves the page, Discard has Undo; an email being sent isn\'t listed', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const [, beta, , delta] = await makeDrafts(setpoint, [
       {subject: 'Alpha', to: [SAM]}, {subject: 'Beta', to: [JUNE]}, {subject: 'Gamma', to: [RAVI]}, {subject: 'Delta', to: [SAM]},
     ]);
     markSending(setpoint, delta!);
-    const page = await openDrafts(setpoint, 4);
+    const page = await openDrafts(setpoint, 3);
+    assert.deepEqual(await page.locator('.drafts-list .row .subj b').allTextContents(), ['Gamma', 'Beta', 'Alpha'], 'Delta, being sent, isn\'t a draft');
 
     await rightClick(row(page, 'Alpha'));
     assert.deepEqual(await items(page), ['Open↵', 'Pop out', 'Discard']);
@@ -112,26 +113,26 @@ test('a draft\'s right-click: Open docks it, Pop out opens a window and leaves t
     await row(page, 'Gamma').waitFor();
     assert.deepEqual(back.find(one => one.subject === 'Gamma')!.to, [RAVI]);
     assert.equal(pathOf(page), `/drafts/${beta}`, 'one not open comes back to the list only');
-
-    // Being sent: Open and Pop out only.
-    await rightClick(row(page, 'Delta'));
-    assert.deepEqual(await items(page), ['Open↵', 'Pop out']);
-    await page.keyboard.press('Escape');
-    await menu(page).waitFor({state: 'detached'});
+    assert.equal(await row(page, 'Delta').count(), 0);
+    // Its address shows the empty pane: nothing opens.
+    await page.goto(`${setpoint.base}/drafts/${delta}`);
+    await setpoint.idle();
+    assert.equal(await docked(page).count(), 0);
+    assert.ok(!(await windows(page)).includes('Delta'), 'nor in a window');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
   }
 });
 
-test('several drafts selected: the docked one gives way, a window stays; Discard counts what can go, one toast\'s Undo brings them back, and Enter opens each in a window', async () => {
+test('several drafts selected: the docked one gives way, a window stays; Discard takes them, one toast\'s Undo brings them back, and Enter opens each in a window', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const [, , , delta] = await makeDrafts(setpoint, [
       {subject: 'Alpha', to: [SAM, JUNE, RAVI]}, {subject: 'Beta', to: [JUNE]}, {subject: 'Gamma', to: [RAVI]}, {subject: 'Delta', to: [SAM]}, {subject: 'Epsilon', to: [JUNE]},
     ]);
     markSending(setpoint, delta!);
-    const page = await openDrafts(setpoint, 5);
+    const page = await openDrafts(setpoint, 4);
 
     // Epsilon up in a window, Alpha docked.
     await rightClick(row(page, 'Epsilon'));
@@ -152,19 +153,19 @@ test('several drafts selected: the docked one gives way, a window stays; Discard
     assert.equal(await selection(page).locator('.sel-card .composer, .sel-card [contenteditable]').count(), 0);
     assert.deepEqual(await windows(page), ['Epsilon'], 'the window stays up');
 
-    // ⇧-click: the range from the last one clicked, Delta being sent among it.
-    await row(page, 'Delta').locator('.from').click({modifiers: ['Shift']});
-    await until('four selected', () => lines(page), found => found.length === 4);
-    assert.deepEqual(await lines(page), ['Delta', 'To Ravi Menon | Gamma', 'To June Park | Beta', 'To Sam Lee +2 | Alpha']);
-    assert.deepEqual(await tools(page), ['Open↵', 'Discard 3', 'ClearEsc']);
-    assert.equal(await page.locator('.drafts-list .row.sel').count(), 4);
+    // ⇧-click: the range from the last one clicked. Delta, being sent, isn't listed to take.
+    await row(page, 'Gamma').locator('.from').click({modifiers: ['Shift']});
+    await until('three selected', () => lines(page), found => found.length === 3);
+    assert.deepEqual(await lines(page), ['Gamma', 'To June Park | Beta', 'To Sam Lee +2 | Alpha']);
+    assert.deepEqual(await tools(page), ['Open↵', 'Discard', 'ClearEsc']);
+    assert.equal(await page.locator('.drafts-list .row.sel').count(), 3);
     await rightClick(row(page, 'Gamma'));
-    assert.deepEqual(await items(page), ['Open↵', 'Discard 3', 'Clear selectionEsc']);
+    assert.deepEqual(await items(page), ['Open↵', 'Discard', 'Clear selectionEsc']);
     await page.keyboard.press('Escape');
     await menu(page).waitFor({state: 'detached'});
 
-    // Discard: the three that can go, one toast, Delta kept and the selection ended.
-    await selection(page).locator('.tool', {hasText: 'Discard 3'}).click();
+    // Discard: the three, one toast, and the selection ended.
+    await selection(page).locator('.tool', {hasText: 'Discard'}).click();
     const toast = await holdToast(page);
     assert.equal(await toast.textContent(), 'Discarded 3 draftsUndo');
     await selection(page).waitFor({state: 'detached'});
@@ -175,7 +176,7 @@ test('several drafts selected: the docked one gives way, a window stays; Discard
     await toast.locator('button', {hasText: 'Undo'}).click();
     await until('three back', () => subjects(setpoint), found => found.length === 5);
     for (const subject of ['Alpha', 'Beta', 'Gamma']) await row(page, subject).waitFor();
-    assert.deepEqual(await page.locator('.drafts-list .row .subj b').allTextContents(), ['Gamma', 'Beta', 'Alpha', 'Epsilon', 'Delta']);
+    assert.deepEqual(await page.locator('.drafts-list .row .subj b').allTextContents(), ['Gamma', 'Beta', 'Alpha', 'Epsilon']);
 
     // Enter: each selected draft in a window of its own, beside the one up, and the selection ends.
     await row(page, 'Gamma').locator('.from').click({modifiers: ['ControlOrMeta']});

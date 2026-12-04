@@ -24,7 +24,7 @@ const paragraph = (text: string) => ({type: 'paragraph' as const, runs: [{text, 
 
 const DRAFT: AnswerDraftOut = {
   turn_id: 7, index: 0, draft_id: 40, kind: 'reply', message_id: 55, account_id: 2, to: [THEO], subject: 'Re: Cabin weekend in November',
-  lines: 'Hi Theo, Is there parking near the cabin? Thanks!', state: 'ready', send_at: null,
+  lines: 'Hi Theo, Is there parking near the cabin? Thanks!', state: 'ready', send_at: null, scheduled: false,
 };
 const answerWith = (drafts: AnswerDraftOut[]): AnswerOut => ({
   conversation_id: 1, turn_id: 7, at: SEED_NOW, question: 'Draft a reply to Theo asking about parking', answer: 'A reply to Theo is in Drafts.', emphasis: [],
@@ -98,7 +98,9 @@ test.each([
   ['edited by the user', {state: 'edited', lines: 'My own words.'}, '· Edited by you', ['Open', 'Discard']],
   ['sending', {state: 'sending'}, '· Sending', []],
   ['held by Send', {state: 'held', send_at: new Date(NOW + 3000).toISOString()}, '· Sending', []],
-  ['scheduled', {state: 'held', send_at: '2026-10-08T16:00:00.000Z'}, '· Scheduled for tomorrow 9:00 AM', ['Open']],
+  ['held by Send, its moment further ahead than a stale clock allows', {state: 'held', send_at: new Date(NOW + 16_000).toISOString()}, '· Sending', []],
+  ['scheduled', {state: 'held', send_at: '2026-10-08T16:00:00.000Z', scheduled: true}, '· Scheduled for tomorrow 9:00 AM', ['Open']],
+  ['scheduled, at the provider', {state: 'sending', send_at: '2026-10-08T16:00:00.000Z', scheduled: true}, '· Sending', []],
   ['failed to send', {state: 'failed'}, '· Didn’t send', ['Open', 'Discard']],
   ['sent', {state: 'sent'}, '· Sent', []],
   ['deleted', {state: 'deleted'}, '· Deleted from Drafts', []],

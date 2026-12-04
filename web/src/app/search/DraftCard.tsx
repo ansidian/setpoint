@@ -19,12 +19,12 @@ import {useFindMark} from './find.ts';
 import {Account} from './Search.tsx';
 
 /** The card's state line after "Draft", by where the draft stands. */
-export function draftStateLine(draft: Pick<AnswerDraftOut, 'state' | 'send_at'>, now: number, zone: string): string {
+export function draftStateLine(draft: Pick<AnswerDraftOut, 'state' | 'send_at' | 'scheduled'>, now: number, zone: string): string {
   switch (draft.state) {
     case 'ready': return 'In Drafts';
     case 'edited': return 'Edited by you';
     case 'held': {
-      const at = scheduledAt({send_state: 'held', send_at: draft.send_at}, now);
+      const at = scheduledAt(draft);
       return at ? `Scheduled for ${scheduledWhen(at, now, zone)}` : 'Sending';
     }
     case 'sending': return 'Sending';
@@ -46,7 +46,7 @@ export function DraftCard({draft: given, accounts, now, timeZone: zone, phone = 
   const draft = data ?? given;
   const mark = useFindMark();
   if (draft.replaced) return null;
-  const scheduled = draft.state === 'held' && scheduledAt({send_state: 'held', send_at: draft.send_at}, now) !== null;
+  const scheduled = draft.state === 'held' && scheduledAt(draft) !== null;
   const gone = draft.state === 'sent' || draft.state === 'deleted' || discarding;
   const opens = !gone && (draft.state === 'ready' || draft.state === 'edited' || draft.state === 'failed' || scheduled);
   const discards = !gone && (draft.state === 'ready' || draft.state === 'edited' || draft.state === 'failed');

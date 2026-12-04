@@ -1,4 +1,6 @@
-// Scheduled: the emails Send later holds until their moment, soonest first, out of Drafts until then.
+// Scheduled: the emails Send later holds until their moment, soonest first, out of Drafts until they
+// have gone, the moment they're sending included. The server marks them so when Send later holds
+// them (`scheduled`); the clock never decides. A plain Send's email is on neither list.
 // Each row names who it goes to, its subject and first words, its account and when it sends ("Mon
 // 9:00 AM") in `caution`, after a small `schedule`. Send later opens it here. A row
 // opens the email to read (/scheduled/4), not to edit: its head, "Send scheduled for Mon 9:00 AM",
@@ -47,10 +49,10 @@ export function ScheduledPage({route}: {route: ScheduledRoute}) {
   const [going, setGoing] = useState<ReadonlySet<number>>(new Set());
   const rows = useMemo(() => (listed ?? [])
     .flatMap(row => {
-      const at = scheduledAt(row, now);
+      const at = scheduledAt(row);
       return at && !going.has(row.id) ? [{row, at}] : [];
     })
-    .sort((a, b) => a.at.localeCompare(b.at) || a.row.id - b.row.id), [listed, going, now]);
+    .sort((a, b) => a.at.localeCompare(b.at) || a.row.id - b.row.id), [listed, going]);
   const [cursor, setCursor] = useKept<number | null>('cursor', null);
   useKeptScroll('list', () => document.querySelector<HTMLElement>('.scheduled-list'), listed !== undefined, 'id');
   const shown = route.open;

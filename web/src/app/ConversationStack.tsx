@@ -103,11 +103,13 @@ export function ConversationStack({conversation, accounts, now, timeZone, marks,
   const target = replyTarget(emails);
   const answered = target !== null ? byId.get(target) : undefined;
   // A composer popped out on one of its emails is the answer already open, and its ✕ puts it back
-  // here, so the foot offers neither the Draft line nor a second Reply.
+  // here, so the foot offers neither the Draft line nor a second Reply. Nor does a reply being sent,
+  // until it goes (a Sent email here) or fails (back as a draft).
   const windowed = useComposers().some(one => one.floating && one.messageId !== null && byId.has(one.messageId));
+  const answeredElsewhere = windowed || conversation.sending || bare;
   const docked = answering !== null && !phone;
-  const draft = !windowed && !bare ? conversation.draft : null;
-  const reply = !windowed && !bare && !conversation.draft ? answered : undefined;
+  const draft = !answeredElsewhere ? conversation.draft : null;
+  const reply = !answeredElsewhere && !conversation.draft ? answered : undefined;
   return (
     <div className="cv">
       {emails.map((email, position) => {

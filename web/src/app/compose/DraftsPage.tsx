@@ -1,7 +1,9 @@
 // Drafts: the mail the user is writing, kept in Setpoint until it's sent, newest change first, with
 // no account control. Each row names who it goes to, its subject and first words, its account and
-// its age. A draft whose send the provider refused says so in `alert`, one being sent says Sending.
-// One scheduled to send later isn't here but on Scheduled (ScheduledPage.tsx).
+// its age. A draft whose send the provider refused says so in `alert`, and Send there is Try again.
+// One scheduled to send later isn't here but on Scheduled (ScheduledPage.tsx), until it has gone.
+// An email whose plain Send was pressed isn't a draft any more: it's in neither list from the hold
+// until it goes or fails, the toast's Undo its only sign, and its address shows the empty pane.
 //
 // A row opens its draft in the pane (/drafts/4): a reply's or a forward's under its conversation,
 // stacked above it as the Inbox reader stacks one (bare: no tools, no summary, no actions), the email
@@ -14,7 +16,7 @@
 // header's button, as on the Inbox (EmptyPane.tsx).
 //
 // A row's right-click has Open (docked, as a click), Pop out (a window, the page as it was) and
-// Discard with Undo; a draft being sent has no Discard. ⌘ or Ctrl-click, ⇧-click and ⌘A select
+// Discard with Undo. ⌘ or Ctrl-click, ⇧-click and ⌘A select
 // drafts, as on the Inbox: the first takes the open draft too, its composer closing (the draft kept), and the
 // pane shows the selection (SelectionPane) with Open ↵, which opens each in a window, and Discard
 // for the ones that can go, under one toast with Undo. A draft up in a window stays up. A selected
@@ -23,7 +25,7 @@
 // On the phone (board 21) the header is the mark, "Drafts ▾" as the Inbox's title menu and New
 // message. A row opens its draft in the composer's full-screen sheet; Cancel closes it, the draft
 // kept, and neither leaves an address behind for Back to open it again. A row swiped left offers
-// Discard (not one being sent), which a full swipe runs, with Undo in the toast. Nothing selects.
+// Discard, which a full swipe runs, with Undo in the toast. Nothing selects.
 import type {DraftOut, DraftRowOut, DraftsOut} from '@setpoint/shared';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useFresh, useKept, useKeptScroll} from '../keptPlace.ts';
@@ -35,7 +37,7 @@ import {chipLabel} from '../../logic/composer.ts';
 import {age, fullTimestamp} from '../../logic/format.ts';
 import type {Stop} from '../../logic/inbox.ts';
 import type {Route} from '../../logic/route.ts';
-import {broughtForward, counted, discardable, scheduledAt, dropped, draftOffers, inListOrder, NO_SELECTION, ranged, selectedAll, stacked, toggled} from '../../logic/selection.ts';
+import {broughtForward, counted, discardable, dropped, draftOffers, inDrafts, inListOrder, NO_SELECTION, ranged, selectedAll, stacked, toggled} from '../../logic/selection.ts';
 import type {Selection} from '../../logic/selection.ts';
 import {tabTitle} from '../../logic/title.ts';
 import {Icon, Mark} from '../../ui/Icon.tsx';
@@ -104,7 +106,7 @@ export function DraftsPage({route}: {route: DraftsRoute}) {
     const ids = new Set(listed?.map(row => row.id));
     if ([...going].some(id => !ids.has(id))) setGoing(new Set([...going].filter(id => ids.has(id))));
   }
-  const rows = useMemo(() => (listed ?? []).filter(row => !going.has(row.id) && !scheduledAt(row, now)), [listed, going, now]);
+  const rows = useMemo(() => (listed ?? []).filter(row => !going.has(row.id) && inDrafts(row)), [listed, going]);
   const stops = useMemo(() => rows.map((row): Stop => ({key: `draft:${row.id}`, kind: 'row', group: 'all', id: row.id})), [rows]);
   const failed = useLoadFailed([load]);
   const composer = useOpenComposer();
@@ -294,7 +296,6 @@ export function DraftsPage({route}: {route: DraftsRoute}) {
                 </span>
                 <span className="marks">
                   {row.send_state === 'failed' && <span className="drafted">Couldn't send</span>}
-                  {(row.send_state === 'held' || row.send_state === 'sending') && <span className="ink3">Sending</span>}
                 </span>
                 <span className="ac"><span className="dot sm" style={dotStyle(account?.colour)} /><span className="label">{account?.label}</span></span>
                 <span className="age" data-tip={fullTimestamp(row.updated_at, zone)}>{age(row.updated_at, now, zone)}</span>

@@ -492,7 +492,7 @@ export interface AnswerCheckInOut {
 
 /**
  * Where a draft Alfred wrote stands now: still as he wrote it, edited by the user since (it's theirs
- * now: he won't rewrite it), held by Send (`send_at` its moment, a scheduled one far off), sending,
+ * now: he won't rewrite it), held by Send (`send_at` its moment, `scheduled` for Send later), sending,
  * failed to send, sent, or deleted from Drafts.
  */
 export const ANSWER_DRAFT_STATES = ['ready', 'edited', 'held', 'sending', 'failed', 'sent', 'deleted'] as const;
@@ -515,6 +515,8 @@ export interface AnswerDraftOut {
   lines: string;
   state: AnswerDraftState;
   send_at: string | null;
+  // Held or sending by Send later: the card says when. A plain Send's says Sending.
+  scheduled: boolean;
   replaced?: boolean;
 }
 

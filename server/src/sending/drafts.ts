@@ -79,6 +79,19 @@ export function getDraftRow(store: Store, draftId: number): DraftRow {
   return row;
 }
 
+/** Whether a draft's send is Send later's, until it has gone: held or sending, marked when it was held. */
+const scheduledOf = (row: DraftRow) => row.scheduled && (row.sendState === 'held' || row.sendState === 'sending');
+
+/** When a held send goes to the provider, and a scheduled one's moment while it's sending. */
+const sendAtOf = (row: DraftRow) => (row.sendState === 'held' || scheduledOf(row) ? row.sendAt : null);
+
+/**
+ * An email whose plain Send was pressed, from the hold until it goes or fails: no longer a draft and
+ * not scheduled. The Drafts list still carries it, for the page that sent it to learn how it ended,
+ * but its email's mark and its conversation's draft leave it out.
+ */
+export const beingSent = (row: DraftRow) => (row.sendState === 'held' || row.sendState === 'sending') && !row.scheduled;
+
 export function presentDraft(store: Store, row: DraftRow): DraftOut {
   const files = store.db.select().from(t.draftFiles).where(eq(t.draftFiles.draftId, row.id)).orderBy(asc(t.draftFiles.id)).all();
   return {
@@ -86,7 +99,7 @@ export function presentDraft(store: Store, row: DraftRow): DraftOut {
     to: row.toRecipients, cc: row.ccRecipients, bcc: row.bccRecipients, subject: row.subject, body: row.body, quote: row.quote, removed_attachments: row.removedAttachments,
     files: files.map(file => ({id: file.id, filename: file.filename, mime_type: file.mimeType, size_bytes: file.sizeBytes})), write: row.write,
     created_at: row.createdAt, updated_at: row.updatedAt,
-    send: row.sendState ? {state: row.sendState, send_at: row.sendState === 'held' ? row.sendAt : null, error: row.sendError} : null,
+    send: row.sendState ? {state: row.sendState, send_at: sendAtOf(row), scheduled: scheduledOf(row), error: row.sendError} : null,
   };
 }
 
@@ -209,7 +222,10 @@ export function discardDraft(store: Store, draftId: number) {
   });
 }
 
-/** The Drafts list, the last changed first, with its count: the empty ones left out. */
+/**
+ * The Drafts list, the last changed first, with its count: the empty ones left out. Emails being
+ * sent and scheduled ones are in it too, for the page to sort out (`beingSent`, `scheduled`).
+ */
 export function listDrafts(store: Store): DraftsOut {
   const all = store.db.select().from(t.drafts).orderBy(desc(t.drafts.updatedAt), desc(t.drafts.id)).all();
   const empty = emptyDrafts(store, all);
@@ -217,25 +233,28 @@ export function listDrafts(store: Store): DraftsOut {
   const drafts: DraftRowOut[] = rows.map(row => ({
     id: row.id, kind: row.kind, message_id: row.messageId, account_id: row.accountId, to: row.toRecipients, subject: row.subject,
     snippet: plainText(row.body).replace(/\s+/g, ' ').trim().slice(0, 140), updated_at: row.updatedAt, send_state: row.sendState,
-    send_at: row.sendState === 'held' ? row.sendAt : null,
+    send_at: sendAtOf(row), scheduled: scheduledOf(row),
   }));
   return {drafts, count: drafts.length};
 }
 
-/** Which emails have a draft answering them, for their rows' mark: an empty one doesn't count. */
+/** Which emails have a draft answering them, for their rows' mark: an empty one, or one being sent, doesn't count. */
 export function draftedMessages(store: Store): Set<number> {
-  const rows = store.db.select().from(t.drafts).all().filter(row => row.messageId !== null);
+  const rows = store.db.select().from(t.drafts).all().filter(row => row.messageId !== null && !beingSent(row));
   const empty = emptyDrafts(store, rows);
   return new Set(rows.flatMap(row => (empty.has(row.id) ? [] : [row.messageId!])));
 }
 
-/** The newest draft that answers or forwards one of these emails (a conversation's), empty ones left out. */
-export function draftAnswering(store: Store, messageIds: number[]): {id: number; message_id: number} | null {
-  if (!messageIds.length) return null;
+/**
+ * The newest draft that answers or forwards one of these emails (a conversation's), empty ones and
+ * ones being sent left out; and whether one of them is being sent.
+ */
+export function draftAnswering(store: Store, messageIds: number[]): {draft: {id: number; message_id: number} | null; sending: boolean} {
+  if (!messageIds.length) return {draft: null, sending: false};
   const rows = store.db.select().from(t.drafts).where(inArray(t.drafts.messageId, messageIds)).orderBy(desc(t.drafts.updatedAt), desc(t.drafts.id)).all();
   const empty = emptyDrafts(store, rows);
-  const row = rows.find(one => !empty.has(one.id));
-  return row ? {id: row.id, message_id: row.messageId!} : null;
+  const row = rows.find(one => !empty.has(one.id) && !beingSent(one));
+  return {draft: row ? {id: row.id, message_id: row.messageId!} : null, sending: rows.some(beingSent)};
 }
 
 /** Discards the empty drafts no one has touched for EMPTY_DRAFTS_KEPT_MS. Answers how many went. */

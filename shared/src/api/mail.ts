@@ -289,6 +289,9 @@ export interface MailConversationOut {
   emails: ConversationMessageOut[];
   // The draft that answers one of its emails (the newest), as a "Draft" line at its foot. Null with none.
   draft: {id: number; message_id: number} | null;
+  // A reply to one of its emails is being sent (Send pressed, not Send later): until it goes or
+  // fails its foot offers neither the Draft line nor a Reply.
+  sending: boolean;
   // What the reader's head sums up a conversation of two or more emails with. Null when there's
   // none to write (one email, or fewer than two that triage summed up): its row's summary stands.
   summary: ConversationSummaryOut | null;

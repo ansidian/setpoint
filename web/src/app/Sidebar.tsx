@@ -25,10 +25,9 @@ import {freshRoute} from '../logic/keptPlace.ts';
 import type {PlacePage} from '../logic/keptPlace.ts';
 import type {Route} from '../logic/route.ts';
 import {routePath} from '../logic/route.ts';
-import {scheduledAt} from '../logic/selection.ts';
+import {inDrafts, scheduledAt} from '../logic/selection.ts';
 import {Icon, Mark} from '../ui/Icon.tsx';
 import {CalendarSidebar} from './calendar/CalendarSidebar.tsx';
-import {useNow} from './clock.ts';
 import {openContextMenu} from './ContextMenu.tsx';
 import {TodayBlock} from './TodayBlock.tsx';
 import {UnreadBadge} from './UnreadBadge.tsx';
@@ -176,9 +175,9 @@ export function Sidebar({route}: {route: Route}) {
   const {data: counts} = useResource<MailCountsOut>(COUNTS_PATH);
   const {data: drafts} = useResource<DraftsOut>(DRAFTS_PATH);
   const {data: snoozed} = useResource<SnoozedOut>(SNOOZED_PATH);
-  const now = useNow();
-  const scheduled = drafts?.drafts.filter(row => scheduledAt(row, now)).length ?? 0;
-  const writing = (drafts?.count ?? 0) - scheduled;
+  // The server lists emails being sent and scheduled ones with the drafts: each count takes its own.
+  const scheduled = drafts?.drafts.filter(row => scheduledAt(row)).length ?? 0;
+  const writing = drafts?.drafts.filter(inDrafts).length ?? 0;
   const folded = useRail();
   const foldable = useSidebarFoldable();
   const {peek, onPointerOver, onPointerLeave} = usePeek(folded && foldable);

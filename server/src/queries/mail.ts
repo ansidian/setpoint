@@ -388,7 +388,7 @@ export function conversationDetail(store: Store, messageId: number, opening?: {u
   return {
     account_id: opened.accountId, thread_id: opened.threadId, subject: details[0]!.subject, opened_id: opened.id,
     row: messageRows(store, [opened.id], {time: 'received', replyMark: true}).get(opened.id)!.out,
-    emails: details, draft: draftAnswering(store, emails.map(email => email.id)),
+    emails: details, ...draftAnswering(store, emails.map(email => email.id)),
     summary: conversationSummary(store, opened.accountId, opened.threadId),
   };
 }

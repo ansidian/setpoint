@@ -88,7 +88,7 @@ function server(first: DraftOut) {
   return {
     saves, asks, sends, discarded,
     // Send's hold answered, the draft now held.
-    held: () => sends.shift()!(json({...first, send: {state: 'held', send_at: SEED_NOW, error: null}})),
+    held: () => sends.shift()!(json({...first, send: {state: 'held', send_at: SEED_NOW, scheduled: false, error: null}})),
     answer: (written: ReturnType<typeof blocks>) => waiting.shift()!(json({blocks: written})),
     refuse: (message: string) => waiting.shift()!(json({error: {code: 'draft_write_failed', message}}, 502)),
   };

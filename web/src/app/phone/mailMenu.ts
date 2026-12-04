@@ -8,8 +8,7 @@ import {COUNTS_PATH, SNOOZED_PATH} from '../../api/mail.ts';
 import {mailMenu} from '../../logic/mailMenu.ts';
 import type {MailHere} from '../../logic/mailMenu.ts';
 import type {InboxView} from '../../logic/route.ts';
-import {scheduledAt} from '../../logic/selection.ts';
-import {useNow} from '../clock.ts';
+import {inDrafts} from '../../logic/selection.ts';
 import {navigate} from '../router.ts';
 import type {TitleMenuRow} from './TitleMenu.tsx';
 
@@ -18,12 +17,12 @@ export type MailPlace = MailHere & ({page: 'inbox'; unread: number; attention: n
 
 /** The menu's rows for the place. */
 export function useMailMenu(place: MailPlace): TitleMenuRow[] {
-  const now = useNow();
   const {data: counts} = useResource<MailCountsOut>(COUNTS_PATH);
   const {data: drafts} = useResource<DraftsOut>(DRAFTS_PATH);
   const {data: snoozed} = useResource<SnoozedOut>(SNOOZED_PATH);
-  // Drafts counts what's being written: a draft scheduled to send is Scheduled's, on the desktop.
-  const writing = drafts?.drafts.filter(row => !scheduledAt(row, now)).length ?? 0;
+  // Drafts counts what's being written: a draft scheduled to send is Scheduled's, on the desktop, and
+  // an email being sent is no one's.
+  const writing = drafts?.drafts.filter(inDrafts).length ?? 0;
   const groups = mailMenu(place, {
     unread: place.page === 'inbox' ? place.unread : counts?.unread ?? 0,
     attention: place.page === 'inbox' ? place.attention : counts?.attention ?? 0,
