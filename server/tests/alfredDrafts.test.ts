@@ -87,6 +87,8 @@ const drafts = (w: World) => w.store.db.select().from(t.drafts).all();
 const turns = (w: World) => w.store.db.select().from(t.alfredTurns).all();
 const draftRow = (w: World, id: number) => w.store.db.select().from(t.drafts).where(eq(t.drafts.id, id)).get();
 const card = async (c: Awaited<ReturnType<typeof draftWorld>>['c'], turnId: number, index = 0) => (await c.send('GET', `/api/alfred/turns/${turnId}/drafts/${index}`)).body;
+/** A file the user attached to a draft, as the composer's attach button keeps it. */
+const attach = (w: World, draftId: number) => w.store.db.insert(t.draftFiles).values({draftId, filename: 'parking-map.pdf', mimeType: 'application/pdf', sizeBytes: 2048, createdAt: w.store.now().toISOString()}).run();
 const replyTo = (question = REPLY): FakeAnswer => call('draft_email', {owner_instruction: question, kind: 'reply', message_id: THEO});
 
 describe('a reply Alfred drafts', () => {
@@ -424,11 +426,15 @@ describe('asked again in the other form, his new draft replaces the earlier one'
 
   test.each([
     ['edited', 'The user has edited that draft themselves'],
+    ['given a Cc by the user', 'The user has edited that draft themselves'],
+    ['given a file by the user', 'The user has edited that draft themselves'],
     ['held by Send', 'That draft is being sent'],
     ['sent', 'That draft was sent'],
   ] as const)('%s, the redo is refused and the earlier draft is untouched', async (state, refusal) => {
     const {w, c, fake, out, draftId} = await drafted();
     if (state === 'edited') await c.send('PATCH', `/api/mail/drafts/${draftId}`, {body: {body: [paragraph('My own words.')]}});
+    if (state === 'given a Cc by the user') await c.send('PATCH', `/api/mail/drafts/${draftId}`, {body: {cc: [{name: 'Sam Lee', address: 'sam.lee@example.com'}]}});
+    if (state === 'given a file by the user') attach(w, draftId);
     if (state === 'held by Send') expect((await c.send('POST', `/api/mail/drafts/${draftId}/send`)).status).toBe(200);
     if (state === 'sent') {
       // As the send worker leaves it: out of Drafts, his record marked sent.
@@ -454,16 +460,20 @@ describe('asked again in the other form, his new draft replaces the earlier one'
     expect((await card(c, out.turn_id)).draft_id).toBe(draftId);
   });
 
-  test('edited by the user between the call and the answer, both stay', async () => {
+  test.each([
+    ['its words changed', (w: World, draftId: number) => w.store.db.update(t.drafts).set({body: [paragraph('My own words.')] as RichBlock[]}).where(eq(t.drafts.id, draftId)).run()],
+    ['its Cc changed', (w: World, draftId: number) => w.store.db.update(t.drafts).set({ccRecipients: [{name: 'Sam Lee', address: 'sam.lee@example.com'}]}).where(eq(t.drafts.id, draftId)).run()],
+    ['a file attached', attach],
+  ] as const)('%s by the user between the call and the answer: both stay', async (_, change) => {
     const {w, c, fake, out, draftId} = await drafted();
     script(fake, () => asNew(), () => {
-      // The user edits the reply while he writes the new one.
-      w.store.db.update(t.drafts).set({body: [paragraph('My own words.')] as RichBlock[]}).where(eq(t.drafts.id, draftId)).run();
+      // The user changes the reply while he writes the new one.
+      change(w, draftId);
       return write('Hi Theo,\n\nIs there parking near the cabin?');
     });
     const next = (await ask(c, {question: AS_NEW, conversation_id: out.conversation_id})).body;
     expect(next.drafts).toEqual([expect.objectContaining({kind: 'new', state: 'ready'})]);
-    expect(draftRow(w, draftId)!.body).toEqual([paragraph('My own words.')]);
+    expect(draftRow(w, draftId)).toBeDefined();
     expect(await card(c, out.turn_id)).toMatchObject({state: 'edited'});
     expect(await card(c, out.turn_id)).not.toHaveProperty('replaced');
   });

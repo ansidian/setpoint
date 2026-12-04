@@ -29,7 +29,7 @@ import type {StoredDraft} from '../db/schema.ts';
 import {draftState, editedSince, newEmailAccount, replyTarget, resolvePerson} from '../domain/alfredDrafts.ts';
 import type {SeenPerson} from '../domain/alfredDrafts.ts';
 import {conflict, notFound} from '../errors.ts';
-import {createDraft, discardDraft, fromOptions, isEmptyDraft, sendAddresses, updateDraft} from '../sending/drafts.ts';
+import {createDraft, discardDraft, fromOptions, getDraftRow, isEmptyDraft, sendAddresses, updateDraft} from '../sending/drafts.ts';
 import type {DraftRow} from '../sending/drafts.ts';
 import {conversationOf} from '../queries/thread.ts';
 import {isoNow, noteLive} from '../store.ts';
@@ -207,6 +207,12 @@ function addressed(context: DraftingContext, input: Record<string, unknown>): Ad
   return {kind: 'new', messageId: null, accountId, fromAddress: addresses.get(accountId)![0]!.address, to: [found.person], cc: [], subject};
 }
 
+/** A draft as Drafts has it now, to tell whether the user changed it since he wrote it. */
+function nowOf(store: Store, row: DraftRow) {
+  const files = store.db.select({id: t.draftFiles.id}).from(t.draftFiles).where(eq(t.draftFiles.draftId, row.id)).all().length;
+  return {to: row.toRecipients, cc: row.ccRecipients, subject: row.subject, body: row.body, files};
+}
+
 /** Why the chat's latest draft can't change now, or null with its row. */
 function latestDraft(context: DraftingContext): {last: EarlierDraft; row: DraftRow} | {why: 'none' | 'sent' | 'deleted' | 'sending' | 'edited'} {
   const last = context.earlier.filter(one => !one.record.replaced).at(-1);
@@ -214,7 +220,7 @@ function latestDraft(context: DraftingContext): {last: EarlierDraft; row: DraftR
   const row = context.store.db.select().from(t.drafts).where(eq(t.drafts.id, last.record.draft_id)).get();
   if (!row) return {why: last.record.sent ? 'sent' : 'deleted'};
   if (row.sendState === 'held' || row.sendState === 'sending') return {why: 'sending'};
-  if (editedSince(last.record.written, {to: row.toRecipients, subject: row.subject, body: row.body})) return {why: 'edited'};
+  if (editedSince(last.record.written, nowOf(context.store, row))) return {why: 'edited'};
   return {last, row};
 }
 
@@ -326,7 +332,7 @@ function stillHis(store: Store, place: DraftPlace) {
   const row = store.db.select().from(t.drafts).where(eq(t.drafts.id, place.draftId)).get();
   const turn = store.db.select({drafts: t.alfredTurns.drafts}).from(t.alfredTurns).where(eq(t.alfredTurns.id, place.turnId)).get();
   const record = turn?.drafts[place.index];
-  if (!row || !record || row.sendState === 'held' || row.sendState === 'sending' || editedSince(record.written, {to: row.toRecipients, subject: row.subject, body: row.body})) return null;
+  if (!row || !record || row.sendState === 'held' || row.sendState === 'sending' || editedSince(record.written, nowOf(store, row))) return null;
   return row;
 }
 
@@ -342,12 +348,11 @@ export function keepDrafts(store: Store, drafts: PreparedDraft[]): {kept: Stored
   const replaced: {turnId: number; index: number}[] = [];
   for (const draft of drafts) {
     if (!draft.body) continue;
-    const written = {to: draft.to, subject: draft.subject, body: draft.body};
     if (draft.revises) {
       const row = stillHis(store, draft.revises);
       if (!row) continue;
       updateDraft(store, row.id, {body: draft.body});
-      kept.push({draft_id: row.id, kind: draft.kind, message_id: row.messageId, account_id: row.accountId, written: {to: row.toRecipients, subject: row.subject, body: draft.body}});
+      kept.push({draft_id: row.id, kind: draft.kind, message_id: row.messageId, account_id: row.accountId, written: {to: row.toRecipients, cc: row.ccRecipients, subject: row.subject, body: draft.body}});
       replaced.push({turnId: draft.revises.turnId, index: draft.revises.index});
       continue;
     }
@@ -357,6 +362,8 @@ export function keepDrafts(store: Store, drafts: PreparedDraft[]): {kept: Stored
     updateDraft(store, row.id, {
       ...(draft.kind === 'new' ? {from: {account_id: draft.accountId, address: draft.fromAddress}, to: draft.to, subject: draft.subject} : {}), body: draft.body,
     });
+    // Its Cc as Drafts has it (a reply's is filled from the email), so a Cc the user adds later counts as theirs.
+    const written = {to: draft.to, cc: getDraftRow(store, row.id).ccRecipients, subject: draft.subject, body: draft.body};
     kept.push({draft_id: row.id, kind: draft.kind, message_id: draft.messageId, account_id: draft.accountId, written});
     // The earlier draft it was asked for in place of leaves Drafts, while it's still as he wrote it.
     const earlier = draft.supersedes && stillHis(store, draft.supersedes);
@@ -385,7 +392,7 @@ export function presentDraft(store: Store, turnId: number, index: number, record
   return {
     turn_id: turnId, index, draft_id: record.draft_id, kind: record.kind, message_id: record.message_id, account_id: now?.accountId ?? record.account_id,
     to: shown.to, subject: shown.subject, lines: firstLines(shown.body),
-    state: draftState(record, now ? {to: now.toRecipients, subject: now.subject, body: now.body, sendState: now.sendState} : null),
+    state: draftState(record, now ? {...nowOf(store, now), sendState: now.sendState} : null),
     send_at: now?.sendState === 'held' ? now.sendAt : null,
     ...(record.replaced ? {replaced: true} : {}),
   };

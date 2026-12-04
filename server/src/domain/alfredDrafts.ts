@@ -94,9 +94,20 @@ export function newEmailAccount(wroteFrom: {accountId: number; at: string}[], ac
 /** A draft as the card's state reads it: its fields now, and its send. */
 export interface DraftNow {
   to: Recipient[];
+  cc: Recipient[];
   subject: string;
   body: Block[];
+  // How many files are attached: Alfred writes none, so any is the user's.
+  files: number;
   sendState: 'held' | 'sending' | 'failed' | null;
+}
+
+/** A draft as Alfred wrote it. Its Cc is kept since redos came in; an older record has none to compare. */
+export interface WrittenDraft {
+  to: Recipient[];
+  cc?: Recipient[];
+  subject: string;
+  body: Block[];
 }
 
 /** A value as JSON with its keys in order and nothing undefined, so two saves of the same words compare equal. */
@@ -110,13 +121,14 @@ function canonical(value: unknown): string {
 
 const sameRecipients = (a: Recipient[], b: Recipient[]) => a.length === b.length && a.every((one, at) => one.address.toLowerCase() === b[at]!.address.toLowerCase());
 
-/** Whether the user changed the draft since Alfred wrote it: its recipients, subject or words. */
-export function editedSince(written: {to: Recipient[]; subject: string; body: Block[]}, now: Pick<DraftNow, 'to' | 'subject' | 'body'>): boolean {
-  return !sameRecipients(written.to, now.to) || written.subject !== now.subject || canonical(written.body) !== canonical(now.body);
+/** Whether the user changed the draft since Alfred wrote it: its To or Cc, subject or words, or attached a file. */
+export function editedSince(written: WrittenDraft, now: Pick<DraftNow, 'to' | 'cc' | 'subject' | 'body' | 'files'>): boolean {
+  return !sameRecipients(written.to, now.to) || (written.cc !== undefined && !sameRecipients(written.cc, now.cc)) || now.files > 0
+    || written.subject !== now.subject || canonical(written.body) !== canonical(now.body);
 }
 
 /** Where a draft Alfred wrote stands: gone (sent or deleted), on its way out, or waiting, his or edited. */
-export function draftState(stored: {written: {to: Recipient[]; subject: string; body: Block[]}; sent?: boolean}, now: DraftNow | null): AnswerDraftState {
+export function draftState(stored: {written: WrittenDraft; sent?: boolean}, now: DraftNow | null): AnswerDraftState {
   if (!now) return stored.sent ? 'sent' : 'deleted';
   if (now.sendState) return now.sendState;
   return editedSince(stored.written, now) ? 'edited' : 'ready';
