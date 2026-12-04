@@ -10,6 +10,10 @@ efficiency core can miss a time limit. Component tests find by role, wait with `
 `expect.poll`, use Vitest's clock for timed widgets, and reset module state (the toast); nothing in
 `web/src/` is mocked.
 
+No test reaches a model or any provider, whatever key `data/dev` holds: tests build their own
+databases, and server/tests/loopbackOnly.ts refuses any fetch past 127.0.0.1. Model calls go to a
+fake at the HTTP boundary (server/tests/fakeModels.ts).
+
 `npm run test:watch` reruns the server and web tests on save, without lint, typecheck or the
 browser-backed component and extension tests; `q` quits.
 
@@ -21,6 +25,10 @@ browser-backed component and extension tests; `q` quits.
   minutes. A direct `node --test` takes the same lock.
 - A file's checks run side by side in eight slots, so a check keeps nothing in module
   state another reads. A run ends with its time and slowest checks; past its budget, look there.
+- Each check's server runs on its own copy of the seed in a temporary directory, never `data/dev`,
+  so it never holds the dev key, and it's started with server/tests/loopbackOnly.ts, so its fetch
+  reaches nothing past 127.0.0.1. A check that wants a model gives it the fake through
+  `SETPOINT_DEV_AI_URL` (browser/fakeAlfred.ts).
 - The server is a bundle made after the web build (browser/bundle.ts); native packages stay
   `external`. A direct `node --test` runs the source.
 - Runs record no traces at first. A check that fails runs again with one (up to ten), kept under

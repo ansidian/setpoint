@@ -1043,6 +1043,12 @@ test('AI: a key set write-only and removed, and each model changed at will', asy
     await settled('the key is set', secrets, list => list.find(secret => secret.name === 'anthropic_api_key')?.set === true);
     await anthropic.locator('.s', {hasText: 'Claude models · Set'}).waitFor();
     assert.equal(await page.locator('.settings').evaluate(modal => modal.textContent?.includes('sk-ant-fake-browser-check')), false, 'the key never shows');
+    // With a key and no fake model, a model call is refused before it leaves the check's server
+    // (server/tests/loopbackOnly.ts), never sent to Anthropic.
+    const asked = await page.evaluate(async () => (await fetch('/api/alfred/ask', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: 'Anything new?'}),
+    })).text());
+    assert.match(asked, /"type":"error".*A test tried to reach https:\/\/api\.anthropic\.com/, 'the call stays on the loopback');
 
     // The defaults with the Anthropic key: Sonnet, Opus, Haiku, Opus.
     const ai = await setpoint.api<AiOut>('GET', '/ai');

@@ -33,6 +33,8 @@ describe('reads', () => {
     ['.dockerignore', ['image']],
     ['package-lock.json', ['unit', 'image', 'browser']],
     ['server/tests/fakeGoogle.ts', ['unit', 'image']],
+    // The guard every browser check's server loads (harness.ts).
+    ['server/tests/loopbackOnly.ts', ['unit', 'image', 'browser']],
     ['web/tests/inbox.test.ts', ['unit', 'image']],
     ['web/tests/components/select.test.tsx', ['unit', 'image']],
     ['extension/src/words.ts', ['unit', 'image']],
