@@ -693,6 +693,98 @@ describe('changes through the command layer', () => {
     expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent', '● Water plants']);
   });
 
+  test('a repeating task closed outside Setpoint while the log lags is done 5 seconds after the look that missed it, not at the next poll', async () => {
+    const {w, todoist, run, tasks} = await todoistWorld();
+    await run();
+    w.advance(10 * 60_000);
+    todoist.lagLog();
+    todoist.completeInTodoist('t-plants');
+    w.advance(700);
+    await run();
+    expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent']);
+    todoist.publishLog();
+    w.advance(5000);
+    await run();
+    expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent', '● Water plants']);
+    // Explained: nothing more is queued.
+    expect(w.store.db.select().from(t.jobs).where(eq(t.jobs.state, 'queued')).all()).toEqual([]);
+  });
+
+  test('a second delivery for the same close syncs at once without using up a look', async () => {
+    const {w, todoist, engine, source, run, tasks} = await todoistWorld();
+    await run();
+    w.advance(10 * 60_000);
+    todoist.lagLog();
+    todoist.completeInTodoist('t-plants');
+    w.advance(700);
+    await run();
+    const look = new Date(w.store.now().getTime() + 5000).toISOString();
+    engine.pushed(source.id);
+    w.advance(1000);
+    await run();
+    expect(w.store.db.select().from(t.jobs).where(eq(t.jobs.state, 'queued')).all().map(job => job.runAt)).toEqual([look]);
+    todoist.publishLog();
+    w.advance(4000);
+    await run();
+    expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent', '● Water plants']);
+  });
+
+  test('a log on time makes the done row in the first look and queues no further one', async () => {
+    const {w, todoist, run, tasks} = await todoistWorld();
+    await run();
+    w.advance(10 * 60_000);
+    todoist.completeInTodoist('t-plants');
+    w.advance(700);
+    await run();
+    expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent', '● Water plants']);
+    expect(w.store.db.select().from(t.jobs).where(eq(t.jobs.state, 'queued')).all()).toEqual([]);
+  });
+
+  test('a repeating task moved to a later day in Todoist\'s app, its event lagging: the looks stop once the event is readable, and nothing is done', async () => {
+    const {w, todoist, run, tasks} = await todoistWorld();
+    const queued = () => w.store.db.select().from(t.jobs).where(eq(t.jobs.state, 'queued')).all();
+    await run();
+    w.advance(10 * 60_000);
+    todoist.lagLog();
+    todoist.moveInTodoist('t-plants', {date: '2026-10-09', string: 'every wed', is_recurring: true});
+    w.advance(700);
+    await run();
+    expect(queued().map(job => job.runAt)).toEqual([new Date(w.store.now().getTime() + 5000).toISOString()]);
+    todoist.publishLog();
+    w.advance(5000);
+    await run();
+    expect(queued()).toEqual([]);
+    expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent']);
+    expect(tasks('2026-10-09')).toEqual(['○ Water plants']);
+  });
+
+  test('a log still silent after three looks: nothing more until the regular poll, which makes the row once the log is published', async () => {
+    const {w, todoist, run, tasks} = await todoistWorld();
+    const queued = () => w.store.db.select().from(t.jobs).where(eq(t.jobs.state, 'queued')).all();
+    const at = (ms: number) => new Date(w.store.now().getTime() + ms).toISOString();
+    await run();
+    w.advance(10 * 60_000);
+    todoist.lagLog();
+    todoist.completeInTodoist('t-plants');
+    w.advance(700);
+    await run();
+    expect(queued().map(job => job.runAt)).toEqual([at(5000)]);
+    w.advance(5000);
+    await run();
+    expect(queued().map(job => job.runAt)).toEqual([at(15_000)]);
+    w.advance(15_000);
+    await run();
+    expect(queued().map(job => job.runAt)).toEqual([at(45_000)]);
+    w.advance(45_000);
+    await run();
+    expect(queued()).toEqual([]);
+    expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent']);
+    todoist.publishLog();
+    w.advance(5 * 60_000);
+    await run();
+    expect(tasks('2026-10-07')).toEqual(['○ Call Mom', '○ Pay rent', '● Water plants']);
+  });
+
   test('a timed occurrence is kept on its local day with its time; a one-off completed in the app is done from the completed list, once', async () => {
     const {w, todoist, run, tasks, task} = await todoistWorld();
     // 09:00 in Los Angeles, a floating time as Todoist sends it.

@@ -225,10 +225,12 @@ export class SyncEngine {
     if (!found) return finishJob(this.store, job.id);
     const {source, adapter} = found;
     const context = this.context(source);
+    let again: string | null = null;
     try {
       if (job.kind === 'sync') {
         const stored = this.store.db.select().from(t.syncCursors).where(and(eq(t.syncCursors.sourceId, source.id), eq(t.syncCursors.scope, ''))).get();
         const result = await this.timed(adapter.sync(context, stored?.cursor ?? null));
+        again = result.again ?? null;
         if (result.cursor !== null) {
           const values = {sourceId: source.id, scope: '', cursor: result.cursor, updatedAt: isoNow(this.store)};
           this.store.db.insert(t.syncCursors).values(values).onConflictDoUpdate({target: [t.syncCursors.sourceId, t.syncCursors.scope], set: {cursor: values.cursor, updatedAt: values.updatedAt}}).run();
@@ -242,6 +244,8 @@ export class SyncEngine {
       transaction(this.store, () => {
         recordSuccess(this.store, source.id);
         finishJob(this.store, job.id);
+        // A sync queued already (one more asked while this ran) is that look, sooner.
+        if (again) enqueueJob(this.store, {kind: 'sync', key: job.key, sourceId: source.id, runAt: again});
       });
     } catch (caught) {
       const error = asProviderError(caught);

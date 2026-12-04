@@ -6,7 +6,7 @@ import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import * as t from '../src/db/schema.ts';
 import {connectTodoist} from '../src/providers/todoist/oauth.ts';
-import {finishJob} from '../src/sync/jobs.ts';
+import {enqueueJob, finishJob} from '../src/sync/jobs.ts';
 import {client, world} from './helpers.ts';
 
 const SECRET = 'todoist-secret';
@@ -45,6 +45,17 @@ describe('Todoist webhook', () => {
     expect(await signed('delivery-3')).toBe(200);
     finishJob(w.store, jobs()[0]!.id);
     expect(jobs().map(job => [job.key, job.state])).toEqual([[`sync:${sourceId}`, 'done'], [`sync:${sourceId}`, 'queued']]);
+  });
+
+  test('a delivery while a look again waits syncs at once; a sync waiting out a failure still waits', async () => {
+    const {w, sourceId, signed, jobs} = setup();
+    const later = new Date(w.store.now().getTime() + 45_000).toISOString();
+    enqueueJob(w.store, {kind: 'sync', key: `sync:${sourceId}`, sourceId, runAt: later});
+    expect(await signed('delivery-1')).toBe(200);
+    expect(jobs().map(job => [job.state, job.runAt])).toEqual([['queued', w.store.now().toISOString()]]);
+    w.store.db.update(t.jobs).set({attempts: 1, lastError: 'Todoist didn\'t answer in time.', runAt: later}).run();
+    expect(await signed('delivery-2')).toBe(200);
+    expect(jobs().map(job => [job.state, job.runAt])).toEqual([['queued', later]]);
   });
 
   test('a redelivery queues nothing new', async () => {

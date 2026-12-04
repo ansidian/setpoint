@@ -60,6 +60,9 @@ export interface SentQuery {
 export interface SyncResult {
   // The cursor to resume from next time. Null keeps the one there is.
   cursor: string | null;
+  // When to sync again sooner than the schedule: something the provider hasn't said yet is
+  // expected (a Todoist close its log hasn't listed). Left out or null for the schedule alone.
+  again?: string | null;
 }
 
 export interface SourceAdapter {

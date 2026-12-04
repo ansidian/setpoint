@@ -2,7 +2,7 @@
 // triage or a News source's fetch, the last two run by JobWorkers the engine is given.
 // Each is claimed with a lease, so one a crash left running is taken up again after it. `key` keeps
 // one queued or running job per purpose. Failures follow the one retry policy (src/domain/retry.ts).
-import {and, asc, eq, inArray, lt, lte, or} from 'drizzle-orm';
+import {and, asc, eq, gt, inArray, lt, lte, or} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {retryAfterFailure} from '../domain/retry.ts';
 import {isoNow, transaction} from '../store.ts';
@@ -26,11 +26,14 @@ export function enqueueJob(store: Store, job: {kind: JobKind; key: string; sourc
 /**
  * A source's sync, now: queued, or, while one is running, run again once it's done. The
  * running one may have read the provider before the change that woke it, which would otherwise
- * wait for the next scheduled check.
+ * wait for the next scheduled check. One queued for later by its adapter (a look again) runs now;
+ * one waiting out a failure's backoff still waits.
  */
 export function wakeSync(store: Store, sourceId: number) {
   const key = `sync:${sourceId}`;
   if (enqueueJob(store, {kind: 'sync', key, sourceId})) return;
+  const now = isoNow(store);
+  store.db.update(t.jobs).set({runAt: now}).where(and(eq(t.jobs.key, key), eq(t.jobs.state, 'queued'), eq(t.jobs.attempts, 0), gt(t.jobs.runAt, now))).run();
   store.db.update(t.jobs).set({again: true}).where(and(eq(t.jobs.key, key), eq(t.jobs.state, 'running'))).run();
 }
 

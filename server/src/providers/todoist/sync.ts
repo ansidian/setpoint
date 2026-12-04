@@ -10,7 +10,9 @@
 // completed list never holds a repeating task's occurrence, only tasks really checked, so one-off
 // tasks still come from there. A sync never prunes them for being absent. They go with their task
 // when it's deleted, or when the log shows the task put back on their day (an Undo in Todoist's
-// app, or Setpoint's reopen).
+// app, or Setpoint's reopen). The log can list a close a few seconds after the sync that saw the
+// task move on, so a move the log doesn't yet explain is looked at again soon after
+// (src/domain/repeatMoves.ts).
 import {isTodoistColour} from '@setpoint/shared';
 import {and, eq, inArray, isNull, notInArray} from 'drizzle-orm';
 import {localDay} from '../../domain/time.ts';
@@ -63,7 +65,7 @@ function taskColumns(task: TodoistTask, projects: Map<string, string>, timeZone:
  * token can't move past one change alone. So the next sync reads it again, until the hold has ended
  * and it applies.
  */
-export async function syncTodoist(store: Store, api: TodoistApi, cursor: string | null): Promise<string | null> {
+export async function syncTodoist(store: Store, api: TodoistApi, cursor: string | null): Promise<{cursor: string | null; moved: Moved[]}> {
   let answer: SyncAnswer;
   let full = !cursor;
   try {
@@ -74,11 +76,23 @@ export async function syncTodoist(store: Store, api: TodoistApi, cursor: string 
     answer = await api.sync('*');
   }
   full = full || Boolean(answer.full_sync);
-  return applySync(store, answer, full) ? null : answer.sync_token;
+  const {skipped, moved} = applySync(store, answer, full);
+  return {cursor: skipped ? null : answer.sync_token, moved};
 }
 
-/** Applies a sync's answer. True when it left a task or a project's colour as it was because a change holds it. */
-export function applySync(store: Store, answer: SyncAnswer, full: boolean): boolean {
+/** A repeating task's due moved to a later day: Todoist's id, the day it left and the day it landed on. */
+export interface Moved {
+  task: string;
+  from: string;
+  to: string;
+}
+
+/**
+ * Applies a sync's answer. `skipped` when it left a task or a project's colour as it was because a
+ * change holds it. `moved` lists the repeating tasks whose due it moved to a later day, which a
+ * close in Todoist does before its log may say so (src/domain/repeatMoves.ts).
+ */
+export function applySync(store: Store, answer: SyncAnswer, full: boolean): {skipped: boolean; moved: Moved[]} {
   return transaction(store, () => {
     const calendar = todoistCalendar(store);
     // Projects first, so tasks get their names. A full sync lists them all, so one it leaves out is
@@ -120,6 +134,7 @@ export function applySync(store: Store, answer: SyncAnswer, full: boolean): bool
     const byId = new Map(tasks.map(row => [row.providerId, row]));
     const seen = new Set<number>();
     const touched = new Set<number>();
+    const moved: Moved[] = [];
     const now = isoNow(store);
 
     for (const task of answer.items ?? []) {
@@ -140,6 +155,7 @@ export function applySync(store: Store, answer: SyncAnswer, full: boolean): bool
       const columns = taskColumns(task, projects, store.timeZone);
       const doneAt = task.checked ? (found?.doneAt ?? task.completed_at ?? now) : null;
       if (found) {
+        if (found.dueRecurring && columns.dueRecurring && found.dueDate && columns.dueDate && columns.dueDate > found.dueDate) moved.push({task: task.id, from: found.dueDate, to: columns.dueDate});
         const updated = store.db.update(t.items).set({...columns, doneAt}).where(eq(t.items.id, found.id)).returning().get()!;
         if (JSON.stringify(found) !== JSON.stringify(updated)) touched.add(found.id);
       } else {
@@ -163,7 +179,7 @@ export function applySync(store: Store, answer: SyncAnswer, full: boolean): bool
     }
     // A project's new colour redraws its tasks' rings.
     if (touched.size || projectsChanged) noteLive(store, {type: 'items', items: [...touched].sort((a, b) => a - b), calendars: [calendar.id], commands: []});
-    return skipped;
+    return {skipped, moved};
   });
 }
 
@@ -246,7 +262,7 @@ function logDay(value: unknown, timeZone: string): string | null {
  * Each look starts ACTIVITY_OVERLAP_MS before its cursor. A look that left a held task's event alone
  * ends where it began, so the next one reads it again.
  */
-export async function syncActivity(store: Store, api: TodoistApi, since: string | null): Promise<string> {
+export async function syncActivity(store: Store, api: TodoistApi, since: string | null): Promise<{cursor: string; rescheduled: Set<string>}> {
   const until = isoNow(store);
   const earliest = new Date(store.now().getTime() - ACTIVITY_LOOK_MS).toISOString();
   const start = since && since > earliest ? since : earliest;
@@ -254,6 +270,12 @@ export async function syncActivity(store: Store, api: TodoistApi, since: string 
   const from = again > earliest ? again : earliest;
   const events: TodoistActivity[] = [...await api.activities('completed', from, until), ...await api.activities('updated', from, until)]
     .sort((a, b) => Date.parse(a.event_date) - Date.parse(b.event_date) || (a.id ?? 0) - (b.id ?? 0));
+  // Each due an update put a task on, as `<task>@<day>`: a reschedule, which explains a move.
+  const rescheduled = new Set<string>();
+  for (const event of events) {
+    const day = event.event_type === 'updated' ? logDay(extraOf(event).due_date, store.timeZone) : null;
+    if (day) rescheduled.add(`${event.object_id}@${day}`);
+  }
   const skipped = transaction(store, () => {
     const calendar = todoistCalendar(store);
     const held = itemsHeldByCommands(store);
@@ -303,5 +325,5 @@ export async function syncActivity(store: Store, api: TodoistApi, since: string 
     if (touched.size) noteLive(store, {type: 'items', items: [...touched].sort((a, b) => a - b), calendars: [calendar.id], commands: []});
     return skipped;
   });
-  return skipped ? start : until;
+  return {cursor: skipped ? start : until, rescheduled};
 }

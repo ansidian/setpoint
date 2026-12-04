@@ -4,7 +4,8 @@
 //   constant time after a length check. No secret or no signature is refused.
 // - X-Todoist-Delivery-Id is required and taken once (a redelivery queues nothing), kept 30 days.
 // - The payload is never applied. A delivery only wakes the Todoist source's sync.
-// The engine's job key and 5-minute poll do the debounce, coalescing and backstop.
+// The engine's job key and 5-minute poll do the debounce, coalescing and backstop. A delivery while
+// a look again waits (src/domain/repeatMoves.ts) runs it now.
 import {createHmac, timingSafeEqual} from 'node:crypto';
 import {and, eq, isNull, lt} from 'drizzle-orm';
 import * as t from '../../db/schema.ts';

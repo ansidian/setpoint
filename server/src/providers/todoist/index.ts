@@ -5,10 +5,12 @@
 // delete, and a project's colour. Each is pending until Todoist answers. It sends `due_lang: en` so
 // a due string reads as English. It also comes with the occurrence check before a repeating task is
 // closed (src/commands/items.ts), and with Todoist's own words when Todoist refuses.
-import {and, eq} from 'drizzle-orm';
+import {and, eq, isNull} from 'drizzle-orm';
 import type {CommandRow} from '../../commands/index.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
 import * as t from '../../db/schema.ts';
+import {afterLook, foundMove} from '../../domain/repeatMoves.ts';
+import type {RepeatMove} from '../../domain/repeatMoves.ts';
 import {localDay, localTime} from '../../domain/time.ts';
 import {getSettings} from '../../settings.ts';
 import {isoNow} from '../../store.ts';
@@ -19,7 +21,10 @@ import {claimProviderId} from '../../commands/itemMirror.ts';
 import {requestIdFor, TodoistApi} from './api.ts';
 import type {TodoistApiOptions, TodoistTask} from './api.ts';
 import {readDue, repeatOf, writeDue} from './due.ts';
-import {syncActivity, syncCompleted, syncTodoist} from './sync.ts';
+import {syncActivity, syncCompleted, syncTodoist, todoistCalendar} from './sync.ts';
+
+// The sync_cursors scope that keeps the moves waiting for an explanation, as JSON.
+const MOVES = 'repeat_moves';
 
 export type TodoistOptions = TodoistApiOptions;
 
@@ -77,13 +82,39 @@ function writeCursor(store: Store, sourceId: number, scope: string, cursor: stri
   store.db.insert(t.syncCursors).values({sourceId, scope, cursor, updatedAt}).onConflictDoUpdate({target: [t.syncCursors.sourceId, t.syncCursors.scope], set: {cursor, updatedAt}}).run();
 }
 
-/** A poll: the sync, then the completed list and the activity log. Returns the sync's next cursor, or null to keep the one there is. */
-async function poll(options: TodoistOptions, context: AdapterContext, cursor: string | null, full: boolean): Promise<string | null> {
+const readMoves = (store: Store, sourceId: number): RepeatMove[] => JSON.parse(readCursor(store, sourceId, MOVES) ?? '[]') as RepeatMove[];
+const writeMoves = (store: Store, sourceId: number, moves: RepeatMove[]) => writeCursor(store, sourceId, MOVES, JSON.stringify(moves));
+
+/**
+ * A poll: the sync, then the completed list and the activity log. Returns the sync's next cursor
+ * (null keeps the one there is), and when to look again while a repeating task's move is
+ * unexplained (src/domain/repeatMoves.ts).
+ */
+async function poll(options: TodoistOptions, context: AdapterContext, cursor: string | null, full: boolean): Promise<{next: string | null; again: string | null}> {
+  const {store, source} = context;
   const todoist = api(options, context);
-  const next = await syncTodoist(context.store, todoist, full ? null : cursor);
-  writeCursor(context.store, context.source.id, 'completed', await syncCompleted(context.store, todoist, readCursor(context.store, context.source.id, 'completed')));
-  writeCursor(context.store, context.source.id, 'activity', await syncActivity(context.store, todoist, readCursor(context.store, context.source.id, 'activity')));
-  return next;
+  const {cursor: next, moved} = await syncTodoist(store, todoist, full ? null : cursor);
+  // Kept before the reads below: should one fail, the next sync won't see the move again.
+  const known = readMoves(store, source.id);
+  const found = moved.filter(move => !known.some(other => other.task === move.task && other.from === move.from)).map(move => foundMove(move.task, move.from, move.to, store.now()));
+  if (found.length) writeMoves(store, source.id, [...known, ...found]);
+  writeCursor(store, source.id, 'completed', await syncCompleted(store, todoist, readCursor(store, source.id, 'completed')));
+  const activity = await syncActivity(store, todoist, readCursor(store, source.id, 'activity'));
+  writeCursor(store, source.id, 'activity', activity.cursor);
+  const moves = readMoves(store, source.id);
+  if (!moves.length) return {next, again: null};
+  const calendar = todoistCalendar(store);
+  // Explained by its done row on the day it left, or by an update that put it on its new day. One
+  // gone, or no longer repeating, is dropped.
+  const explained = (move: RepeatMove) => {
+    const task = store.db.select().from(t.items).where(and(eq(t.items.calendarId, calendar.id), eq(t.items.providerId, move.task), isNull(t.items.recurringItemId))).get();
+    if (!task?.dueRecurring) return true;
+    if (activity.rescheduled.has(`${move.task}@${move.to}`)) return true;
+    return store.db.select({id: t.items.id}).from(t.items).where(and(eq(t.items.recurringItemId, task.id), eq(t.items.originalStart, move.from))).get() !== undefined;
+  };
+  const after = afterLook(moves, explained, store.now());
+  writeMoves(store, source.id, after.moves);
+  return {next, again: after.next};
 }
 
 async function execute(options: TodoistOptions, context: AdapterContext, command: CommandRow) {
@@ -177,11 +208,13 @@ async function execute(options: TodoistOptions, context: AdapterContext, command
 export function todoistAdapter(options: TodoistOptions = {}): SourceAdapter {
   return {
     async sync(context, cursor) {
-      return {cursor: await poll(options, context, cursor, false)};
+      const {next, again} = await poll(options, context, cursor, false);
+      return {cursor: next, again};
     },
-    // The sweep: everything again, repairing what an incremental sync missed.
+    // The sweep: everything again, repairing what an incremental sync missed. A move it finds
+    // waits for the next sync.
     async sweep(context) {
-      const next = await poll(options, context, null, true);
+      const {next} = await poll(options, context, null, true);
       if (next !== null) writeCursor(context.store, context.source.id, '', next);
     },
     execute: (context, command) => execute(options, context, command),
