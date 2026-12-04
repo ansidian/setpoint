@@ -82,8 +82,9 @@ const triage = new TriageWorker({store, endpoints: aiEndpoints, notifier, onSort
   jobsReader.nudge();
   searchTerms.nudge();
 }});
-// And, once backfills are done and a key is set, the one-time model pass over history.
-const history = new HistoryExtractor({store, endpoints: aiEndpoints});
+// And, once backfills are done and a key is set, the one-time model pass over history. Only
+// production starts it by itself: a dev run's key is real, so there it waits for `triage-history`.
+const history = new HistoryExtractor({store, endpoints: aiEndpoints, startsItself: config.production});
 // News: its sources read on the same engine through their adapters, each new article's page
 // and image read after, its expiry, its image copies. Only production reads them, because a dev run
 // on a database that isn't the seed's registers the real list too, and must never reach a real feed.

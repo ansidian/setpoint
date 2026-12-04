@@ -4,9 +4,11 @@
 // platform, type, key date, summary and security facts, which search's chips rely on. It never
 // touches the lane, kind or protection: history stays out of Attention.
 //
-// - It starts by itself when every mail account's backfill has finished and an AI key is set, or
-//   from the CLI (`npm run cli -- triage-history`). Starting it is recorded (schedule_marks), so
-//   accounts backfilled later are read too.
+// - In production it starts by itself when every mail account's backfill has finished and an AI key
+//   is set. A dev run never starts it by itself (`startsItself` false), since its key is a real one
+//   and the pass is the dearest thing it could do unasked. Either can start it from the CLI
+//   (`npm run cli -- triage-history`). Starting it is recorded (schedule_marks), so accounts
+//   backfilled later are read too, and once started it goes on by itself.
 // - Each email is a durable `extract` job on the engine (key `extract:<id>`), retried by the one
 //   policy. Every few minutes the pass queues whatever is left, so it resumes after a restart.
 // - `extracted_at` is written with the result, after the call, in one transaction, and a job for an
@@ -97,6 +99,9 @@ export interface HistoryExtractorOptions {
   endpoints?: AiEndpoints;
   // How often it checks whether to start, and queues what's left (5 minutes).
   everyMs?: number;
+  // Whether it starts by itself once the backfills are done and a key is set. Production only
+  // (server.ts); otherwise only the CLI starts it.
+  startsItself?: boolean;
   // Emails read at once, leaving room for new mail's triage.
   concurrency?: number;
   timeoutMs?: number;
@@ -108,27 +113,29 @@ export class HistoryExtractor implements JobWorker {
   private readonly store: Store;
   private readonly endpoints: AiEndpoints;
   private readonly everyMs: number;
+  private readonly startsItself: boolean;
   private readonly concurrency: number;
   private readonly timeoutMs: number | undefined;
   private lastCheckAt = Number.NEGATIVE_INFINITY;
   private active = 0;
   private readonly waiting: (() => void)[] = [];
 
-  constructor({store, endpoints = AI_ENDPOINTS, everyMs = 5 * 60_000, concurrency = 2, timeoutMs}: HistoryExtractorOptions) {
+  constructor({store, endpoints = AI_ENDPOINTS, everyMs = 5 * 60_000, startsItself = true, concurrency = 2, timeoutMs}: HistoryExtractorOptions) {
     this.store = store;
     this.endpoints = endpoints;
     this.everyMs = everyMs;
+    this.startsItself = startsItself;
     this.concurrency = concurrency;
     this.timeoutMs = timeoutMs;
   }
 
-  /** Starts the pass once the backfills are done and a key is set. Afterwards, queues what's left. */
+  /** Starts the pass once the backfills are done and a key is set, if it starts itself. Once started, queues what's left. */
   schedule() {
     const now = this.store.now().getTime();
     if (now - this.lastCheckAt < this.everyMs) return;
     this.lastCheckAt = now;
     if (started(this.store)) queueHistoryExtraction(this.store);
-    else if (hasKey(this.store) && backfillsComplete(this.store)) startHistoryExtraction(this.store);
+    else if (this.startsItself && hasKey(this.store) && backfillsComplete(this.store)) startHistoryExtraction(this.store);
   }
 
   async run(job: Job, signal: AbortSignal) {

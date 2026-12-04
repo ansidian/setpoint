@@ -67,6 +67,31 @@ test('it starts once the backfills are done and a key is set, and fills fields w
 
 });
 
+test('a dev run never starts it by itself, with the backfills done and a key set; started by hand, it runs', async () => {
+  const {fake, world, history, finishBackfill} = await setup();
+  fake.answer(() => reading({}));
+  history('Old receipt');
+  finishBackfill();
+  setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
+  const dev = new HistoryExtractor({store: world.store, endpoints: fake.endpoints, startsItself: false});
+  const engine = new SyncEngine({store: world.store, adapters: new Adapters(), workers: [dev]});
+  const rounds = async () => {
+    for (let round = 0; round < 3; round += 1) {
+      world.advance(5 * 60_000);
+      await engine.tick();
+      await engine.settled();
+    }
+  };
+  await rounds();
+  expect(historyProgress(world.store)).toEqual({state: 'not_started', done: 0, total: 1});
+  expect(fake.requests).toHaveLength(0);
+
+  // The CLI's start (`triage-history`) still runs it on the same worker.
+  expect(startHistoryExtraction(world.store)).toMatchObject({state: 'running', queued: 1});
+  await rounds();
+  expect(historyProgress(world.store)).toEqual({state: 'done', done: 1, total: 1});
+});
+
 test('Settings › AI can choose the history pass\'s model', async () => {
   const {fake, world, history, finishBackfill} = await setup();
   fake.answer(() => reading({}));
