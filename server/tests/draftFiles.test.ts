@@ -282,7 +282,7 @@ describe('Sending', () => {
     fs.rmSync(path.join(dir, String(notes.id)));
     const before = w.store.db.select().from(t.messages).where(eq(t.messages.sent, true)).all().length;
     await send(fresh.id);
-    expect((await draft(fresh.id)).send).toEqual({state: 'failed', send_at: null, error: 'The attached file Notes.txt is missing from Setpoint; take it off and attach it again.'});
+    expect((await draft(fresh.id)).send).toEqual({state: 'failed', send_at: null, scheduled: false, error: 'The attached file Notes.txt is missing from Setpoint; take it off and attach it again.'});
     expect(w.store.db.select().from(t.messages).where(eq(t.messages.sent, true)).all()).toHaveLength(before);
   });
 });

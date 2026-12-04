@@ -2,7 +2,9 @@
 // as the user types, listed, discarded, marked on their email's row, and held by Send for Undo.
 import {SEED_NOW, SEND_HOLD_MS} from '@setpoint/shared';
 import {and, eq, lte} from 'drizzle-orm';
+import fs from 'node:fs';
 import {describe, expect, test} from 'vitest';
+import {openDatabase} from '../src/db/open.ts';
 import * as t from '../src/db/schema.ts';
 import {devProvider} from '../src/providers/dev/index.ts';
 import {sweepEmptyDrafts} from '../src/sending/drafts.ts';
@@ -255,12 +257,12 @@ describe('Send holds the email for Undo', () => {
     const draft = (await api.send('POST', '/api/mail/drafts', {body: {kind: 'reply', message_id: THEO}})).body;
     await api.send('PATCH', `/api/mail/drafts/${draft.id}`, {body: {body: body('Count me in.')}});
     const held = await api.send('POST', `/api/mail/drafts/${draft.id}/send`);
-    expect(held.body.send).toEqual({state: 'held', send_at: new Date(Date.parse(SEED_NOW) + SEND_HOLD_MS).toISOString(), error: null});
+    expect(held.body.send).toEqual({state: 'held', send_at: new Date(Date.parse(SEED_NOW) + SEND_HOLD_MS).toISOString(), scheduled: false, error: null});
     expect(w.store.db.select().from(t.jobs).where(eq(t.jobs.kind, 'send')).all()).toMatchObject([{draftId: draft.id, state: 'queued', runAt: held.body.send.send_at}]);
     // A late save can't change what goes out, nor can a second Send or a Discard.
     expect((await api.send('PATCH', `/api/mail/drafts/${draft.id}`, {body: {subject: 'Changed'}})).body.error.code).toBe('draft_held');
     expect((await api.send('POST', `/api/mail/drafts/${draft.id}/send`)).status).toBe(409);
-    expect((await api.send('GET', '/api/mail/drafts')).body.drafts[0].send_state).toBe('held');
+    expect((await api.send('GET', '/api/mail/drafts')).body.drafts[0]).toMatchObject({send_state: 'held', scheduled: false});
 
     w.advance(5000);
     const undone = await api.send('POST', `/api/mail/drafts/${draft.id}/undo`);
@@ -287,11 +289,15 @@ describe('Send holds the email for Undo', () => {
 });
 
 describe('Send later holds it until its moment', () => {
-  // The seed with a send worker on the dev provider, as `npm run try` sends: no network.
-  async function sending() {
+  // The seed with a send worker on the dev provider, as `npm run try` sends: no network. `during`
+  // runs while the provider has the email, before it answers.
+  async function sending(during: () => Promise<void> = async () => {}) {
     const w = world({seed: true});
     const engine: SyncEngine = new SyncEngine({store: w.store, adapters: new Adapters({}, devProvider()), workers: [new SendWorker({
-      store: w.store, send: (sourceId, mail) => engine.sendMail(sourceId, mail), findSent: (sourceId, query) => engine.findSent(sourceId, query),
+      store: w.store, send: async (sourceId, mail) => {
+        await during();
+        return engine.sendMail(sourceId, mail);
+      }, findSent: (sourceId, query) => engine.findSent(sourceId, query),
       attachment: (sourceId, message, id) => engine.attachment(sourceId, message, id),
       emailSource: (sourceId, message) => engine.emailSource(sourceId, message),
     })]});
@@ -312,9 +318,9 @@ describe('Send later holds it until its moment', () => {
   test('held until tomorrow, listed with its moment, and sent through the provider once it comes', async () => {
     const {w, api, run, id} = await sending();
     const held = await api.send('POST', `/api/mail/drafts/${id}/send`, {body: {send_at: tomorrow}});
-    expect(held.body.send).toEqual({state: 'held', send_at: tomorrow, error: null});
+    expect(held.body.send).toEqual({state: 'held', send_at: tomorrow, scheduled: true, error: null});
     expect(w.store.db.select().from(t.jobs).where(eq(t.jobs.kind, 'send')).all()).toMatchObject([{draftId: id, state: 'queued', runAt: tomorrow}]);
-    expect((await api.send('GET', '/api/mail/drafts')).body.drafts.find((row: {id: number}) => row.id === id)).toMatchObject({send_state: 'held', send_at: tomorrow});
+    expect((await api.send('GET', '/api/mail/drafts')).body.drafts.find((row: {id: number}) => row.id === id)).toMatchObject({send_state: 'held', send_at: tomorrow, scheduled: true});
 
     // Past Send's own hold, nothing goes.
     w.advance(SEND_HOLD_MS);
@@ -334,8 +340,9 @@ describe('Send later holds it until its moment', () => {
     w.advance(DAY / 2);
     expect((await api.send('POST', `/api/mail/drafts/${id}/undo`)).body).toMatchObject({id, send: null, body: body('Count me in.')});
     expect(w.store.db.select().from(t.jobs).where(eq(t.jobs.kind, 'send')).all()).toEqual([]);
+    expect(w.store.db.select({scheduled: t.drafts.scheduled}).from(t.drafts).where(eq(t.drafts.id, id)).get()).toEqual({scheduled: false});
     expect((await api.send('PATCH', `/api/mail/drafts/${id}`, {body: {subject: 'Changed'}})).status).toBe(200);
-    expect((await api.send('GET', '/api/mail/drafts')).body.drafts.find((row: {id: number}) => row.id === id)).toMatchObject({send_state: null, send_at: null});
+    expect((await api.send('GET', '/api/mail/drafts')).body.drafts.find((row: {id: number}) => row.id === id)).toMatchObject({send_state: null, send_at: null, scheduled: false});
   });
 
   test.each<[string, string]>([
@@ -353,6 +360,89 @@ describe('Send later holds it until its moment', () => {
     const soon = new Date(Date.parse(SEED_NOW) + 60_000).toISOString();
     expect((await api.send('POST', `/api/mail/drafts/${id}/send`, {body: {send_at: soon}})).body.send).toMatchObject({state: 'held', send_at: soon});
     await api.send('POST', `/api/mail/drafts/${id}/undo`);
-    expect((await api.send('POST', `/api/mail/drafts/${id}/send`)).body.send.send_at).toBe(new Date(Date.parse(SEED_NOW) + SEND_HOLD_MS).toISOString());
+    expect((await api.send('POST', `/api/mail/drafts/${id}/send`)).body.send).toMatchObject({send_at: new Date(Date.parse(SEED_NOW) + SEND_HOLD_MS).toISOString(), scheduled: false});
+  });
+
+  test('a scheduled send stays scheduled while it\'s sending; refused, it\'s a draft again, unmarked, and Try again is a plain Send', async () => {
+    const seen: unknown[] = [];
+    const {w, api, run, id} = await sending(async () => {
+      seen.push((await api.send('GET', '/api/mail/drafts')).body.drafts.find((row: {id: number}) => row.id === id));
+    });
+    await api.send('PATCH', `/api/mail/drafts/${id}`, {body: {to: [{name: null, address: 'nobody@refused.example'}]}});
+    await api.send('POST', `/api/mail/drafts/${id}/send`, {body: {send_at: tomorrow}});
+    const listed = async () => (await api.send('GET', '/api/mail/drafts')).body.drafts.find((row: {id: number}) => row.id === id);
+
+    w.advance(DAY);
+    await run();
+    // While the provider had it: still Scheduled's, with its moment.
+    expect(seen).toMatchObject([{send_state: 'sending', send_at: tomorrow, scheduled: true}]);
+    expect(await listed()).toMatchObject({send_state: 'failed', send_at: null, scheduled: false});
+    expect(w.store.db.select({scheduled: t.drafts.scheduled}).from(t.drafts).where(eq(t.drafts.id, id)).get()).toEqual({scheduled: false});
+    expect((await api.send('GET', `/api/mail/drafts/${id}`)).body.send).toMatchObject({state: 'failed', scheduled: false});
+    expect((await api.send('POST', `/api/mail/drafts/${id}/send`)).body.send).toMatchObject({state: 'held', scheduled: false});
+  });
+});
+
+describe('An email being sent is no longer a draft', () => {
+  test('a plain Send: its email loses the Draft mark and its conversation the Draft line, saying a reply is sending; Undo brings both back', async () => {
+    const {w, api} = await setup();
+    const draft = (await api.send('POST', '/api/mail/drafts', {body: {kind: 'reply', message_id: THEO}})).body;
+    await api.send('PATCH', `/api/mail/drafts/${draft.id}`, {body: {body: body('Count me in.')}});
+    const shown = async () => {
+      const conversation = (await api.send('GET', `/api/mail/conversations/${THEO}`)).body;
+      return {marked: (await api.send('GET', `/api/mail/messages/${THEO}`)).body.draft === true, draft: conversation.draft, sending: conversation.sending};
+    };
+    expect(await shown()).toEqual({marked: true, draft: {id: draft.id, message_id: THEO}, sending: false});
+
+    await api.send('POST', `/api/mail/drafts/${draft.id}/send`);
+    expect(await shown()).toEqual({marked: false, draft: null, sending: true});
+    // Still listed, for the page that sent it to learn how it ends.
+    expect((await api.send('GET', '/api/mail/drafts')).body.drafts).toMatchObject([{id: draft.id, send_state: 'held', scheduled: false}]);
+    w.store.db.update(t.drafts).set({sendState: 'sending'}).where(eq(t.drafts.id, draft.id)).run();
+    expect(await shown()).toEqual({marked: false, draft: null, sending: true});
+    w.store.db.update(t.drafts).set({sendState: 'held'}).where(eq(t.drafts.id, draft.id)).run();
+
+    await api.send('POST', `/api/mail/drafts/${draft.id}/undo`);
+    expect(await shown()).toEqual({marked: true, draft: {id: draft.id, message_id: THEO}, sending: false});
+  });
+
+  test('a send that failed is a draft again, and a scheduled one keeps its mark and Draft line', async () => {
+    const {w, api} = await setup();
+    const draft = (await api.send('POST', '/api/mail/drafts', {body: {kind: 'reply', message_id: THEO}})).body;
+    await api.send('PATCH', `/api/mail/drafts/${draft.id}`, {body: {body: body('Count me in.')}});
+    const shown = async () => {
+      const conversation = (await api.send('GET', `/api/mail/conversations/${THEO}`)).body;
+      return {marked: (await api.send('GET', `/api/mail/messages/${THEO}`)).body.draft === true, draft: conversation.draft?.id ?? null, sending: conversation.sending};
+    };
+    await api.send('POST', `/api/mail/drafts/${draft.id}/send`, {body: {send_at: new Date(Date.parse(SEED_NOW) + DAY).toISOString()}});
+    expect(await shown()).toEqual({marked: true, draft: draft.id, sending: false});
+    w.store.db.update(t.drafts).set({sendState: 'failed', sendError: 'Refused.', scheduled: false}).where(eq(t.drafts.id, draft.id)).run();
+    expect(await shown()).toEqual({marked: true, draft: draft.id, sending: false});
+  });
+});
+
+describe('The migration that marks Send later\'s holds', () => {
+  test('a hold already there further ahead than Send\'s own six seconds is marked scheduled; a six-second one and a failed one aren\'t', () => {
+    const {sqlite} = openDatabase(':memory:');
+    try {
+      // The database as it stood before: no mark.
+      sqlite.pragma('foreign_keys = OFF');
+      sqlite.exec('ALTER TABLE drafts DROP COLUMN scheduled');
+      // The migration judges by SQLite's own clock as it runs, so the holds are set by it too.
+      const ahead = (ms: number) => new Date(Date.now() + ms).toISOString();
+      const insert = sqlite.prepare(`INSERT INTO drafts (kind, account_id, from_address, to_recipients, cc_recipients, bcc_recipients, subject, body, created_at, updated_at, send_state, send_at)
+        VALUES ('new', 1, 'user@example.com', '[]', '[]', '[]', ?, '[]', ?, ?, ?, ?)`);
+      insert.run('Tomorrow', SEED_NOW, SEED_NOW, 'held', ahead(DAY));
+      insert.run('Six seconds', SEED_NOW, SEED_NOW, 'held', ahead(SEND_HOLD_MS));
+      insert.run('Failed', SEED_NOW, SEED_NOW, 'failed', null);
+      insert.run('Never sent', SEED_NOW, SEED_NOW, null, null);
+      const migration = fs.readFileSync(new URL('../drizzle/0081_draft_scheduled.sql', import.meta.url), 'utf8');
+      for (const statement of migration.split('--> statement-breakpoint')) sqlite.exec(statement);
+      expect(sqlite.prepare('SELECT subject, scheduled FROM drafts ORDER BY id').all()).toEqual([
+        {subject: 'Tomorrow', scheduled: 1}, {subject: 'Six seconds', scheduled: 0}, {subject: 'Failed', scheduled: 0}, {subject: 'Never sent', scheduled: 0},
+      ]);
+    } finally {
+      sqlite.close();
+    }
   });
 });

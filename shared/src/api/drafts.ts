@@ -122,8 +122,10 @@ export interface DraftFromOut {
 
 export interface DraftSendOut {
   state: SendState;
-  // When a held send goes to the provider. Null once it is sending or failed.
+  // When a held send goes to the provider. Null once it is sending or failed, unless it's scheduled.
   send_at: string | null;
+  // Send later's: a time the user gave, until it has gone. Send and Try again aren't.
+  scheduled: boolean;
   // The provider's words, when it refused.
   error: string | null;
 }
@@ -223,8 +225,11 @@ export interface DraftRowOut {
   snippet: string;
   updated_at: string;
   send_state: SendState | null;
-  // When a held send goes to the provider: later than the hold when it was scheduled.
+  // When a held send goes to the provider, and a scheduled one's moment while it's sending.
   send_at: string | null;
+  // Send later's, held or sending: it's on Scheduled. Held or sending without it, a plain Send is
+  // on its way out: in neither list. The server lists both so the page that sent it learns how it ends.
+  scheduled: boolean;
 }
 
 export interface DraftsOut {

@@ -31,7 +31,8 @@ export function newMessageId(draftId: number, fromAddress: string, now: Date): s
 /**
  * Send, or Try again after a failure: the draft is held for SEND_HOLD_MS, then sent. Its
  * Message-ID is set once and kept, so a provider that already took it is never sent it again.
- * With `at`, Send later: the same hold, until that moment, which must be a minute ahead or more.
+ * With `at`, Send later: the same hold, until that moment, which must be a minute ahead or more,
+ * marked `scheduled`. Send and Try again aren't.
  */
 export function holdSend(store: Store, draftId: number, at?: string): DraftOut {
   return transaction(store, () => {
@@ -43,7 +44,7 @@ export function holdSend(store: Store, draftId: number, at?: string): DraftOut {
     if (at !== undefined && !(Date.parse(at) >= now.getTime() + SCHEDULE_AHEAD_MS)) throw invalid('Pick a time ahead.');
     const sendAt = new Date(at === undefined ? now.getTime() + SEND_HOLD_MS : Date.parse(at)).toISOString();
     const updated = store.db.update(t.drafts).set({
-      sendState: 'held', sendAt, sendError: null, rfc822Id: row.rfc822Id ?? newMessageId(row.id, row.fromAddress, now),
+      sendState: 'held', sendAt, scheduled: at !== undefined, sendError: null, rfc822Id: row.rfc822Id ?? newMessageId(row.id, row.fromAddress, now),
     }).where(eq(t.drafts.id, draftId)).returning().get()!;
     if (!enqueueJob(store, {kind: 'send', key: sendKey(draftId), draftId, runAt: sendAt})) throw conflict('draft_sending', 'This message is sending.');
     noteDraft(store, updated);
@@ -58,7 +59,7 @@ export function undoSend(store: Store, draftId: number): DraftOut {
     if (row.sendState !== 'held') throw conflict('draft_not_held', row.sendState === 'sending' ? 'It has already gone to the provider.' : 'This message isn\'t being sent.');
     const taken = store.db.delete(t.jobs).where(and(eq(t.jobs.draftId, draftId), eq(t.jobs.kind, 'send'), eq(t.jobs.state, 'queued'))).run().changes;
     if (!taken) throw conflict('draft_not_held', 'It has already gone to the provider.');
-    const updated = store.db.update(t.drafts).set({sendState: null, sendAt: null}).where(eq(t.drafts.id, draftId)).returning().get()!;
+    const updated = store.db.update(t.drafts).set({sendState: null, sendAt: null, scheduled: false}).where(eq(t.drafts.id, draftId)).returning().get()!;
     noteDraft(store, updated);
     return presentDraft(store, updated);
   });

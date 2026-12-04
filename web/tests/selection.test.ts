@@ -5,7 +5,7 @@ import {SEED_NOW, SEND_HOLD_MS} from '@setpoint/shared';
 import type {DraftRowOut, MessageRowOut} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import type {Stop} from '../src/logic/inbox.ts';
-import {broughtBackLine, broughtForward, discardable, scheduledAt, discardedLine, discardFailedLine, draftOffers, dropped, inListOrder, NO_SELECTION, ranged, selectedAll, selectionOffers, stacked, toggled} from '../src/logic/selection.ts';
+import {broughtBackLine, broughtForward, discardable, inDrafts, scheduledAt, discardedLine, discardFailedLine, draftOffers, dropped, inListOrder, NO_SELECTION, ranged, selectedAll, selectionOffers, stacked, toggled} from '../src/logic/selection.ts';
 import type {Selection} from '../src/logic/selection.ts';
 
 // New's 1 and 2, the shelf's 3, then a day's 4, 3 again (pinned, in its day too), 5, and a Noise fold.
@@ -181,17 +181,25 @@ describe('drafts: Discard', () => {
   });
 });
 
-describe('A draft scheduled to send', () => {
+describe('A draft scheduled to send: the server\'s mark decides, never the clock', () => {
   const now = Date.parse(SEED_NOW);
   const at = (ms: number) => new Date(now + ms).toISOString();
   const tomorrow = at(24 * 60 * 60_000);
-  test.each<[string, DraftRowOut['send_state'], string | null, string | null]>([
-    ['held for Send\'s own six seconds', 'held', at(SEND_HOLD_MS), null],
-    ['held until tomorrow', 'held', tomorrow, tomorrow],
-    ['failed', 'failed', null, null],
-    ['sending', 'sending', null, null],
-    ['never sent', null, null, null],
-  ])('%s', (_, sendState, sendAt, scheduled) => {
-    expect(scheduledAt({send_state: sendState, send_at: sendAt}, now)).toBe(scheduled);
+  const soon = at(SEND_HOLD_MS);
+  // Where each list has it: Scheduled, Drafts, or neither (being sent).
+  test.each<[string, DraftRowOut['send_state'], string | null, boolean, string | null, 'scheduled' | 'drafts' | 'neither']>([
+    ['a plain Send, held for its six seconds', 'held', soon, false, null, 'neither'],
+    ['a plain Send held, judged by a clock ten seconds behind', 'held', at(SEND_HOLD_MS + 10_000), false, null, 'neither'],
+    ['a plain Send at the provider', 'sending', null, false, null, 'neither'],
+    ['Send later, held until tomorrow', 'held', tomorrow, true, tomorrow, 'scheduled'],
+    ['Send later in its last six seconds', 'held', soon, true, soon, 'scheduled'],
+    ['Send later at the provider', 'sending', soon, true, soon, 'scheduled'],
+    ['Send later at the provider, its moment missing', 'sending', null, true, null, 'neither'],
+    ['failed', 'failed', null, false, null, 'drafts'],
+    ['never sent', null, null, false, null, 'drafts'],
+  ])('%s', (_, sendState, sendAt, marked, scheduled, list) => {
+    const row = {send_state: sendState, send_at: sendAt, scheduled: marked};
+    expect(scheduledAt(row)).toBe(scheduled);
+    expect(scheduledAt(row) ? 'scheduled' : inDrafts(row) ? 'drafts' : 'neither').toBe(list);
   });
 });

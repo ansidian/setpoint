@@ -112,7 +112,7 @@ test('a match in a folded quoted history or a collapsed email opens it, and Esc 
     email(3, 'Games and a cooler, done.', false),
     email(4, 'Leaving at 4 PM.', true),
   ];
-  const conversation: MailConversationOut = {account_id: 1, thread_id: 't1', subject: SUBJECT, opened_id: 4, row: emails[3]!, emails, draft: null, summary: null};
+  const conversation: MailConversationOut = {account_id: 1, thread_id: 't1', subject: SUBJECT, opened_id: 4, row: emails[3]!, emails, draft: null, sending: false, summary: null};
   await render(<Reader><ConversationStack conversation={conversation} accounts={new Map()} now={NOW} timeZone={SEED_TIME_ZONE} marks={[]} from={undefined} composer={null} onCard={vi.fn()} /></Reader>);
   const shape = () => [...document.querySelectorAll('.cv > [data-email]')].map(one => (one.classList.contains('cv-mail') ? 'E' : 'c')).join('');
   const history = () => document.querySelector('.cv-mail[data-email="1"] .quoted > button')?.getAttribute('aria-label');
@@ -147,7 +147,7 @@ test('in a conversation find skips a newer email\'s folded quote, the oldest\'s 
     email(3, quote('Fine by me.', 'Bring the cooler?'), true),
     email(4, 'I have a cooler.', true),
   ];
-  const conversation: MailConversationOut = {account_id: 1, thread_id: 't1', subject: SUBJECT, opened_id: 4, row: emails[3]!, emails, draft: null, summary: null};
+  const conversation: MailConversationOut = {account_id: 1, thread_id: 't1', subject: SUBJECT, opened_id: 4, row: emails[3]!, emails, draft: null, sending: false, summary: null};
   await render(<Reader><ConversationStack conversation={conversation} accounts={new Map()} now={NOW} timeZone={SEED_TIME_ZONE} marks={[]} from={undefined} composer={null} onCard={vi.fn()} /></Reader>);
   selectSearch('email');
   await userEvent.keyboard('cooler');
@@ -211,7 +211,7 @@ test('while an HTML email\'s history opens to its whole page, find holds the cou
   }});
   try {
     const emails = [{...email(1, 'Passing this on for the weekend.', true), body_html: '<div>Passing this on for the weekend.</div>', quoted_history: true}];
-    const conversation: MailConversationOut = {account_id: 1, thread_id: 't1', subject: SUBJECT, opened_id: 1, row: emails[0]!, emails, draft: null, summary: null};
+    const conversation: MailConversationOut = {account_id: 1, thread_id: 't1', subject: SUBJECT, opened_id: 1, row: emails[0]!, emails, draft: null, sending: false, summary: null};
     await render(<Reader><ConversationStack conversation={conversation} accounts={new Map()} now={NOW} timeZone={SEED_TIME_ZONE} marks={[]} from={undefined} composer={null} onCard={vi.fn()} /></Reader>);
     const frame = (selector: string) => document.querySelector<HTMLIFrameElement>(selector);
     const asked = (element: HTMLIFrameElement | null) => (element && pages.get(element)?.asks.at(-1)) ?? null;

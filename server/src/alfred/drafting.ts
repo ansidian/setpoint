@@ -130,7 +130,7 @@ function unsaved(store: Store, draft: Addressed): DraftRow {
   return {
     id: 0, kind: draft.kind, messageId: draft.messageId, accountId: draft.accountId, fromAddress: draft.fromAddress,
     toRecipients: draft.to, ccRecipients: draft.cc, bccRecipients: [], subject: draft.subject, body: [], quote: null, removedAttachments: [], write: null,
-    createdAt: now, updatedAt: now, sendState: null, sendAt: null, sendError: null, rfc822Id: null, attemptedAt: null,
+    createdAt: now, updatedAt: now, sendState: null, sendAt: null, scheduled: false, sendError: null, rfc822Id: null, attemptedAt: null,
   };
 }
 
@@ -394,6 +394,7 @@ export function presentDraft(store: Store, turnId: number, index: number, record
     to: shown.to, subject: shown.subject, lines: firstLines(shown.body),
     state: draftState(record, now ? {...nowOf(store, now), sendState: now.sendState} : null),
     send_at: now?.sendState === 'held' ? now.sendAt : null,
+    scheduled: !!now?.scheduled && (now.sendState === 'held' || now.sendState === 'sending'),
     ...(record.replaced ? {replaced: true} : {}),
   };
 }

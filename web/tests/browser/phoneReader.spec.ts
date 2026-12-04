@@ -149,6 +149,8 @@ test('Reply in the bar writes in the composer\'s sheet, Send in its bar holding 
     assert.equal(sent.kind, 'reply');
     assert.deepEqual(sent.to.map(one => one.address), ['sam.lee@example.com']);
     assert.deepEqual(sent.body, [{type: 'paragraph', runs: [{text: 'Friday works.', marks: [], href: null}]}]);
+    // Being sent, it isn't a draft: the reader's foot offers neither the Draft line nor a Reply.
+    await until('the foot offers nothing', () => page.locator('.cv-foot').count(), count => count === 0);
     // Undo: the sheet comes back as it was, and Cancel keeps the draft.
     await toast.locator('button', {hasText: 'Undo'}).tap();
     await reply.getByRole('textbox', {name: 'Message'}).filter({hasText: 'Friday works.'}).waitFor();

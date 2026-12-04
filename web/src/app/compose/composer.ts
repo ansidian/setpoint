@@ -528,7 +528,8 @@ export function newMessage(accountId?: number) {
 
 /**
  * Drafts' row: its draft opens in Drafts' pane, the caret in it. One up in a window docks there.
- * One scheduled to send later opens on Scheduled instead, to read; Cancel send there edits it.
+ * One scheduled to send later opens on Scheduled instead, to read; Cancel send there edits it. An
+ * email being sent opens nowhere.
  */
 export function openDraft(draftId: number) {
   const target = byDraft(draftId);
@@ -540,8 +541,9 @@ export function openDraft(draftId: number) {
     return;
   }
   void loadDraft(draftId).then(draft => {
-    if (draft.send && scheduledAt({send_state: draft.send.state, send_at: draft.send.send_at}, serverNow())) navigate({page: 'scheduled', open: draft.id}, {replace: true});
-    else show(draft);
+    if (draft.send && scheduledAt(draft.send)) navigate({page: 'scheduled', open: draft.id}, {replace: true});
+    // Being sent, it isn't a draft any more: nothing opens, and the pane stays empty.
+    else if (draft.send?.state !== 'held' && draft.send?.state !== 'sending') show(draft);
   }, toastFailure('Failed to open the draft'));
 }
 
@@ -621,7 +623,27 @@ function showPaneFor(draft: Pick<DraftOut, 'id' | 'message_id'>) {
 // ---- Send, Undo, failures ----
 
 // The drafts this tab sent, watched until the provider took each (it leaves Drafts) or refused it.
-const sending = new Map<number, {subject: string}>();
+const sending = new Map<number, {subject: string; messageId: number | null}>();
+// Those drafts, and the emails they answer, for the lists and the conversation's foot: from Send on
+// they show none of it, before the server's next answer says so too.
+let sendingDrafts: ReadonlySet<number> = new Set();
+let sendingAnswers: readonly number[] = [];
+function watchSend(draftId: number, subject: string, messageId: number | null) {
+  sending.set(draftId, {subject, messageId});
+  sendingChanged();
+}
+function unwatchSend(draftId: number) {
+  if (sending.delete(draftId)) sendingChanged();
+}
+function sendingChanged() {
+  sendingDrafts = new Set(sending.keys());
+  sendingAnswers = [...sending.values()].flatMap(one => (one.messageId === null ? [] : [one.messageId]));
+  notify();
+}
+/** The drafts this tab is sending, until each goes or fails. */
+export const useSendingDrafts = () => useSyncExternalStore(subscribe, () => sendingDrafts);
+/** The emails this tab is sending a reply or forward to, until each goes or fails. */
+export const useSendingAnswers = () => useSyncExternalStore(subscribe, () => sendingAnswers);
 // Discarded drafts on their way out, kept from opening again meanwhile.
 const discarded = new Set<number>();
 
@@ -634,13 +656,13 @@ export function send(draft: DraftOut, at?: number) {
   // Undo, or a refusal, brings it back where it was sent from.
   const floating = byDraft(draft.id)?.floating ?? false;
   if (byDraft(draft.id)) setComposers(without(draft.id));
-  if (at === undefined) sending.set(draft.id, {subject: draft.subject});
+  if (at === undefined) watchSend(draft.id, draft.subject, draft.message_id);
   const held = settledUploads(draft.id, {strict: true}).then(() => flushSave(draft.id)).then(() => sendDraft(draft.id, at));
   let toastId = 0;
   const undo = () => {
     dismissToast(toastId);
     void held.then(() => undoSend(draft.id)).then(back => {
-      sending.delete(draft.id);
+      unwatchSend(draft.id);
       reopen(back, {floating});
     }, (error: unknown) => {
       if (error instanceof ApiFailure && error.code === 'draft_not_held') showToast('Too late to undo, it\'s already sending', null, 'failed');
@@ -654,7 +676,7 @@ export function send(draft: DraftOut, at?: number) {
   held.catch((error: unknown) => {
     // Refused before the hold began (a save that failed, no one to send to, offline): the composer
     // comes back with what the user had, the server still owed what didn't land.
-    sending.delete(draft.id);
+    unwatchSend(draft.id);
     dismissToast(toastId);
     toastFailure('Failed to send')(error);
     void loadDraft(draft.id).then(back => reopen(back, {floating}), () => {});
@@ -670,11 +692,11 @@ export function watchSends(drafts: DraftRowOut[] | undefined) {
   for (const [id, {subject}] of sending) {
     const row = drafts.find(one => one.id === id);
     if (!row) {
-      sending.delete(id);
+      unwatchSend(id);
       continue;
     }
     if (row.send_state !== 'failed') continue;
-    sending.delete(id);
+    unwatchSend(id);
     void loadDraft(id).then(draft => {
       const words = refusalWords(null, draft.send?.error ?? null, 'the provider refused it');
       showToast(failureText(subject ? `Failed to send "${subject}"` : 'Failed to send', words), {label: 'Open', run: () => reopen(draft)}, 'failed');

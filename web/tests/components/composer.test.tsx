@@ -27,7 +27,7 @@ import {ToastPill} from '../../src/app/ToastPill.tsx';
 import {dismissToast} from '../../src/app/toast.ts';
 import {navigate} from '../../src/app/router.ts';
 import {composerHost} from '../../src/app/compose/place.ts';
-import {closeComposerAt, dock, DRAFT_SAVE_MS, newMessage, openComposers, openDraft, showEmail, startComposer, useComposers, useOpenComposer} from '../../src/app/compose/composer.ts';
+import {closeComposerAt, dock, DRAFT_SAVE_MS, newMessage, openComposers, openDraft, showEmail, startComposer, useComposers, useOpenComposer, watchSends} from '../../src/app/compose/composer.ts';
 
 const SAM: Recipient = {name: 'Sam Lee', address: 'sam.lee@example.com'};
 const JUNE: Recipient = {name: 'June Park', address: 'june.park@example.org'};
@@ -126,7 +126,7 @@ function server(draft: DraftOut, people: Recipient[] = [], message: MessageOut =
     }
     if (url.pathname === `/api/mail/drafts/${draft.id}/send` && method === 'POST') {
       fake.sends += 1;
-      return answer({...draft, send: {state: 'held', send_at: SEED_NOW, error: null}});
+      return answer({...draft, send: {state: 'held', send_at: SEED_NOW, scheduled: false, error: null}});
     }
     if (url.pathname === `/api/mail/drafts/${draft.id}/undo` && method === 'POST') return answer({...draft, send: null});
     if (url.pathname === '/api/mail/from') return answer(FROM);
@@ -391,7 +391,7 @@ test('the draft saves once a moment after the last letter, with the text as it t
 });
 
 test('a send the provider refused shows its words with Try again', async () => {
-  await compose(draftOf({to: [{name: null, address: 'nobody@refused.example'}], send: {state: 'failed', send_at: null, error: '550 5.1.1 Recipient address rejected'}}));
+  await compose(draftOf({to: [{name: null, address: 'nobody@refused.example'}], send: {state: 'failed', send_at: null, scheduled: false, error: '550 5.1.1 Recipient address rejected'}}));
   await expect.element(page.getByText('550 5.1.1 Recipient address rejected')).toBeVisible();
   await expect.element(page.getByRole('button', {name: 'Try again'})).toBeVisible();
 });
@@ -698,6 +698,32 @@ test('Undo of a send made from a window brings the composer back in a window', a
   await userEvent.click(page.getByRole('button', {name: 'Undo'}));
   await expect.poll(inWindow).not.toBeNull();
   expect(inPane()).toBeNull();
+});
+
+test('a plain Send the provider refuses: the drafts list still carries it while it\'s sent, and once failed the toast names it with Open', async () => {
+  const draft = draftOf({});
+  const fake = await compose(draft);
+  await userEvent.keyboard('Count me in');
+  holdSaves();
+  await userEvent.keyboard('{Meta>}{Enter}{/Meta}');
+  await expect.poll(() => document.querySelector('.composer')).toBeNull();
+  await expect.poll(() => fake.sends).toBe(1);
+  // The server's list, as the page gets it: held, then at the provider. Neither list draws it, and
+  // it hasn't gone, so nothing is said.
+  const row = (fields: Partial<DraftRowOut>) => ({id: draft.id, kind: 'reply', message_id: EMAIL, account_id: 2, to: [SAM], subject: draft.subject, snippet: 'Count me in',
+    updated_at: SEED_NOW, send_state: 'held', send_at: SEED_NOW, scheduled: false, ...fields} as DraftRowOut);
+  watchSends([row({})]);
+  watchSends([row({send_state: 'sending', send_at: null})]);
+  // Refused: it's in the list as failed, and the toast says so with the provider's words.
+  draft.send = {state: 'failed', send_at: null, scheduled: false, error: '550 5.1.1 Recipient address rejected'};
+  watchSends([row({send_state: 'failed', send_at: null})]);
+  const toast = page.getByRole('status');
+  await expect.element(toast).toHaveTextContent('Failed to send "Re: Dinner Friday?", 550 5.1.1 Recipient address rejectedOpen');
+  await userEvent.click(toast.getByRole('button', {name: 'Open'}));
+  await expect.element(page.getByText('550 5.1.1 Recipient address rejected', {exact: false}).first()).toBeVisible();
+  await expect.element(page.getByRole('button', {name: 'Try again'})).toBeVisible();
+  // Open took the toast away: it's gone before the next check draws its own.
+  await expect.poll(() => document.querySelector('[role="status"]')).toBeNull();
 });
 
 test('showing an email whose draft is up in a window opens no second composer in the pane', async () => {
