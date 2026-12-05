@@ -9,6 +9,10 @@
 // A new chat asked from the window opens as one with its first answer (ask.ts); archiving or deleting
 // a chat closes its tab, and closing a tab keeps the chat. Each change rides on the `alfred` event.
 //
+// A chat waiting on a question at a pause (answering.ts) carries it, its row is marked, and its tab
+// says so, so every device shows it. A new chat kept at its first pause has said nothing yet: it's
+// named by the question until its answer names it.
+//
 // Search finds chats by every word, in their name or anything asked or answered, Archived
 // included, newest first, each with the run of text it matched.
 import type {AnswerItemOut, ChatLinkOut, CheckInConditionTaskOut, ChatRowOut, ChatsOut, CheckInOut, CheckInPatchInput, CheckInRanOut, CheckInsOut, ConversationOut, TabsOut} from '@setpoint/shared';
@@ -25,6 +29,7 @@ import {getSettings} from '../settings.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import {answerSources, ended, present} from './ask.ts';
+import {answeringOf} from './answering.ts';
 
 type CheckInRow = typeof t.alfredCheckIns.$inferSelect;
 
@@ -150,12 +155,14 @@ export function conversation(store: Store, conversationId: number): Conversation
     const after = turns.filter(turn => turn.at <= one.ranAt!).at(-1);
     return [{check_in_id: one.id, ran_at: one.ranAt!, after_turn_id: after?.id ?? null, run}];
   });
+  const answering = answeringOf(store, row.id);
   return {
-    conversation_id: row.id, name: chatName(row.name, turns[0]?.question ?? null), message_id: row.messageId,
+    conversation_id: row.id, name: chatName(row.name, turns[0]?.question ?? answering?.question ?? null), message_id: row.messageId,
     created_at: row.createdAt, touched_at: row.touchedAt, archived_at: row.archivedAt, ended: ended(row),
     turns: turns.map(turn => present(store, row.id, turn)),
     check_in: runOf ? checkInsOut(store, [runOf])[0]! : null,
     ran,
+    answering,
   };
 }
 
@@ -183,7 +190,8 @@ export function listChats(store: Store, {archived = false, q = ''}: {archived?: 
   const checkIns = pending.filter(one => !held.get(one.id)?.met);
   const chats: ChatRowOut[] = rows.flatMap(row => {
     const said = byChat.get(row.id) ?? [];
-    const name = chatName(row.name, said[0]?.question ?? null);
+    const answering = answeringOf(store, row.id);
+    const name = chatName(row.name, said[0]?.question ?? answering?.question ?? null);
     // What was said shows first; the name only when nothing said has the words.
     const match = searching ? chatMatch([...said.flatMap(turn => [turn.answer ?? '', turn.question]), name], words) : null;
     if (searching && !match) return [];
@@ -192,6 +200,7 @@ export function listChats(store: Store, {archived = false, q = ''}: {archived?: 
     return [{
       conversation_id: row.id, name, touched_at: row.touchedAt, last_answer: said.at(-1)?.answer ?? null, archived_at: row.archivedAt,
       ready: checkIns.some(one => one.status === 'ready' && one.runConversationId === row.id), waiting, match, tab: false,
+      answering: answering !== null, paused: answering?.pause?.line ?? null,
     }];
   });
   const count = store.db.select({count: sql<number>`count(*)`}).from(t.alfredConversations).where(isNotNull(t.alfredConversations.archivedAt)).get()?.count ?? 0;
@@ -275,7 +284,15 @@ export function listTabs(store: Store): TabsOut {
       .where(inArray(t.alfredTurns.conversationId, ids)).groupBy(t.alfredTurns.conversationId).all().map(row => [row.id, row.count])
     : []);
   const asked = firstQuestions(store, rows.filter(row => !row.name).map(row => row.id));
-  return {tabs: rows.map(row => ({conversation_id: row.id, name: chatName(row.name, asked.get(row.id) ?? null), message_id: row.messageId, turns: counts.get(row.id) ?? 0}))};
+  return {
+    tabs: rows.map(row => {
+      const answering = answeringOf(store, row.id);
+      return {
+        conversation_id: row.id, name: chatName(row.name, asked.get(row.id) ?? answering?.question ?? null), message_id: row.messageId, turns: counts.get(row.id) ?? 0,
+        asking: answering?.ask_id ?? null, pause_id: answering?.pause?.pause_id ?? null,
+      };
+    }),
+  };
 }
 
 /** POST /api/alfred/tabs: a chat opened as a tab. An archived chat can't be: it's read-only until unarchived. */

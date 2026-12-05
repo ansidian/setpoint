@@ -31,7 +31,7 @@ const chatOf = (id: number) => ({
   turns: [{conversation_id: id, turn_id: id, at: '2026-10-07T16:00:00.000Z', question: `About ${id}?`, answer: `Answer ${id}.`, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false}],
   check_in: null, ran: [],
 });
-const tabOf = (id: number) => ({conversation_id: id, name: `Chat ${id}`, message_id: null, turns: 1});
+const tabOf = (id: number) => ({conversation_id: id, name: `Chat ${id}`, message_id: null, turns: 1, asking: null, pause_id: null});
 
 beforeEach(() => {
   asked = [];

@@ -29,6 +29,8 @@
 // unanswered by the deadline, its result says so and he carries on without it; Stop ends the turn as
 // Stop does. Several in one response are asked one at a time, in order, and the trail takes a step
 // only once it's allowed. A check-in's run has nobody to ask, so there Ask counts as allowed.
+// From its first pause until its turn ends, the question shows in its chat wherever the chat is
+// read (answering.ts): a new chat is kept from then, so a reload or another screen finds it.
 //
 // An answer that asks which of a few things the user means keeps the choices it offers (2 to 4, its
 // `answer`'s `choices`), none in a check-in's run. A follow-up the page says was pressed counts as
@@ -61,6 +63,7 @@ import {inviteOf} from './proposals.ts';
 import {askedTools, deniedTools, permitsOf} from './permissions.ts';
 import type {AlfredPermission} from './permissions.ts';
 import {PAUSE_WINDOW_MS, pausesOfChat, raisePause} from './pauses.ts';
+import {answeringEnded, dropIfUnanswered, pauseEnded, pauseShown, trailTaken} from './answering.ts';
 import {checkInDue} from '../domain/checkInTime.ts';
 import {sheetMoment} from '../domain/checkInSheet.ts';
 import {enabledRegistrations, offeredRegistrations} from './registered.ts';
@@ -510,9 +513,30 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   const stopper = new AbortController();
   const stoppers = stoppersOf(store);
   if (input.ask_id) stoppers.set(input.ask_id, stopper);
-  return listener => run(listener).finally(() => {
+  // A new chat kept at its first pause, so it can be read before its answer; and the chat this
+  // question shows in, from its first pause (none before, nor without an ask id to answer it by).
+  let begun: number | null = null;
+  let shownIn: number | null = null;
+  return listener => run(listener).catch((error: unknown) => {
+    if (begun !== null) dropIfUnanswered(store, begun);
+    throw error;
+  }).finally(() => {
     if (input.ask_id && stoppers.get(input.ask_id) === stopper) stoppers.delete(input.ask_id);
+    if (shownIn !== null) answeringEnded(store, shownIn, input.ask_id!);
   });
+
+  /** A new chat, kept at its first pause with nothing said yet (its first answer fills it in), and opened as a tab when asked from the window. */
+  function begin(): number {
+    if (begun !== null) return begun;
+    begun = transaction(store, () => {
+      const id = store.db.insert(t.alfredConversations).values({
+        messageId: scope, provider, model, transcript: {items: [], pending: [], seen: []}, createdAt: now, touchedAt: now, name: null,
+      }).returning({id: t.alfredConversations.id}).get().id;
+      if (input.tab) store.db.insert(t.alfredTabs).values({conversationId: id, openedAt: now}).onConflictDoNothing().run();
+      return id;
+    });
+    return begun;
+  }
 
   async function run(listener: AskListener = {}): Promise<AnswerOut> {
     const signal = stopper.signal;
@@ -529,8 +553,9 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       if (!step || JSON.stringify(trail.at(-1)) === JSON.stringify(step)) return;
       trail.push(step);
       listener.step?.(step);
+      if (shownIn !== null) trailTaken(store, shownIn, input.ask_id!, trail);
     };
-    // The pauses raised, a new chat's given its id once kept, and the calls denied (asked again, denied unasked).
+    // The pauses raised in no chat yet (no ask id), given the new chat's id once kept, and the calls denied (asked again, denied unasked).
     const raised: number[] = [];
     const denials = new Map<string, string>();
     // When the model call that led to a pause started: its deadline counts from there.
@@ -678,11 +703,18 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       const before = denials.get(key);
       if (before) return before;
       const deadline = new Date(Date.parse(callStarted) + PAUSE_WINDOW_MS).toISOString();
-      const raisedPause = raisePause(store, {askId: input.ask_id ?? null, conversationId: thread?.id ?? null, tool: call.name, line: pauseLine(context, call, row), deadline}, signal);
-      raised.push(raisedPause.pause.pause_id);
+      // A pause that can be answered (it has an ask id) shows in its chat, a new one kept for it.
+      const chat = input.ask_id ? thread?.id ?? begin() : null;
+      const raisedPause = raisePause(store, {askId: input.ask_id ?? null, conversationId: chat, tool: call.name, line: pauseLine(context, call, row), deadline}, signal);
       listener.paused?.(raisedPause.pause);
+      if (chat === null) raised.push(raisedPause.pause.pause_id);
+      else {
+        shownIn = chat;
+        pauseShown(store, chat, {askId: input.ask_id!, question: input.question, trail}, raisedPause.pause);
+      }
       const verdict = await raisedPause.outcome;
       listener.resumed?.(raisedPause.pause.pause_id);
+      if (chat !== null) pauseEnded(store, chat, input.ask_id!);
       if (verdict === 'denied' || verdict === 'expired') denials.set(key, verdict);
       return verdict;
     }
@@ -726,6 +758,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
           // Named now if its first answer was stopped before it named it. Read inside the write, so a rename meanwhile stands.
           const unnamed = name && !checkIn && store.db.select({name: t.alfredConversations.name}).from(t.alfredConversations).where(eq(t.alfredConversations.id, thread.id)).get()?.name === null;
           store.db.update(t.alfredConversations).set({transcript, touchedAt: now, ...(unnamed ? {name} : {})}).where(eq(t.alfredConversations.id, thread.id)).run();
+        } else if (begun !== null) {
+          conversationId = begun;
+          // Named by its first answer, unless the user named it meanwhile. Its tab, if any, opened as it was kept.
+          const unnamed = name && store.db.select({name: t.alfredConversations.name}).from(t.alfredConversations).where(eq(t.alfredConversations.id, begun)).get()?.name === null;
+          store.db.update(t.alfredConversations).set({transcript, touchedAt: now, ...(unnamed ? {name} : {})}).where(eq(t.alfredConversations.id, begun)).run();
         } else if (runChat) {
           conversationId = runChat.id;
           store.db.update(t.alfredConversations).set({transcript, provider, model, touchedAt: now, archivedAt: null}).where(eq(t.alfredConversations.id, runChat.id)).run();

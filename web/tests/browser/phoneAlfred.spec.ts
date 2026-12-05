@@ -5,7 +5,8 @@
 // item's detail on the Agenda, whose Back (the system's too) comes back to the sheet. A reload brings
 // the pill back, a chat idle for hours too: chats are kept.
 // His proposal is a compact card that fits 375 px, whose Add opens the phone's editor sheet. His Jobs
-// fixes show one at a time in the sheet, inside the screen, and Apply works there too.
+// fixes show one at a time in the sheet, inside the screen, and Apply works there too. With mail
+// set to Ask he pauses at 375 px, inline and in the sheet, the ask fitting; a reload brings it back.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -49,9 +50,9 @@ function proposeAlfred({question, results}: AlfredTurn): Call {
   return {name: 'answer', input: {found: true, text: 'Here it is, the Thursday before it\'s due.', source_ids: [lease.message_id], emphasis: []}};
 }
 
-async function withAlfred() {
+async function withAlfred(clock?: 'frozen') {
   const fake = await fakeAlfred(phoneAlfred);
-  const setpoint = await startSetpoint({env: {SETPOINT_DEV_AI_URL: fake.url}}).catch(async (error: unknown) => {
+  const setpoint = await startSetpoint({...(clock ? {clock} : {}), env: {SETPOINT_DEV_AI_URL: fake.url}}).catch(async (error: unknown) => {
     await fake.close();
     throw error;
   });
@@ -253,6 +254,59 @@ test('phone Alfred on the Agenda: a reload keeps the pill with no question asked
     // The sheet's own entry was showing, so the sheet comes back over the Agenda, with the chat.
     await sheet(page).locator('.ans', {hasText: 'Today at 2:30 PM'}).waitFor();
     assert.notEqual(await page.evaluate(() => localStorage.getItem('alfred.tab')), null, 'this device keeps it selected');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+/** His ask fits the screen: its line inside its box, Allow and Deny whole beside it, the box inside the screen. */
+async function askFits(asks: Locator, where: string) {
+  const fit = await asks.evaluate(element => {
+    const shown = (one: Element) => one.getBoundingClientRect();
+    const box = shown(element);
+    const line = shown(element.querySelector('.pause-line')!);
+    const buttons = [...element.querySelectorAll('button')];
+    return {
+      line: line.right <= box.right + 0.5 && line.left >= box.left - 0.5,
+      buttons: buttons.map(one => ({text: one.textContent, whole: one.scrollWidth <= one.clientWidth + 1 && shown(one).right <= box.right + 0.5 && shown(one).left >= line.right - 0.5})),
+      right: box.right,
+      width: document.documentElement.clientWidth,
+    };
+  });
+  assert.ok(fit.line, `${where}: the line is inside its box`);
+  assert.deepEqual(fit.buttons, [{text: 'Allow', whole: true}, {text: 'Deny', whole: true}], `${where}: Allow and Deny show whole beside the line`);
+  assert.ok(fit.right <= fit.width, `${where}: the ask (to ${fit.right}) is inside the screen (${fit.width})`);
+}
+
+test('phone Alfred with mail set to Ask: he pauses at his search, the ask fitting 375 px; a reload brings it back in his sheet, and Allow there carries him on to his answer', async () => {
+  // The clock is frozen, so the ask's deadline never comes.
+  const {setpoint, stop} = await withAlfred('frozen');
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {read_mail: 'ask'}}});
+    const page = await inbox(setpoint);
+    await page.locator('.search input').tap();
+    await page.keyboard.type(LEASE_QUESTION);
+    await page.locator('.search-list .result').first().waitFor();
+    await page.locator('.search-list .ask').tap();
+    const inline = page.locator('.search-list').getByRole('group', {name: 'Alfred asks'});
+    await inline.getByText('Search your mail for “lease renewal”').waitFor();
+    await rested(() => askFits(inline, 'inline in search'));
+
+    // A reload: the pill comes back, and his sheet opens on the ask, with Stop.
+    await page.reload();
+    await pill(page).waitFor();
+    await page.getByRole('button', {name: 'Open Alfred'}).tap();
+    const asks = sheet(page).getByRole('group', {name: 'Alfred asks'});
+    await asks.getByText('Search your mail for “lease renewal”').waitFor();
+    await sheet(page).getByRole('button', {name: 'Stop'}).waitFor();
+    await rested(() => askFits(asks, 'in his sheet'));
+    await asks.getByRole('button', {name: 'Allow'}).tap();
+    // He reads the email he found, which asks again.
+    await asks.getByText(/^Read .+’s email$/).waitFor();
+    await asks.getByRole('button', {name: 'Allow'}).tap();
+    await sheet(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
+    assert.equal(await asks.count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

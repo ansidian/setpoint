@@ -9,9 +9,11 @@
 // again. An answer to a tab since closed is dropped here (the server keeps
 // it, and its tab closes there too). An archived chat is read-only. A tab's right-click menu has
 // Close, Open on Alfred's page, Rename, Archive and Delete, with no keys, folded or not and while it
-// answers; a tab with no chat yet has Close only. The server is faked at fetch,
+// answers; a tab with no chat yet has Close only. A question waiting at a pause on another screen
+// (or before a reload) shows in its tab as the server has it, and a new chat asked here takes its id
+// at its pause, so the list's tab for it is the same one. The server is faked at fetch,
 // each answer held until the check lets it go.
-import type {AnswerOut, ConversationOut, TabOut} from '@setpoint/shared';
+import type {AnswerOut, AnsweringOut, ConversationOut, TabOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
@@ -38,6 +40,8 @@ let stops: string[] = [];
 let tabsSent: string[] = [];
 // What else the page asked the server to change.
 let sent: string[] = [];
+// An Allow or Deny the server refuses as already answered.
+let pauseRefusal: string | null = null;
 let turnIds = 0;
 // Each chat's read, held until the check answers it.
 let reads = new Map<number, (status: number, body: unknown) => void>();
@@ -47,6 +51,7 @@ beforeEach(() => {
   stops = [];
   tabsSent = [];
   sent = [];
+  pauseRefusal = null;
   reads = new Map();
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
@@ -80,6 +85,10 @@ beforeEach(() => {
     if (url.pathname.includes('/alfred/tabs')) {
       tabsSent.push(`${init?.method} ${url.pathname.replace(/^\/api/, '')}${init?.body ? ` ${String(init.body)}` : ''}`);
       return new Response(null, {status: 204});
+    }
+    if (pauseRefusal && url.pathname.endsWith('/pause')) {
+      sent.push(`${init?.method} ${url.pathname.replace(/^\/api/, '')} ${String(init?.body)}`);
+      return new Response(JSON.stringify({error: {code: 'pause_answered', message: pauseRefusal}}), {status: 409, headers: {'content-type': 'application/json'}});
     }
     if (init?.method && init.method !== 'GET') {
       sent.push(`${init.method} ${url.pathname.replace(/^\/api/, '')}`);
@@ -134,13 +143,13 @@ const card = () => windowed().getByLabelText('Alfred\'s answer');
 const strip = () => windowed().getByRole('tablist', {name: 'Alfred\'s chats'});
 const tabNames = () => [...document.querySelectorAll('.alf-window [role="tab"]')].map(tab => `${tab.textContent}${tab.getAttribute('aria-selected') === 'true' ? ' *' : ''}`);
 
-const chatOf = (id: number, turns: AnswerOut[], archived = false): ConversationOut => ({
-  conversation_id: id, name: `Chat ${id}`, message_id: null, created_at: SEED_NOW, touched_at: SEED_NOW, archived_at: archived ? SEED_NOW : null, ended: false, turns, check_in: null, ran: [],
+const chatOf = (id: number, turns: AnswerOut[], archived = false, answering: AnsweringOut | null = null): ConversationOut => ({
+  conversation_id: id, name: `Chat ${id}`, message_id: null, created_at: SEED_NOW, touched_at: SEED_NOW, archived_at: archived ? SEED_NOW : null, ended: false, turns, check_in: null, ran: [], answering,
 });
 const turnOf = (id: number, question: string, answer: string, turn = id): AnswerOut => ({
   conversation_id: id, turn_id: turn, at: SEED_NOW, question, answer, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false,
 });
-const tabOf = (id: number, turns = 1): TabOut => ({conversation_id: id, name: `Chat ${id}`, message_id: null, turns});
+const tabOf = (id: number, turns = 1): TabOut => ({conversation_id: id, name: `Chat ${id}`, message_id: null, turns, asking: null, pause_id: null});
 /** Chat `id`'s read answered with one turn. */
 const answerRead = async (id: number, turns = [turnOf(id, `About ${id}?`, `Answer ${id}.`)]) => {
   await expect.poll(() => reads.has(id)).toBe(true);
@@ -339,6 +348,69 @@ test('the server\'s list: a tab shows a skeleton until its chat is read; one clo
   syncTabs({tabs: [tabOf(3), tabOf(5)]});
   await expect.poll(tabNames).toEqual(['Chat 3', 'Chat 5 *']);
   expect(localStorage.getItem('alfred.tab')).toBe('5');
+});
+
+const PAUSE = {pause_id: 7, line: 'Search your mail for “lease renewal”', deadline: '2026-10-07T17:04:30.000Z', conversation_id: 4};
+const WAITING: AnsweringOut = {ask_id: 'ask-elsewhere-01', question: 'When must I sign?', trail: [{tool: 'search_calendar', query: 'lease'}], pause: PAUSE};
+/** Chat 4's read answered with its turn and `answering`. */
+const answerWaiting = async (answering: AnsweringOut | null, turns = [turnOf(4, 'About 4?', 'Answer 4.')]) => {
+  await expect.poll(() => reads.has(4)).toBe(true);
+  reads.get(4)!(200, chatOf(4, turns, false, answering));
+  reads.delete(4);
+};
+
+test('a question waiting on another screen: its tab shows the hand, folded too; read, the question, trail and pause with Allow, Deny and Stop by its ask id; the list saying it moved on, it\'s read again, and the answer lands as the chat has it', async () => {
+  syncTabs({tabs: [{...tabOf(4), asking: WAITING.ask_id, pause_id: PAUSE.pause_id}]});
+  await render(<Shell place={false} />);
+  await answerWaiting(WAITING);
+  await expect.element(windowed().getByRole('img', {name: 'Waiting for you'})).toBeVisible();
+  await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
+  const asks = card().getByRole('group', {name: 'Alfred asks'});
+  await expect.element(asks.getByText('Search your mail for “lease renewal”')).toBeVisible();
+  await expect.element(card().getByText('When must I sign?')).toBeVisible();
+  await expect.element(card().getByText('Searched your calendar for “lease”')).toBeVisible();
+  await userEvent.click(asks.getByRole('button', {name: 'Allow'}));
+  await expect.poll(() => sent).toEqual([`POST /alfred/asks/${WAITING.ask_id}/pause`]);
+  await expect.element(asks.getByRole('button', {name: 'Deny'})).toBeDisabled();
+
+  // Answered: the list says no pause waits, so it's read again, and he carries on.
+  syncTabs({tabs: [{...tabOf(4), asking: WAITING.ask_id, pause_id: null}]});
+  await answerWaiting({...WAITING, pause: null});
+  await expect.element(card().getByRole('group', {name: 'Alfred asks'})).not.toBeInTheDocument();
+  await expect.element(windowed().getByRole('img', {name: 'Waiting for you'})).not.toBeInTheDocument();
+  await userEvent.click(card().getByRole('button', {name: 'Stop'}));
+  await expect.poll(() => stops).toEqual([WAITING.ask_id]);
+
+  // The turn ends: read again, its answer as the chat has it.
+  syncTabs({tabs: [{...tabOf(4, 2), asking: null, pause_id: null}]});
+  await answerWaiting(null, [turnOf(4, 'About 4?', 'Answer 4.'), {...turnOf(4, 'When must I sign?', 'By Oct 31.', 41), stopped: true}]);
+  await expect.element(card().getByText('By Oct 31.')).toBeVisible();
+  expect(card().getByRole('button', {name: 'Stop'}).query()).toBeNull();
+});
+
+test('an Allow refused as already answered elsewhere clears the line and says how it ended', async () => {
+  pauseRefusal = 'It was already denied';
+  syncTabs({tabs: [{...tabOf(4), asking: WAITING.ask_id, pause_id: PAUSE.pause_id}]});
+  await render(<Shell place={false} />);
+  await answerWaiting(WAITING);
+  await userEvent.click(windowed().getByRole('button', {name: 'Open the window'}));
+  await userEvent.click(card().getByRole('group', {name: 'Alfred asks'}).getByRole('button', {name: 'Allow'}));
+  await expect.element(page.getByText('It was already denied')).toBeVisible();
+  await expect.element(card().getByRole('group', {name: 'Alfred asks'})).not.toBeInTheDocument();
+});
+
+test('a new chat asked here takes its id at its pause, and the list\'s tab for it is the same tab, not a second', async () => {
+  await render(<Shell place={false} />);
+  newTab();
+  await userEvent.type(windowed().getByLabelText('Ask Alfred'), 'When must I sign?{Enter}');
+  await expect.poll(() => asked.length).toBe(1);
+  // The list may come before the pause's own event.
+  syncTabs({tabs: [{...tabOf(9, 0), name: 'When must I sign?', asking: asked[0]!.ask, pause_id: 3}]});
+  asked[0]!.stream().send({type: 'paused', pause: {...PAUSE, pause_id: 3, conversation_id: 9}});
+  await expect.element(card().getByRole('group', {name: 'Alfred asks'})).toBeVisible();
+  expect(tabNames()).toEqual(['When must I sign? *']);
+  expect(alfredThread()?.conversation).toBe(9);
+  expect(reads.has(9)).toBe(false);
 });
 
 test('a question in flight when its place goes lands in the window', async () => {

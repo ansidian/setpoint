@@ -155,6 +155,7 @@ mark.hl { background: var(--hl); color: var(--ink); border-radius: 3px; padding:
 .alf-window .alf-tab.unseen { color: var(--ink); }
 .alf-window .alf-tab-name { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 2px 0 10px; font-size: 12.5px; font-weight: 500; color: inherit; text-align: left; cursor: pointer; }
 .alf-window .alf-tab-asking { flex: none; animation: twinkle 1.2s ease-in-out infinite alternate; }
+.alf-window .alf-tab-paused { flex: none; display: inline-flex; color: var(--caution); }
 .alf-window .alf-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 999px; background: var(--ink); }
 /* A tab's ×: on the selected tab, and on any other while the pointer is on it. */
 .alf-window .alf-tab-x { flex: none; width: 22px; height: 22px; margin-right: 4px; display: grid; place-items: center; border-radius: 999px; color: var(--ink3); visibility: hidden; cursor: pointer; }

@@ -9,7 +9,8 @@
 // skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
 // open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
 // row cursor's keys; the phone's Alfred tab, a chat row there swiping for Archive and Delete; and
-// a row set to Ask pausing him at his search for Allow or Deny.
+// a row set to Ask pausing him at his search for Allow or Deny, the chat kept and marked in Chats
+// from then, after a reload and on another screen, either one's Allow ending it on both.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -146,6 +147,46 @@ test('Alfred\'s page with mail set to Ask: he pauses at his search with its line
     await asks.getByRole('button', {name: 'Deny'}).click();
     await pane(page).locator('.ans', {hasText: 'I didn’t search your mail, because you denied it.'}).waitFor();
     assert.equal(await asks.count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page with mail set to Ask: a new chat waiting at the ask is a chat from then, marked in Chats; a reload opens on it, another screen shows it too, and Allow there ends it on both with his answer', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {read_mail: 'ask'}}});
+    const page = await chatsPage(setpoint);
+    const asks = (where: Page) => pane(where).getByRole('group', {name: 'Alfred asks'});
+    await page.getByRole('button', {name: 'New chat'}).click();
+    await page.getByLabel('Ask Alfred').fill(PARKSIDE);
+    await page.keyboard.press('Enter');
+    // Held at the ask: the clock is frozen, so its deadline never comes.
+    await asks(page).getByText('Search your mail for “parkside”').waitFor();
+    // A chat from its pause: the address is its own, and its row waits for the user.
+    const address = await until('the chat\'s address', () => at(page), where => /^\/alfred\/\d+$/.test(where));
+    const waiting = list(page).locator('.alf-chat', {hasText: 'Waiting for you'});
+    await waiting.locator('.l2', {hasText: 'Search your mail for “parkside”'}).waitFor();
+    assert.equal(await waiting.locator('.l1 .from').textContent(), PARKSIDE);
+
+    // A reload opens on it, with Allow, Deny and Stop.
+    await page.reload();
+    await asks(page).getByText('Search your mail for “parkside”').waitFor();
+    await pane(page).getByRole('button', {name: 'Stop'}).waitFor();
+    await pane(page).locator('.q', {hasText: PARKSIDE}).waitFor();
+
+    // Another screen shows it too; Allow there ends it here, and both show his answer.
+    const other = await setpoint.page({width: 1677, height: 1050});
+    await other.goto(`${setpoint.base}${address}`);
+    await asks(other).getByText('Search your mail for “parkside”').waitFor();
+    await asks(other).getByRole('button', {name: 'Allow'}).click();
+    for (const one of [page, other]) {
+      await pane(one).locator('.ans', {hasText: 'Parkside wrote about the lease renewal.'}).waitFor();
+      assert.equal(await asks(one).count(), 0);
+    }
+    await row(page, 'Parkside').waitFor();
+    assert.equal(await list(page).locator('.alf-asks').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

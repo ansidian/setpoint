@@ -8,7 +8,7 @@
 //   GET  /api/alfred/conversations/:id                         ConversationOut (the chat so far; its page's routes are in api/alfred.ts)
 //   POST /api/alfred/ask                    AskInput           text/event-stream of AskEvent: the question answered as it's written
 //   POST /api/alfred/asks/:ask_id/stop                         204 (stops that question where it is)
-//   POST /api/alfred/asks/:ask_id/pause     AskPauseAnswerInput 204 (Allow or Deny for the pause he waits at)
+//   POST /api/alfred/asks/:ask_id/pause     AskPauseAnswerInput 204 (Allow or Deny for the pause he waits at; 409 pause_answered once it isn't waiting)
 //   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, or a fix applied or undone)
 //   POST /api/alfred/turns/:id/proposals/:index/reminder ProposalReminderInput AnswerCheckInOut (a new task's proposal set as a reminder instead)
 //   POST /api/proposals/from-message        ProposalInput      ProposalOut (Add to calendar / Add as task)
@@ -248,7 +248,7 @@ export const askInput = z.strictObject({
   choice: z.boolean().optional(),
 });
 
-/** Allow or Deny, for the pause by its id; one no longer waiting is left be. */
+/** Allow or Deny, for the pause by its id. The first answer wins: one no longer waiting is refused (409 `pause_answered`). */
 export const askPauseAnswerInput = z.strictObject({
   pause_id: z.int().positive(),
   allow: z.boolean(),
@@ -263,6 +263,21 @@ export interface AskPauseOut {
   pause_id: number;
   line: string;
   deadline: string;
+  // The chat it's in: a new chat is kept from its first pause, so a reload or another screen finds it.
+  conversation_id: number | null;
+}
+
+/**
+ * A question a chat waits on, from its first pause until its turn ends, so a reload or another
+ * screen shows it: the question, the trail so far, and the pause waiting (null once answered, while
+ * he carries on). Its ask id stops it and answers the pause. His words aren't sent: the answer shows
+ * once it's kept.
+ */
+export interface AnsweringOut {
+  ask_id: string;
+  question: string;
+  trail: AskStep[];
+  pause: AskPauseOut | null;
 }
 
 /** What Alfred is doing for a question: the tool it last ran, or nothing before its first. */
@@ -566,6 +581,8 @@ export interface ConversationOut {
   check_in: CheckInOut | null;
   // Where this chat's check-ins ran, each linking to its run chat.
   ran: CheckInRanOut[];
+  // The question it waits on at a pause, until its turn ends; else null.
+  answering: AnsweringOut | null;
 }
 
 /**

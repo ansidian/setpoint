@@ -11,6 +11,7 @@
 import type {AskPauseOut} from '@setpoint/shared';
 import {and, eq, isNull} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
+import {notFound, SetpointError} from '../errors.ts';
 import {isoNow} from '../store.ts';
 import type {Store} from '../store.ts';
 
@@ -62,7 +63,7 @@ export function raisePause(store: Store, pause: {askId: string | null; conversat
   const id = store.db.insert(t.alfredPauses).values({
     askId: pause.askId, conversationId: pause.conversationId, tool: pause.tool, line: pause.line, createdAt: now, deadline: pause.deadline,
   }).returning({id: t.alfredPauses.id}).get().id;
-  const out = {pause_id: id, line: pause.line, deadline: pause.deadline};
+  const out = {pause_id: id, line: pause.line, deadline: pause.deadline, conversation_id: pause.conversationId};
   const outcome = new Promise<PauseOutcome>(resolve => {
     const waiting = waitingOf(store);
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -85,15 +86,28 @@ export function raisePause(store: Store, pause: {askId: string | null; conversat
 }
 
 /**
- * POST /api/alfred/asks/:id/pause: Allow or Deny for the pause that question waits at. One
- * answered already, past its deadline, or of another question is left be.
+ * POST /api/alfred/asks/:id/pause: Allow or Deny for the pause that question waits at. The first
+ * answer wins, from whichever screen: one no longer waiting (answered, past its deadline, stopped,
+ * or lost with a restart) is refused, saying how it ended. One of another question is not found.
  */
 export function answerPause(store: Store, askId: string, pauseId: number, allow: boolean) {
   const waiting = waitingOf(store).get(pauseId);
-  if (!waiting || waiting.askId !== askId) return;
-  if (waiting.deadline <= isoNow(store)) return waiting.settle('expired');
-  waiting.settle(allow ? 'allowed' : 'denied');
+  if (waiting && waiting.askId === askId) {
+    if (waiting.deadline > isoNow(store)) return waiting.settle(allow ? 'allowed' : 'denied');
+    waiting.settle('expired');
+  }
+  const stored = store.db.select({askId: t.alfredPauses.askId, outcome: t.alfredPauses.outcome}).from(t.alfredPauses).where(eq(t.alfredPauses.id, pauseId)).get();
+  if (!stored || stored.askId !== askId) throw notFound('No such pause.');
+  throw new SetpointError('pause_answered', ENDED[stored.outcome ?? 'expired'], 409);
 }
+
+/** What a refused answer is told: how the pause ended. */
+const ENDED: Record<PauseOutcome, string> = {
+  allowed: 'It was already allowed',
+  denied: 'It was already denied',
+  expired: 'Its time ran out, so it counted as denied',
+  stopped: 'The answer was stopped',
+};
 
 /** Expires every pause past its deadline: those waiting here, and any stored one a restart left waiting. */
 export function expirePauses(store: Store) {

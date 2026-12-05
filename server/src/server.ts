@@ -32,6 +32,7 @@ import {SnoozeScheduler} from './triage/snooze.ts';
 import {loadKeyring} from './secrets/crypto.ts';
 import {storeClock} from './store.ts';
 import {armPauses} from './alfred/pauses.ts';
+import {dropUnanswered} from './alfred/answering.ts';
 import type {Store} from './store.ts';
 import {sweepEmptyDrafts} from './sending/drafts.ts';
 import {draftFilesDir, sweepDraftFiles} from './sending/files.ts';
@@ -103,6 +104,8 @@ const draftFiles = draftFilesDir(config.dataDir);
 sweepDraftFiles(store, draftFiles, {disk: true});
 // Alfred's pauses a restart left waiting: denied at their deadlines (src/alfred/pauses.ts).
 armPauses(store);
+// And the new chats kept at a pause whose answer the restart lost, with nothing said in them (src/alfred/answering.ts).
+dropUnanswered(store);
 // Empty drafts a closed tab or a crash left behind, untouched for a day: at start, then hourly.
 sweepEmptyDrafts(store);
 const emptyDrafts = setInterval(() => {

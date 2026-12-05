@@ -40,7 +40,7 @@ const turn = (question: string, answer: string): AnswerOut => ({
 });
 const chat = (id: number, name: string, answer: string): ConversationOut => ({
   conversation_id: id, name, message_id: null, created_at: SEED_NOW, touched_at: SEED_NOW, archived_at: null, ended: false,
-  turns: [{...turn(`About ${name}?`, answer), conversation_id: id, turn_id: id}], check_in: null, ran: [],
+  turns: [{...turn(`About ${name}?`, answer), conversation_id: id, turn_id: id}], check_in: null, ran: [], answering: null,
 });
 const checkIn = (fields: Partial<CheckInOut> = {}): CheckInOut => ({
   check_in_id: 2, title: 'Parkside’s confirmation', what: 'Has Parkside confirmed the signed renewal?', asked: 'Check Monday that Parkside has it',
@@ -123,7 +123,7 @@ function Shell({show}: {show: number | null}) {
 const windowed = () => page.getByRole('region', {name: 'Alfred\'s window'});
 const onPage = () => page.getByRole('region', {name: 'Page'});
 
-const tabOf = (id: number) => ({conversation_id: id, name: `Chat ${id}`, message_id: null, turns: 1});
+const tabOf = (id: number) => ({conversation_id: id, name: `Chat ${id}`, message_id: null, turns: 1, asking: null, pause_id: null});
 
 test('the page claims the chats: the window steps aside while it shows, and comes back on the chat last read there, opened as a tab', async () => {
   // The window has chat 5 as a tab, from the server's list (it comes folded).
@@ -173,7 +173,7 @@ test('archiving a chat closes its tab, and Undo opens it again', async () => {
 });
 
 const row = (fields: Partial<ChatRowOut> = {}): ChatRowOut => ({
-  conversation_id: 3, name: 'Lease renewal', touched_at: SEED_NOW, last_answer: 'By Oct 31, 2026.', archived_at: null, ready: false, waiting: null, match: null, tab: false, ...fields,
+  conversation_id: 3, name: 'Lease renewal', touched_at: SEED_NOW, last_answer: 'By Oct 31, 2026.', archived_at: null, ready: false, waiting: null, match: null, tab: false, answering: false, paused: null, ...fields,
 });
 
 test.each([
@@ -181,17 +181,21 @@ test.each([
   ['a result waiting to be read: unread', row({ready: true}), {unread: true, text: ['Lease renewal']}],
   ['a waiting check-in: its clock and time', row({waiting: '2026-10-12T16:00:00.000Z'}), {unread: false, text: ['Mon 9:00 AM']}],
   ['nothing found yet', row({last_answer: null}), {unread: false, text: ['Couldn’t find that in your mail or calendar']}],
+  ['Alfred waiting for the user\'s Allow or Deny: the hand, and what he wants in place of the last answer', row({answering: true, paused: 'Search your mail for “lease renewal”'}),
+    {unread: false, text: ['Waiting for you', 'Search your mail for “lease renewal”'], absent: ['By Oct 31, 2026.']}],
+  ['a new chat answering, nothing said yet', row({last_answer: null, answering: true}), {unread: false, text: ['Alfred is answering…'], absent: ['Waiting for you', 'Couldn’t find']}],
   ['open as a tab in Alfred\'s window: its ring', row({tab: true}), {unread: false, text: ['Lease renewal'], ring: true}],
   ['a search\'s match, every word highlighted in its name and snippet, Archived tagged', row({archived_at: SEED_NOW, match: {text: 'Sign the lease renewal by Oct 31, the lease says', start: 9, end: 14}}),
     {unread: false, text: ['Archived', 'Sign the lease renewal by Oct 31'], query: 'lease oct', marks: {name: ['Lease'], snippet: ['lease', 'Oct', 'lease']}}],
   ['a search\'s words side by side, one mark', row({match: {text: 'When do I sign the lease renewal?', start: 19, end: 24}}),
     {unread: false, text: ['Lease renewal'], query: 'renewal lease', marks: {name: ['Lease renewal'], snippet: ['lease renewal']}}],
-])('a chat\'s row: %s', async (_, chatRow, {unread, text, query = '', marks, ring = false}: {unread: boolean; text: string[]; query?: string; marks?: {name: string[]; snippet: string[]}; ring?: boolean}) => {
+])('a chat\'s row: %s', async (_, chatRow, {unread, text, absent = [], query = '', marks, ring = false}: {unread: boolean; text: string[]; absent?: string[]; query?: string; marks?: {name: string[]; snippet: string[]}; ring?: boolean}) => {
   const open = vi.fn();
   await render(<div className="list alf-chats"><ChatRow chat={chatRow} open={false} now={NOW} timeZone={SEED_TIME_ZONE} query={query} onOpen={open} /></div>);
   const element = document.querySelector('.alf-chat')!;
   expect(element.classList.contains('unread')).toBe(unread);
   for (const one of text) expect(element.textContent).toContain(one);
+  for (const one of absent) expect(element.textContent).not.toContain(one);
   const marked = (part: string) => [...element.querySelectorAll(`${part} mark.hl`)].map(mark => mark.textContent);
   expect(marked('.l1 .from')).toEqual(marks?.name ?? []);
   expect(marked('.l2')).toEqual(marks?.snippet ?? []);

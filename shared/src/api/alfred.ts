@@ -71,6 +71,10 @@ export interface ChatRowOut {
   match: ChatMatchOut | null;
   // Open as a tab in Alfred's window.
   tab: boolean;
+  // A question waits here from its first pause until its turn ends (`answering`), and while he
+  // waits for the user's Allow or Deny, what he wants to do ("Search your mail for “lease renewal”").
+  answering: boolean;
+  paused: string | null;
 }
 
 export interface ChatsOut {
@@ -90,6 +94,10 @@ export interface TabOut {
   message_id: number | null;
   // How many turns it has: more than a device holds, and that device reads it again.
   turns: number;
+  // The question it waits on from its first pause until its turn ends, and the pause waiting: a
+  // device showing other ones reads it again.
+  asking: string | null;
+  pause_id: number | null;
 }
 
 export interface TabsOut {

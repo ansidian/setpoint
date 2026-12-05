@@ -79,7 +79,7 @@ import {useKept} from '../keptPlace.ts';
 import {keepCursor} from '../../logic/inbox.ts';
 import type {Stop} from '../../logic/inbox.ts';
 import {AnswerCard} from '../search/AnswerCard.tsx';
-import {alfredOf, closeChatTab, dropChat, isTabOpen, newChat, openAsTab, openChat, setChatArchived, useAlfredChat, useAlfredPage, useAlfredTabs, usePageChat} from '../search/alfred.ts';
+import {alfredOf, closeChatTab, dropChat, followChat, isTabOpen, newChat, openAsTab, openChat, setChatArchived, useAlfredChat, useAlfredPage, useAlfredTabs, usePageChat} from '../search/alfred.ts';
 import {Account, Marked, SearchField} from '../search/Search.tsx';
 import {LoadFailed} from '../states/Loading.tsx';
 import {SearchSkeleton} from '../states/Skeletons.tsx';
@@ -319,7 +319,8 @@ function ChatsSection({route}: {route: AlfredRoute}) {
 }
 
 /**
- * A row of Chats: its name, the clock of a check-in waiting in it, a ring when it's open as a tab in
+ * A row of Chats: its name, a hand when Alfred waits mid-answer for the user's Allow or Deny (what
+ * he wants to do in place of the last answer), the clock of a check-in waiting in it, a ring when it's open as a tab in
  * Alfred's window, its age, and its last answer (or what a search matched). A search's words are
  * highlighted in its name and what it matched, as the Inbox's results mark theirs.
  */
@@ -339,11 +340,12 @@ export function ChatRow({chat, open, cur = false, tab = chat.tab, now, timeZone,
       <span className="ud" />
       <div className="l1">
         <span className="from">{searching ? <Marked parts={segments(chat.name, chatWordRuns(chat.name, query))} /> : chat.name}</span>
+        {chat.paused && <span className="alf-asks" data-tip={chat.paused}><Icon name="back_hand" size={14} />Waiting for you</span>}
         {chat.waiting && <span className="alf-waiting num" data-tip={`Check-in ${fullTimestamp(chat.waiting, timeZone)}`}><Icon name="schedule" size={14} />{snoozeWhen(chat.waiting, now, timeZone)}</span>}
         {searching && chat.archived_at && <span className="tag">Archived</span>}
       </div>
       <div className="r1">{tab && <span className="alf-tab-ring" role="img" aria-label="Open as a tab" data-tip="Open in Alfred’s window" />}<span className="age" data-tip={fullTimestamp(chat.touched_at, timeZone)}>{age(chat.touched_at, now, timeZone)}</span></div>
-      <div className="l2">{chat.match ? <Marked parts={segments(chat.match.text, chatWordRuns(chat.match.text, query))} /> : chat.last_answer ?? 'Couldn’t find that in your mail or calendar'}</div>
+      <div className="l2">{chat.match ? <Marked parts={segments(chat.match.text, chatWordRuns(chat.match.text, query))} /> : chat.paused ?? chat.last_answer ?? (chat.answering ? 'Alfred is answering…' : 'Couldn’t find that in your mail or calendar')}</div>
     </div>
   );
 }
@@ -436,6 +438,10 @@ export function OpenChat({conversationId, phone = false, onGone}: {conversationI
   const thread = opened?.conversation === conversationId ? opened : null;
   const path = conversationPath(conversationId);
   const meta = useResource<ConversationOut>(path);
+  // Its thread follows the chat as read again (a question waiting on another screen, and its end).
+  useEffect(() => {
+    if (meta.data) followChat(conversationId, meta.data);
+  }, [meta.data, conversationId]);
   const {byId: accounts} = useAccounts();
   const now = useNow(null);
   const zone = zoneOf();

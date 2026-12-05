@@ -170,7 +170,7 @@ test('his words show as he writes them, in the answer\'s place, every step of th
 test('paused at a row set to Ask: the line says what he wants to do, with Allow and Deny, every step done and Stop still there', async () => {
   const answerPause = vi.fn();
   await card([], vi.fn(), {waiting: 'When is dinner?', step: SEARCHED, trail: [SEARCHED], stop: vi.fn(), answerPause,
-    pause: {pause_id: 4, line: 'Read Sam Lee’s email', deadline: '2026-10-07T17:04:30.000Z'}});
+    pause: {pause_id: 4, line: 'Read Sam Lee’s email', deadline: '2026-10-07T17:04:30.000Z', conversation_id: null}});
   const asks = page.getByRole('group', {name: 'Alfred asks'});
   await expect.element(asks.getByText('Read Sam Lee’s email')).toBeVisible();
   expect([...document.querySelectorAll('.answer .done-step')].map(step => step.textContent)).toEqual(['Searched “dinner”']);
@@ -182,8 +182,34 @@ test('paused at a row set to Ask: the line says what he wants to do, with Allow 
   expect(answerPause.mock.calls).toEqual([[true], [false]]);
 });
 
+test('on the phone (its sheet, 375 px), a long ask wraps and its Allow and Deny stay whole beside it, inside the card', async () => {
+  const answerPause = vi.fn();
+  const line = 'Search your mail for “Parkside Apartments property management lease renewal deadline notice”';
+  await render(
+    <div className="app" style={{position: 'relative', width: 375, height: 700}}>
+      <AnswerCard alfred={{...alfredWith([]), waiting: 'When must I sign?', step: null, trail: [], stop: vi.fn(), answerPause, pause: {pause_id: 4, line, deadline: '2026-10-07T17:04:30.000Z', conversation_id: 3}}}
+        scoped={false} openId={null} accounts={ACCOUNTS} now={NOW} timeZone={SEED_TIME_ZONE} sheet onOpen={vi.fn()} />
+    </div>,
+  );
+  const asks = page.getByRole('group', {name: 'Alfred asks'});
+  await expect.element(asks.getByText(line)).toBeVisible();
+  const box = asks.element().getBoundingClientRect();
+  const text = asks.getByText(line).element().getBoundingClientRect();
+  expect(text.right).toBeLessThanOrEqual(box.right);
+  for (const name of ['Allow', 'Deny']) {
+    const button = asks.getByRole('button', {name}).element();
+    const at = button.getBoundingClientRect();
+    expect(at.left).toBeGreaterThanOrEqual(text.right);
+    expect(at.right).toBeLessThanOrEqual(box.right);
+    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+  }
+  expect(box.right).toBeLessThanOrEqual(375);
+  await userEvent.click(asks.getByRole('button', {name: 'Deny'}));
+  expect(answerPause.mock.calls).toEqual([[false]]);
+});
+
 test('an Allow or Deny on its way, or Stop pressed, leaves neither to press again', async () => {
-  const pause = {pause_id: 4, line: 'Search your mail for “dinner”', deadline: '2026-10-07T17:04:30.000Z'};
+  const pause = {pause_id: 4, line: 'Search your mail for “dinner”', deadline: '2026-10-07T17:04:30.000Z', conversation_id: null};
   await card([], vi.fn(), {waiting: 'When is dinner?', step: null, trail: [], stop: vi.fn(), answerPause: vi.fn(), pause, pauseAnswering: true});
   await expect.element(page.getByRole('button', {name: 'Allow'})).toBeDisabled();
   await expect.element(page.getByRole('button', {name: 'Deny'})).toBeDisabled();

@@ -5,7 +5,8 @@
 // (or a middle click), and + for New chat, then All chats, his page as it was left, and × to
 // put the window away on this device, its tabs left open, until a tab is chosen here
 // (search/alfred.ts). Folded, the tabs have no ×, so reaching to open the window can't close one. A
-// tab shows Alfred's mark twinkling while it's answering, and the unread dot when an answer landed
+// tab shows Alfred's mark twinkling while it's answering, Ask's hand while he waits there for Allow
+// or Deny (folded too, so a question waiting from a reload or another screen shows), and the unread dot when an answer landed
 // while another was selected. The tabs shrink to fit the bar, down to a few words each, then the strip
 // scrolls, keeping the selected tab in sight. A tab clicked gives its field the keys. They're a tab
 // list: ← and → move between them, Home and End go to the first and the last, the focus staying on
@@ -195,7 +196,8 @@ function TitleBar({minimized}: {minimized: boolean}) {
                 closeTab(tab.key);
               }}>
               <button type="button" role="tab" data-key={tab.key} aria-selected={on} tabIndex={on ? 0 : -1} className="alf-tab-name">
-                {tab.answering ? <Icon name="auto_awesome" size={14} alfred className="alf-tab-asking" />
+                {tab.paused ? <span className="alf-tab-paused" role="img" aria-label="Waiting for you"><Icon name="back_hand" size={14} /></span>
+                  : tab.answering ? <Icon name="auto_awesome" size={14} alfred className="alf-tab-asking" />
                   : tab.unseen ? <span className="alf-tab-dot" role="img" aria-label="New answer" /> : null}
                 <span className="ell">{tab.name}</span>
               </button>

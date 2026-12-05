@@ -172,7 +172,7 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     stopAlfred(store, c.req.param('askId'));
     return c.body(null, 204);
   });
-  // Allow or Deny for the pause a question waits at, by its id: one no longer waiting is left be.
+  // Allow or Deny for the pause a question waits at, by its id: the first answer wins, a later one refused.
   api.post('/alfred/asks/:askId/pause', async c => {
     const {pause_id, allow} = parse(askPauseAnswerInput, await body(c));
     answerPause(store, c.req.param('askId'), pause_id, allow);

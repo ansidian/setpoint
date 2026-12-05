@@ -3,13 +3,15 @@
 // the user answers; Allow runs it and he carries on from its result; Deny gives him the denial; the
 // deadline, reached by moving the clock, counts as denied; Stop during the pause leaves the
 // transcript whole; a check-in's run treats Ask as allowed; and a pause a restart left waiting is
-// expired at its deadline.
+// expired at its deadline. A question waiting at a pause shows in its chat wherever it's read (its
+// chat, its row, its tab), a new chat kept for it, until its turn ends; the first answer wins.
 import type {AnswerOut, AskPauseOut} from '@setpoint/shared';
 import {DEFAULT_SETTINGS} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {askAlfred, EXPIRED_RESULT, REFUSED_RESULT, STOPPED_RESULT} from '../src/alfred/ask.ts';
 import {armPauses, expirePauses, PAUSE_WINDOW_MS} from '../src/alfred/pauses.ts';
+import {dropUnanswered} from '../src/alfred/answering.ts';
 import {askedTools, permitsOf} from '../src/alfred/permissions.ts';
 import {alfredSystem, alfredTools} from '../src/alfred/prompt.ts';
 import * as t from '../src/db/schema.ts';
@@ -17,7 +19,7 @@ import {updateSettings} from '../src/settings.ts';
 import {isoNow} from '../src/store.ts';
 import type {FakeRequest} from './fakeModels.ts';
 import {answer, pageWorld, runDue, setUp} from './alfredWorld.ts';
-import {ask} from './helpers.ts';
+import {ask, liveEvents} from './helpers.ts';
 import type {World} from './helpers.ts';
 
 const ASK_ID = 'ask-paused-0001';
@@ -32,8 +34,8 @@ const resultsOf = (request: FakeRequest) => ((request.body.messages as {content:
 const pauseRows = (w: World) => w.store.db.select().from(t.alfredPauses).all();
 
 /** The sample's world with `rows` set to Ask, and a question asked with an ask id, its pauses heard as they come. */
-async function asking(rows: string[], model: Parameters<Awaited<ReturnType<typeof pageWorld>>['fake']['answer']>[0]) {
-  const world = await pageWorld();
+async function asking(rows: string[], model: Parameters<Awaited<ReturnType<typeof pageWorld>>['fake']['answer']>[0], input: {conversation_id?: number; tab?: boolean} = {}, given?: Awaited<ReturnType<typeof pageWorld>>) {
+  const world = given ?? await pageWorld();
   updateSettings(world.w.store, {alfred: {permissions: Object.fromEntries(rows.map(row => [row, 'ask']))}});
   world.fake.answer(model);
   const pauses: AskPauseOut[] = [];
@@ -41,7 +43,7 @@ async function asking(rows: string[], model: Parameters<Awaited<ReturnType<typeo
   let heard: (pause: AskPauseOut) => void = () => {};
   const next = () => new Promise<AskPauseOut>(resolve => (heard = resolve));
   let waiting = next();
-  const answered: Promise<AnswerOut> = askAlfred(world.w.store, {question: QUESTION, ask_id: ASK_ID}, {endpoints: world.fake.endpoints, timeoutMs: 2000}, {
+  const answered: Promise<AnswerOut> = askAlfred(world.w.store, {question: QUESTION, ask_id: ASK_ID, ...input}, {endpoints: world.fake.endpoints, timeoutMs: 2000}, {
     paused: pause => {
       pauses.push(pause);
       heard(pause);
@@ -62,14 +64,14 @@ async function asking(rows: string[], model: Parameters<Awaited<ReturnType<typeo
 const thenAnswer = (...calls: {name: string; input: unknown}[]) => (request: FakeRequest) => (request.body.messages.length === 1 ? {calls} : ANSWERED);
 
 describe('a call under Ask', () => {
-  test('pauses the turn: the pause is heard and stored with its line and deadline, and nothing runs or is asked of the model meanwhile', async () => {
+  test('pauses the turn: the pause is heard and stored with its line, deadline and chat (a new one kept for it), and nothing runs or is asked of the model meanwhile', async () => {
     const {w, fake, paused, reply, answered} = await asking(['read_mail'], thenAnswer(SEARCH));
     const started = isoNow(w.store);
     const pause = await paused();
-    expect(pause).toEqual({pause_id: expect.any(Number), line: 'Search your mail for “lease renewal”', deadline: new Date(Date.parse(started) + PAUSE_WINDOW_MS).toISOString()});
+    expect(pause).toEqual({pause_id: expect.any(Number), line: 'Search your mail for “lease renewal”', deadline: new Date(Date.parse(started) + PAUSE_WINDOW_MS).toISOString(), conversation_id: expect.any(Number)});
     expect(PAUSE_WINDOW_MS).toBe(270_000);
     expect(fake.requests).toHaveLength(1);
-    expect(pauseRows(w)).toMatchObject([{id: pause.pause_id, askId: ASK_ID, conversationId: null, tool: 'search_mail', line: pause.line, deadline: pause.deadline, outcome: null}]);
+    expect(pauseRows(w)).toMatchObject([{id: pause.pause_id, askId: ASK_ID, conversationId: pause.conversation_id, tool: 'search_mail', line: pause.line, deadline: pause.deadline, outcome: null}]);
     await reply(pause, true);
     await answered;
   });
@@ -119,17 +121,25 @@ describe('a call under Ask', () => {
     expect(resultsOf(fake.requests[1]!)[0]).toMatchObject({error: true, text: expect.stringContaining('didn\'t answer in time')});
   });
 
-  test('an answer for another question, or with no such pause, is left be', async () => {
+  test('an answer for another question, or with no such pause, is not found and changes nothing', async () => {
     const {w, paused, reply, answered} = await asking(['read_mail'], thenAnswer(SEARCH));
     const pause = await paused();
-    expect((await reply(pause, false, 'ask-another-0001')).status).toBe(204);
-    expect((await reply({...pause, pause_id: pause.pause_id + 1}, false)).status).toBe(204);
+    expect((await reply(pause, false, 'ask-another-0001')).status).toBe(404);
+    expect((await reply({...pause, pause_id: pause.pause_id + 1}, false)).status).toBe(404);
     expect(pauseRows(w)[0]!.outcome).toBeNull();
     await reply(pause, true);
     expect((await answered).trail).toHaveLength(1);
-    // Answered already: a second press changes nothing.
-    await reply(pause, false);
+  });
+
+  test('the first answer wins: a later one, from any screen, is refused, saying how it ended', async () => {
+    const {w, paused, reply, answered} = await asking(['read_mail'], thenAnswer(SEARCH));
+    const pause = await paused();
+    expect((await reply(pause, true)).status).toBe(204);
+    const again = await reply(pause, false);
+    expect(again.status).toBe(409);
+    expect(again.body).toEqual({error: {code: 'pause_answered', message: 'It was already allowed'}});
     expect(pauseRows(w)[0]!.outcome).toBe('allowed');
+    expect((await answered).trail).toHaveLength(1);
   });
 
   test('several in one response are asked one at a time, in order', async () => {
@@ -185,6 +195,114 @@ describe('a call under Ask', () => {
     await pressing;
     expect(out.status).toBe(200);
     expect(out.events.map((event: {type: string}) => event.type).filter((type: string) => type !== 'words')).toEqual(['paused', 'resumed', 'step', 'answer']);
+  });
+});
+
+describe('a question waiting elsewhere', () => {
+  type Client = Awaited<ReturnType<typeof pageWorld>>['c'];
+  // The answer, its stream held part way until the check lets it go.
+  const HELD = {calls: [{name: 'answer', input: {found: true, source_ids: [], text: 'By Oct 31, 2026.', name: 'Lease'}}], holdAfter: 3};
+  const read = async (c: Client, id: number) => (await c.send('GET', `/api/alfred/conversations/${id}`));
+  const rowOf = async (c: Client, id: number) => (await c.send('GET', '/api/alfred/chats')).body.chats.find((chat: {conversation_id: number}) => chat.conversation_id === id);
+
+  test('a new chat is kept at its first pause: its read carries the question and the pause, its row is marked and named by it, and the pause rides on the alfred event', async () => {
+    const {w, c, paused, reply, answered} = await asking(['read_mail'], thenAnswer(SEARCH));
+    const pause = await paused();
+    const id = pause.conversation_id!;
+    const chat = await read(c, id);
+    expect(chat.status).toBe(200);
+    expect(chat.body).toMatchObject({name: QUESTION, turns: [], answering: {ask_id: ASK_ID, question: QUESTION, trail: [], pause}});
+    expect(await rowOf(c, id)).toMatchObject({name: QUESTION, answering: true, paused: pause.line, last_answer: null});
+    expect(liveEvents(w)).toContainEqual({type: 'alfred', conversations: [id], check_ins: []});
+    await reply(pause, true);
+    const out = await answered;
+    expect(out.conversation_id).toBe(id);
+    expect((await read(c, id)).body).toMatchObject({name: 'Lease', answering: null, turns: [{answer: 'By Oct 31, 2026.'}]});
+    expect(await rowOf(c, id)).toMatchObject({answering: false, paused: null});
+  });
+
+  test('once answered, the read shows him carrying on: the pause gone, the step taken, the next pause when it comes', async () => {
+    const second = {name: 'search_mail', input: {query: 'parkside'}};
+    const {c, paused, reply, answered} = await asking(['read_mail'], thenAnswer(SEARCH, second));
+    const first = await paused();
+    await reply(first, true);
+    const next = await paused();
+    expect((await read(c, first.conversation_id!)).body.answering).toEqual({ask_id: ASK_ID, question: QUESTION, trail: [{tool: 'search_mail', query: 'lease renewal'}], pause: next});
+    await reply(next, false);
+    await answered;
+  });
+
+  test('between a pause and the answer, the read has no pause waiting', async () => {
+    let calls = 0;
+    const {c, fake, paused, reply, answered} = await asking(['read_mail'], () => (calls++ === 0 ? {calls: [SEARCH]} : HELD));
+    const pause = await paused();
+    await reply(pause, true);
+    await fake.paused();
+    expect((await read(c, pause.conversation_id!)).body.answering).toMatchObject({ask_id: ASK_ID, pause: null, trail: [{tool: 'search_mail', query: 'lease renewal'}]});
+    expect(await rowOf(c, pause.conversation_id!)).toMatchObject({answering: true, paused: null});
+    fake.release();
+    await answered;
+  });
+
+  test('a follow-up with no pause shows only where it was asked, as before', async () => {
+    const {c, fake} = await pageWorld();
+    fake.answer(() => ANSWERED);
+    const id = (await ask(c, {question: QUESTION})).body.conversation_id;
+    fake.answer(() => (HELD));
+    const following = ask(c, {question: 'And the deposit?', conversation_id: id, ask_id: ASK_ID});
+    await fake.paused();
+    expect((await read(c, id)).body.answering).toBeNull();
+    expect(await rowOf(c, id)).toMatchObject({answering: false, paused: null});
+    fake.release();
+    await following;
+  });
+
+  test('asked from the window, the new chat is a tab from its pause, saying which question waits there and its pause', async () => {
+    const {c, paused, reply, answered} = await asking(['read_mail'], thenAnswer(SEARCH), {tab: true});
+    const pause = await paused();
+    expect((await c.send('GET', '/api/alfred/tabs')).body.tabs).toEqual([{conversation_id: pause.conversation_id, name: QUESTION, message_id: null, turns: 0, asking: ASK_ID, pause_id: pause.pause_id}]);
+    await reply(pause, false);
+    await answered;
+    expect((await c.send('GET', '/api/alfred/tabs')).body.tabs).toMatchObject([{conversation_id: pause.conversation_id, turns: 1, asking: null, pause_id: null}]);
+  });
+
+  test('a follow-up\'s pause shows in its chat, after what was said there', async () => {
+    const world = await pageWorld();
+    world.fake.answer(() => ANSWERED);
+    const id = (await ask(world.c, {question: 'Hello'})).body.conversation_id;
+    let calls = 0;
+    const {c, paused, reply, answered} = await asking(['read_mail'], () => (calls++ === 0 ? {calls: [SEARCH]} : ANSWERED), {conversation_id: id}, world);
+    const pause = await paused();
+    expect(pause.conversation_id).toBe(id);
+    expect((await read(c, id)).body).toMatchObject({turns: [{question: 'Hello'}], answering: {question: QUESTION, pause}});
+    await reply(pause, true);
+    await answered;
+    expect((await read(c, id)).body).toMatchObject({turns: [{question: 'Hello'}, {question: QUESTION}], answering: null});
+  });
+
+  test('a new chat whose turn fails before its answer is removed', async () => {
+    let calls = 0;
+    const {w, c, paused, reply, answered} = await asking(['read_mail'], () => (calls++ === 0 ? {calls: [SEARCH]} : {status: 400, body: {error: {message: 'Bad request'}}}));
+    const pause = await paused();
+    await reply(pause, true);
+    await expect(answered).rejects.toMatchObject({code: 'alfred_failed'});
+    expect((await read(c, pause.conversation_id!)).status).toBe(404);
+    // Its pauses go with it, as a deleted chat's do.
+    expect(pauseRows(w)).toEqual([]);
+  });
+
+  test('when Setpoint starts, a chat kept at a pause whose answer a restart lost is removed, and one with something said stays', async () => {
+    const {w, c, fake} = await pageWorld();
+    fake.answer(() => ANSWERED);
+    const kept = (await ask(c, {question: 'Hello'})).body.conversation_id;
+    const now = isoNow(w.store);
+    const lost = w.store.db.insert(t.alfredConversations).values({provider: 'anthropic', model: 'claude-sonnet-5-5', transcript: {items: [], pending: [], seen: []}, createdAt: now, touchedAt: now}).returning().get().id;
+    for (const conversationId of [kept, lost]) {
+      w.store.db.insert(t.alfredPauses).values({askId: 'ask-before-0001', conversationId, tool: 'search_mail', line: 'Search', createdAt: now, deadline: now, outcome: 'expired'}).run();
+    }
+    dropUnanswered(w.store);
+    expect((await read(c, lost)).status).toBe(404);
+    expect((await read(c, kept)).status).toBe(200);
   });
 });
 

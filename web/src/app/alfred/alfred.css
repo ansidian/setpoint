@@ -7,6 +7,7 @@
 .alf-chats .arow.unread .l2 { color: var(--inkUnread); }
 .alf-chats .arow .l2 b { font-weight: 500; color: var(--ink); }
 .alf-chats .arow:focus-visible { outline: 2px solid var(--edgeFocus); outline-offset: -2px; }
+.alf-asks { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--caution); font-size: 12px; white-space: nowrap; }
 .alf-waiting { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink3); font-size: 12px; white-space: nowrap; }
 .alf-chats .arow .tag { flex: none; }
 /* Archived, after the last chat: a fold-style row. */

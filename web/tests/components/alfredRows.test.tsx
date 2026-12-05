@@ -28,12 +28,12 @@ import {ToastPill} from '../../src/app/ToastPill.tsx';
 const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200, headers: {'content-type': 'application/json'}});
 
 const row = (id: number, archived = false): ChatRowOut => ({
-  conversation_id: id, name: `Chat ${id}`, touched_at: SEED_NOW, last_answer: `Answer ${id}.`, archived_at: archived ? SEED_NOW : null, ready: false, waiting: null, match: null, tab: tabbed.has(id),
+  conversation_id: id, name: `Chat ${id}`, touched_at: SEED_NOW, last_answer: `Answer ${id}.`, archived_at: archived ? SEED_NOW : null, ready: false, waiting: null, match: null, tab: tabbed.has(id), answering: false, paused: null,
 });
 const chat = (id: number): ConversationOut => ({
   conversation_id: id, name: `Chat ${id}`, message_id: null, created_at: SEED_NOW, touched_at: SEED_NOW, archived_at: archivedIds.has(id) ? SEED_NOW : null, ended: false,
   turns: [{conversation_id: id, turn_id: id, at: SEED_NOW, question: `About chat ${id}?`, answer: `Answer ${id}.`, emphasis: [], sources: [], items: [], applications: [], searched: [], proposals: [], fixes: [], trail: [], stopped: false}],
-  check_in: null, ran: [],
+  check_in: null, ran: [], answering: null,
 });
 const checkIn = (id: number, fields: Partial<CheckInOut>): CheckInOut => ({
   check_in_id: id, title: `Check-in ${id}`, what: `Check ${id}?`, asked: `Check ${id} later`, asked_at: '2026-10-06T21:20:00.000Z', note: 'Sign by Oct 31.', due_at: '2026-10-12T16:00:00.000Z',

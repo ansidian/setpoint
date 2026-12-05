@@ -24,7 +24,7 @@ let sent: {method: string; path: string}[] = [];
 
 const rowOf = (id: number): ChatRowOut => ({
   conversation_id: id, name: `Chat ${id}`, touched_at: SEED_NOW, last_answer: `Answer ${id}.`, archived_at: chats.get(id) ? SEED_NOW : null,
-  ready: false, waiting: null, match: null, tab: false,
+  ready: false, waiting: null, match: null, tab: false, answering: false, paused: null,
 });
 
 beforeEach(async () => {

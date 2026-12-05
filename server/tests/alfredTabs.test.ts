@@ -23,8 +23,8 @@ describe('a new chat asked from the window', () => {
     fake.answer(() => answer({text: 'Nothing.'}));
     await ask(c, {question: 'On the page'});
     expect(await tabs(c)).toEqual([
-      {conversation_id: dinner, name: 'Dinner with Sam', message_id: null, turns: 1},
-      {conversation_id: lunch, name: 'And lunch?', message_id: null, turns: 1},
+      {conversation_id: dinner, name: 'Dinner with Sam', message_id: null, turns: 1, asking: null, pause_id: null},
+      {conversation_id: lunch, name: 'And lunch?', message_id: null, turns: 1, asking: null, pause_id: null},
     ]);
     // A follow-up keeps its place and counts its turn.
     fake.answer(() => answer({text: 'Blue Door.'}));
@@ -40,7 +40,7 @@ describe('a new chat asked from the window', () => {
     const email = idOf(w, 'Lease renewal terms');
     fake.answer(() => answer({text: 'By Oct 31.'}));
     const id = (await ask(c, {question: 'When do I sign?', message_id: email, tab: true})).body.conversation_id;
-    expect(await tabs(c)).toEqual([{conversation_id: id, name: 'When do I sign?', message_id: email, turns: 1}]);
+    expect(await tabs(c)).toEqual([{conversation_id: id, name: 'When do I sign?', message_id: email, turns: 1, asking: null, pause_id: null}]);
   });
 
   test('a first question that fails opens no tab', async () => {
