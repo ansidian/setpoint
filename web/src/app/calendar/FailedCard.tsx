@@ -11,7 +11,7 @@ import {failedFrom, failedTitle} from '../../logic/manipulate.ts';
 import {placeLines} from '../../logic/place.ts';
 import {PROVIDER_NAMES, splitProviderMessage} from '../../logic/providerWords.ts';
 import {Icon} from '../../ui/Icon.tsx';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 
 // Under the provider's name, its trouble without it: "Down (scheduled maintenance).", or its own sentence.
 // The provider's code, "409 Conflict", in the words' tip.
@@ -50,7 +50,7 @@ export function FailedCard({item, calendar, timeZone, onRetry, onMoveBack, onClo
       <div className="card-b">
         <div className="fact"><Icon name="schedule" size={17} /><span className="num"><span className="v block">{detailWhen(item, timeZone)}</span>{from && <span className="ink3 from">{from}</span>}</span></div>
         {place && <div className="fact"><Icon name="location_on" size={17} /><span>{[place.name, place.address].filter(Boolean).join(' · ')}</span></div>}
-        <div className="fact"><span className="cal-icon" style={{'--c': colourVar(item.colour ?? calendar?.colour ?? undefined)} as CSSProperties}><Icon name="calendar_today" size={17} /></span><span>{calendar?.name ?? 'Calendar'}</span></div>
+        <div className="fact"><span className="cal-icon" style={{'--c': calendarColourVar(item.colour ?? calendar?.colour)} as CSSProperties}><Icon name="calendar_today" size={17} /></span><span>{calendar?.name ?? 'Calendar'}</span></div>
         <div className="provider-says">
           <div className="ink3 provider">{command.provider ? PROVIDER_NAMES[command.provider] : 'Setpoint'}</div>
           <span data-tip={codeOf(command.provider_message)}>{failedWords(command.provider_message)}</span>

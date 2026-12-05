@@ -2,7 +2,7 @@
 // one item, the calendars with their toggles, and changes to items. A toggle shows at once. It is
 // Setpoint's own setting, not a provider change, so it needs no command. A calendar's colour is
 // written to Google, so it is a command.
-import type {CalendarOut, Colour, CommandOut, ItemChanges, ItemCreateInput, ItemKind, PlaceSuggestionOut, ProposalOut, RecurringScope, TodoistColour, TodoistProjectOut} from '@setpoint/shared';
+import type {CalendarOut, CommandOut, GoogleColour, ItemChanges, ItemCreateInput, ItemKind, PlaceSuggestionOut, ProposalOut, RecurringScope, TodoistColour, TodoistProjectOut} from '@setpoint/shared';
 import {addMonths, firstOfMonth} from '../logic/calendar.ts';
 import {afterPending, cachedPaths, getJson, refresh, refreshIfShown, sendJson, updateCached} from './client.ts';
 import {taskCompletePath} from './queue.ts';
@@ -52,7 +52,7 @@ async function setCalendarShown(id: number, shown: {visible: boolean} | {listed:
  * A Google calendar's colour, a change to Google through the command layer. It shows at once. The
  * calendar answers with the command pending, and live events bring Google's answer.
  */
-export async function setCalendarColour(id: number, colour: Colour): Promise<void> {
+export async function setCalendarColour(id: number, colour: GoogleColour): Promise<void> {
   updateCached<CalendarOut[]>(CALENDARS_PATH, list => list.map(one => (one.id === id ? {...one, colour} : one)));
   try {
     const calendar = await sendJson<CalendarOut>('PATCH', `/calendars/${id}`, {colour});

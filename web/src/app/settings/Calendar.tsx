@@ -3,14 +3,15 @@
 // Places'. Then weather on or off and the forecast's Pirate Weather key (the weather source's credential),
 // write-only. The page scrolls.
 import type {CalendarOut, Settings, SourceOut} from '@setpoint/shared';
-import {SWATCH_COLOURS} from '@setpoint/shared';
+import {GOOGLE_COLOUR_NAMES, googleColourLabel, isGoogleColour} from '@setpoint/shared';
 import {Fragment} from 'react';
 import {useResource} from '../../api/client.ts';
 import {CALENDARS_PATH, setCalendarColour, setCalendarListed, settleCalendarColour, SETTINGS_PATH} from '../../api/items.ts';
 import {patchSettings, setSourceKey, SOURCES_PATH} from '../../api/settings.ts';
 import {calendarGroups} from '../../logic/calendar.ts';
 import {Icon} from '../../ui/Icon.tsx';
-import {dotStyle, useAccounts} from '../accounts.ts';
+import {useAccounts} from '../accounts.ts';
+import {calendarDot, colourWords} from '../calendarColour.ts';
 import {Line, Menu, Page, Row, Section, SkeletonRows, Stepper, Switch, useAttempt} from './parts.tsx';
 import {KeyRow} from './Ai.tsx';
 import {openSettings} from './store.ts';
@@ -90,11 +91,12 @@ function TimeToLeave({settings, change}: {settings: Settings; change: (patch: Pa
 }
 
 /**
- * A calendar's row: its colour, picked from the swatches and written to Google, so
- * Google's own app matches. Then its name and whether it shows. Todoist has its ring and no colour.
+ * A calendar's row: its colour, picked from Google's own 24 and written to Google, so
+ * Google's own app matches. A colour of the user's own, set in Google's app, shows after them, picked. Then its name and whether it shows. Todoist has its ring and no colour.
  * A colour waiting for Google shows at .5 with the spinner. One Google refused stays, with Google's
  * words, Try again and Change back.
  */
+
 export function CalendarRow({calendar, nested, onShow}: {calendar: CalendarOut; nested?: boolean; onShow: (on: boolean) => void}) {
   const pick = useAttempt();
   const settle = useAttempt();
@@ -103,15 +105,16 @@ export function CalendarRow({calendar, nested, onShow}: {calendar: CalendarOut; 
   return (
     <div className={`set-row one cal-row${nested ? ' nest' : ''}${command?.state === 'pending' ? ' pending' : ''}`} data-calendar={calendar.id}>
       {calendar.colour === null ? <span className="ring" /> : (
-        <Menu label={`${calendar.name} colour`} align="left" button={<button className="sw" type="button" style={dotStyle(calendar.colour)} aria-label={`${calendar.name} colour`} disabled={!!command} />}>
+        <Menu label={`${calendar.name} colour`} align="left" button={<button className="sw" type="button" style={calendarDot(calendar.colour)} aria-label={`${calendar.name} colour`} data-tip={colourWords(calendar.colour)} disabled={!!command} />}>
           {close => (
             <div className="swatches">
-              {SWATCH_COLOURS.map(colour => (
-                <button key={colour} type="button" className={colour === calendar.colour ? 'sw on' : 'sw'} style={dotStyle(colour)} aria-label={colour} onClick={() => {
+              {GOOGLE_COLOUR_NAMES.map(colour => (
+                <button key={colour} type="button" className={colour === calendar.colour ? 'sw on' : 'sw'} style={calendarDot(colour)} aria-label={googleColourLabel(colour)} data-tip={googleColourLabel(colour)} data-colour={colour} onClick={() => {
                   close();
                   if (colour !== calendar.colour) void pick.attempt(() => setCalendarColour(calendar.id, colour));
                 }} />
               ))}
+              {calendar.colour && !isGoogleColour(calendar.colour) && <button type="button" className="sw on" style={calendarDot(calendar.colour)} aria-label={colourWords(calendar.colour)} data-tip={colourWords(calendar.colour)} onClick={close} />}
             </div>
           )}
         </Menu>

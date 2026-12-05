@@ -8,7 +8,7 @@ import '../../src/app/calendar/calendar.css';
 import {Chip} from '../../src/app/calendar/Chip.tsx';
 import {Subtasks} from '../../src/app/calendar/Subtasks.tsx';
 
-const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, command: null};
+const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, event_colours: [], command: null};
 
 function task(fields: Partial<ItemOut> = {}): ItemOut {
   return {

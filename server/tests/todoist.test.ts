@@ -368,7 +368,7 @@ describe('changes through the command layer', () => {
     w.advance(5 * 60_000);
     await run();
     expect(todoistLabels(w.store).map(label => label.name)).toEqual(['errand']);
-    const personal = w.store.db.insert(t.calendars).values({provider: 'google', providerId: 'personal', name: 'Personal', colour: 'cool', position: 5}).returning().get();
+    const personal = w.store.db.insert(t.calendars).values({provider: 'google', providerId: 'personal', name: 'Personal', colour: 'blueberry', position: 5}).returning().get();
     expect(() => createItem(w.store, itemCreateInput.parse({kind: 'event', calendar_id: personal.id, title: 'Lunch', starts_at: '2026-10-09T19:00:00.000Z', ends_at: '2026-10-09T20:00:00.000Z', labels: ['errand']}))).toThrow(/task's/);
   });
 

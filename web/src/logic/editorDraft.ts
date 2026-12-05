@@ -1,7 +1,7 @@
 // The calendar editor's drafts as pure rules (Editor.tsx draws them): a draft from a day, an item, an
 // email's proposal or an .ics event, the line read and retyped, and what Create or Save sends.
 import {PLACE_LIMIT, PLACE_LIMIT_WORDS, savedPlaceFor, TITLE_LIMIT, TITLE_LIMIT_WORDS} from '@setpoint/shared';
-import type {CalendarOut, EventColour, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ProposalChangeOut, ProposalField, ProposalOut, SavedPlace} from '@setpoint/shared';
+import type {CalendarColour, CalendarOut, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ProposalChangeOut, ProposalField, ProposalOut, SavedPlace} from '@setpoint/shared';
 import type {Slot} from '../app/calendar/Editor.tsx';
 import {editedWhen, extraDays, parseTitle, taskRepeat} from './compose.ts';
 import type {ParsedTitle, ReminderBase, ReminderRead} from './compose.ts';
@@ -69,7 +69,7 @@ export interface Draft {
   labels: string[];
   repeat: string | null;
   // An event's own colour (the floating detail's Colour, or Alfred's). Null takes its calendar's.
-  colour: EventColour | null;
+  colour: CalendarColour | null;
   // Fields an email gave (More options on its proposal card), marked until they're changed. The
   // description's From: line is among them, a mark the server's list doesn't carry.
   fromEmail: Marked[];
@@ -212,7 +212,7 @@ export function fromItem(item: ItemOut, timeZone: string): Draft {
     // A subtask can have no date. It opens with none, and a day picked gives it one.
     id: nextDraft++, kind: item.kind, text: item.title, title: item.title, plain: [], date, undated: item.kind === 'task' && !item.due_date, day: date, slot: null, start, end, days, place: item.place ?? placeName(item) ?? '', address: item.address, picked: null,
     calendarId: item.calendar_id, reminders: item.reminders, lineReminders: [], leaveReminder: item.leave_reminder, leaveBuffer: item.leave_buffer, recurrence: item.recurrence, project: item.project, newProject: false, pickedProject: null, pickedCalendar: null, labels: item.labels, repeat: item.repeat,
-    colour: item.kind === 'event' ? item.colour as EventColour | null : null, description: description.blocks, descriptionLossy: description.lossy, fromEmail: [], fromAlfred: [], manual: [], base: NO_BASE,
+    colour: item.kind === 'event' ? item.colour : null, description: description.blocks, descriptionLossy: description.lossy, fromEmail: [], fromAlfred: [], manual: [], base: NO_BASE,
   };
 }
 

@@ -8,11 +8,15 @@
 // the mirror holds one recurring item and expands it itself. A series it can't expand (EXDATE, an
 // all-day series, an unusual rule) takes Google's instances as rows (`expanded`). Rows a pending or
 // failed change holds are left alone.
+import type {GoogleColour} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import {activeCommands, itemsHeldByCommands} from '../../commands/index.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
+import {writeCalendarColour} from '../../commands/items.ts';
 import * as t from '../../db/schema.ts';
-import {swatchFor} from '../../domain/colours.ts';
+import {calendarColourOf, eventColourOf, eventLabelsOf} from '../../domain/colours.ts';
+import type {EventLabels} from '../../domain/colours.ts';
+import {asProviderError} from '../../sync/errors.ts';
 import {isoNow, noteLive, transaction} from '../../store.ts';
 import type {Store} from '../../store.ts';
 import type {SourceRow} from '../../sync/adapter.ts';
@@ -35,8 +39,19 @@ type CalendarRow = typeof t.calendars.$inferSelect;
 /** Calendars the user shows in Google: selected, not hidden or deleted. */
 export const listedCalendar = (entry: GoogleCalendarEntry) => entry.selected !== false && entry.hidden !== true && entry.deleted !== true;
 
-/** The calendar list into `calendars`: new ones added, names, colours and roles kept current, removed ones dropped. */
+/**
+ * The calendar list into `calendars`: new ones added, names, colours and roles kept current, removed
+ * ones dropped. A colour Setpoint wrote before (one of its old swatches) is written back once as
+ * the nearest of Google's own.
+ */
 export function applyCalendarList(store: Store, source: SourceRow, entries: GoogleCalendarEntry[]): CalendarRow[] {
+  const rewrites: [number, GoogleColour][] = [];
+  const kept = applyEntries(store, source, entries, rewrites);
+  for (const [calendarId, colour] of rewrites) writeCalendarColour(store, calendarId, colour);
+  return rewrites.length ? kept.map(row => store.db.select().from(t.calendars).where(eq(t.calendars.id, row.id)).get()!) : kept;
+}
+
+function applyEntries(store: Store, source: SourceRow, entries: GoogleCalendarEntry[], rewrites: [number, GoogleColour][]): CalendarRow[] {
   const listed = entries.filter(listedCalendar).sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)) || (a.summaryOverride ?? a.summary ?? '').localeCompare(b.summaryOverride ?? b.summary ?? ''));
   return transaction(store, () => {
     const existing = store.db.select().from(t.calendars).where(and(eq(t.calendars.provider, 'google'), eq(t.calendars.accountId, source.accountId!))).all();
@@ -49,16 +64,20 @@ export function applyCalendarList(store: Store, source: SourceRow, entries: Goog
       const name = entry.summaryOverride || entry.summary || entry.id;
       const found = existing.find(row => row.providerId === entry.id);
       // A colour change waiting for Google, or failed in place, keeps the colour picked.
-      const colour = found && heldCalendars.has(found.id) ? found.colour : swatchFor(entry.backgroundColor);
+      const held = found && heldCalendars.has(found.id);
+      const read = calendarColourOf(entry);
+      const colour = held ? found.colour : read.colour;
       // The user's role on it, which says whether its events can change (calendarWritable).
       const accessRole = entry.accessRole ?? null;
       if (found) {
         if (found.name !== name || found.colour !== colour || found.accessRole !== accessRole) touched.push(found.id);
         kept.push(store.db.update(t.calendars).set({name, colour, accessRole}).where(eq(t.calendars.id, found.id)).returning().get()!);
+        if (!held && read.rewrite) rewrites.push([found.id, read.colour as GoogleColour]);
       } else {
         const row = store.db.insert(t.calendars).values({provider: 'google', providerId: entry.id, accountId: source.accountId, name, colour, accessRole, position: base + index}).returning().get();
         touched.push(row.id);
         kept.push(row);
+        if (read.rewrite) rewrites.push([row.id, read.colour as GoogleColour]);
       }
     });
     const held = itemsHeldByCommands(store);
@@ -103,6 +122,7 @@ interface Fetched {
   items: GoogleEvent[];
   zone: string;
   defaults: number[];
+  labels: EventLabels;
   // Google's instances of the series it expands, by series id (read afresh this time).
   instances: Map<string, GoogleEvent[]>;
   cursor: Cursor;
@@ -123,6 +143,15 @@ export async function syncCalendar(store: Store, api: GoogleCalendarApi, source:
     ? {timeMin: new Date(now.getTime() - FULL_SYNC_BACK_MS).toISOString()}
     : {syncToken: cursor.token});
   let fullRead = full || holiday || !cursor.token;
+  // The event labels, the colours its events take: asked for the first time, and on each full read.
+  // New or changed ones make this a full read, so events already held take their colours.
+  let labels = calendar.eventLabels;
+  const asked = !calendar.labelsRead || fullRead;
+  if (asked) {
+    const fresh = await readLabels(store, api, calendar);
+    if (fresh.changed) fullRead = true;
+    labels = fresh.labels;
+  }
   let page;
   try {
     page = await read(fullRead);
@@ -131,24 +160,53 @@ export async function syncCalendar(store: Store, api: GoogleCalendarApi, source:
     fullRead = true;
     page = await read(true);
   }
+  // An event in a label Setpoint doesn't hold: the calendar has a new one. Asked once a pass.
+  if (!asked && page.items.some(event => eventColourOf(event, labels).unknownLabel)) {
+    const fresh = await readLabels(store, api, calendar);
+    labels = fresh.labels;
+    if (fresh.changed && !fullRead) {
+      fullRead = true;
+      page = await read(true);
+    }
+  }
   const zone = page.timeZone ?? store.timeZone;
   page = {...page, items: page.items.map(declinedAsCancelled)};
   // Series Google expands: read their instances now, outside the transaction.
   const instances = new Map<string, GoogleEvent[]>();
   for (const event of page.items.filter(isMaster)) {
     if (event.status === 'cancelled' || !event.recurrence?.length) continue;
-    const columns = eventColumns(event, zone, page.defaultReminders);
+    const columns = eventColumns(event, zone, page.defaultReminders, labels);
     if (!columns.expanded) continue;
     instances.set(event.id, (await api.instances(calendar.providerId, event.id, {
       timeMin: new Date(now.getTime() - INSTANCES_BACK_MS).toISOString(), timeMax: new Date(now.getTime() + INSTANCES_AHEAD_MS).toISOString(),
     })).map(declinedAsCancelled));
   }
   applyEvents(store, calendar, {
-    full: fullRead, items: page.items, zone, defaults: page.defaultReminders, instances,
+    full: fullRead, items: page.items, zone, defaults: page.defaultReminders, labels, instances,
     // Holiday calendars' tokens are refused at once, so the tokens are never kept and the calendars
     // are re-read daily.
     cursor: {token: holiday ? null : page.nextSyncToken, fullAt: fullRead ? now.toISOString() : cursor.fullAt},
   }, source);
+}
+
+/**
+ * A calendar's event labels from Google, kept on its row. Google refusing them (a consent without
+ * calendar read, someone else's calendar) leaves it with none, its events on colorIds, and the
+ * account as it was. A rate limit or a lost answer keeps what was held, to ask again next time.
+ */
+export async function readLabels(store: Store, api: GoogleCalendarApi, calendar: CalendarRow): Promise<{labels: EventLabels; changed: boolean}> {
+  let labels: EventLabels;
+  try {
+    labels = eventLabelsOf((await api.getCalendar(calendar.providerId)).labelProperties?.eventLabels);
+  } catch (error) {
+    const refusal = asProviderError(error);
+    if (refusal.kind === 'transient' || refusal.kind === 'rate_limited' || refusal.status === 401) return {labels: calendar.eventLabels, changed: false};
+    labels = null;
+  }
+  const changed = JSON.stringify(labels) !== JSON.stringify(calendar.eventLabels);
+  store.db.update(t.calendars).set({eventLabels: labels, labelsRead: true}).where(eq(t.calendars.id, calendar.id)).run();
+  if (changed) noteLive(store, {type: 'items', items: [], calendars: [calendar.id], commands: []});
+  return {labels, changed};
 }
 
 /** Whether the sweep should read this calendar whole. */
@@ -201,7 +259,7 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
           if (found) remove(found);
           return;
         }
-        upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults), recurringItemId: null, originalStart: null, cancelled: false, recurrence: null, expanded: false});
+        upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults, fetched.labels), recurringItemId: null, originalStart: null, cancelled: false, recurrence: null, expanded: false});
         return;
       }
       if (event.status === 'cancelled') {
@@ -211,7 +269,7 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
         });
         return;
       }
-      upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults), recurrence: null, expanded: false, recurringItemId: master.id, originalStart, cancelled: false});
+      upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults, fetched.labels), recurrence: null, expanded: false, recurringItemId: master.id, originalStart, cancelled: false});
     };
 
     // Series and single events first, so exceptions find their series.
@@ -222,7 +280,7 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
         continue;
       }
       if (!event.start) continue;
-      upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults), recurringItemId: null, originalStart: null, cancelled: false});
+      upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults, fetched.labels), recurringItemId: null, originalStart: null, cancelled: false});
     }
     for (const event of fetched.items.filter(event => !isMaster(event))) exception(event);
     // Google's instances for the series it expands: each becomes (or stays) a row. Ones it no

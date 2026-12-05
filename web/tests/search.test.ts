@@ -331,18 +331,18 @@ describe('answerItemWhen: an Answer card item row\'s day and time', () => {
 
 describe('proposalHome: where the phone\'s proposal card says it would go', () => {
   const google = (id: number, name: string, fields: Partial<CalendarOut> = {}) =>
-    ({id, provider: 'google', name, colour: 'cyan', visible: true, listed: true, writable: true, ...fields}) as CalendarOut;
+    ({id, provider: 'google', name, colour: 'peacock', visible: true, listed: true, writable: true, ...fields}) as CalendarOut;
   const calendars = [
     {id: 1, provider: 'todoist', name: 'Todoist', colour: null, visible: true, listed: true, writable: true} as CalendarOut,
     google(2, 'Holidays', {writable: false}),
     google(3, 'Hidden', {visible: false}),
-    google(4, 'Personal', {colour: 'violet'}),
+    google(4, 'Personal', {colour: 'grape'}),
     google(5, 'Unlisted', {listed: false}),
   ];
   test.each([
-    ['an event names its calendar', {kind: 'event', calendar_id: 3, project: null}, calendars, null, {name: 'Hidden', colour: 'cyan'}],
-    ['an event naming none: the first visible one the user can write to', {kind: 'event', calendar_id: null, project: null}, calendars, null, {name: 'Personal', colour: 'violet'}],
-    ['an event naming a read-only or unlisted calendar falls back too', {kind: 'event', calendar_id: 5, project: null}, calendars, null, {name: 'Personal', colour: 'violet'}],
+    ['an event names its calendar', {kind: 'event', calendar_id: 3, project: null}, calendars, null, {name: 'Hidden', colour: 'peacock'}],
+    ['an event naming none: the first visible one the user can write to', {kind: 'event', calendar_id: null, project: null}, calendars, null, {name: 'Personal', colour: 'grape'}],
+    ['an event naming a read-only or unlisted calendar falls back too', {kind: 'event', calendar_id: 5, project: null}, calendars, null, {name: 'Personal', colour: 'grape'}],
     ['an event while the calendars come', {kind: 'event', calendar_id: 4, project: null}, undefined, null, null],
     ['an event with nowhere to go', {kind: 'event', calendar_id: null, project: null}, [calendars[1]!], null, null],
     ['a task names its project', {kind: 'task', calendar_id: null, project: 'Home'}, calendars, 'Inbox', {name: 'Home', colour: null}],
@@ -600,7 +600,7 @@ describe('proposalSummary: Alfred\'s chip\'s line for what he set beyond the tit
   const proposal = (fields: Partial<ProposalOut['item']>, alfred: ProposalOut['alfred']): ProposalOut => ({kind: 'event', message_id: null, from_email: [], conflict: null, item: {...item, ...fields}, ...(alfred ? {alfred} : {})});
   test.each<[string, ProposalOut, {now: string; was: string | null} | null]>([
     ['nothing more set: no line', proposal({}, undefined), null],
-    ['his calendar, colour and description aren\'t on it', proposal({colour: 'alert', description: 'Bring the card'}, ['calendar', 'colour', 'description']), null],
+    ['his calendar, colour and description aren\'t on it', proposal({colour: 'tomato', description: 'Bring the card'}, ['calendar', 'colour', 'description']), null],
     ['repeat, reminders and Time to Leave, in that order', proposal({recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', reminders: [30, 10], leave_reminder: true}, ['repeat', 'reminders', 'leave_reminder']), {now: 'Weekly on Tuesday · 10 min, 30 min before · Time to Leave', was: null}],
     ['Time to Leave with his own buffer', proposal({leave_reminder: true, leave_buffer: 17}, ['leave_reminder']), {now: 'Time to Leave · 17 min buffer', was: null}],
     ['only what he set', proposal({recurrence: 'RRULE:FREQ=DAILY', reminders: [30]}, ['reminders']), {now: '30 min before', was: null}],

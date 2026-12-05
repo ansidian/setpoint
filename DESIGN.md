@@ -129,8 +129,13 @@ account names). The UI says "Done", never "handled".
   card's sides, its colour at 11% with a 22% ring, the account's own icon (outline) and its name at
   600 in its colour (in Light capped at `--tintL`), its address and the email's state ("Inbox",
   "Done", "Snoozed until Mon 9:00 AM", "Sent") in `ink3`. The Inbox's rows don't show the account.
-  **Calendars** (`--c-*`): Personal `cool`, Classes `cyan`, Jobs `violet`. Both pick from nine of
-  the 11 swatches in Settings, not `caution` or `alert`; one picked before still shows.
+  An account picks from nine of the 11 swatches in Settings, not `caution` or `alert`; one picked
+  before still shows. **Calendars and events keep Google's own colours**, not the swatches: its 24
+  named shades (Radicchio … Birch), or a colour of the user's own set in Google's app. A calendar
+  picks from the 24 in Settings › Calendar, in Google's menu order, its own colour after them. An
+  event picks from its calendar's event labels (all 24, in Google's event menu's hue order, rows of
+  13 after the calendar's own), or the 11 Google's older colour ids name where Google won't share
+  the labels.
 - **Mixes** of a hue are `color-mix(in oklch, <colour> N%, transparent)` unless a base is named: tags
   (`alert` 10% on `cardOn` with a 40% edge; `caution` 12% with a 35% edge), the needs-reconnect bar
   (`caution` 9% on the card, 22% bottom edge), calendar tint `--evtint` (Night 16%, Light 14%),
@@ -141,8 +146,8 @@ account names). The UI says "Done", never "handled".
   tints it.
 - **Theme numbers:** on the calendar, coloured text on its own tint caps its lightness at `--tintL`
   (Night 1, Light .43), keeping its hue and chroma; the email frame's brightness `--mailDim`
-  (Night .95, Light 1); Todoist's colours clamp their lightness to `--ringMin`–`--ringMax`
-  (Night .72–1, Light 0–.55), keeping Todoist's hue and chroma.
+  (Night .95, Light 1); Todoist's and Google's colours clamp their lightness to
+  `--ringMin`–`--ringMax` (Night .72–1, Light 0–.55), keeping the provider's hue and chroma.
 - **Shadows:** popovers and the floating detail `0 18px 50px rgba(0,0,0,.4)` (Light
   `rgba(15,20,28,.14)`); modals `0 30px 80px rgba(0,0,0,.35)` (Light `.18`); pills and toasts
   `0 10px 30px rgba(0,0,0,.3)` (Light `.14`). Shadows on overlays and on the selected item.

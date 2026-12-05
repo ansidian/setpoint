@@ -6,6 +6,7 @@ import {and, asc, eq, gte, isNotNull, lt} from 'drizzle-orm';
 import {activeCommands, commandPresenter} from '../commands/index.ts';
 import {reopenableOccurrences} from '../commands/itemMirror.ts';
 import * as t from '../db/schema.ts';
+import {eventColoursOn} from '../domain/colours.ts';
 import {calendarWritable} from '../domain/calendarAccess.ts';
 import {bySiblingOrder} from '../domain/orderKey.ts';
 import {occurrenceDates, parseRule} from '../domain/recurrence.ts';
@@ -190,7 +191,7 @@ export function calendarList(store: Store): CalendarOut[] {
   const commands = new Map(activeCommands(store, 'calendar').map(row => [row.targetId, presentCommand(row)]));
   return store.db.select().from(t.calendars).orderBy(asc(t.calendars.position)).all().map(row => ({
     id: row.id, provider: row.provider, account_id: row.accountId, name: row.name, colour: row.colour, position: row.position, visible: row.visible, listed: row.listed,
-    writable: calendarWritable(row.accessRole), command: commands.get(row.id) ?? null,
+    writable: calendarWritable(row.accessRole), event_colours: row.provider === 'google' ? eventColoursOn(row.eventLabels) : [], command: commands.get(row.id) ?? null,
   }));
 }
 

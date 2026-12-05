@@ -12,7 +12,7 @@ const DENTIST: ProposalOut = {
   item: {
     kind: 'event', calendar_id: 3, title: 'Dentist', all_day: false, starts_at: '2026-10-13T22:00:00.000Z', ends_at: '2026-10-13T23:00:00.000Z', start_date: null, end_date: null,
     due_date: null, due_at: null, time_zone: zone, place: 'Bright Smile', project: null,
-    reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', description: 'Bring the insurance card',
+    reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'tomato', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', description: 'Bring the insurance card',
   },
 };
 const open = (proposal: ProposalOut) => fromProposal(emptyDraft(proposal.kind, '2026-10-07'), {proposal, reminders: null, newProject: false}, zone);
@@ -20,9 +20,9 @@ const open = (proposal: ProposalOut) => fromProposal(emptyDraft(proposal.kind, '
 describe('fromProposal: what Alfred set', () => {
   test('fills the fields and marks them as his, and Create sends them', () => {
     const draft = open(DENTIST);
-    expect(draft).toMatchObject({calendarId: 3, reminders: [30], leaveReminder: true, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', fromEmail: []});
+    expect(draft).toMatchObject({calendarId: 3, reminders: [30], leaveReminder: true, colour: 'tomato', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', fromEmail: []});
     expect(draft.fromAlfred).toEqual(['reminders', 'calendar', 'colour', 'repeat', 'description']);
-    expect(createInput(draft, zone, 9)).toMatchObject({calendar_id: 3, reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', description: 'Bring the insurance card'});
+    expect(createInput(draft, zone, 9)).toMatchObject({calendar_id: 3, reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'tomato', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU', description: 'Bring the insurance card'});
   });
 
   test('his repeat stays when the line is typed into', () => {
@@ -73,7 +73,7 @@ describe('fromChange: each field he changes is marked, and Save sends it', () =>
     ['Time to Leave', {leave_reminder: true}, ['reminders']],
     ['Time to Leave\'s own buffer', {leave_buffer: 17}, ['reminders']],
     ['the calendar', {calendar_id: 3}, ['calendar']],
-    ['the colour', {colour: 'good'}, ['colour']],
+    ['the colour', {colour: 'basil'}, ['colour']],
     ['the repeat', {recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=FR'}, ['repeat']],
     ['the description', {description: 'Book a table'}, ['description']],
   ])('%s', (_name, changes, marks) => {

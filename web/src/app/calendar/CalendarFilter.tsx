@@ -12,7 +12,8 @@ import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent} from 'react';
 import {calendarLabel} from '../../logic/calendar.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {placeMenu} from '../../ui/popover.ts';
-import {colourVar, useAccounts} from '../accounts.ts';
+import {useAccounts} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {setVisible, showHidden} from './CalendarSidebar.tsx';
 import {CalendarName} from './Pickers.tsx';
 
@@ -84,7 +85,7 @@ function Menu({calendars, onClose}: {calendars: CalendarOut[]; onClose: () => vo
     <div ref={ref} className="pop menu cal-filter-menu" role="menu" aria-label="Calendars" onKeyDown={onKeyDown}>
       {calendars.map(calendar => (
         <button key={calendar.id} type="button" role="menuitemcheckbox" className="calrow" aria-checked={calendar.visible} aria-pressed={calendar.visible}
-          style={{'--c': colourVar(calendar.colour ?? 'ink2')} as CSSProperties}
+          style={{'--c': calendarColourVar(calendar.colour, 'var(--ink2)')} as CSSProperties}
           onClick={() => void setVisible(calendar, !calendar.visible)}>
           <span className={calendar.visible ? 'chk' : 'chk off'} />
           <span className="grow ell"><CalendarName label={calendarLabel(calendar, calendars, accounts)} /></span>

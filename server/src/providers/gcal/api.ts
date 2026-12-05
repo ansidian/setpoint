@@ -32,8 +32,11 @@ export interface GoogleEvent {
   reminders?: {useDefault?: boolean; overrides?: {method?: string; minutes?: number}[]};
   eventType?: string;
   updated?: string;
-  // "1" … "11", Google's event colours.
+  // "1" … "11", Google's older event colours. Google keeps it in step with the event's label.
   colorId?: string | null;
+  // One of its calendar's event labels (GoogleCalendar.labelProperties). Written under
+  // eventLabelVersion=1, where "" clears it and colorId is ignored.
+  eventLabelId?: string;
   // Where the event came from (an .ics file's URL line). Its url is the event's link when the location has none.
   source?: {url?: string; title?: string};
   // Free/busy. Google leaves it out for busy ("opaque", its default).
@@ -49,6 +52,8 @@ export interface GoogleCalendarEntry {
   id: string;
   summary?: string;
   summaryOverride?: string;
+  // The colour's index in Google's calendar palette; backgroundColor is its hex, or the user's own.
+  colorId?: string;
   backgroundColor?: string;
   foregroundColor?: string;
   accessRole?: string;
@@ -58,6 +63,12 @@ export interface GoogleCalendarEntry {
   deleted?: boolean;
   defaultReminders?: {method?: string; minutes?: number}[];
   timeZone?: string;
+}
+
+/** The calendar itself (calendars.get), for its event labels: the colours its events take. */
+export interface GoogleCalendar {
+  id: string;
+  labelProperties?: {eventLabels?: {id?: string; backgroundColor?: string; name?: string}[]};
 }
 
 export interface EventsPage {
@@ -104,6 +115,8 @@ export function readGoogleRefusal(status: number, text: string): Refusal & {reas
 export const isSyncTokenGone = (error: unknown) => error instanceof ProviderError && error.status === 410;
 export const isNotFound = (error: unknown) => error instanceof ProviderError && (error.status === 404 || error.status === 410);
 export const isAlreadyThere = (error: unknown) => error instanceof ProviderError && error.status === 409 && /already exists/i.test(error.message);
+
+const labelQuery = (labelled: boolean) => (labelled ? {eventLabelVersion: '1'} : undefined);
 
 /** Calendar for one source: its own copy of the account's Google consent (src/providers/google/auth.ts). */
 export class GoogleCalendarApi {
@@ -190,20 +203,26 @@ export class GoogleCalendarApi {
   }
 
   /**
-   * The user's own colour for a calendar (their calendar list entry, not the calendar), as RGB.
-   * Google keeps the colour as given and sets its nearest colorId itself. Needs the
+   * The user's own colour for a calendar (their calendar list entry, not the calendar): its
+   * colorId, with that colour's palette hex as RGB so a colour of the user's own goes. Needs the
    * calendar.calendarlist scope.
    */
-  patchCalendarListEntry(calendarId: string, body: {backgroundColor: string; foregroundColor: string}): Promise<GoogleCalendarEntry> {
+  patchCalendarListEntry(calendarId: string, body: {colorId: string; backgroundColor: string; foregroundColor: string}): Promise<GoogleCalendarEntry> {
     return this.call('PATCH', `users/me/calendarList/${encodeURIComponent(calendarId)}`, {query: {colorRgbFormat: 'true'}, body});
+  }
+
+  /** The calendar itself, for its event labels. Needs calendar read (calendar.readonly or calendar). */
+  getCalendar(calendarId: string): Promise<GoogleCalendar> {
+    return this.call('GET', `calendars/${encodeURIComponent(calendarId)}`);
   }
 
   getEvent(calendarId: string, eventId: string): Promise<GoogleEvent> {
     return this.call('GET', `calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`);
   }
 
-  insertEvent(calendarId: string, body: Partial<GoogleEvent>): Promise<GoogleEvent> {
-    return this.call('POST', `calendars/${encodeURIComponent(calendarId)}/events`, {body});
+  // `labelled` writes the body's eventLabelId (eventLabelVersion=1), which makes Google ignore colorId.
+  insertEvent(calendarId: string, body: Partial<GoogleEvent>, labelled = false): Promise<GoogleEvent> {
+    return this.call('POST', `calendars/${encodeURIComponent(calendarId)}/events`, {body, query: labelQuery(labelled)});
   }
 
   /**
@@ -211,13 +230,13 @@ export class GoogleCalendarApi {
    * already has is updated in place, rather than a second made, and no invitation is sent.
    * An exception to a series is imported with the series' iCalUID and its originalStartTime.
    */
-  importEvent(calendarId: string, body: Partial<GoogleEvent> & {iCalUID: string}): Promise<GoogleEvent> {
-    return this.call('POST', `calendars/${encodeURIComponent(calendarId)}/events/import`, {body});
+  importEvent(calendarId: string, body: Partial<GoogleEvent> & {iCalUID: string}, labelled = false): Promise<GoogleEvent> {
+    return this.call('POST', `calendars/${encodeURIComponent(calendarId)}/events/import`, {body, query: labelQuery(labelled)});
   }
 
   /** A field-level change; `etag` (what Setpoint last saw) makes Google refuse it if the event changed since. */
-  patchEvent(calendarId: string, eventId: string, body: Partial<GoogleEvent>, etag?: string | null): Promise<GoogleEvent> {
-    return this.call('PATCH', `calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {body, headers: etag ? {'if-match': etag} : {}});
+  patchEvent(calendarId: string, eventId: string, body: Partial<GoogleEvent>, etag?: string | null, labelled = false): Promise<GoogleEvent> {
+    return this.call('PATCH', `calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {body, query: labelQuery(labelled), headers: etag ? {'if-match': etag} : {}});
   }
 
   /**

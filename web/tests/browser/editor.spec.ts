@@ -983,19 +983,19 @@ test('an event\'s colour is picked from the button beside its Calendar, saved wi
     await page.getByLabel('Describe the event').pressSequentially('Call Sam fri 2-3pm');
     await page.locator('.nl .tok-d', {hasText: 'fri 2-3pm'}).waitFor();
     await page.locator('.editor').getByRole('button', {name: 'Colour', exact: true}).click();
-    await page.getByRole('radiogroup', {name: 'Colour'}).getByRole('radio', {name: 'sun'}).click();
+    await page.getByRole('radiogroup', {name: 'Colour'}).getByRole('radio', {name: 'Banana'}).click();
     await page.getByRole('radiogroup', {name: 'Colour'}).waitFor({state: 'detached'});
     await page.keyboard.press('Meta+Enter');
     await page.locator('.editor').waitFor({state: 'detached'});
     await settled(setpoint, '2026-10-09');
     const call = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-09&to=2026-10-10')).items.find(item => item.title === 'Call Sam')!;
-    assert.equal(call.colour, 'sun');
+    assert.equal(call.colour, 'banana');
     await chip(page, '2026-10-09', 'Call Sam').click();
     await page.locator('.fd').waitFor();
     await page.keyboard.press('e');
     await page.locator('.editor[aria-label="Edit event"]').waitFor();
     await page.locator('.editor').getByRole('button', {name: 'Colour', exact: true}).click();
-    assert.equal(await page.getByRole('radio', {name: 'sun'}).getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('radio', {name: 'Banana'}).getAttribute('aria-checked'), 'true');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

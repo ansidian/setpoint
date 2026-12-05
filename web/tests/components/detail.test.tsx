@@ -4,6 +4,7 @@
 // A task or an event with no link has none. `O` and the card on the seed's Career fair stay in
 // detail.spec.ts. A read-only event says so on its calendar's line, with why as its tip, and leaves
 // out what it can't do, as a repeating task's done occurrence leaves out Edit and Delete.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {expect, test} from 'vitest';
@@ -12,7 +13,7 @@ import {render} from 'vitest-browser-react';
 import '../../src/app/calendar/detail/detail.css';
 import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
 
-const CALENDAR: CalendarOut = {id: 2, provider: 'google', account_id: 1, name: 'Jobs', colour: 'good', position: 1, visible: true, listed: true, writable: true, command: null};
+const CALENDAR: CalendarOut = {id: 2, provider: 'google', account_id: 1, name: 'Jobs', colour: 'basil', position: 1, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null};
 const URL_OF_FAIR = 'https://www.careers.example.edu/fair/fall-2026/schedule?track=engineering&day=1';
 
 function event(fields: Partial<ItemOut>): ItemOut {

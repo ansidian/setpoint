@@ -6,6 +6,7 @@
 // looked in the mail and the calendar. While Alfred works his words show as he writes them, and Stop
 // takes the field's ↵; a stopped turn keeps its trail and words and says Stopped. The server is
 // faked at fetch: Settings › AI's keys, the calendars and the item's day.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {AccountOut, AnswerOut, CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -32,7 +33,7 @@ const alfredWith = (turns: AnswerOut[]): Alfred => ({
 });
 
 const ACCOUNTS = new Map<number, AccountOut>([[1, {id: 1, label: 'Personal', provider: 'gmail', address: 'user@example.com'} as unknown as AccountOut]]);
-const CALENDARS: CalendarOut[] = [{id: 2, provider: 'google', account_id: 1, name: 'Personal', colour: 'cool', position: 0, visible: true, listed: true, writable: true, command: null}];
+const CALENDARS: CalendarOut[] = [{id: 2, provider: 'google', account_id: 1, name: 'Personal', colour: 'blueberry', position: 0, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null}];
 
 const event = (fields: Partial<ItemOut>): ItemOut => ({
   key: '41', id: 41, calendar_id: 2, kind: 'event', title: 'Dinner with Sam', time_zone: SEED_TIME_ZONE, recurring: false, recurrence: null, occurrence_start: null,

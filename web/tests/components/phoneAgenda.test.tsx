@@ -3,6 +3,7 @@
 // results (AgendaSearch.tsx) show the results line, Upcoming then Past, each row's day, title,
 // line and why it matched, open a result, and say when nothing matches. The agenda's journeys on
 // the seed are phoneAgenda.spec.ts's.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {CalendarOut, CalendarSearchOut, CalendarSearchResultOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {beforeEach, expect, test, vi} from 'vitest';
@@ -39,7 +40,7 @@ test('the month picker opens on the day in view\'s month, steps, and a day or To
 });
 
 const CALENDARS = new Map<number, CalendarOut>([
-  [1, {id: 1, provider: 'google', account_id: 1, name: 'Personal', colour: 'cool', position: 1, visible: true, listed: true, writable: true, command: null}],
+  [1, {id: 1, provider: 'google', account_id: 1, name: 'Personal', colour: 'blueberry', position: 1, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null}],
 ]);
 
 function item(fields: Partial<ItemOut>): ItemOut {

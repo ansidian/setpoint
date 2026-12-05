@@ -206,14 +206,14 @@ test('+ opens the editor sheet on the day in view, its Colour picks the event\'s
     await page.getByLabel('Describe the event').fill('Lunch with Ana 12-1pm');
     // Its Colour opens the swatches under it, and the pick goes with the event.
     await sheet.getByRole('button', {name: 'Colour', exact: true}).tap();
-    await sheet.getByRole('radiogroup', {name: 'Colour'}).getByRole('radio', {name: 'sun'}).tap();
+    await sheet.getByRole('radiogroup', {name: 'Colour'}).getByRole('radio', {name: 'Banana'}).tap();
     await sheet.getByRole('radiogroup', {name: 'Colour'}).waitFor({state: 'detached'});
     await sheet.getByRole('button', {name: 'Create'}).tap();
     await sheet.waitFor({state: 'detached'});
     await page.locator('.toast', {hasText: 'Created Lunch with Ana'}).waitFor();
     await line(page, 'Lunch with Ana').waitFor();
     assert.deepEqual(await page.locator('.ph-agenda [data-days="2026-10-07"] .pitem', {hasText: 'Lunch with Ana'}).locator('.when > span').allTextContents(), ['12:00 PM', '1:00 PM']);
-    assert.equal((await day(setpoint, '2026-10-07')).find(item => item.title === 'Lunch with Ana')?.colour, 'sun');
+    assert.equal((await day(setpoint, '2026-10-07')).find(item => item.title === 'Lunch with Ana')?.colour, 'banana');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

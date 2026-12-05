@@ -3,12 +3,12 @@
 // page is built from these, the drawn ones (boards 17, 18a, 18b) and the rest alike.
 import {cloneElement, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {CSSProperties, KeyboardEvent, ReactElement, ReactNode} from 'react';
-import type {Colour} from '@setpoint/shared';
+import type {CalendarColour} from '@setpoint/shared';
 import type {HealthKind} from '../../logic/health.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {typedDraft, typedStep} from '../../logic/settings.ts';
 import {placeMenu} from '../../ui/popover.ts';
-import {dotStyle} from '../accounts.ts';
+import {calendarDot} from '../calendarColour.ts';
 import {ScrollThumb} from '../ScrollThumb.tsx';
 import {Bar, LoadFailed, Sk, useLoadFailed} from '../states/Loading.tsx';
 import type {Load} from '../states/Loading.tsx';
@@ -65,7 +65,7 @@ export function Switch({on, label, disabled, onChange}: {on: boolean; label: str
  * its choices as items with a check on the current one, never the browser's own list. A choice with a
  * `colour` leads with its dot, as the editor's Calendar menu does. `align` is the menu's.
  */
-export function Select<T extends string | number>({value, options, label, align, onChange}: {value: T; options: {value: T; label: string; disabled?: boolean; colour?: Colour | null; detail?: string | null}[]; label: string; align?: 'left' | 'right'; onChange: (value: T) => void}) {
+export function Select<T extends string | number>({value, options, label, align, onChange}: {value: T; options: {value: T; label: string; disabled?: boolean; colour?: CalendarColour | null; detail?: string | null}[]; label: string; align?: 'left' | 'right'; onChange: (value: T) => void}) {
   const picked = options.find(option => option.value === value);
   // An option's detail (a calendar's account, when its name appears twice) follows it in `ink3`.
   const detail = (option: {detail?: string | null}) => option.detail && <span className="ink3 detail">{option.detail}</span>;
@@ -78,7 +78,7 @@ export function Select<T extends string | number>({value, options, label, align,
         <button key={String(option.value)} className="menu-i" type="button" role="menuitemradio" aria-checked={option.value === value} disabled={option.disabled} onClick={() => {
           close();
           if (option.value !== value) onChange(option.value);
-        }}>{option.colour !== undefined && <span className="dot sm" style={dotStyle(option.colour ?? undefined)} />}{option.label}{detail(option)}{option.value === value && <Icon name="check" size={16} />}</button>
+        }}>{option.colour !== undefined && <span className="dot sm" style={calendarDot(option.colour)} />}{option.label}{detail(option)}{option.value === value && <Icon name="check" size={16} />}</button>
       ))}
     </Menu>
   );

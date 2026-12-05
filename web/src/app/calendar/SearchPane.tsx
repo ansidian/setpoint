@@ -8,7 +8,7 @@ import {Fragment} from 'react';
 import type {CSSProperties} from 'react';
 import {CALENDAR_SEARCH_HINT, calendarResultGroups, calendarResultLine, resultDay, resultsLine, segments, shownCalendarReasons} from '../../logic/search.ts';
 import {Icon, TaskGlyph} from '../../ui/Icon.tsx';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {useRingColour} from './Chip.tsx';
 import {Marked, NoResults} from '../search/Search.tsx';
 import type {CalendarSearch} from '../search/state.ts';
@@ -66,7 +66,7 @@ function ResultRow({result, calendar, selected, today, timeZone, onSelect}: Resu
   const reasons = shownCalendarReasons(result);
   return (
     <a className={`ag-item cs-result${task ? ' ag-task' : ''}${task && item.done ? ' done' : ''}${selected ? ' sel' : ''}`} href="#" data-key={item.key}
-      style={{'--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties}
+      style={{'--c': calendarColourVar(item.colour ?? calendar?.colour, 'var(--cool)')} as CSSProperties}
       onClick={click => {
         click.preventDefault();
         onSelect(result);

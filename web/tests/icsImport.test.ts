@@ -106,7 +106,7 @@ describe('what goes to the server', () => {
   });
 
   test('from the editor: its reminders, before the start only and five at most; its colour and Time to Leave', () => {
-    expect(editedImport(series, input({reminders: [-10, 5, 10, 15, 30, 60, 120], colour: 'violet', leave_reminder: true}))).toMatchObject({reminders: [5, 10, 15, 30, 60], colour: 'violet', leave_reminder: true});
+    expect(editedImport(series, input({reminders: [-10, 5, 10, 15, 30, 60, 120], colour: 'grape', leave_reminder: true}))).toMatchObject({reminders: [5, 10, 15, 30, 60], colour: 'grape', leave_reminder: true});
   });
 });
 

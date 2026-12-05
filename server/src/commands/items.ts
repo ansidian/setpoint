@@ -1,11 +1,13 @@
 // Calendar changes as commands: create, change (with recurring scope), delete, and complete or
 // reopen a task. Each goes to the calendar's source: its Google account's Calendar connection, or
 // Todoist. A Google calendar's colour and a Todoist project's go the same way.
-import type {Colour, TodoistColour, ItemCreateInput, ItemUpdateInput, ItemScopeInput} from '@setpoint/shared';
-import {whenProblem} from '@setpoint/shared';
+import type {GoogleColour, TodoistColour, ItemCreateInput, ItemUpdateInput, ItemScopeInput} from '@setpoint/shared';
+import {colourShade, googleColourLabel, isGoogleColour, whenProblem} from '@setpoint/shared';
+import type {CalendarColour} from '@setpoint/shared';
 import {and, asc, eq, isNull} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {calendarWritable} from '../domain/calendarAccess.ts';
+import {eventColoursOn} from '../domain/colours.ts';
 import {bySiblingOrder, orderKeyBetween, singleMove} from '../domain/orderKey.ts';
 import {itemProblem} from '../domain/itemChecks.ts';
 import {conflict, invalid, notFound} from '../errors.ts';
@@ -28,6 +30,12 @@ function calendar(store: Store, calendarId: number) {
 /** A calendar the user can only read (a subscribed holiday calendar) takes no change. */
 export function refuseReadOnlyCalendar(row: {accessRole: string | null}) {
   if (!calendarWritable(row.accessRole)) throw invalid('This calendar is read-only.');
+}
+
+/** An event's own colour is one its calendar offers (its event labels, or the eleven colorIds). */
+function refuseColourNotOn(row: typeof t.calendars.$inferSelect, colour: CalendarColour | null | undefined) {
+  if (!colour || eventColoursOn(row.eventLabels).includes(colour)) return;
+  throw invalid(`${row.name} has no ${isGoogleColour(colour) ? googleColourLabel(colour) : `colour ${colourShade(colour)}`} in Google Calendar.`);
 }
 
 /** The source a calendar's changes go through. */
@@ -84,6 +92,7 @@ export function createItem(store: Store, input: ItemCreateInput): CommandRow {
   refuseReadOnlyCalendar(target);
   if ((target.provider === 'todoist') !== (input.kind === 'task')) throw invalid(input.kind === 'task' ? 'Tasks go in Todoist.' : 'Events go in a Google calendar.');
   if (input.kind === 'task' && input.colour) throw invalid('Todoist tasks have no colour of their own.');
+  refuseColourNotOn(target, input.colour);
   if (input.kind === 'event' && (input.labels.length || input.repeat)) throw invalid('Labels and a Todoist repeat are a task\'s; an event repeats by its rule.');
   // Todoist would drop a repeat sent without the day it starts on.
   if (input.kind === 'task' && input.repeat && !input.due_date) throw invalid('A repeat needs a due date.');
@@ -167,6 +176,7 @@ export function updateItem(store: Store, itemId: number, input: ItemUpdateInput)
   }, {now: isoNow(store), taskTime: getSettings(store).reminders.task_time, timeZone: store.timeZone});
   if (problem) throw invalid(problem);
   if (row.kind === 'task' && changes.colour) throw invalid('Todoist tasks have no colour of their own.');
+  refuseColourNotOn(calendar(store, changes.calendar_id ?? row.calendarId), changes.colour);
   const moving = changes.calendar_id !== undefined && changes.calendar_id !== row.calendarId;
   if (moving) {
     const from = calendar(store, row.calendarId);
@@ -314,13 +324,19 @@ export function reorderSubtasks(store: Store, itemId: number, ids: number[]): Co
 }
 
 /**
- * A Google calendar's colour, picked from the swatches and written to the user's calendar
- * list at Google, so Google's own app matches. It shows at once, pending until Google confirms.
+ * A Google calendar's colour, picked from Google's own and written to the user's calendar list at
+ * Google, so Google's own app matches. It shows at once, pending until Google confirms.
  */
-export function setCalendarColour(store: Store, calendarId: number, colour: Colour): CommandRow {
+export function setCalendarColour(store: Store, calendarId: number, colour: GoogleColour): CommandRow {
   const row = calendar(store, calendarId);
   if (row.provider !== 'google') throw invalid('Todoist has no calendar colour; it shows its ring.');
   if (row.colour === colour) throw conflict('unchanged', 'That calendar already has that colour.');
+  return writeCalendarColour(store, row.id, colour);
+}
+
+/** The colour to Google as a command: the picked one, or one sync found Setpoint wrote before (calendarColourOf). */
+export function writeCalendarColour(store: Store, calendarId: number, colour: GoogleColour): CommandRow {
+  const row = calendar(store, calendarId);
   return createCommand(store, {
     target: 'calendar', kind: 'calendar_colour', sourceId: calendarSourceId(store, row.id), payload: {colour},
     prepare: () => {

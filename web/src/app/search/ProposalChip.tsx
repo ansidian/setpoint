@@ -26,7 +26,7 @@ import {createInput, emptyDraft, fromProposal} from '../../logic/editorDraft.ts'
 import {localDate} from '../../logic/format.ts';
 import {failedLine, proposalHome, proposalSummary, REMIND_INSTEAD, reminderInput, reminderPassed} from '../../logic/search.ts';
 import {Icon} from '../../ui/Icon.tsx';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {foldAway} from '../fold.ts';
 import {openEditorSheet, openProposalSheet} from '../phone/EditorSheet.tsx';
 import {ProposalCard} from './ProposalCard.tsx';
@@ -61,7 +61,7 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
   const home = proposalHome(proposal.item, calendars, defaultProject);
   // An event's calendar colour, a task's Todoist project's (its dot clamped as a ring's is).
   const projectColour = task && home ? projects?.find(one => one.name === home.name)?.colour : undefined;
-  const dot = {'--c': projectColour ? TODOIST_COLOURS[projectColour] : colourVar(home?.colour ?? undefined)} as CSSProperties;
+  const dot = {'--c': projectColour ? TODOIST_COLOURS[projectColour] : calendarColourVar(home?.colour)} as CSSProperties;
   // What Create sends: the card's own draft of the proposal, untouched. An event with no day yet has none, so it's Edit only.
   const todoist = calendars?.find(one => one.provider === 'todoist')?.id ?? null;
   const input = change ? null : createInput(fromProposal(emptyDraft(proposal.kind, today), {proposal, reminders: null, newProject: false}, timeZone), timeZone, todoist);
@@ -120,7 +120,7 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
   return (
     <section ref={host} className={`prop in-answer chip-prop${phone ? ' ph-prop' : ''}${pending ? ' pending' : ''}`} aria-label={label}>
       <div className="card-h">
-        <span style={{color: colourVar(home?.colour ?? undefined)}}><Icon name={task ? 'task_alt' : 'event'} size={16} /></span>
+        <span style={{color: calendarColourVar(home?.colour)}}><Icon name={task ? 'task_alt' : 'event'} size={16} /></span>
         <span className="card-title">Proposal</span>
         {proposal.from_email.length > 0 && <span className="card-sub">· from this email</span>}
         {change && <span className="card-sub">· a change</span>}

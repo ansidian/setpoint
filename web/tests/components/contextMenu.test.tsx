@@ -68,12 +68,12 @@ test('an inline row sits in the menu between its hairlines: the cursor passes ov
     {id: 'delete', group: 'delete', label: 'Delete', icon: 'delete', run: () => {}},
   ]);
   expect(rows().map(row => row.textContent)).toEqual(['Copy', 'Delete']);
-  expect(document.querySelectorAll('.ctx-menu .menu-inline .swatch')).toHaveLength(10);
+  expect(document.querySelectorAll('.ctx-menu .menu-inline .swatch')).toHaveLength(12);
   expect(document.querySelectorAll('.ctx-menu .menu-sep')).toHaveLength(2);
   await userEvent.keyboard('{ArrowDown}');
   expect(rows()[1]!.classList.contains('cur')).toBe(true);
-  await userEvent.click(page.getByRole('radio', {name: 'warm'}));
-  expect(picked).toHaveBeenCalledWith('warm');
+  await userEvent.click(page.getByRole('radio', {name: 'Tangerine'}));
+  expect(picked).toHaveBeenCalledWith('tangerine');
   await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
   await screen.unmount();
 });

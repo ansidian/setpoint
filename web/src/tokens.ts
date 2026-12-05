@@ -195,9 +195,8 @@ export const lightShadow: Record<keyof typeof shadow, string> = {
 /** The selected item's tint: `accent` mixed into the card (`--liftTint`). */
 export const liftTint = {night: 14, light: 12} as const;
 
-/** The sample's accounts (`--a-*`) and calendars (`--c-*`). Settings lets each pick a swatch. */
+/** The sample's accounts (`--a-*`). Settings lets each pick a swatch. */
 export const accountColour = {business: 'warm', personal: 'cool', work: 'comf', jobs: 'violet', icloud: 'ink2'} as const satisfies Record<string, Colour>;
-export const calendarColour = {personal: 'cool', classes: 'cyan', jobs: 'violet'} as const satisfies Record<string, Colour>;
 
 /** Calendar chips' tint (`--evtint`). */
 export const evtint = {night: 16, light: 14} as const;
@@ -458,11 +457,10 @@ export const layout = {
 export const viewport = {target: {width: 1677, height: 1050}, phoneBelow: 640, compactBelow: 1100, railBelow: 1600, zoom: [{from: 1440, zoom: 1.075}, {from: 2200, zoom: 1.25}]} as const;
 
 const accountVariables = () => Object.fromEntries(Object.entries(accountColour).map(([name, token]) => [`--a-${name}`, `var(--${token})`]));
-const calendarVariables = () => Object.fromEntries(Object.entries(calendarColour).map(([name, token]) => [`--c-${name}`, `var(--${token})`]));
 
 /** The tokens that don't change with the theme, as CSS custom properties. */
 export function cssVariables(): Record<string, string> {
-  const vars: Record<string, string> = {...accountVariables(), ...calendarVariables()};
+  const vars: Record<string, string> = {...accountVariables()};
   vars['--ease'] = motion.ease;
   vars['--glide-ease'] = glide.easing;
   // design-export/motion/glide.css's names, for what the floating detail draws in CSS.

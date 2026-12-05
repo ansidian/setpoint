@@ -9,6 +9,7 @@
 // all events in the bottom sheet, with Cancel, and a delete waits out its toast: Undo sends nothing
 // (itemActions.ts). The sheet's
 // own top bar and Esc are phoneSheets.test.tsx's; the journeys on the seed are phoneAgenda.spec.ts's.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -17,6 +18,7 @@ import {render} from 'vitest-browser-react';
 import '../../src/app/calendar/calendar.css';
 import {clearCache, setCached} from '../../src/api/client.ts';
 import {CALENDARS_PATH} from '../../src/api/items.ts';
+import {calendarColourVar} from '../../src/app/calendarColour.ts';
 import {Editor} from '../../src/app/calendar/Editor.tsx';
 import {closeEditorSheet, openEditorSheet, PhoneSheets, removeItem} from '../../src/app/phone/EditorSheet.tsx';
 import {deleteWithUndo, toggleDone} from '../../src/app/phone/itemActions.ts';
@@ -24,8 +26,8 @@ import {dismissToast} from '../../src/app/toast.ts';
 import {ToastPill} from '../../src/app/ToastPill.tsx';
 
 const CALENDARS: CalendarOut[] = [
-  {id: 1, provider: 'google', account_id: 1, name: 'Personal', colour: 'cool', position: 1, visible: true, listed: true, writable: true, command: null},
-  {id: 9, provider: 'todoist', account_id: 2, name: 'Todoist', colour: 'warm', position: 9, visible: true, listed: true, writable: true, command: null},
+  {id: 1, provider: 'google', account_id: 1, name: 'Personal', colour: 'blueberry', position: 1, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null},
+  {id: 9, provider: 'todoist', account_id: 2, name: 'Todoist', colour: 'mango', position: 9, visible: true, listed: true, writable: true, event_colours: [], command: null},
 ];
 
 function event(fields: Partial<ItemOut> = {}): ItemOut {
@@ -390,39 +392,39 @@ const sheetButton = (name: string) => page.getByRole('button', {name, exact: tru
 
 test('an event\'s Colour button shows its calendar\'s colour until a swatch is picked, and Create sends the pick', async () => {
   const sent = server();
-  setCached(CALENDARS_PATH, [...CALENDARS, {...CALENDARS[0]!, id: 2, name: 'Work', colour: 'good', position: 2}]);
+  setCached(CALENDARS_PATH, [...CALENDARS, {...CALENDARS[0]!, id: 2, name: 'Work', colour: 'basil', position: 2}]);
   await render(<PhoneSheets />);
   openEditorSheet({kind: 'event', date: '2026-10-09'});
   await expect.element(sheet('New event')).toBeVisible();
-  expect(colourDot()).toBe('var(--cool)');
+  expect(colourDot()).toBe(calendarColourVar('blueberry'));
   // Another calendar, and the dot follows it while the event has no colour of its own.
   await userEvent.click(sheetButton('Calendar'));
   await userEvent.click(page.getByRole('menuitemradio', {name: 'Work'}));
-  await expect.poll(colourDot).toBe('var(--good)');
+  await expect.poll(colourDot).toBe(calendarColourVar('basil'));
   await userEvent.click(sheetButton('Colour'));
-  await userEvent.click(page.getByRole('radio', {name: 'sun'}));
+  await userEvent.click(page.getByRole('radio', {name: 'Banana'}));
   await expect.element(page.getByRole('radiogroup', {name: 'Colour'})).not.toBeInTheDocument();
-  await expect.poll(colourDot).toBe('var(--sun)');
+  await expect.poll(colourDot).toBe(calendarColourVar('banana'));
   // Its own colour stays when the calendar changes again.
   await userEvent.click(sheetButton('Calendar'));
   await userEvent.click(page.getByRole('menuitemradio', {name: 'Personal'}));
-  await expect.poll(colourDot).toBe('var(--sun)');
+  await expect.poll(colourDot).toBe(calendarColourVar('banana'));
   await userEvent.fill(page.getByLabelText('Describe the event'), 'Lunch with Ana 12-1pm');
   await userEvent.click(sheet('New event').getByRole('button', {name: 'Create'}));
   await expect.poll(() => sent.map(one => one.at)).toEqual(['POST /api/items']);
-  expect(sent[0]!.body).toMatchObject({calendar_id: 1, colour: 'sun'});
+  expect(sent[0]!.body).toMatchObject({calendar_id: 1, colour: 'banana'});
 });
 
 test('an event with its own colour shows it on the button, and picking its calendar\'s colour saves it with none', async () => {
   const sent = server();
   await render(<PhoneSheets />);
-  openEditorSheet({kind: 'event', date: '2026-10-07', item: event({colour: 'warm'})});
+  openEditorSheet({kind: 'event', date: '2026-10-07', item: event({colour: 'tangerine'})});
   await expect.element(sheet('Edit event')).toBeVisible();
-  expect(colourDot()).toBe('var(--warm)');
+  expect(colourDot()).toBe(calendarColourVar('tangerine'));
   await userEvent.click(sheetButton('Colour'));
-  await expect.element(page.getByRole('radio', {name: 'warm'})).toHaveAttribute('aria-checked', 'true');
+  await expect.element(page.getByRole('radio', {name: 'Tangerine'})).toHaveAttribute('aria-checked', 'true');
   await userEvent.click(page.getByRole('radio', {name: 'Personal\'s colour'}));
-  await expect.poll(colourDot).toBe('var(--cool)');
+  await expect.poll(colourDot).toBe(calendarColourVar('blueberry'));
   await userEvent.click(sheet('Edit event').getByRole('button', {name: 'Save'}));
   await expect.poll(() => sent.map(one => one.at)).toEqual(['PATCH /api/items/4']);
   expect(sent[0]!.body).toMatchObject({changes: {colour: null}});

@@ -11,7 +11,8 @@ import type {CSSProperties} from 'react';
 import {calendarLabel} from '../../logic/calendar.ts';
 import {alreadyLine, droppedLine, importLabel, progressLine, refusedLine, rowMarks, rowTitle, rowWhen, runCounts} from '../../logic/icsImport.ts';
 import {Icon} from '../../ui/Icon.tsx';
-import {colourVar, useAccounts} from '../accounts.ts';
+import {useAccounts} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {Select} from '../settings/parts.tsx';
 import {Sheet} from '../phone/Sheet.tsx';
 import {CalendarName} from './Pickers.tsx';
@@ -47,7 +48,7 @@ export function ImportPane({review, calendars, fallback, timeZone, sheet = false
       ? <span className="imp-progress failing num" role="status">{refusedLine(counts.failed)}</span>
       : null;
   const pane = (
-    <section className={sheet ? 'cal-import ph-import' : 'rpane cal-import'} aria-label="Import events" style={{'--c': colourVar(calendar?.colour ?? 'cool')} as CSSProperties}>
+    <section className={sheet ? 'cal-import ph-import' : 'rpane cal-import'} aria-label="Import events" style={{'--c': calendarColourVar(calendar?.colour, 'var(--cool)')} as CSSProperties}>
       {!sheet && <div className="rp-head">
         <div className="grow">
           <div className="rp-date ell" data-tip={review.name}>Import {review.name}</div>

@@ -31,7 +31,7 @@ import {calendarHealthLines} from '../../logic/health.ts';
 import type {SourceLine} from '../../logic/health.ts';
 import type {LinePhase} from '../../logic/stateLines.ts';
 import {Icon, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {useCheckNow} from '../states/checkNow.ts';
 import {CheckNow, useLinePhase, useShownLines} from '../states/States.tsx';
 import {useArrival} from '../states/Loading.tsx';
@@ -245,7 +245,7 @@ function AgendaRow({event, index, nowAt, nowLine, colour, selected, now, timeZon
     <>
       {nowAt === index && !event.ongoing && nowLine}
       <a className={classes} href="#" data-key={item.key}
-        style={{'--c': colourVar(colour ?? 'cool'), ...(event.progress === null ? {} : {'--gone': Math.round(event.progress * 1000) / 1000})} as CSSProperties}
+        style={{'--c': calendarColourVar(colour, 'var(--cool)'), ...(event.progress === null ? {} : {'--gone': Math.round(event.progress * 1000) / 1000})} as CSSProperties}
         onClick={click => {
           click.preventDefault();
           onSelectItem(item);

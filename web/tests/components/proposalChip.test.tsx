@@ -10,6 +10,7 @@
 // reminder, with the title and time as they stand, and the reminder takes the chip's place; refused,
 // the chip says why and stays. The server is faked at fetch: the calendars, the days' items, the
 // commands and the reminder.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {AnswerCheckInOut, AnswerOut, CalendarOut, ItemOut, ProposalOut} from '@setpoint/shared';
 import {DEFAULT_SETTINGS, SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -19,7 +20,7 @@ import {AnswerCard} from '../../src/app/search/AnswerCard.tsx';
 import type {Alfred} from '../../src/app/search/state.ts';
 
 const NOW = Date.parse(SEED_NOW);
-const CALENDARS: CalendarOut[] = [{id: 2, provider: 'google', account_id: 1, name: 'Personal', colour: 'cool', position: 0, visible: true, listed: true, writable: true, command: null}];
+const CALENDARS: CalendarOut[] = [{id: 2, provider: 'google', account_id: 1, name: 'Personal', colour: 'blueberry', position: 0, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null}];
 
 const GYM_START = '2026-10-09T14:00:00.000Z';
 const gym: ItemOut = {
@@ -147,7 +148,7 @@ test('Edit opens the card with the change filled in and marked as Alfred\'s; Can
 
 const SET: ProposalOut = {
   ...DENTIST, alfred: ['repeat', 'reminders', 'leave_reminder', 'colour'],
-  item: {...DENTIST.item, place: 'Bright Smile', reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU'},
+  item: {...DENTIST.item, place: 'Bright Smile', reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'tomato', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU'},
 };
 
 test('what Alfred set shows on one line under the place, and in the full card marked as his; Create sends it', async () => {
@@ -165,7 +166,7 @@ test('what Alfred set shows on one line under the place, and in the full card ma
   await expect.element(full.getByText('From Alfred', {exact: true})).toBeVisible();
   await full.getByRole('button', {name: /^Create event/}).click();
   await expect.poll(() => sent).toEqual([
-    {method: 'POST', path: '/items', body: expect.objectContaining({reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'alert', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU'})}, acted(),
+    {method: 'POST', path: '/items', body: expect.objectContaining({reminders: [30], leave_reminder: true, leave_buffer: null, colour: 'tomato', recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU'})}, acted(),
   ]);
 });
 

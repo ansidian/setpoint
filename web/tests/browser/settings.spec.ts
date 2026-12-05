@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
+import {GOOGLE_COLOUR_NAMES, googleColourLabel} from '@setpoint/shared';
 import type {AccountOut, AfterRuleOut, AiOut, CalendarOut, MailConversationOut, MessageOut, NewsSourcesOut, NotifyStatusOut, RuleOut, SecretOut, Settings, TodoistProjectOut, TrustedDomainOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
@@ -958,19 +959,19 @@ test('a calendar\'s colour, picked from the swatches, waits for Google at .5 wit
     const personal = page.locator('.settings [data-calendar]', {hasText: 'Personal'});
 
     await personal.getByRole('button', {name: 'Personal colour'}).click();
-    // Nine swatches: caution and alert keep their jobs.
+    // Google's 24, in its menu's order.
     assert.deepEqual(await page.locator('.settings .swatches .sw').evaluateAll(swatches => swatches.map(swatch => swatch.getAttribute('aria-label'))),
-      ['ink2', 'ink3', 'cool', 'warm', 'comf', 'good', 'sun', 'violet', 'cyan']);
-    await page.locator('.settings .swatches .sw[aria-label="violet"]').click();
+      GOOGLE_COLOUR_NAMES.map(googleColourLabel));
+    await page.locator('.settings .swatches .sw[data-colour="grape"]').click();
     await personal.locator('.spin').waitFor({state: 'attached'});
     assert.ok(await personal.evaluate(row => row.classList.contains('pending')), 'Personal waits at .5');
     provider.release();
-    await settled('Personal is violet at Google', calendars, list => list.some(calendar => calendar.name === 'Personal' && calendar.colour === 'violet' && calendar.command === null));
+    await settled('Personal is Grape at Google', calendars, list => list.some(calendar => calendar.name === 'Personal' && calendar.colour === 'grape' && calendar.command === null));
     await personal.locator('.spin').waitFor({state: 'detached'});
 
-    // Google refuses sun (the dev provider's rule): failed in place, in Google's words.
+    // Google refuses Banana (the dev provider's rule): failed in place, in Google's words.
     await personal.getByRole('button', {name: 'Personal colour'}).click();
-    await page.locator('.settings .swatches .sw[aria-label="sun"]').click();
+    await page.locator('.settings .swatches .sw[data-colour="banana"]').click();
     const refusal = personal.locator('.s.failed', {hasText: 'Google Calendar is refusing Setpoint (the caller does not have permission).'});
     await refusal.waitFor();
     // Try again: pending once more, then refused again.
@@ -979,9 +980,9 @@ test('a calendar\'s colour, picked from the swatches, waits for Google at .5 wit
     await personal.locator('.spin').waitFor({state: 'attached'});
     provider.release();
     await refusal.waitFor();
-    // Change back: violet again, nothing waiting.
+    // Change back: Grape again, nothing waiting.
     await personal.getByRole('button', {name: 'Change back'}).click();
-    await settled('back to violet', calendars, list => list.some(calendar => calendar.name === 'Personal' && calendar.colour === 'violet' && calendar.command === null));
+    await settled('back to Grape', calendars, list => list.some(calendar => calendar.name === 'Personal' && calendar.colour === 'grape' && calendar.command === null));
     await refusal.waitFor({state: 'detached'});
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {

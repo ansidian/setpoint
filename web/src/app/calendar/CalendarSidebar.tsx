@@ -12,7 +12,7 @@ import {weekStart} from '../../logic/week.ts';
 import {localDate} from '../../logic/format.ts';
 import type {Route} from '../../logic/route.ts';
 import {motion} from '../../tokens.ts';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {useNow} from '../clock.ts';
 import {showToast, toastFailure} from '../toast.ts';
 import {navigate} from '../router.ts';
@@ -83,7 +83,7 @@ function useMiniMarks(month: string, calendars: CalendarOut[] | undefined): Map<
   for (const [date, list] of byDay) {
     marks.set(date, dayMarks(list).map(({item, mark}) => ({
       key: item.key, mark,
-      style: mark === 'task' ? ring(item.project) : mark === 'birthday' ? undefined : {'--c': colourVar(item.colour ?? colours.get(item.calendar_id) ?? 'cool')} as CSSProperties,
+      style: mark === 'task' ? ring(item.project) : mark === 'birthday' ? undefined : {'--c': calendarColourVar(item.colour ?? colours.get(item.calendar_id), 'var(--cool)')} as CSSProperties,
     })));
   }
   return marks;

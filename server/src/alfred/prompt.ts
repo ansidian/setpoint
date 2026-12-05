@@ -10,7 +10,7 @@
 import {LEAVE_BUFFER_MAX} from '@setpoint/shared';
 import type {SavedPlace} from '@setpoint/shared';
 import type {ToolSpec} from '../providers/ai/index.ts';
-import {GOOGLE_COLOUR_NAMES} from './naming.ts';
+import {EVENT_COLOUR_LABELS} from './naming.ts';
 import {REPEATS} from './proposals.ts';
 import type {AlfredRegistration} from './registered.ts';
 
@@ -45,7 +45,7 @@ export function alfredSystem(today: string, timeZone: string, registered: Alfred
 const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0] ?? '');
 
 const DATE = {type: 'string', description: 'A date, YYYY-MM-DD.'};
-const COLOUR_LIST = Object.values(GOOGLE_COLOUR_NAMES).join(', ');
+const COLOUR_LIST = EVENT_COLOUR_LABELS.join(', ');
 
 /** What propose_item and propose_change set beyond the title, day, times and place. */
 const EXTRAS = {

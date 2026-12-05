@@ -21,7 +21,7 @@ import {
 import type {Block as BlockLayout, Edge, Segment} from '../../logic/week.ts';
 import {drag as dragTokens, week as tokens} from '../../tokens.ts';
 import {Icon} from '../../ui/Icon.tsx';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {Chip, ghostly} from './Chip.tsx';
 import {Pushed} from './PushDot.tsx';
 import {Saving} from './Saving.tsx';
@@ -422,7 +422,7 @@ export function WeekGrid(props: WeekGridProps) {
   const columnClass = (date: string) => [isWeekend(date) && 'wk-weekend', date === selectedDay && 'wk-sel'].filter(Boolean).join(' ');
   // The day a move would land on takes the item's colour.
   const dropDay = drag && drag.press.kind === 'move' && drag.changes && drag.to !== drag.press.from ? drag.to : null;
-  const dropColour = drag && drag.press.kind === 'move' ? (drag.press.item.kind === 'task' ? 'var(--ink3)' : colourVar(drag.press.item.colour ?? calendars.get(drag.press.item.calendar_id)?.colour ?? 'cool')) : undefined;
+  const dropColour = drag && drag.press.kind === 'move' ? (drag.press.item.kind === 'task' ? 'var(--ink3)' : calendarColourVar(drag.press.item.colour ?? calendars.get(drag.press.item.calendar_id)?.colour, 'var(--cool)')) : undefined;
   const popoverItems = popover ? byDay.get(popover) ?? [] : [];
   const calendarName = (item: ItemOut) => calendars.get(item.calendar_id)?.name;
 
@@ -626,7 +626,7 @@ function TimedBlock({block, calendar, selected, look, lifted, now, timeZone, onS
   const edges = resizable(item) && !look && !lifted;
   return (
     <div ref={landing} className={classes} role="button" data-key={item.key} data-tip={`${item.title} · ${time}`} aria-label={blockLabel(item, block.date, calendar?.name, timeZone)}
-      style={{...laneStyle(block.lane, block.lanes, box.top, box.height), '--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties}
+      style={{...laneStyle(block.lane, block.lanes, box.top, box.height), '--c': calendarColourVar(item.colour ?? calendar?.colour, 'var(--cool)')} as CSSProperties}
       onClick={event => {
         event.stopPropagation();
         onSelect(item, event.currentTarget, event.metaKey || event.ctrlKey || event.shiftKey);

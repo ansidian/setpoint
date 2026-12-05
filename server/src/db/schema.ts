@@ -14,10 +14,11 @@ import {
   ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, CHECK_IN_CLOSINGS, CHECK_IN_SHEET_SOURCES, CHECK_IN_STATUSES, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
   COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
-  DRAFT_KINDS, SEND_STATES, type AnswerApplicationOut, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
+  DRAFT_KINDS, GOOGLE_COLOUR_NAMES, SEND_STATES, type AnswerApplicationOut, type CalendarColour, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
 } from '@setpoint/shared';
 import type {Block} from '@setpoint/shared/richText';
 import type {ConditionTask} from '../domain/checkInCondition.ts';
+import type {EventLabel} from '../domain/colours.ts';
 import type {ArticleNotes, NoiseReason} from '../domain/newsSorting.ts';
 import type {SenderAuthentication} from '../domain/senderAuthentication.ts';
 
@@ -339,8 +340,9 @@ export const calendars = sqliteTable('calendars', {
   // The Google account a calendar belongs to. Null for Todoist.
   accountId: integer('account_id').references(() => accounts.id),
   name: text('name').notNull(),
-  // Null for Todoist, which shows its ring glyph instead.
-  colour: text('colour', {enum: COLOURS}),
+  // Google's own colour (shared GOOGLE_COLOURS), or a `#rrggbb` of the user's own set in Google's
+  // app. Null for Todoist, which shows its ring glyph instead.
+  colour: text('colour').$type<CalendarColour>(),
   position: integer('position').notNull(),
   // The Calendar sidebar's checkbox: a quick filter over the listed calendars.
   visible: integer('visible', {mode: 'boolean'}).notNull().default(true),
@@ -350,13 +352,18 @@ export const calendars = sqliteTable('calendars', {
   // Google's accessRole for the calendar (calendarWritable reads it). Null for Todoist and
   // for a Google calendar not listed since the column came.
   accessRole: text('access_role'),
+  // The calendar's event labels as Google last gave them (domain/colours.ts EventLabels). Null
+  // for Todoist, and for a Google calendar whose labels can't be read, or haven't been yet.
+  eventLabels: text('event_labels', {mode: 'json'}).$type<EventLabel[]>(),
+  // Whether Google was asked for them. Sync asks a calendar not asked yet before its events.
+  labelsRead: integer('labels_read', {mode: 'boolean'}).notNull().default(false),
 }, table => [
   // Per account: a calendar shared with two Google accounts is on both lists with one id.
   uniqueIndex('calendars_account_provider').on(table.accountId, table.provider, table.providerId),
   // SQLite counts nulls as distinct, so a calendar without an account (Todoist's) keeps its own rule.
   uniqueIndex('calendars_provider').on(table.provider, table.providerId).where(sql`${table.accountId} is null`),
   check('calendars_provider_kind', sql`${table.provider} in (${quoted(CALENDAR_PROVIDERS)})`),
-  check('calendars_colour', sql`${table.colour} is null or ${table.colour} in (${quoted(COLOURS)})`),
+  check('calendars_colour', sql`${table.colour} is null or ${table.colour} in (${quoted(GOOGLE_COLOUR_NAMES)}) or ${table.colour} glob '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'`),
 ]);
 
 /**
@@ -418,8 +425,9 @@ export const items = sqliteTable('items', {
   // its due date). This tombstone keeps it done on its day after Todoist moves the task on.
   dueString: text('due_string'),
   dueRecurring: integer('due_recurring', {mode: 'boolean'}).notNull().default(false),
-  // An event's own colour (Google's colorId, as one of the swatches). Null takes its calendar's.
-  colour: text('colour', {enum: COLOURS}),
+  // An event's own colour: one of Google's by name, or a `#rrggbb` of the user's own (from its
+  // calendar's event labels). Null takes its calendar's.
+  colour: text('colour').$type<CalendarColour>(),
   // A task's Todoist labels, by name (Todoist's key for them).
   labels: text('labels', {mode: 'json'}).$type<string[]>(),
   // A Google event's own URL (its `source.url`, an .ics file's URL line), for Open.

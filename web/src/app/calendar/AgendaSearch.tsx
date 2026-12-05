@@ -8,7 +8,7 @@ import {Fragment} from 'react';
 import type {CSSProperties} from 'react';
 import {calendarResultGroups, calendarResultLine, resultDay, resultsLine, segments, shownCalendarReasons} from '../../logic/search.ts';
 import {Icon, TaskGlyph} from '../../ui/Icon.tsx';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {Marked, NoResults} from '../search/Search.tsx';
 import type {CalendarSearch} from '../search/state.ts';
 import {useRingColour} from './Chip.tsx';
@@ -39,7 +39,7 @@ export function AgendaSearch({search, calendars, selectedKey, today, timeZone, o
             const reasons = shownCalendarReasons(result);
             return (
               <a key={item.key} className={['pitem', 'ph-res', task && item.done && 'done', item.key === selectedKey && 'sel'].filter(Boolean).join(' ')} href="#" data-key={item.key}
-                style={{'--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties}
+                style={{'--c': calendarColourVar(item.colour ?? calendar?.colour, 'var(--cool)')} as CSSProperties}
                 onClick={event => {
                   event.preventDefault();
                   onSelect(result);

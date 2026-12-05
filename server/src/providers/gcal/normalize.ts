@@ -5,7 +5,8 @@
 // is "(No title)". Only `default` events can be changed here (birthdays, focus time and
 // out-of-office are Google's own).
 import {LEAVE_BUFFER_MAX} from '@setpoint/shared';
-import {eventColourOf, EVENT_COLOUR_IDS} from '../../domain/colours.ts';
+import {eventColourOf} from '../../domain/colours.ts';
+import type {EventLabels} from '../../domain/colours.ts';
 import {parseRule} from '../../domain/recurrence.ts';
 import {addDays, localDay} from '../../domain/time.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
@@ -89,7 +90,7 @@ export function attendeesOf(event: GoogleEvent): string[] {
 }
 
 /** A confirmed Google event as the mirror's columns. `calendarZone` when the event names none. */
-export function eventColumns(event: GoogleEvent, calendarZone: string, calendarDefaults: number[]): EventColumns {
+export function eventColumns(event: GoogleEvent, calendarZone: string, calendarDefaults: number[], labels: EventLabels): EventColumns {
   const allDay = !event.start?.dateTime && Boolean(event.start?.date);
   const {place, address} = splitLocation(event.location);
   const {recurrence, expanded} = recurrenceOf(event.recurrence, allDay);
@@ -111,7 +112,7 @@ export function eventColumns(event: GoogleEvent, calendarZone: string, calendarD
     etag: event.etag ?? null,
     readOnly: (event.eventType ?? 'default') !== 'default',
     birthday: event.eventType === 'birthday',
-    colour: eventColourOf(event.colorId),
+    colour: eventColourOf(event, labels).colour,
     sourceUrl: event.source?.url?.trim() || null,
     transparency: event.transparency === 'transparent' ? 'transparent' : 'opaque',
     icalUid: event.iCalUID ?? null,
@@ -145,20 +146,13 @@ export function eventTimes(item: Pick<ItemRow, 'allDay' | 'startsAt' | 'endsAt' 
 }
 
 /**
- * The event's colour as Google's colorId, or null to take the calendar's. Written only when the
- * colour itself changes (or on create). Several of Google's colours read as one swatch, so writing
- * it back on every change would turn Lavender into Grape.
- */
-export const colorIdOf = (colour: ItemRow['colour']) => (colour && colour in EVENT_COLOUR_IDS ? EVENT_COLOUR_IDS[colour as keyof typeof EVENT_COLOUR_IDS] : null);
-
-/**
  * A new event's description, as the user wrote it. On a change it goes only when it's what
  * changed (the caller's, as the colour is). Setpoint shows a description through a short list of
  * formats, so writing back what it read would strip an invite's own markup.
  */
 export const descriptionOf = (row: Pick<ItemRow, 'description'>): Partial<GoogleEvent> => (row.description ? {description: row.description} : {});
 
-/** The fields Setpoint writes: everything the editor changes, never what it doesn't know (conference links). The colour and the description are the caller's (colorIdOf, descriptionOf). */
+/** The fields Setpoint writes: everything the editor changes, never what it doesn't know (conference links). The colour and the description are the caller's (mutations.ts colourOf, descriptionOf). */
 export function eventBody(item: ItemRow, fallbackZone: string): Partial<GoogleEvent> {
   return {
     summary: item.title,

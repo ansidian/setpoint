@@ -13,7 +13,7 @@
 // following or All events in place of the footer before it saves. Alfred's change to an item opens
 // it so, his changes filled in and marked as his, the scope he picked chosen. Nothing is created or
 // changed until ⌘Enter.
-import type {CalendarOut, Colour, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ItemsOut, PlaceSuggestionOut, ProposalChangeOut, ProposalOut, ProposalReminderInput, RecurringScope, Settings, TodoistLabelOut, TodoistProjectOut} from '@setpoint/shared';
+import type {CalendarColour, CalendarOut, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ItemsOut, PlaceSuggestionOut, ProposalChangeOut, ProposalOut, ProposalReminderInput, RecurringScope, Settings, TodoistLabelOut, TodoistProjectOut} from '@setpoint/shared';
 import {allSavedPlaces, isFree, proposalConflict, savedPlaceFor, TODOIST_COLOURS} from '@setpoint/shared';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject} from 'react';
@@ -46,7 +46,8 @@ import {PlaceList} from '../../ui/PlaceList.tsx';
 import {useMirror} from '../../ui/useMirror.ts';
 import {Segmented} from '../../ui/Segmented.tsx';
 import {placeMenu, useMenuRef, useOutsideClick} from '../../ui/popover.ts';
-import {colourVar, useAccounts} from '../accounts.ts';
+import {useAccounts} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {LineReference} from './LineReference.tsx';
 import {ColourPanel} from './detail/DetailContent.tsx';
 import {CalendarName, DateField, NativeField, ProjectField, stepCursor, TimeField} from './Pickers.tsx';
@@ -119,7 +120,7 @@ const markClass: Record<Mark['kind'], string> = {when: 'tok-d', place: 'tok-p', 
 function Marked({text, marks, calendarColour, projectColour, live = null, landed = null, over = null}: {
   text: string;
   marks: Mark[];
-  calendarColour?: Colour | null;
+  calendarColour?: CalendarColour | null;
   projectColour?: string | null;
   // Where the live mark and the one just picked start.
   live?: number | null;
@@ -131,7 +132,7 @@ function Marked({text, marks, calendarColour, projectColour, live = null, landed
   let at = 0;
   for (const mark of marks) {
     if (mark.start > at) parts.push(text.slice(at, mark.start));
-    const colour = mark.kind === 'calendar' ? colourVar(calendarColour ?? undefined) : mark.kind === 'project' && projectColour ? projectColour : null;
+    const colour = mark.kind === 'calendar' ? calendarColourVar(calendarColour) : mark.kind === 'project' && projectColour ? projectColour : null;
     const state = `${mark.start === live ? ' live' : mark.start === landed ? ' landed' : ''}${mark.start === over ? ' over' : ''}`;
     parts.push(<span key={mark.start} data-start={mark.start} className={`${markClass[mark.kind]}${state}`} style={colour ? {'--c': colour} as CSSProperties : undefined}>{text.slice(mark.start, mark.end)}</span>);
     at = mark.end;
@@ -841,7 +842,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
       }}>
       {card ? (
         <div className="card-h">
-          <span style={{color: colourVar(calendar?.colour ?? undefined)}}><Icon name={kind === 'event' ? 'event' : 'task_alt'} size={16} /></span>
+          <span style={{color: calendarColourVar(calendar?.colour)}}><Icon name={kind === 'event' ? 'event' : 'task_alt'} size={16} /></span>
           <span className="card-title">Proposal</span>
           {card.proposal.from_email.length > 0 && !filling && <span className="card-sub">· from this email</span>}
           {editing && <span className="card-sub">· a change to {editing.title}</span>}
@@ -1025,13 +1026,13 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
 
           {kind === 'event' ? (
             <>
-              <Icon name="calendar_today" size={17} className={`g-cal ${echo.calendar ?? ''}`} style={{'--c': colourVar(calendar?.colour ?? undefined)} as CSSProperties} />
+              <Icon name="calendar_today" size={17} className={`g-cal ${echo.calendar ?? ''}`} style={{'--c': calendarColourVar(calendar?.colour)} as CSSProperties} />
               {/* The calendar takes the row, the event's colour a button at its end. */}
               <span className="cal-row">
                 <span className="menu-host">
                   <button type="button" className={`field${sk}`} aria-label="Calendar" aria-expanded={menu === 'calendar'}
                     onClick={() => setMenu(menu === 'calendar' ? null : 'calendar')}>
-                    <span className="dot sm" style={{'--c': colourVar(calendar?.colour ?? undefined)} as CSSProperties} />
+                    <span className="dot sm" style={{'--c': calendarColourVar(calendar?.colour)} as CSSProperties} />
                     <span className="grow left">{calendar ? calendarName(calendar) : 'Calendar'}</span>
                     {mark('calendar')}
                     <span className="ink3"><Icon name="expand_more" size={16} /></span>
@@ -1041,7 +1042,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
                       {calendarLine.map((one, index) => (
                         <div key={one.id} role="option" aria-selected={index === lineCur} className={`menu-i${index === lineCur ? ' cur' : ''}`}
                           onMouseDown={event => event.preventDefault()} onClick={() => pickLine(index)}>
-                          <span className="dot sm" style={{'--c': colourVar(one.colour ?? undefined)} as CSSProperties} />{calendarName(one)}
+                          <span className="dot sm" style={{'--c': calendarColourVar(one.colour)} as CSSProperties} />{calendarName(one)}
                           {index === lineCur && <span className="kbd">↵</span>}
                         </div>
                       ))}
@@ -1054,7 +1055,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
                           change({calendarId: one.id}, ['calendar']);
                           setMenu(null);
                         }}>
-                          <span className="dot sm" style={{'--c': colourVar(one.colour ?? undefined)} as CSSProperties} />{calendarName(one)}
+                          <span className="dot sm" style={{'--c': calendarColourVar(one.colour)} as CSSProperties} />{calendarName(one)}
                           {one.id === draft.calendarId && <Icon name="check" size={16} />}
                         </button>
                       ))}
@@ -1064,7 +1065,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
                 <span className="menu-host">
                   <button type="button" className={`field colour-btn${sk}`} aria-label="Colour" aria-expanded={menu === 'colour'}
                     onClick={() => setMenu(menu === 'colour' ? null : 'colour')}>
-                    <span className="dot" style={{'--c': colourVar(draft.colour ?? calendar?.colour ?? undefined)} as CSSProperties} />
+                    <span className="dot" style={{'--c': calendarColourVar(draft.colour ?? calendar?.colour)} as CSSProperties} />
                     {mark('colour')}
                     <span className="ink3"><Icon name="expand_more" size={16} /></span>
                   </button>
@@ -1262,8 +1263,8 @@ interface ConflictPreviewProps {
   // A free event: it clashes with nothing.
   free: boolean;
   title: string;
-  colour: Colour | null;
-  calendarColour: (calendarId: number) => Colour | null;
+  colour: CalendarColour | null;
+  calendarColour: (calendarId: number) => CalendarColour | null;
   isNew: boolean;
   timeZone: string;
 }
@@ -1296,9 +1297,9 @@ function ConflictPreview({draft, items, except, free, title, colour, calendarCol
         {lines.slice(1, -1).map(hour => <span key={hour.at} className="hr" style={{left: `${hour.at * 100}%`}} />)}
         {others.map(other => <span key={`hatch-${other.item.key}`} className="hatch" style={{left: x(other.shared.start), width: width(other.shared.start, other.shared.end)}} />)}
         {others.map(other => (
-          <span key={other.item.key} className="bk other" style={{left: x(other.start), width: width(other.start, other.end), '--c': colourVar(other.item.colour ?? calendarColour(other.item.calendar_id) ?? undefined)} as CSSProperties}>{label(other.item.title, other.start, other.end)}</span>
+          <span key={other.item.key} className="bk other" style={{left: x(other.start), width: width(other.start, other.end), '--c': calendarColourVar(other.item.colour ?? calendarColour(other.item.calendar_id))} as CSSProperties}>{label(other.item.title, other.start, other.end)}</span>
         ))}
-        <span className={`bk self${isNew ? ' new' : ''}`} style={{left: x(start), width: width(start, end), '--c': colourVar(colour ?? undefined)} as CSSProperties}>
+        <span className={`bk self${isNew ? ' new' : ''}`} style={{left: x(start), width: width(start, end), '--c': calendarColourVar(colour)} as CSSProperties}>
           {label(title, start, end)}
         </span>
       </div>

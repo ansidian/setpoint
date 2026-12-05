@@ -56,23 +56,58 @@ export type IcsDropReason = (typeof ICS_DROP_REASONS)[number];
 export const WEATHER_CONDITIONS = ['sun', 'partly_cloudy', 'cloud', 'rain'] as const;
 export type WeatherCondition = (typeof WEATHER_CONDITIONS)[number];
 
-/** The 11 swatches. Accounts and calendars pick one (DESIGN.md › Colour). */
+/** The 11 swatches. Accounts pick one (DESIGN.md › Colour). */
 export const COLOURS = ['ink2', 'ink3', 'cool', 'warm', 'caution', 'comf', 'good', 'sun', 'alert', 'violet', 'cyan'] as const;
 export type Colour = (typeof COLOURS)[number];
 
 /**
- * The swatches Settings offers an account or a calendar (DESIGN.md › Colour): every one but
- * `caution` and `alert`, whose jobs are "needs you" and "danger and now". One picked before still
- * shows, so COLOURS keeps them.
+ * The swatches Settings offers an account (DESIGN.md › Colour): every one but `caution` and
+ * `alert`, whose jobs are "needs you" and "danger and now". One picked before still shows, so
+ * COLOURS keeps them.
  */
 export const SWATCH_COLOURS = ['ink2', 'ink3', 'cool', 'warm', 'comf', 'good', 'sun', 'violet', 'cyan'] as const satisfies readonly Colour[];
 
 /**
- * The swatches an event can take for its own colour (the floating detail's Colour): the ones
- * Google Calendar's eleven event colours fall on (server/src/domain/colours.ts maps them both ways).
+ * Google Calendar's 24 colours, by the names its app shows, with the shade it draws (its light
+ * theme), in its colour menu's order (six a row). Calendars and events keep Google's own colour,
+ * its lightness clamped per theme (DESIGN.md › Colour). The API names them by colorId and an older
+ * palette of hexes (server/src/domain/colours.ts maps them).
  */
-export const EVENT_COLOURS = ['ink2', 'cool', 'warm', 'comf', 'good', 'sun', 'alert', 'violet', 'cyan'] as const satisfies readonly Colour[];
-export type EventColour = (typeof EVENT_COLOURS)[number];
+export const GOOGLE_COLOURS = {
+  radicchio: '#ad1457', tangerine: '#f4511e', citron: '#e4c441', basil: '#0b8043', blueberry: '#3f51b5', grape: '#8e24aa',
+  cherry_blossom: '#d81b60', pumpkin: '#ef6c00', avocado: '#c0ca33', eucalyptus: '#009688', lavender: '#7986cb', cocoa: '#795548',
+  tomato: '#d50000', mango: '#f09300', pistachio: '#7cb342', peacock: '#039be5', wisteria: '#b39ddb', graphite: '#616161',
+  flamingo: '#e67c73', banana: '#f6bf26', sage: '#33b679', cobalt: '#4285f4', amethyst: '#9e69af', birch: '#a79b8e',
+} as const;
+export type GoogleColour = keyof typeof GOOGLE_COLOURS;
+export const GOOGLE_COLOUR_NAMES = Object.keys(GOOGLE_COLOURS) as [GoogleColour, ...GoogleColour[]];
+export const isGoogleColour = (name: unknown): name is GoogleColour => typeof name === 'string' && Object.hasOwn(GOOGLE_COLOURS, name);
+/** A Google colour as its app names it: "Cherry Blossom". */
+export const googleColourLabel = (name: GoogleColour) => name.split('_').map(word => word[0]!.toUpperCase() + word.slice(1)).join(' ');
+
+/**
+ * A calendar's colour: one of Google's, or a colour of the user's own (`#rrggbb`) set in Google's
+ * app, shown as it is. Null for Todoist, which shows its ring.
+ */
+export type CalendarColour = GoogleColour | `#${string}`;
+export const CUSTOM_COLOUR = /^#[0-9a-f]{6}$/;
+/** A calendar or event colour's shade: Google's, or the user's own hex. */
+export const colourShade = (colour: CalendarColour) => (isGoogleColour(colour) ? GOOGLE_COLOURS[colour] : colour);
+
+/**
+ * Google's 24 as its event menu lists them, by hue, which is how an event's own colours are
+ * offered. An event takes one of its calendar's event labels (CalendarOut.event_colours).
+ */
+export const EVENT_COLOUR_ORDER = [
+  'radicchio', 'cherry_blossom', 'flamingo', 'tomato', 'tangerine', 'pumpkin', 'mango', 'banana', 'citron', 'avocado', 'pistachio', 'basil',
+  'sage', 'eucalyptus', 'peacock', 'cobalt', 'lavender', 'blueberry', 'wisteria', 'amethyst', 'grape', 'cocoa', 'graphite', 'birch',
+] as const satisfies readonly GoogleColour[];
+
+/**
+ * The eleven the API names by colorId, which are all an event can take in a calendar whose event
+ * labels Google doesn't let Setpoint read. In the order of EVENT_COLOUR_ORDER.
+ */
+export const EVENT_COLOR_ID_COLOURS = ['flamingo', 'tomato', 'tangerine', 'banana', 'basil', 'sage', 'peacock', 'lavender', 'blueberry', 'grape', 'graphite'] as const satisfies readonly GoogleColour[];
 
 /** A source's health. */
 export const HEALTH_STATES = ['healthy', 'stale', 'failing', 'needs_reconnect'] as const;

@@ -10,7 +10,7 @@ import {render} from 'vitest-browser-react';
 import '../../src/app/calendar/calendar.css';
 import {Chip} from '../../src/app/calendar/Chip.tsx';
 
-const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, command: null};
+const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, event_colours: [], command: null};
 
 const WAITING = {id: 1, target: 'item', target_id: 7, kind: 'item_update', state: 'pending', provider: 'todoist', provider_message: null, retry: null, can_retry: false, can_move_back: false, previous: null, created_at: '2026-10-07T16:00:00.000Z', settled_at: null} satisfies ItemOut['command'];
 

@@ -10,7 +10,7 @@
 // One command per target at a time: a second change waits until the first settles (a partial
 // unique index enforces this too). A delete is the one exception: it cancels the waiting change
 // and takes its place, unless that change's request is already on its way to the provider.
-import type {Colour, TodoistColour, CommandKind, CommandOut, CommandRetryOut, CommandTarget, ItemWhen, SourceProvider} from '@setpoint/shared';
+import type {CalendarColour, TodoistColour, CommandKind, CommandOut, CommandRetryOut, CommandTarget, ItemWhen, SourceProvider} from '@setpoint/shared';
 import {and, eq, inArray} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {nextCommandState} from '../domain/commandStates.ts';
@@ -35,7 +35,7 @@ export interface Touched {
 /** What Move back restores: emails' read and trash state, items' rows, items the change created, and calendars' and Todoist projects' colours. */
 export interface Previous {
   messages?: {id: number; unread: boolean; trashedAt: string | null; openedAt: string | null}[];
-  calendars?: {id: number; colour: Colour | null}[];
+  calendars?: {id: number; colour: CalendarColour | null}[];
   projects?: {id: number; colour: TodoistColour | null}[];
   items?: ItemSnapshot[];
   created?: number[];

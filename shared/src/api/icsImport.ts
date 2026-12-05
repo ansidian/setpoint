@@ -12,10 +12,10 @@
 // an email's .ics reads the stored attachment into the same IcsReadOut, through its account's
 // adapter, and imports the same way.
 import {z} from 'zod';
-import {EVENT_COLOURS, TRANSPARENCIES} from '../enums.ts';
+import {TRANSPARENCIES} from '../enums.ts';
 import type {IcsDropReason, Transparency} from '../enums.ts';
 import {id, instant, localDate} from './common.ts';
-import {REMINDER_LIMIT_MINUTES, whenProblem} from './items.ts';
+import {calendarColour, REMINDER_LIMIT_MINUTES, whenProblem} from './items.ts';
 
 /** What an imported event (or one changed occurrence of it) carries to Google. */
 export interface IcsFieldsOut {
@@ -98,7 +98,7 @@ export const icsImportInput = z.strictObject({
     recurrence: z.array(z.string().regex(/^(RRULE|EXRULE|EXDATE|RDATE)[:;]/, 'An RRULE, EXDATE or RDATE line').max(4096)).max(100),
     changes: z.array(change).max(1000),
     // The editor's own (one event opened as a draft): its colour and Time to Leave.
-    colour: z.enum(EVENT_COLOURS).nullable().default(null),
+    colour: calendarColour.nullable().default(null),
     leave_reminder: z.boolean().default(false),
   }).superRefine((one, context) => {
     const problem = timed(one);

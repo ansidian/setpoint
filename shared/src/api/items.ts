@@ -19,10 +19,13 @@
 //   GET    /api/ea/accounts/todoist/callback?code=&state=     Todoist's redirect back (no session; the state is)
 //   POST   /api/calendar/push                                 Google Calendar's watch notifications (no session)
 import {z} from 'zod';
-import {COLOURS, EVENT_COLOURS, ITEM_KINDS, RECURRING_SCOPES} from '../enums.ts';
-import type {CalendarProvider, Colour, ItemKind, Transparency, WeatherCondition} from '../enums.ts';
+import {CUSTOM_COLOUR, GOOGLE_COLOUR_NAMES, isGoogleColour, ITEM_KINDS, RECURRING_SCOPES} from '../enums.ts';
+import type {CalendarColour, CalendarProvider, ItemKind, Transparency, WeatherCondition} from '../enums.ts';
 import {id, instant, localDate, standalone} from './common.ts';
 import type {CommandOut, ItemWhen} from './common.ts';
+
+/** One of Google's colours by name, or a `#rrggbb` of the user's own. */
+export const calendarColour = z.custom<CalendarColour>(value => typeof value === 'string' && (isGoogleColour(value) || CUSTOM_COLOUR.test(value)), 'That isn\'t one of Google\'s colours.');
 
 /**
  * One item on the calendar, or one occurrence of a recurring one. `key` is unique in a range read
@@ -68,8 +71,9 @@ export interface ItemOut extends ItemWhen {
   // The pushes Setpoint will send for it, by Settings as they stand: its reminders and Time to
   // Leave. Null when none will come. It doesn't wait for a route estimate.
   push: ItemPushOut | null;
-  // An event's own colour (Google's event colour, as a swatch). Null takes its calendar's.
-  colour: Colour | null;
+  // An event's own colour: one of its calendar's event labels (Google's, or a hex of the user's
+  // own). Null takes its calendar's.
+  colour: CalendarColour | null;
   // A task's Todoist labels, by name. Events have none.
   labels: string[];
   // A repeating task's repeat in Todoist's words ("every mon"), without its time or start.
@@ -162,8 +166,9 @@ const editable = {
   // An event's own Time to Leave buffer, any whole minute up to 2 hours. Null follows Settings'.
   leave_buffer: z.int().min(0).max(LEAVE_BUFFER_MAX, standalone(`A Time to Leave buffer is ${LEAVE_BUFFER_MAX} min at most.`)).nullable(),
   project: z.string().min(1).max(200).nullable(),
-  // An event's own colour. Null takes its calendar's. Tasks have none.
-  colour: z.enum(EVENT_COLOURS).nullable(),
+  // An event's own colour, one its calendar offers (CalendarOut.event_colours). Null takes its
+  // calendar's. Tasks have none.
+  colour: calendarColour.nullable(),
   // A task's Todoist labels, by name (Todoist's own key for them). Events have none.
   labels: z.array(z.string().trim().min(1).max(60)).max(50, standalone('A task has 50 labels at most.')),
   // A task's repeat in Todoist's words ("every mon"), or null for none. Sent to Todoist with the
@@ -258,8 +263,8 @@ export interface CalendarOut {
   provider: CalendarProvider;
   account_id: number | null;
   name: string;
-  // Null for Todoist, which shows its ring glyph.
-  colour: Colour | null;
+  // Google's own colour, or the user's own hex set in Google. Null for Todoist, which shows its ring glyph.
+  colour: CalendarColour | null;
   position: number;
   // The Calendar sidebar's checkbox, a quick filter over the listed calendars.
   visible: boolean;
@@ -269,11 +274,14 @@ export interface CalendarOut {
   // False for a calendar the user can only read (Google's accessRole reader or freeBusyReader,
   // as a subscribed holiday calendar is): its events are read-only and no picker offers it.
   writable: boolean;
+  // The colours an event on it can take, in Google's event menu order: its event labels, or the
+  // eleven colorIds where Google doesn't let Setpoint read them. Empty for Todoist.
+  event_colours: CalendarColour[];
   // The colour change waiting for Google, or failed in place with its words. Null otherwise.
   command: CommandOut | null;
 }
 /** Show or hide a calendar, list it in Calendar or not (Setpoint's own settings), and pick a Google calendar's colour, written to Google. */
-export const calendarUpdateInput = z.strictObject({visible: z.boolean().optional(), listed: z.boolean().optional(), colour: z.enum(COLOURS).optional()})
+export const calendarUpdateInput = z.strictObject({visible: z.boolean().optional(), listed: z.boolean().optional(), colour: z.enum(GOOGLE_COLOUR_NAMES).optional()})
   .refine(input => input.visible !== undefined || input.listed !== undefined || input.colour !== undefined, 'Nothing to change.');
 export type CalendarUpdateInput = z.infer<typeof calendarUpdateInput>;
 

@@ -23,7 +23,7 @@
 import {formatOf, writeDescription} from '@setpoint/shared/richText';
 import type {Block} from '@setpoint/shared/richText';
 import {itemUpdateInput} from '@setpoint/shared';
-import type {AlfredField, EventColour, ItemChanges, ItemKind, ItemOut, ProposalField, ProposalItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
+import type {AlfredField, CalendarColour, ItemChanges, ItemKind, ItemOut, ProposalField, ProposalItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
 import {asc, eq} from 'drizzle-orm';
 import {readIcs} from '../domain/icsImport.ts';
 import {bodyOf} from '../db/bodies.ts';
@@ -90,7 +90,7 @@ export interface Extras {
   // Time to Leave's own buffer in minutes; null goes back to Settings'.
   leave_buffer?: number | null;
   calendar_id?: number;
-  colour?: EventColour | null;
+  colour?: CalendarColour | null;
   repeat?: Repeat;
   end_date?: string;
 }
@@ -333,7 +333,7 @@ export function proposeChange(store: Store, item: ItemOut, edits: ChangeEdits, s
   const proposed: ProposalItemOut = {
     kind: item.kind, calendar_id: after.calendar_id, title: after.title, all_day: after.all_day, starts_at: after.starts_at, ends_at: after.ends_at,
     start_date: after.start_date, end_date: after.end_date, due_date: after.due_date, due_at: after.due_at, time_zone: item.time_zone ?? zone, place: after.place, project: item.project,
-    description: after.description, reminders: after.reminders, leave_reminder: after.leave_reminder, leave_buffer: after.leave_buffer, colour: after.colour as EventColour | null, recurrence: after.recurrence, repeat: after.repeat,
+    description: after.description, reminders: after.reminders, leave_reminder: after.leave_reminder, leave_buffer: after.leave_buffer, colour: after.colour, recurrence: after.recurrence, repeat: after.repeat,
   };
   // The conflict line on the day it lands, leaving the item itself out.
   const day = item.kind === 'event' ? (after.all_day ? after.start_date : after.starts_at ? localDay(after.starts_at, zone) : null) : null;

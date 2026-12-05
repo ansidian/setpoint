@@ -255,4 +255,4 @@
 .editor .cal-row > .menu-host:last-child { flex: none; }
 .editor .colour-btn { gap: 6px; padding-right: 8px; }
 .editor .colour-pop { min-width: 0; padding: 0; }
-.editor .colour-pop .fd-swatches { --card: var(--modal); width: 196px; padding: 10px; }
+.editor .colour-pop .fd-swatches { --card: var(--modal); padding: 10px; }

@@ -645,12 +645,12 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
   });
 
   test.each([
-    ['Tomato', {value: 'alert'}],
-    ['tomato', {value: 'alert'}],
-    ['blueb', {value: 'cool'}],
-    ['Graphite', {value: 'ink2'}],
-    ['an', {error: '"an" could be Banana or Tangerine. Ask the user which they mean.'}],
-    ['red', {error: 'No colour is called "red". Ask the user which they mean: Lavender, Sage, Grape, Flamingo, Banana, Tangerine, Peacock, Graphite, Blueberry, Basil, Tomato.'}],
+    ['Tomato', {value: 'tomato'}],
+    ['tomato', {value: 'tomato'}],
+    ['blueb', {value: 'blueberry'}],
+    ['Graphite', {value: 'graphite'}],
+    ['an', {error: '"an" could be Tangerine or Banana. Ask the user which they mean.'}],
+    ['red', {error: 'No colour is called "red". Ask the user which they mean: Flamingo, Tomato, Tangerine, Banana, Basil, Sage, Peacock, Lavender, Blueberry, Grape, Graphite.'}],
   ])('the colour named %s', (asked, named) => {
     expect(colourNamed(asked)).toEqual(named);
   });
@@ -666,7 +666,7 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     expect(JSON.parse(out.output)).toMatchObject({ready: true, title: 'Dentist'});
     const [proposal] = context.proposals;
     expect(proposal!.item).toMatchObject({
-      calendar_id: calendarId(w, 'Classes'), reminders: [30], colour: 'alert', leave_reminder: true, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU',
+      calendar_id: calendarId(w, 'Classes'), reminders: [30], colour: 'tomato', leave_reminder: true, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU',
       description: 'Bring the insurance card',
     });
     expect(proposal!.alfred).toEqual(['repeat', 'reminders', 'leave_reminder', 'calendar', 'colour', 'description']);
@@ -726,9 +726,9 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     const out = JSON.parse(runTool(context, 'propose_change', {owner_instruction: question, key: String(dinner.id), calendar: 'Classes', colour: 'Basil', reminders: [45], description: 'Book a table'}).output);
     expect(out.changes.sort()).toEqual(['calendar_id', 'colour', 'description', 'reminders']);
     const {changes} = context.proposals[0]!.change!;
-    expect(changes).toMatchObject({calendar_id: calendarId(w, 'Classes'), colour: 'good', reminders: [45]});
+    expect(changes).toMatchObject({calendar_id: calendarId(w, 'Classes'), colour: 'basil', reminders: [45]});
     expect(changes.description).toBe(dinner.description ? `${dinner.description}<br><br>Book a table` : 'Book a table');
-    expect(context.proposals[0]!.item).toMatchObject({calendar_id: calendarId(w, 'Classes'), colour: 'good', reminders: [45]});
+    expect(context.proposals[0]!.item).toMatchObject({calendar_id: calendarId(w, 'Classes'), colour: 'basil', reminders: [45]});
     // Not on another account's calendar.
     expect(JSON.parse(runTool(toolContext(w, [question]), 'propose_change', {owner_instruction: question, key: String(dinner.id), calendar: 'Jobs'}).output).error).toMatch(/^No calendar is called "Jobs"/);
   });

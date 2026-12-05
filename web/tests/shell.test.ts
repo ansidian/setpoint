@@ -1,6 +1,7 @@
 // The shell's small rules as tables: the Today block and the rail's next-up slot, whether the sidebar
 // is the rail, the tab title, the routes, a plain-text body's paragraphs, what a live event refreshes,
 // and the toast's tone.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {CalendarOut, ItemOut, LiveEvent} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE, deepLinkPath} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
@@ -408,7 +409,7 @@ describe('how long the toast stays', () => {
 // slot as it does out of Calendar. The Calendar sidebar's checkbox is Calendar's own filter.
 describe('the Today block leaves out what Settings › Calendar or Tasks turns off', () => {
   const calendar = (id: number, fields: Partial<CalendarOut>): CalendarOut => ({
-    id, provider: 'google', account_id: 1, name: `Calendar ${id}`, colour: 'cool', position: id, visible: true, listed: true, writable: true, command: null, ...fields,
+    id, provider: 'google', account_id: 1, name: `Calendar ${id}`, colour: 'blueberry', position: id, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null, ...fields,
   });
   const work = event('Work standup', '2026-10-07T17:00:00.000Z', '2026-10-07T17:30:00.000Z', {calendar_id: 2});
   const chore = task('Water plants', '2026-10-07', {calendar_id: 3});

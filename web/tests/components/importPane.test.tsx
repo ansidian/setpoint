@@ -2,6 +2,7 @@
 // unticked. The rows and Tick all tick, and the footer counts what's ticked. The calendar picked says
 // how many it already holds and marks them. Cancel closes it.
 // Sending is the browser check's (icsImport.spec.ts), with the server and Google's stand-in.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {CalendarOut, IcsEventOut, IcsReadOut} from '@setpoint/shared';
 import {ICS_DROP_REASONS} from '@setpoint/shared';
 import {afterEach, expect, test} from 'vitest';
@@ -13,8 +14,8 @@ import {ImportPane} from '../../src/app/calendar/ImportPane.tsx';
 import {closeReview, openReview, useImportReview} from '../../src/app/calendar/importRun.ts';
 
 const calendar = (id: number, name: string, colour: CalendarOut['colour']): CalendarOut =>
-  ({id, provider: 'google', account_id: 1, name, colour, position: id, visible: true, listed: true, writable: true, command: null});
-const CALENDARS = [calendar(1, 'Personal', 'cool'), calendar(3, 'Jobs', 'violet')];
+  ({id, provider: 'google', account_id: 1, name, colour, position: id, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null});
+const CALENDARS = [calendar(1, 'Personal', 'blueberry'), calendar(3, 'Jobs', 'grape')];
 const event = (uid: string, title: string, fields: Partial<IcsEventOut> = {}): IcsEventOut => ({
   ical_uid: uid, sequence: 0, title, all_day: false, starts_at: '2026-10-15T16:00:00.000Z', ends_at: '2026-10-15T17:00:00.000Z', start_date: null, end_date: null,
   time_zone: null, place: null, address: null, description: null, url: null, transparency: 'transparent', reminders: [], recurrence: [], changes: [], past: false, existing: [], ...fields,

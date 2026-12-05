@@ -2,6 +2,7 @@
 // title that shortens first and is never covered by it, and a chip too narrow for both leaves the dot
 // out. The detail has the bell right after when, its tip saying what will come. With no push, neither,
 // and each goes on screen once the clock passes the last push still to come.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -12,8 +13,8 @@ import '../../src/app/calendar/detail/detail.css';
 import {Chip} from '../../src/app/calendar/Chip.tsx';
 import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
 
-const CALENDAR: CalendarOut = {id: 2, provider: 'google', account_id: 1, name: 'Personal', colour: 'cool', position: 0, visible: true, listed: true, writable: true, command: null};
-const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, command: null};
+const CALENDAR: CalendarOut = {id: 2, provider: 'google', account_id: 1, name: 'Personal', colour: 'blueberry', position: 0, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null};
+const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, event_colours: [], command: null};
 const START = '2026-10-07T21:30:00.000Z';
 const PUSH = {reminders: [{at: '2026-10-07T21:00:00.000Z', minutes: 30}], time_to_leave: {until: START}};
 

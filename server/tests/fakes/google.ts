@@ -1,10 +1,14 @@
 // A fake Google on 127.0.0.1: OAuth's token endpoint, Calendar v3 (calendar list and its colours,
-// events with sync tokens, instances, insert/patch/delete with etags, import by iCalUID, watch
+// a calendar's event labels, events with sync tokens, instances, insert/patch/delete with etags, import by iCalUID, watch
 // channels), Places (New) autocomplete and Routes. It answers in Google's shapes and with Google's errors: 401 for a token it didn't issue,
 // invalid_grant for a revoked refresh token, 409 for an id that exists, 410 for a sync token it
 // dropped or an event already deleted, 412 when If-Match doesn't match, 400 for a calendar that
 // can't be watched. Recurring series are expanded with Setpoint's own rule reader, which is what
-// the tests compare against anyway.
+// the tests compare against anyway. An event's colorId and label stay in step as Google keeps them:
+// a label of one of the eleven colorId colours sets that colorId, any other clears it, and a colorId
+// written without eventLabelVersion=1 sets its colour's label.
+import {GOOGLE_COLOURS} from '@setpoint/shared';
+import {EVENT_COLOR_IDS} from '../../src/domain/colours.ts';
 import {occurrenceDates, parseRule} from '../../src/domain/recurrence.ts';
 import {localDay, localTime, zonedInstant} from '../../src/domain/time.ts';
 import type {EventTime, GoogleCalendarEntry, GoogleEvent} from '../../src/providers/gcal/api.ts';
@@ -82,6 +86,29 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
   let places: {placeId: string; main: string; secondary: string; address?: string; gone?: boolean; distanceMeters: number; radius: number; lat?: number; lng?: number}[] = [];
   let routes = new Map<string, {duration: string; distanceMeters: number}>();
 
+  // Each calendar's event labels (calendars.get). A calendar has none until given some.
+  const labelsFor = new Map<string, {id: string; backgroundColor: string; name?: string}[]>();
+  // Google refuses calendars.get to a consent without calendar read.
+  let calendarReadRefused = false;
+  const colorIdHex = new Map(Object.entries(EVENT_COLOR_IDS).map(([name, id]) => [id, GOOGLE_COLOURS[name as keyof typeof GOOGLE_COLOURS] as string]));
+  /** An event's colour fields (colorId, eventLabelId) after a write, as Google keeps them in step. */
+  const coloured = (calendarId: string, request: FakeRequest, body: GoogleEvent, was: Partial<GoogleEvent>): Partial<GoogleEvent> | FakeResponse => {
+    const labels = labelsFor.get(calendarId) ?? [];
+    const kept = {...(was.colorId ? {colorId: was.colorId} : {}), ...(was.eventLabelId ? {eventLabelId: was.eventLabelId} : {})};
+    if (request.query.get('eventLabelVersion') === '1') {
+      if (body.eventLabelId === undefined) return kept;
+      if (body.eventLabelId === '') return {};
+      const label = labels.find(one => one.id === body.eventLabelId);
+      if (!label) return googleError(400, 'Invalid event label.', 'invalid');
+      const colorId = [...colorIdHex].find(([, hex]) => hex === label.backgroundColor)?.[0];
+      return {eventLabelId: label.id, ...(colorId ? {colorId} : {})};
+    }
+    if (body.colorId === undefined) return kept;
+    if (body.colorId === null) return {};
+    const label = labels.find(one => one.backgroundColor === colorIdHex.get(body.colorId!));
+    return {colorId: body.colorId, ...(label ? {eventLabelId: label.id} : {})};
+  };
+  const withoutColour = ({colorId: _colorId, eventLabelId: _label, ...rest}: GoogleEvent) => rest;
   const nextEtag = () => `"${(seq += 1)}"`;
   const calendarEvents = (id: string) => {
     let list = events.get(id);
@@ -176,6 +203,15 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
       Object.assign(entry, body);
       return {status: 200, body: {kind: 'calendar#calendarListEntry', ...entry}};
     }),
+    // calendars.get, for its event labels: refused (403) to a consent without calendar read.
+    on('GET', /^\/calendar\/v3\/calendars\/([^/]+)$/, (request, match) => {
+      if (!authorized(request)) return unauthorized();
+      const calendarId = decodeURIComponent(match[1]!);
+      if (!calendars.some(calendar => calendar.id === calendarId)) return googleError(404, 'Not Found', 'notFound');
+      if (calendarReadRefused) return googleError(403, 'Request had insufficient authentication scopes.', 'insufficientPermissions', 'PERMISSION_DENIED');
+      const labels = labelsFor.get(calendarId);
+      return {status: 200, body: {kind: 'calendar#calendar', id: calendarId, ...(labels ? {labelProperties: {eventLabels: labels}} : {})}};
+    }),
     on('GET', /^\/calendar\/v3\/calendars\/([^/]+)\/events$/, (request, match) => {
       if (!authorized(request)) return unauthorized();
       const calendarId = decodeURIComponent(match[1]!);
@@ -221,7 +257,9 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
       if (body.id && !/^[0-9a-v]{5,1024}$/.test(body.id)) return googleError(400, 'Invalid resource id value.', 'invalid');
       const id = body.id ?? `gen${(seq + 1).toString(32)}x`;
       if (calendarEvents(calendarId).has(id)) return googleError(409, 'The requested identifier already exists.', 'duplicate');
-      const inserted = {...body, id, start: patchedTime(undefined, body.start), end: patchedTime(undefined, body.end)};
+      const colour = coloured(calendarId, request, body, {});
+      if ('status' in colour && typeof colour.status === 'number') return colour as FakeResponse;
+      const inserted = {...withoutColour(body), ...colour, id, start: patchedTime(undefined, body.start), end: patchedTime(undefined, body.end)};
       const invalid = timeRefusal(inserted);
       if (invalid) return invalid;
       return {status: 200, body: publicEvent(store(calendarId, inserted))};
@@ -251,7 +289,9 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
       } else {
         id = master?.id ?? `imp${(seq + 1).toString(32)}x`;
       }
-      const imported = {...body, ...extra, id, status: 'confirmed' as const, start: patchedTime(undefined, body.start), end: patchedTime(undefined, body.end)};
+      const colour = coloured(calendarId, request, body, {});
+      if ('status' in colour && typeof colour.status === 'number') return colour as FakeResponse;
+      const imported = {...withoutColour(body), ...colour, ...extra, id, status: 'confirmed' as const, start: patchedTime(undefined, body.start), end: patchedTime(undefined, body.end)};
       const invalid = timeRefusal(imported);
       if (invalid) return invalid;
       imports.push({calendarId, body});
@@ -266,7 +306,9 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
       if (refused) return refused;
       const body = request.body as GoogleEvent;
       patches.push(body);
-      const patched = {...publicEvent(event), ...body, start: patchedTime(event.start, body.start), end: patchedTime(event.end, body.end)};
+      const colour = coloured(calendarId, request, body, publicEvent(event));
+      if ('status' in colour && typeof colour.status === 'number') return colour as FakeResponse;
+      const patched = {...withoutColour(publicEvent(event)), ...withoutColour(body), ...colour, start: patchedTime(event.start, body.start), end: patchedTime(event.end, body.end)};
       // A null description deletes the field, as Google's patch semantics have it.
       if (patched.description === null) delete patched.description;
       const invalid = timeRefusal(patched);
@@ -354,6 +396,17 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
     addCalendar(entry: GoogleCalendarEntry & {timeZone?: string}, accounts?: string[]) {
       calendars.push({timeZone: 'America/Los_Angeles', accessRole: 'owner', ...entry});
       if (accounts) listedFor.set(entry.id, accounts);
+    },
+    /**
+     * A calendar's event labels: Google's 24, as a calendar it made has them (invented ids
+     * `<prefix>-<colour>`), or the ones given.
+     */
+    setLabels(calendarId: string, labels: 'google' | {id: string; backgroundColor: string; name?: string}[], prefix = 'label') {
+      labelsFor.set(calendarId, labels === 'google' ? Object.entries(GOOGLE_COLOURS).map(([name, hex]) => ({id: `${prefix}-${name}`, backgroundColor: hex})) : labels);
+    },
+    /** Google refuses calendars.get, as it does a consent without calendar read (or allows it again). */
+    refuseCalendarRead(refused = true) {
+      calendarReadRefused = refused;
     },
     /** The user's calendar list entry, as Google holds it. */
     calendar(id: string): GoogleCalendarEntry | undefined {

@@ -37,13 +37,29 @@ export function openDatabase(file: string): OpenDatabase {
   if (file !== ':memory:') sqlite.pragma('journal_mode = WAL');
   const opened = connected(sqlite);
   const before = appliedMigrations(sqlite);
-  migrate(opened.db, {migrationsFolder: MIGRATIONS});
+  // SQLite changes a table's checks by rebuilding it, and a rebuild can't drop a table other rows
+  // point at (calendars, for items) with foreign keys on. A migration's own `PRAGMA foreign_keys=OFF`
+  // does nothing inside the transaction it runs in, so they're off while migrations run, and when
+  // any is due, the rows pointing at nothing are counted before and after.
+  const due = before < migrationCount();
+  const broken = () => (sqlite.pragma('foreign_key_check') as unknown[]).length;
+  const brokenBefore = due ? broken() : 0;
+  sqlite.pragma('foreign_keys = OFF');
+  try {
+    migrate(opened.db, {migrationsFolder: MIGRATIONS});
+  } finally {
+    sqlite.pragma('foreign_keys = ON');
+  }
+  if (due && broken() > brokenBefore) throw new Error(`A migration left ${broken() - brokenBefore} more rows pointing at nothing.`);
   // A migration that rewrites much leaves as much in the write-ahead log, and SQLite only shrinks the
   // log when the last connection closes, which a running server never does. So once one has run,
   // its pages go into the database and the log is emptied.
   if (file !== ':memory:' && appliedMigrations(sqlite) !== before) sqlite.pragma('wal_checkpoint(TRUNCATE)');
   return opened;
 }
+
+/** How many migrations there are, by drizzle's journal. */
+const migrationCount = () => (JSON.parse(fs.readFileSync(path.join(MIGRATIONS, 'meta', '_journal.json'), 'utf8')) as {entries: unknown[]}).entries.length;
 
 const appliedMigrations = (sqlite: Database.Database): number => {
   const table = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'").get();

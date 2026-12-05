@@ -17,7 +17,8 @@
 // Month | Week, M and W, and the week view (WeekGrid), whose arrows page a week. A range dragged
 // there opens the editor on it. A move or resize is sent as a drop is, with the recurring scope
 // asked first. The view rides in the address (?view=week).
-import type {CalendarOut, CalendarSearchResultOut, CommandOut, EventColour, ItemChanges, ItemCreateInput, ItemOut, ItemsOut, RecurringScope, Settings, SubtaskOut, WeatherDayOut} from '@setpoint/shared';
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
+import type {CalendarColour, CalendarOut, CalendarSearchResultOut, CommandOut, ItemChanges, ItemCreateInput, ItemOut, ItemsOut, RecurringScope, Settings, SubtaskOut, WeatherDayOut} from '@setpoint/shared';
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useFresh, useKept} from '../keptPlace.ts';
 import type {DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent} from 'react';
@@ -152,7 +153,7 @@ type Ask =
   | {kind: 'move'; item: ItemOut; from: string; to: string; changes: ItemChanges; scope: RecurringScope; line: string}
   | {kind: 'resize'; item: ItemOut; from: string; to: string; changes: ItemChanges; scope: RecurringScope}
   | {kind: 'delete'; item: ItemOut; from: string; scope: RecurringScope}
-  | {kind: 'colour'; item: ItemOut; from: string; colour: EventColour | null; scope: RecurringScope};
+  | {kind: 'colour'; item: ItemOut; from: string; colour: CalendarColour | null; scope: RecurringScope};
 
 /**
  * Deletes waiting out their Undo toast before they're sent, kept here so leaving Calendar
@@ -765,7 +766,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
     });
   };
 
-  const recolour = (item: ItemOut, colour: EventColour | null) => {
+  const recolour = (item: ItemOut, colour: CalendarColour | null) => {
     if (item.recurring) setAsk({kind: 'colour', item, from: dayOf(item, zone) ?? selectedDay, colour, scope: DEFAULT_SCOPE});
     else send(item, {colour}, 'this', 'Failed to colour', `Changed the colour of ${item.title}`);
   };
@@ -933,6 +934,12 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
     openContextMenu(event, event.currentTarget, actions);
   };
 
+  /** The colours every one of these calendars offers its events, in the first's order. */
+  const sharedColours = (list: (CalendarOut | undefined)[]) => {
+    const [first, ...rest] = list.map((calendar): readonly CalendarColour[] => calendar?.event_colours ?? EVENT_COLOR_ID_COLOURS);
+    return (first ?? EVENT_COLOR_ID_COLOURS).filter(colour => rest.every(colours => colours.includes(colour)));
+  };
+
   /** A selection's: Copy, Colour (when every one is an event that can take it), Delete, Clear selection. */
   const selectionMenu = (list: ItemOut[]): MenuAction[] => {
     const deletable = list.filter(item => !item.read_only && !isDoneOccurrence(item));
@@ -940,7 +947,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
     return [
       {id: 'copy', label: `Copy ${list.length} items`, icon: 'content_copy', hint: '⌘C', run: () => copy(list)},
       ...(colourable ? [{id: 'colour', group: 'colour', label: 'Colour', icon: 'contrast', run: () => {},
-        inline: close => <ColourPanel item={null} calendar={undefined} onPick={colour => {
+        inline: close => <ColourPanel item={null} calendar={undefined} colours={sharedColours(list.map(item => calendarsById.get(item.calendar_id)))} onPick={colour => {
           close();
           list.forEach(item => item.colour !== colour && recolour(item, colour));
         }} />} satisfies MenuAction] : []),

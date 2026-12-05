@@ -11,8 +11,8 @@
 // user can only read, or one of Google's own kinds) says so on its calendar's line, `lock` and
 // "Read-only · ‹calendar›" with the reason as its tip. It leaves out what it can't do, and the row
 // goes with nothing left.
-import type {CalendarOut, EventColour, ItemOut, Settings, SubtaskOut} from '@setpoint/shared';
-import {EVENT_COLOURS} from '@setpoint/shared';
+import type {CalendarColour, CalendarOut, ItemOut, Settings, SubtaskOut} from '@setpoint/shared';
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import {useMemo, useState} from 'react';
 import type {CSSProperties, MouseEvent as ReactMouseEvent, ReactNode} from 'react';
 import {describeTaskRepeat} from '../../../logic/compose.ts';
@@ -24,7 +24,7 @@ import {openLink, placeLines, placeLink} from '../../../logic/place.ts';
 import {pushLine, reminderAnchor, reminderLines} from '../../../logic/reminders.ts';
 import {Icon, TaskGlyph} from '../../../ui/Icon.tsx';
 import type {IconName} from '../../../ui/glyphs.ts';
-import {colourVar} from '../../accounts.ts';
+import {calendarColourVar, colourWords} from '../../calendarColour.ts';
 import {useNow} from '../../clock.ts';
 import {useRingColour} from '../Chip.tsx';
 import {DescriptionFold} from '../DescriptionText.tsx';
@@ -53,7 +53,7 @@ export interface DetailActions {
   subtaskMenu?: (event: ReactMouseEvent<HTMLElement>, subtask: SubtaskOut) => void;
   clone?: (item: ItemOut) => void;
   copy?: (item: ItemOut) => void;
-  colour?: (item: ItemOut, colour: EventColour | null) => void;
+  colour?: (item: ItemOut, colour: CalendarColour | null) => void;
   remove?: (item: ItemOut) => void;
   // An overdue task on the phone, its snooze times in the bottom sheet (the banner's).
   snooze?: (task: ItemOut) => void;
@@ -91,7 +91,7 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
   const {item, calendar} = target;
   const [picking, setPicking] = useState(false);
   const now = useNow();
-  const colour = {'--c': colourVar(item.colour ?? calendar?.colour ?? (item.kind === 'task' ? undefined : 'cool'))} as CSSProperties;
+  const colour = {'--c': calendarColourVar(item.colour ?? calendar?.colour, item.kind === 'task' ? 'var(--ink3)' : 'var(--cool)')} as CSSProperties;
   const fixed = item.read_only || !actions;
   const act = (run: (one: ItemOut) => void) => () => !fixed && run(item);
   // Without actions (a card that only shows the item) every one is drawn, unavailable. A read-only item leaves them out.
@@ -246,20 +246,24 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
 }
 
 /**
- * Colour's swatches: the calendar's own colour, then the ones Google's event colours fall on, the
- * item's ticked. The card's Colour shows them under its actions, the right-click menu's in its place,
- * where a selection's have no calendar of their own and nothing ticked (`item` null).
+ * Colour's swatches: the calendar's own colour, then the ones an event on it can take (its event
+ * labels in Google's menu order, or the eleven where Google keeps them from Setpoint), the item's
+ * ticked, and a colour of its own the list hasn't got after them. The card's Colour shows them under
+ * its actions, the right-click menu's in its place, where a selection's have the colours all their
+ * calendars share (`colours`) and nothing ticked (`item` null).
  */
-export function ColourPanel({item, calendar, disabled = false, onPick}: {item: Pick<ItemOut, 'colour'> | null; calendar: CalendarOut | undefined; disabled?: boolean; onPick: (colour: EventColour | null) => void}) {
+export function ColourPanel({item, calendar, colours, disabled = false, onPick}: {item: Pick<ItemOut, 'colour'> | null; calendar: CalendarOut | undefined; colours?: readonly CalendarColour[]; disabled?: boolean; onPick: (colour: CalendarColour | null) => void}) {
   const own = item ? `${calendar?.name ?? 'Calendar'}'s colour` : 'Each one\'s calendar\'s colour';
+  const offered = colours ?? calendar?.event_colours ?? EVENT_COLOR_ID_COLOURS;
+  const swatches = item?.colour && !offered.includes(item.colour) ? [...offered, item.colour] : offered;
   return (
     <div className="fd-swatches" role="radiogroup" aria-label="Colour">
       <button role="radio" aria-checked={item?.colour === null} aria-label={own} data-tip={own} disabled={disabled}
-        className={`swatch calendar${item?.colour === null ? ' on' : ''}`} style={{'--c': colourVar(item ? calendar?.colour ?? 'cool' : 'ink3')} as CSSProperties}
+        className={`swatch calendar${item?.colour === null ? ' on' : ''}`} style={{'--c': item ? calendarColourVar(calendar?.colour, 'var(--cool)') : 'var(--ink3)'} as CSSProperties}
         onClick={() => onPick(null)} />
-      {EVENT_COLOURS.map(swatch => (
-        <button key={swatch} role="radio" aria-checked={item?.colour === swatch} aria-label={swatch} disabled={disabled} className={`swatch${item?.colour === swatch ? ' on' : ''}`}
-          style={{'--c': colourVar(swatch)} as CSSProperties} onClick={() => onPick(swatch)} />
+      {swatches.map(swatch => (
+        <button key={swatch} role="radio" aria-checked={item?.colour === swatch} aria-label={colourWords(swatch)} data-tip={colourWords(swatch)} disabled={disabled} className={`swatch${item?.colour === swatch ? ' on' : ''}`}
+          style={{'--c': calendarColourVar(swatch)} as CSSProperties} onClick={() => onPick(swatch)} />
       ))}
     </div>
   );

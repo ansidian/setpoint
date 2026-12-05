@@ -259,7 +259,7 @@ test('a calendar item\'s right-click selects it without the card; its colours in
     assert.equal(await page.locator('.fd').count(), 0, 'no floating detail');
 
     // Its colours are in the menu itself, and one click colours it.
-    await menu(page).locator('.menu-inline .fd-swatches').getByRole('radio', {name: 'good'}).click();
+    await menu(page).locator('.menu-inline .fd-swatches').getByRole('radio', {name: 'Basil'}).click();
     await page.locator('.toast', {hasText: 'Changed the colour of Dentist'}).waitFor();
     await menu(page).waitFor({state: 'detached'});
 

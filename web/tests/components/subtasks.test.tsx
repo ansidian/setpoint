@@ -14,7 +14,7 @@ import {Chip} from '../../src/app/calendar/Chip.tsx';
 import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
 import type {DetailActions} from '../../src/app/calendar/detail/DetailContent.tsx';
 
-const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, command: null};
+const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, event_colours: [], command: null};
 const sub = (id: number, title: string, done = false): SubtaskOut => ({id, title, done, command: null, parent_id: 7, due_date: null, due_at: null, reminders: []});
 const CHECKLIST = [sub(21, 'Plot the timing data', true), sub(22, 'Write the analysis'), sub(23, 'Proofread'), sub(24, 'Submit on the portal')];
 

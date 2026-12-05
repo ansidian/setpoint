@@ -12,23 +12,25 @@
 // lose half. The trim keeps EXDATE lines. "All events" shifts the series by the moved occurrence's
 // change instead of moving its start to that occurrence. Times are written in the event's own zone.
 import {createHash} from 'node:crypto';
-import type {Colour, ItemChanges, RecurringScope} from '@setpoint/shared';
+import {colourShade, googleColourLabel, isGoogleColour} from '@setpoint/shared';
+import type {CalendarColour, GoogleColour, ItemChanges, RecurringScope} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import type {CommandRow, Previous} from '../../commands/index.ts';
 import type {ItemDeletion, ItemRow} from '../../commands/itemMirror.ts';
 import * as t from '../../db/schema.ts';
 import {calendarWritable} from '../../domain/calendarAccess.ts';
-import {CALENDAR_HEX, foregroundFor} from '../../domain/colours.ts';
+import {CALENDAR_COLOR_IDS, eventColourWrite, foregroundFor} from '../../domain/colours.ts';
 import type {Store} from '../../store.ts';
 import {ProviderError} from '../../sync/errors.ts';
 import {isAlreadyThere, isNotFound} from './api.ts';
 import type {GoogleCalendarApi, GoogleEvent} from './api.ts';
-import {colorIdOf, descriptionOf, eventBody, isFirstOccurrence, joinLocation, ruleEndingBefore, withRule} from './normalize.ts';
+import {descriptionOf, eventBody, isFirstOccurrence, joinLocation, ruleEndingBefore, withRule} from './normalize.ts';
 import {claimProviderId} from '../../commands/itemMirror.ts';
 import {importOf} from '../../calendar/icsImport.ts';
 import {wakeSync} from '../../sync/jobs.ts';
 import type {IcsImportEvent} from '@setpoint/shared';
 import {eventTimes} from './normalize.ts';
+import {readLabels} from './sync.ts';
 
 /** A Google event id Setpoint chooses (base32hex, `[0-9a-v]{5,1024}`), the same on every retry. */
 export const chosenEventId = (command: CommandRow, itemId: number) => `sp${createHash('sha256').update(`setpoint:${command.id}:${itemId}`).digest('hex').slice(0, 30)}`;
@@ -43,10 +45,32 @@ function refuseReadOnly(store: Store, row: ItemRow) {
   if (!calendarWritable(calendarOf(store, row).accessRole)) throw new ProviderError('permanent', 'This calendar is read-only.');
 }
 
+type CalendarRow = typeof t.calendars.$inferSelect;
+interface ColourWrite {
+  labelled: boolean;
+  body: Partial<GoogleEvent>;
+}
+const NO_COLOUR: ColourWrite = {labelled: false, body: {}};
+
+/**
+ * An event's colour as Google takes it on this calendar: its event label (eventLabelVersion=1), or
+ * its colorId where the labels can't be read (domain/colours.ts eventColourWrite). A colour the
+ * calendar has no label for asks Google for its labels again, once, then fails in Setpoint's words.
+ * `lenient` sends nothing instead, for a colour carried along by a move rather than picked.
+ */
+async function colourOf(store: Store, api: GoogleCalendarApi, calendar: CalendarRow, colour: CalendarColour | null, {lenient = false} = {}): Promise<ColourWrite> {
+  let write = eventColourWrite(calendar.eventLabels, colour);
+  if (!write) write = eventColourWrite((await readLabels(store, api, calendar)).labels, colour);
+  if (write) return write;
+  if (lenient) return NO_COLOUR;
+  const words = colour && isGoogleColour(colour) ? googleColourLabel(colour) : `the colour ${colour ? colourShade(colour) : ''}`.trim();
+  throw new ProviderError('permanent', `${calendar.name} has no ${words} in Google Calendar.`);
+}
+
 /** Inserts with Setpoint's id. A retry that finds it already there takes Google's copy. */
-async function insertOnce(api: GoogleCalendarApi, calendarId: string, id: string, body: Partial<GoogleEvent>): Promise<GoogleEvent> {
+async function insertOnce(api: GoogleCalendarApi, calendarId: string, id: string, body: Partial<GoogleEvent>, labelled = false): Promise<GoogleEvent> {
   try {
-    return await api.insertEvent(calendarId, {id, ...body});
+    return await api.insertEvent(calendarId, {id, ...body}, labelled);
   } catch (error) {
     if (!isAlreadyThere(error)) throw error;
     return api.getEvent(calendarId, id);
@@ -100,13 +124,16 @@ export async function executeEventCommand(store: Store, api: GoogleCalendarApi, 
   }
 }
 
-/** The calendar's colour on the user's calendar list. The next sync reads it back as the same swatch. */
+/**
+ * The calendar's colour on the user's calendar list: Google's own palette hex for it, which Google
+ * files under its colorId, so the next sync reads it back as the same colour.
+ */
 async function setColour(store: Store, api: GoogleCalendarApi, command: CommandRow) {
   const calendar = store.db.select().from(t.calendars).where(eq(t.calendars.id, command.targetId)).get();
   if (!calendar) throw new ProviderError('permanent', 'This calendar is no longer in Google Calendar.');
-  const hex = CALENDAR_HEX[command.payload.colour as Colour];
+  const {id, hex} = CALENDAR_COLOR_IDS[command.payload.colour as GoogleColour];
   try {
-    await api.patchCalendarListEntry(calendar.providerId, {backgroundColor: hex, foregroundColor: foregroundFor(hex)});
+    await api.patchCalendarListEntry(calendar.providerId, {colorId: id, backgroundColor: hex, foregroundColor: foregroundFor(hex)});
   } catch (error) {
     // A consent without calendar-list write (an older consent) refuses only this
     // optional write. It fails the colour in place, not the account (no needs reconnect).
@@ -127,7 +154,8 @@ async function create(store: Store, api: GoogleCalendarApi, command: CommandRow)
   const id = row.providerId.startsWith('local-') ? chosenEventId(command, row.id) : row.providerId;
   // The id goes on the row first, so a sync that sees the new event meanwhile finds this row.
   claimProviderId(store, row.id, id);
-  const event = await insertOnce(api, calendar.providerId, id, {...eventBody(row, store.timeZone), ...descriptionOf(row), ...(row.colour ? {colorId: colorIdOf(row.colour)} : {}), ...(row.recurrence ? {recurrence: [row.recurrence]} : {})});
+  const colour = row.colour ? await colourOf(store, api, calendar, row.colour) : NO_COLOUR;
+  const event = await insertOnce(api, calendar.providerId, id, {...eventBody(row, store.timeZone), ...descriptionOf(row), ...colour.body, ...(row.recurrence ? {recurrence: [row.recurrence]} : {})}, colour.labelled);
   claimProviderId(store, row.id, event.id, event.etag ?? null);
 }
 
@@ -153,8 +181,11 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   const created = (command.previous as Previous | null)?.created ?? [];
   // The occurrence the change started from: named, or the exception it was made on.
   const occurrenceStart = payload.occurrence_start ?? itemRow(store, payload.item_id)?.originalStart ?? null;
-  // The colour goes to Google only when it's what changed (see colorIdOf).
-  const colour = payload.changes.colour !== undefined ? {colorId: colorIdOf(payload.changes.colour)} : {};
+  // The colour goes to Google only when it's what changed, as Google's labels are its own to keep,
+  // and after a move, as labels are each calendar's own.
+  const moving = payload.from_calendar_id !== undefined && payload.from_calendar_id !== target.calendarId;
+  const colour = payload.changes.colour !== undefined ? await colourOf(store, api, calendar, payload.changes.colour)
+    : moving && target.colour ? await colourOf(store, api, calendar, target.colour, {lenient: true}) : NO_COLOUR;
   // The description too goes only when it's what changed. null deletes it at Google.
   const description = payload.changes.description !== undefined ? {description: target.description ?? null} : {};
 
@@ -168,7 +199,7 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
       [id, etag] = [instance.id, instance.etag ?? null];
       claimProviderId(store, target.id, id);
     }
-    const event = await api.patchEvent(calendarId, id, {...eventBody(target, store.timeZone), ...colour, ...description}, etag);
+    const event = await api.patchEvent(calendarId, id, {...eventBody(target, store.timeZone), ...colour.body, ...description}, etag, colour.labelled);
     claimProviderId(store, target.id, event.id, event.etag ?? null);
     return;
   }
@@ -176,21 +207,21 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   // A single event, or a whole series ("All events", or "This and following" from its first).
   if (!target.recurrence || !occurrenceStart || created.length === 0) {
     let etag = target.etag;
-    if (payload.from_calendar_id !== undefined && payload.from_calendar_id !== target.calendarId) {
+    if (moving) {
       // To another calendar first (events.move), then the rest of the change there.
-      const from = store.db.select().from(t.calendars).where(eq(t.calendars.id, payload.from_calendar_id)).get()!;
+      const from = store.db.select().from(t.calendars).where(eq(t.calendars.id, payload.from_calendar_id!)).get()!;
       const moved = await moveOnce(api, from.providerId, calendarId, target);
       claimProviderId(store, target.id, moved.id, moved.etag ?? null);
       etag = moved.etag ?? null;
-      if (Object.keys(payload.changes).every(key => key === 'calendar_id')) return;
+      if (Object.keys(payload.changes).every(key => key === 'calendar_id') && !Object.keys(colour.body).length) return;
     }
-    const body: Partial<GoogleEvent> = {...eventBody(target, store.timeZone), ...colour, ...description};
+    const body: Partial<GoogleEvent> = {...eventBody(target, store.timeZone), ...colour.body, ...description};
     if (target.recurrence) {
       // Keep the series' other lines (EXDATE, RDATE) and put the mirror's rule in place of its RRULE.
       const current = await api.getEvent(calendarId, target.providerId);
       body.recurrence = withRule(current.recurrence, target.recurrence);
     }
-    const event = await api.patchEvent(calendarId, target.providerId, body, etag);
+    const event = await api.patchEvent(calendarId, target.providerId, body, etag, colour.labelled);
     claimProviderId(store, target.id, event.id, event.etag ?? null);
     return;
   }
@@ -211,7 +242,9 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   const newId = series.providerId.startsWith('local-') ? chosenEventId(command, series.id) : series.providerId;
   claimProviderId(store, series.id, newId);
   // The new series goes in its own calendar: another one when it moves there from this occurrence on.
-  const inserted = await insertOnce(api, calendarOf(store, series).providerId, newId, {...eventBody(series, store.timeZone), ...descriptionOf(series), ...(series.colour ? {colorId: colorIdOf(series.colour)} : {}), recurrence: [series.recurrence!]});
+  const home = calendarOf(store, series);
+  const seriesColour = series.colour ? await colourOf(store, api, home, series.colour, {lenient: home.id !== calendar.id}) : NO_COLOUR;
+  const inserted = await insertOnce(api, home.providerId, newId, {...eventBody(series, store.timeZone), ...descriptionOf(series), ...seriesColour.body, recurrence: [series.recurrence!]}, seriesColour.labelled);
   claimProviderId(store, series.id, inserted.id, inserted.etag ?? null);
 }
 
@@ -276,7 +309,8 @@ async function importOne(store: Store, api: GoogleCalendarApi, command: CommandR
   const row = itemRow(store, command.targetId);
   if (!row) return;
   refuseReadOnly(store, row);
-  const calendarId = calendarOf(store, row).providerId;
+  const calendar = calendarOf(store, row);
+  const calendarId = calendar.providerId;
   const zone = event.time_zone ?? store.timeZone;
   const shared = (fields: Pick<IcsImportEvent, 'title' | 'description' | 'url' | 'transparency' | 'reminders'>) => ({
     iCalUID: event.ical_uid, sequence: event.sequence,
@@ -287,8 +321,9 @@ async function importOne(store: Store, api: GoogleCalendarApi, command: CommandR
     transparency: fields.transparency,
     reminders: {useDefault: false, overrides: fields.reminders.map(minutes => ({method: 'popup', minutes}))},
   });
-  const body = {...eventBody(row, store.timeZone), ...shared(event), ...(row.colour ? {colorId: colorIdOf(row.colour)} : {}), ...(event.recurrence.length ? {recurrence: event.recurrence} : {})};
-  const master = await api.importEvent(calendarId, body);
+  const colour = row.colour ? await colourOf(store, api, calendar, row.colour) : NO_COLOUR;
+  const body = {...eventBody(row, store.timeZone), ...shared(event), ...colour.body, ...(event.recurrence.length ? {recurrence: event.recurrence} : {})};
+  const master = await api.importEvent(calendarId, body, colour.labelled);
   claimProviderId(store, row.id, master.id, master.etag ?? null);
   for (const change of event.changes) {
     const times = eventTimes({allDay: change.all_day, startsAt: change.starts_at, endsAt: change.ends_at, startDate: change.start_date, endDate: change.end_date, timeZone: change.time_zone ?? zone}, zone);

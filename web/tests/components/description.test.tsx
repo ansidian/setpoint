@@ -4,6 +4,7 @@
 // none), typing, a format, a link, and a paste read through the same list. The reading and
 // writing of each format is description.test.ts's table. The save reaching the API stays in
 // editor.spec.ts.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {expect, test} from 'vitest';
@@ -16,7 +17,7 @@ import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
 import {readHtml, readMarkdown, writeHtml, writeMarkdown} from '../../src/logic/description.ts';
 import type {Block} from '../../src/logic/description.ts';
 
-const CALENDAR: CalendarOut = {id: 2, provider: 'google', account_id: 1, name: 'Classes', colour: 'good', position: 1, visible: true, listed: true, writable: true, command: null};
+const CALENDAR: CalendarOut = {id: 2, provider: 'google', account_id: 1, name: 'Classes', colour: 'basil', position: 1, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null};
 const GOOGLE = '<b>Midterm review</b>, library room 3B<br><i>Bring</i> last week\'s <u>problem set</u><br><ol><li>Recursion</li><li>Big O</li></ol><ul><li>Laptop</li></ul><br><a href="https://classes.example.edu/cs101/midterm">Practice exam</a>';
 const LONG = Array.from({length: 30}, (_, line) => `Line ${line + 1} of the fair's notes`).join('\n');
 

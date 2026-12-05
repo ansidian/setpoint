@@ -33,7 +33,7 @@ import type {TodayEvent, TodayTask, TomorrowEvent} from '../logic/today.ts';
 import {Burst} from '../ui/Burst.tsx';
 import {Icon, TaskGlyph, WaitingMark} from '../ui/Icon.tsx';
 import {PushDot} from './calendar/PushDot.tsx';
-import {dotStyle} from './accounts.ts';
+import {calendarDot} from './calendarColour.ts';
 import {useRingColour} from './calendar/Chip.tsx';
 import {subtaskCount} from './calendar/Subtasks.tsx';
 import {readOnlyReason} from './calendar/detail/DetailContent.tsx';
@@ -251,7 +251,7 @@ export function TodayBlock({rail = false}: {rail?: boolean}) {
   const eventLine = (item: ItemOut, key: string, title: string, when: ReactNode, next = false) => (
     <a key={key} className={`${lineClass(item)} event${next ? ' next' : ''}`} data-key={key} href={routePath(itemRoute(item))} onClick={toggle(item)} onContextMenu={lineMenu(item)}
       aria-haspopup="dialog" aria-expanded={openKey === key}>
-      <span className="evbar" style={dotStyle(item.colour ?? calendars?.find(calendar => calendar.id === item.calendar_id)?.colour ?? undefined)}><i /></span>
+      <span className="evbar" style={calendarDot(item.colour ?? calendars?.find(calendar => calendar.id === item.calendar_id)?.colour)}><i /></span>
       <span className="lines">
         <span className="ell title" data-tip={title}>{title}</span>
         <span className="when">{when}</span>

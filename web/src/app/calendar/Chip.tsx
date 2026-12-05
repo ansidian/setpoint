@@ -18,7 +18,7 @@ import {chipTime, isPast} from '../../logic/calendar.ts';
 import {Burst} from '../../ui/Burst.tsx';
 import {Icon, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {useJustDone} from './done.ts';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {useLanding} from './landing.ts';
 import {Pushed, usePushAhead} from './PushDot.tsx';
 import {Saving} from './Saving.tsx';
@@ -114,7 +114,7 @@ export function Chip({item, calendar, selected, look, now, timeZone, onSelect, o
   const time = shownTime === undefined ? chipTime(item, timeZone) : shownTime;
   return (
     <div ref={landing} className={`ev${pushing ? ' pushing' : ''}${selected && plain ? ' sel' : ''}${isPast(item, now, timeZone) && plain && !selected ? ' past' : ''}${state}${ghost}`} role="button" data-key={item.key} data-tip={item.title} aria-label={label}
-      style={{'--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties} onClick={onClick} onPointerDown={onPointerDown}>
+      style={{'--c': calendarColourVar(item.colour ?? calendar?.colour, 'var(--cool)')} as CSSProperties} onClick={onClick} onPointerDown={onPointerDown}>
       {failed && <Icon name="error" size={14} />}
       {time && <span className="t">{time}</span>}
       <Pushed item={item}>{item.title}</Pushed>

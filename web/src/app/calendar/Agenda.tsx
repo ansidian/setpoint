@@ -29,7 +29,7 @@ import {placeName} from '../../logic/place.ts';
 import {tabTitle} from '../../logic/title.ts';
 import {Icon, Mark, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {Pushed} from './PushDot.tsx';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {useRingColour} from './Chip.tsx';
 import {useNow} from '../clock.ts';
 import {navigate} from '../router.ts';
@@ -401,7 +401,7 @@ function AgendaLine({item, when, until = null, past, overdue = false, calendar, 
   const waits = useTaskWaits();
   return (
     <a className={['pitem', chip && 'chip', past && 'past', item.done && 'done', overdue && 'late', selected && 'sel'].filter(Boolean).join(' ')} href={routePath(to)} data-key={item.key}
-      style={{'--c': colourVar(item.colour ?? calendar?.colour ?? 'cool')} as CSSProperties}
+      style={{'--c': calendarColourVar(item.colour ?? calendar?.colour, 'var(--cool)')} as CSSProperties}
       onClick={event => {
         event.preventDefault();
         tappedLine = item.key;

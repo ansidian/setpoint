@@ -22,7 +22,7 @@ import {canMove, dropChange, dropLabel, edgeScroll, movedItem} from '../../logic
 import type {Point} from '../../logic/placement.ts';
 import {drag as dragTokens, glide, layout, monthPaging, motion} from '../../tokens.ts';
 import {Icon} from '../../ui/Icon.tsx';
-import {colourVar} from '../accounts.ts';
+import {calendarColourVar} from '../calendarColour.ts';
 import {Chip, useRingColour} from './Chip.tsx';
 import type {ChipLook} from './Chip.tsx';
 import {DayPopover} from './DayPopover.tsx';
@@ -322,7 +322,7 @@ export function MonthGrid(props: MonthGridProps) {
     const changes = dropChange(drag.item, date, timeZone);
     return changes ? movedItem(drag.item, changes) : null;
   };
-  const liftedColour = drag ? (drag.item.kind === 'task' ? 'var(--ink3)' : colourVar(drag.item.colour ?? calendars.get(drag.item.calendar_id)?.colour ?? 'cool')) : undefined;
+  const liftedColour = drag ? (drag.item.kind === 'task' ? 'var(--ink3)' : calendarColourVar(drag.item.colour ?? calendars.get(drag.item.calendar_id)?.colour, 'var(--cool)')) : undefined;
   const cells = [];
   for (let row = rows.first; row <= rows.last; row += 1) {
     for (let day = 0; day < 7; day += 1) {
@@ -448,7 +448,7 @@ function FoldedDots({items, calendars}: {items: ItemOut[]; calendars: Map<number
     <span className="more-dots" aria-hidden="true">
       {items.slice(0, 3).map(item => (item.kind === 'task'
         ? <span key={item.key} className="md task" style={ring(item.project)} />
-        : <span key={item.key} className="md" style={{'--c': colourVar(item.colour ?? calendars.get(item.calendar_id)?.colour ?? 'cool')} as CSSProperties} />))}
+        : <span key={item.key} className="md" style={{'--c': calendarColourVar(item.colour ?? calendars.get(item.calendar_id)?.colour, 'var(--cool)')} as CSSProperties} />))}
     </span>
   );
 }

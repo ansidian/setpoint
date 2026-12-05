@@ -1,18 +1,16 @@
 // A calendar or an event colour Alfred names ("on Classes", "in Tomato"), matched by name: the
-// user's writable Google calendars listed in Calendar, and Google Calendar's eleven event colours.
+// user's writable Google calendars listed in Calendar, and Google Calendar's eleven event colours (the colorIds, which every calendar offers).
 // Case doesn't matter and part of a name is enough, as long as one wins: an exact name beats a
 // partial one ("Work" over "Work travel"). No match, or several, gives the list to ask from.
-import type {EventColour} from '@setpoint/shared';
+import {EVENT_COLOR_ID_COLOURS, googleColourLabel} from '@setpoint/shared';
+import type {GoogleColour} from '@setpoint/shared';
 import {asc, eq} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {calendarWritable} from '../domain/calendarAccess.ts';
-import {eventColourOf} from '../domain/colours.ts';
 import type {Store} from '../store.ts';
 
-/** Google Calendar's event colours by name, by colorId. Several fall on one swatch (Flamingo and Tomato are both `alert`). */
-export const GOOGLE_COLOUR_NAMES: Record<string, string> = {
-  1: 'Lavender', 2: 'Sage', 3: 'Grape', 4: 'Flamingo', 5: 'Banana', 6: 'Tangerine', 7: 'Peacock', 8: 'Graphite', 9: 'Blueberry', 10: 'Basil', 11: 'Tomato',
-};
+/** Google Calendar's event colours as its app names them. */
+export const EVENT_COLOUR_LABELS = EVENT_COLOR_ID_COLOURS.map(googleColourLabel);
 
 export type Named<T> = {value: T} | {error: string};
 
@@ -42,7 +40,7 @@ export function calendarNamed(store: Store, asked: string, accountId: number | n
   return pick(asked, rows.map(row => ({name: row.name, label: twice(row.name) && row.label ? `${row.name} (${row.label})` : row.name, value: row.id})), 'calendar');
 }
 
-/** The swatch a Google event colour's name means. */
-export function colourNamed(asked: string): Named<EventColour> {
-  return pick(asked, Object.entries(GOOGLE_COLOUR_NAMES).map(([id, name]) => ({name, label: name, value: eventColourOf(id) as EventColour})), 'colour');
+/** The Google event colour a name means. */
+export function colourNamed(asked: string): Named<GoogleColour> {
+  return pick(asked, EVENT_COLOR_ID_COLOURS.map(colour => ({name: googleColourLabel(colour), label: googleColourLabel(colour), value: colour})), 'colour');
 }

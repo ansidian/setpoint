@@ -18,7 +18,7 @@
 // sends it.
 import {z} from 'zod';
 import {ITEM_KINDS, KINDS, MESSAGE_TYPES, SEARCH_READS} from '../enums.ts';
-import type {CalendarMatchField, EventColour, ItemKind, MatchField, RecurringScope, SearchChipKind} from '../enums.ts';
+import type {CalendarColour, CalendarMatchField, ItemKind, MatchField, RecurringScope, SearchChipKind} from '../enums.ts';
 import {id, instant, localDate} from './common.ts';
 import type {ApiError} from './common.ts';
 import type {ItemChanges, ItemOut} from './items.ts';
@@ -337,7 +337,7 @@ export interface ProposalItemOut {
   leave_reminder?: boolean;
   // Time to Leave's own buffer in minutes; missing or null follows Settings'.
   leave_buffer?: number | null;
-  colour?: EventColour | null;
+  colour?: CalendarColour | null;
   // An event's rule and a task's Todoist repeat, as the editor's repeat picker writes them.
   recurrence?: string | null;
   repeat?: string | null;

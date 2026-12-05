@@ -71,8 +71,9 @@
 .fd .card-acts .grow + .ibtn.danger { margin-left: 0; }
 .fd .card-acts .grow + .ibtn.danger::before { content: none; }
 
-/* Colour: the calendar's own, then the swatches an event can take. */
-.fd-swatches { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
+/* Colour: the calendar's own, then the swatches an event can take, in rows of thirteen (the
+   calendar's own and Google's first twelve, then the rest, as Google's own menu breaks them). */
+.fd-swatches { display: grid; grid-template-columns: repeat(13, 18px); justify-content: start; gap: 8px; padding: 0 14px 12px; }
 .fd-swatches .swatch { width: 18px; height: 18px; border-radius: 999px; background: var(--c); }
 .fd-swatches .swatch.calendar { background: transparent; box-shadow: inset 0 0 0 2px var(--c); }
 .fd-swatches .swatch.on { box-shadow: 0 0 0 2px var(--cardOn), 0 0 0 3.5px var(--c); }
@@ -88,9 +89,9 @@
 }
 @media (prefers-reduced-motion: reduce) { .fd-swatches .swatch:hover { transform: none !important; } }
 /* In the right-click menu, Colour's swatches take the menu's place, on the menu's fill. */
-.ctx-menu .fd-swatches { --card: var(--modal); width: 196px; padding: 6px; }
-/* In the menu itself: one row of the ten, lined up with the rows' icons. */
-.ctx-menu .menu-inline .fd-swatches { width: auto; flex-wrap: nowrap; gap: 6px; padding: 7px 10px; }
+.ctx-menu .fd-swatches { --card: var(--modal); padding: 6px; }
+/* In the menu itself, smaller, lined up with the rows' icons. */
+.ctx-menu .menu-inline .fd-swatches { grid-template-columns: repeat(13, 16px); gap: 6px; padding: 7px 10px; }
 .ctx-menu .menu-inline .swatch { width: 16px; height: 16px; flex: none; }
 .ctx-menu .menu-inline .swatch:disabled { opacity: .35; }
 .menu-inline { display: flex; flex-direction: column; gap: 2px; }

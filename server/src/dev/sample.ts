@@ -5,8 +5,8 @@
 // Done, 11 unread FYI, 19 unread in all. Some emails come from the boards
 // (design-export/boards/: 02, 03, 05, 06, 07, 08, 09, 10). News's sample is in src/dev/news.ts.
 import {
-  type AccountProvider, type Colour, type Kind, type Lane, type MessageType, type SecurityFacts, type SourceProvider, type WeatherCondition,
-  SEED_NOW, SEED_TIME_ZONE, securityFactsSchema,
+  type AccountProvider, type CalendarColour, type Colour, type Kind, type Lane, type MessageType, type SecurityFacts, type SourceProvider, type WeatherCondition,
+  GOOGLE_COLOURS, SEED_NOW, SEED_TIME_ZONE, securityFactsSchema,
 } from '@setpoint/shared';
 import type {OpenDatabase} from '../db/open.ts';
 import type {Store} from '../store.ts';
@@ -351,14 +351,16 @@ export const SAMPLE_EMAILS: SampleEmail[] = [
     attachments: [{filename: 'invite.ics', mimeType: 'text/calendar', sizeBytes: 1024}]},
 ];
 
-const CALENDARS: {key: 'personal' | 'classes' | 'jobs' | 'holidays' | 'todoist'; name: string; provider: 'google' | 'todoist'; colour: Colour | null; account: AccountLabel | null; accessRole?: string}[] = [
-  {key: 'personal', name: 'Personal', provider: 'google', colour: 'cool', account: 'Personal', accessRole: 'owner'},
-  {key: 'classes', name: 'Classes', provider: 'google', colour: 'cyan', account: 'Personal', accessRole: 'owner'},
-  {key: 'jobs', name: 'Jobs', provider: 'google', colour: 'violet', account: 'Jobs', accessRole: 'owner'},
+// A calendar's event labels: Google's 24 on the user's own calendars. Jobs' account consented
+// without calendar read, so its events take the eleven colorIds, as does the holiday calendar.
+const CALENDARS: {key: 'personal' | 'classes' | 'jobs' | 'holidays' | 'todoist'; name: string; provider: 'google' | 'todoist'; colour: CalendarColour | null; account: AccountLabel | null; accessRole?: string; labels?: boolean}[] = [
+  {key: 'personal', name: 'Personal', provider: 'google', colour: 'blueberry', account: 'Personal', accessRole: 'owner', labels: true},
+  {key: 'classes', name: 'Classes', provider: 'google', colour: 'peacock', account: 'Personal', accessRole: 'owner', labels: true},
+  {key: 'jobs', name: 'Jobs', provider: 'google', colour: 'grape', account: 'Jobs', accessRole: 'owner'},
   {key: 'todoist', name: 'Todoist', provider: 'todoist', colour: null, account: null},
   // A subscribed holiday calendar, which Google lets the user only read. Last, so the others
   // keep their ids. Listed before Todoist all the same.
-  {key: 'holidays', name: 'Holidays in United States', provider: 'google', colour: 'good', account: 'Personal', accessRole: 'reader'},
+  {key: 'holidays', name: 'Holidays in United States', provider: 'google', colour: 'sage', account: 'Personal', accessRole: 'reader'},
 ];
 
 type SampleItem = {calendar: (typeof CALENDARS)[number]['key']; title: string} & (
@@ -558,6 +560,7 @@ export function seedSampleData({sqlite, db}: OpenDatabase, {newsImagesDir = null
       const row = tx.insert(t.calendars).values({
         provider: calendar.provider, providerId: `seed-${calendar.key}`, name: calendar.name, colour: calendar.colour,
         accountId: calendar.account ? accountIds.get(calendar.account)! : null, accessRole: calendar.accessRole ?? null,
+        eventLabels: calendar.labels ? Object.entries(GOOGLE_COLOURS).map(([name, hex]) => ({id: `seed-${calendar.key}-${name}`, hex})) : null, labelsRead: calendar.provider === 'google',
         position: calendar.provider === 'todoist' ? CALENDARS.length : position,
       }).returning({id: t.calendars.id}).get();
       calendarIds.set(calendar.key, row.id);

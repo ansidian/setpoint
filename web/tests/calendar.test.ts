@@ -1,6 +1,7 @@
 // The month grid's and the day agenda's rules as tables: weeks and months,
 // scrolling, which items fit before "+N", chip times and spans, past items, the agenda with its
 // now-line, the mini-month, and where the "+N" popover hangs.
+import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
@@ -28,9 +29,9 @@ const event = (title: string, date: string, start: string, end: string, fields: 
 const task = (title: string, due: string, fields: Partial<ItemOut> = {}) => item({kind: 'task', title, all_day: true, due_date: due, calendar_id: 4, ...fields});
 
 const calendars: CalendarOut[] = [
-  {id: 1, provider: 'google', account_id: 2, name: 'Personal', colour: 'cool', position: 0, visible: true, listed: true, writable: true, command: null},
-  {id: 2, provider: 'google', account_id: 2, name: 'Classes', colour: 'cyan', position: 1, visible: true, listed: true, writable: true, command: null},
-  {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 3, visible: true, listed: true, writable: true, command: null},
+  {id: 1, provider: 'google', account_id: 2, name: 'Personal', colour: 'blueberry', position: 0, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null},
+  {id: 2, provider: 'google', account_id: 2, name: 'Classes', colour: 'peacock', position: 1, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null},
+  {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 3, visible: true, listed: true, writable: true, event_colours: [], command: null},
 ];
 
 describe('the mini month\'s marks', () => {

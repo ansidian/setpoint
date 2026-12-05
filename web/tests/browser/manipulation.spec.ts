@@ -321,9 +321,9 @@ test('a paste shows at once, pending, before the server answers; ⌘Z takes it a
 
     await chip(page, '2026-10-09', 'Dinner with Sam').click();
     await page.locator('.fd').getByRole('button', {name: 'Colour'}).click();
-    await page.locator('.fd-swatches').getByRole('radio', {name: 'good'}).click();
+    await page.locator('.fd-swatches').getByRole('radio', {name: 'Basil'}).click();
     const dinner = async () => (await items(setpoint, '2026-10-09')).find(item => item.title === 'Dinner with Sam')!;
-    await until('the colour', dinner, item => item.colour === 'good' && !item.command);
+    await until('the colour', dinner, item => item.colour === 'basil' && !item.command);
     await page.locator('.toast', {hasText: 'Changed the colour of Dinner with Sam'}).waitFor();
     await page.keyboard.press('Meta+z');
     await until('the colour undone', dinner, item => item.colour === null && !item.command);
@@ -487,11 +487,11 @@ test('a move, a completion, a clone, a paste and a colour each say what they did
     // A colour.
     await chip(page, '2026-10-09', 'Dinner with Sam').click();
     await page.locator('.fd').getByRole('button', {name: 'Colour'}).click();
-    await page.locator('.fd-swatches').getByRole('radio', {name: 'good'}).click();
+    await page.locator('.fd-swatches').getByRole('radio', {name: 'Basil'}).click();
     await toast('Changed the colour of Dinner with Sam').waitFor();
-    await until('the colour', () => named('2026-10-09', 'Dinner with Sam'), list => list[0]!.colour === 'good' && !list[0]!.command);
+    await until('the colour', () => named('2026-10-09', 'Dinner with Sam'), list => list[0]!.colour === 'basil' && !list[0]!.command);
     await undo('Changed the colour of Dinner with Sam');
-    await until('the colour back', () => named('2026-10-09', 'Dinner with Sam'), list => list[0]!.colour !== 'good' && !list[0]!.command);
+    await until('the colour back', () => named('2026-10-09', 'Dinner with Sam'), list => list[0]!.colour !== 'basil' && !list[0]!.command);
 
     // A create, from the editor, says nothing: the item on the grid is the answer. ⌘Z still takes it back.
     await page.keyboard.press('Escape');

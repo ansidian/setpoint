@@ -1,7 +1,7 @@
 // The Google Calendar adapter against a fake Google on 127.0.0.1. It covers the mirror from the
 // calendar list and sync tokens, then create, a recurring move with each scope, a 409 failed in place
 // and deletes, then Google's errors (revoked consent, 410, 412, 429, timeouts).
-import {itemCreateInput, itemScopeInput, itemUpdateInput} from '@setpoint/shared';
+import {EVENT_COLOR_ID_COLOURS, EVENT_COLOUR_ORDER, GOOGLE_COLOURS, itemCreateInput, itemScopeInput, itemUpdateInput} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {ensureCalendarSources} from '../src/calendar/sources.ts';
@@ -46,7 +46,7 @@ describe('the mirror', () => {
   test('the calendar list and events: names, colours, series, reminders, places and attendees', async () => {
     const {w, run, titles, day, calendar, source} = await calendarWorld();
     await run();
-    expect(w.store.db.select().from(t.calendars).all().map(row => [row.name, row.colour])).toEqual([['Personal', 'cool'], ['Holidays in United States', 'good']]);
+    expect(w.store.db.select().from(t.calendars).all().map(row => [row.name, row.colour])).toEqual([['Personal', 'blueberry'], ['Holidays in United States', 'basil']]);
     expect(titles('2026-10-07')).toEqual(['Gym 7:00 AM']);
     expect(titles('2026-10-09')).toEqual(['Gym 7:00 AM', 'Dinner with Sam 7:00 PM']);
     expect(day('2026-10-09').find(item => item.title === 'Dinner with Sam')).toMatchObject({place: 'Blue Door', address: '2118 Sunset Blvd', attendees: ['Sam Lee'], reminders: [60], read_only: false});
@@ -439,42 +439,111 @@ describe('changes through the command layer', () => {
     expect(() => updateItem(w.store, item('birthday1').id, itemUpdateInput.parse({changes: {title: 'x'}}))).toThrow(/be changed here/);
   });
 
-  test('an event\'s own colour reads from Google\'s colorId and is written back only when it changes', async () => {
+  test('a calendar without event labels: an event\'s own colour reads from Google\'s colorId and is written back only when it changes', async () => {
     const {w, google, run, item, calendar, command, day} = await calendarWorld();
     google.put(PERSONAL, {...google.event(PERSONAL, 'dinner')!, colorId: '1'});
     await run();
-    // Lavender (1) reads as violet. Gym has none, so it takes its calendar's.
-    expect(day('2026-10-09').map(entry => [entry.title, entry.colour])).toEqual([['Gym', null], ['Dinner with Sam', 'violet']]);
-    // Another change leaves Google's Lavender alone (violet would write back as Grape, 3).
+    // Lavender (1). Gym has none, so it takes its calendar's.
+    expect(day('2026-10-09').map(entry => [entry.title, entry.colour])).toEqual([['Gym', null], ['Dinner with Sam', 'lavender']]);
+    expect(calendarList(w.store).find(row => row.name === 'Personal')!.event_colours).toEqual([...EVENT_COLOR_ID_COLOURS]);
+    // Another change leaves Google's colour alone.
     const renamed = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {title: 'Dinner with Sam and Jo'}}));
     await run();
     expect(command(renamed.id).state).toBe('confirmed');
     expect(google.event(PERSONAL, 'dinner')!.colorId).toBe('1');
-    // Colour: Blueberry (9) for cool. None again clears it.
-    const coloured = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {colour: 'cool'}}));
+    // Colour: Blueberry (9). None again clears it. Cocoa has no colorId, so it isn't offered.
+    expect(() => updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {colour: 'cocoa'}}))).toThrow('Personal has no Cocoa in Google Calendar.');
+    const coloured = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {colour: 'blueberry'}}));
     await run();
     expect(command(coloured.id).state).toBe('confirmed');
     expect(google.event(PERSONAL, 'dinner')!.colorId).toBe('9');
     const cleared = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {colour: null}}));
     await run();
     expect(command(cleared.id).state).toBe('confirmed');
-    expect(google.event(PERSONAL, 'dinner')!.colorId).toBeNull();
+    expect(google.event(PERSONAL, 'dinner')!.colorId).toBeUndefined();
     // One occurrence of a series alone, and a new event with a colour.
-    const gym = updateItem(w.store, item('gym').id, itemUpdateInput.parse({changes: {colour: 'good'}, scope: 'this', occurrence_start: zoned('2026-10-09', '07:00')}));
+    const gym = updateItem(w.store, item('gym').id, itemUpdateInput.parse({changes: {colour: 'basil'}, scope: 'this', occurrence_start: zoned('2026-10-09', '07:00')}));
     await run();
     expect(command(gym.id).state).toBe('confirmed');
     expect(google.event(PERSONAL, 'gym_20261009T140000Z')).toMatchObject({colorId: '10'});
     expect(google.event(PERSONAL, 'gym')!.colorId).toBeUndefined();
     const created = createItem(w.store, itemCreateInput.parse({
-      kind: 'event', calendar_id: calendar(PERSONAL).id, title: 'Coffee', colour: 'sun', starts_at: zoned('2026-10-08', '10:00'), ends_at: zoned('2026-10-08', '10:30'),
+      kind: 'event', calendar_id: calendar(PERSONAL).id, title: 'Coffee', colour: 'banana', starts_at: zoned('2026-10-08', '10:00'), ends_at: zoned('2026-10-08', '10:30'),
     }));
     await run();
     const row = w.store.db.select().from(t.items).where(eq(t.items.id, created.targetId)).get()!;
     expect(google.event(PERSONAL, row.providerId)).toMatchObject({summary: 'Coffee', colorId: '5'});
     w.advance(25 * 3600_000);
     await run();
-    expect(day('2026-10-09').map(entry => [entry.title, entry.colour])).toEqual([['Gym', 'good'], ['Dinner with Sam and Jo', null]]);
-    expect(day('2026-10-08').find(entry => entry.title === 'Coffee')!.colour).toBe('sun');
+    expect(day('2026-10-09').map(entry => [entry.title, entry.colour])).toEqual([['Gym', 'basil'], ['Dinner with Sam and Jo', null]]);
+    expect(day('2026-10-08').find(entry => entry.title === 'Coffee')!.colour).toBe('banana');
+    // No event label was ever written: the query asked for none.
+    expect(google.requests.some(request => request.query.get('eventLabelVersion') !== null)).toBe(false);
+  });
+
+  test('a calendar with event labels: all 24 colours, read from the label and written as it, a label new to Setpoint read again', async () => {
+    const {w, google, run, item, calendar, command, day} = await calendarWorld();
+    google.setLabels(PERSONAL, 'google');
+    google.put(PERSONAL, {...google.event(PERSONAL, 'dinner')!, eventLabelId: 'label-radicchio'});
+    await run();
+    expect(calendarList(w.store).find(row => row.name === 'Personal')!.event_colours).toEqual([...EVENT_COLOUR_ORDER]);
+    // Radicchio has no colorId: the label alone says it.
+    expect(day('2026-10-09').map(entry => [entry.title, entry.colour])).toEqual([['Gym', null], ['Dinner with Sam', 'radicchio']]);
+    // A change of something else leaves the label alone.
+    const renamed = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {title: 'Dinner with Sam and Jo'}}));
+    await run();
+    expect(command(renamed.id).state).toBe('confirmed');
+    expect(google.event(PERSONAL, 'dinner')).toMatchObject({eventLabelId: 'label-radicchio'});
+    // Cocoa goes as its label (eventLabelVersion=1). Tomato, one of the eleven, takes its colorId too, as Google keeps them.
+    for (const [colour, colorId] of [['cocoa', undefined], ['tomato', '11']] as const) {
+      const picked = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {colour}}));
+      await run();
+      expect(command(picked.id).state).toBe('confirmed');
+      expect(google.requests.filter(request => request.method === 'PATCH').at(-1)!.query.get('eventLabelVersion')).toBe('1');
+      expect(google.event(PERSONAL, 'dinner')).toMatchObject({eventLabelId: `label-${colour}`});
+      expect(google.event(PERSONAL, 'dinner')!.colorId).toBe(colorId);
+    }
+    const cleared = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {colour: null}}));
+    await run();
+    expect(command(cleared.id).state).toBe('confirmed');
+    expect(google.event(PERSONAL, 'dinner')!.eventLabelId).toBeUndefined();
+    // A new event in Amethyst, and a colour of the user's own the calendar has no label for, refused.
+    const created = createItem(w.store, itemCreateInput.parse({
+      kind: 'event', calendar_id: calendar(PERSONAL).id, title: 'Coffee', colour: 'amethyst', starts_at: zoned('2026-10-08', '10:00'), ends_at: zoned('2026-10-08', '10:30'),
+    }));
+    await run();
+    const row = w.store.db.select().from(t.items).where(eq(t.items.id, created.targetId)).get()!;
+    expect(google.event(PERSONAL, row.providerId)).toMatchObject({summary: 'Coffee', eventLabelId: 'label-amethyst'});
+    expect(() => updateItem(w.store, item('gym').id, itemUpdateInput.parse({changes: {colour: '#1f6e8c'}}))).toThrow('Personal has no colour #1f6e8c in Google Calendar.');
+    // The owner adds a label of their own in Google's app and uses it: the next sync reads the labels
+    // again, and it's offered.
+    google.setLabels(PERSONAL, [...['radicchio', 'tomato'].map(name => ({id: `label-${name}`, backgroundColor: GOOGLE_COLOURS[name as 'tomato']})), {id: 'label-gym', backgroundColor: '#1f6e8c', name: 'Gym'}]);
+    google.put(PERSONAL, {...google.event(PERSONAL, 'gym')!, eventLabelId: 'label-gym'});
+    w.advance(16 * 60_000);
+    await run();
+    expect(item('gym').colour).toBe('#1f6e8c');
+    expect(calendarList(w.store).find(row => row.name === 'Personal')!.event_colours).toEqual(['radicchio', 'tomato', '#1f6e8c']);
+  });
+
+  test('a consent without calendar read: Google refuses the labels, events take colorIds, and the account stays healthy', async () => {
+    const {w, google, run, item, command, source} = await calendarWorld();
+    google.setLabels(PERSONAL, 'google');
+    google.refuseCalendarRead();
+    google.put(PERSONAL, {...google.event(PERSONAL, 'dinner')!, colorId: '3', eventLabelId: 'label-grape'});
+    await run();
+    expect(item('dinner').colour).toBe('grape');
+    expect(calendarList(w.store).find(row => row.name === 'Personal')!.event_colours).toEqual([...EVENT_COLOR_ID_COLOURS]);
+    expect(sourceList(w.store).find(row => row.id === source.id)!.health.state).toBe('healthy');
+    const picked = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {colour: 'sage'}}));
+    await run();
+    expect(command(picked.id).state).toBe('confirmed');
+    expect(google.event(PERSONAL, 'dinner')).toMatchObject({colorId: '2'});
+    // Asked once, not on every sync after.
+    const asked = () => google.requests.filter(request => request.method === 'GET' && request.path.endsWith(`/calendars/${encodeURIComponent(PERSONAL)}`)).length;
+    const before = asked();
+    w.advance(16 * 60_000);
+    await run();
+    expect(asked()).toBe(before);
   });
 
   test('a description is written to Google only when it changes, as given; null clears it; a new event carries its own', async () => {
@@ -644,6 +713,26 @@ describe('changes through the command layer', () => {
     expect(day('2026-10-09').find(entry => entry.title === 'Dinner with Sam and Jo')!.calendar_id).toBe(calendar(CLASSES).id);
   });
 
+  test('a move takes an event\'s colour to the other calendar\'s own label, as labels are each calendar\'s; one it has no label for is left to Google', async () => {
+    const {w, google, run, item, calendar, command} = await calendarWorld();
+    google.addCalendar({id: CLASSES, summary: 'Classes', backgroundColor: '#9fe1e7'});
+    google.setLabels(PERSONAL, [...Object.entries(GOOGLE_COLOURS).map(([name, hex]) => ({id: `personal-${name}`, backgroundColor: hex})), {id: 'personal-own', backgroundColor: '#1f6e8c'}]);
+    google.setLabels(CLASSES, 'google', 'classes');
+    google.put(PERSONAL, {...google.event(PERSONAL, 'dinner')!, eventLabelId: 'personal-cocoa'});
+    google.put(PERSONAL, {id: 'lunch', summary: 'Lunch', start: {dateTime: zoned('2026-10-08', '12:00')}, end: {dateTime: zoned('2026-10-08', '13:00')}, eventLabelId: 'personal-own'});
+    await run();
+    expect([item('dinner').colour, item('lunch').colour]).toEqual(['cocoa', '#1f6e8c']);
+    const moved = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {calendar_id: calendar(CLASSES).id}}));
+    await run();
+    expect(command(moved.id).state).toBe('confirmed');
+    expect(google.event(CLASSES, 'dinner')).toMatchObject({eventLabelId: 'classes-cocoa'});
+    const lunch = updateItem(w.store, item('lunch').id, itemUpdateInput.parse({changes: {calendar_id: calendar(CLASSES).id}}));
+    await run();
+    expect(command(lunch.id).state).toBe('confirmed');
+    expect(google.event(CLASSES, 'lunch')).toMatchObject({eventLabelId: 'personal-own'});
+    expect(google.requests.filter(request => request.method === 'PATCH' && request.path.endsWith('/events/lunch'))).toEqual([]);
+  });
+
   test('a move whose answer was lost: the retry finds the event already in the other calendar, and moves nothing twice', async () => {
     const {w, google, run, item, calendar, command} = await calendarWorld();
     google.addCalendar({id: CLASSES, summary: 'Classes', backgroundColor: '#9fe1e7'});
@@ -731,62 +820,73 @@ describe('changes through the command layer', () => {
 describe('a calendar\'s colour, written to Google', () => {
   const forbidden = {status: 403, body: {error: {code: 403, message: 'The caller does not have permission', errors: [{domain: 'global', reason: 'forbidden'}]}}};
 
-  test('picked in Settings: shown at once, pending until Google confirms, written as RGB on the calendar list, and read back as the same swatch', async () => {
+  test('picked in Settings: shown at once, pending until Google confirms, written as its colorId and palette hex, and read back as the same colour', async () => {
     const {w, google, run, calendar, command} = await calendarWorld();
     await run();
-    expect(calendar(PERSONAL).colour).toBe('cool');
-    const picked = setCalendarColour(w.store, calendar(PERSONAL).id, 'violet');
-    expect(calendar(PERSONAL).colour).toBe('violet');
+    expect(calendar(PERSONAL).colour).toBe('blueberry');
+    const picked = setCalendarColour(w.store, calendar(PERSONAL).id, 'grape');
+    expect(calendar(PERSONAL).colour).toBe('grape');
     expect(calendarList(w.store).find(entry => entry.name === 'Personal')!.command).toMatchObject({state: 'pending', kind: 'calendar_colour', target: 'calendar'});
-    expect(() => setCalendarColour(w.store, calendar(PERSONAL).id, 'good')).toThrow(/still waiting/);
+    expect(() => setCalendarColour(w.store, calendar(PERSONAL).id, 'basil')).toThrow(/still waiting/);
     await run();
     expect(command(picked.id).state).toBe('confirmed');
     const patch = google.requests.find(request => request.method === 'PATCH' && request.path.endsWith(`/users/me/calendarList/${encodeURIComponent(PERSONAL)}`))!;
     expect(patch.query.get('colorRgbFormat')).toBe('true');
-    expect(patch.body).toEqual({backgroundColor: '#c8aefa', foregroundColor: '#000000'});
-    expect(google.calendar(PERSONAL)!.backgroundColor).toBe('#c8aefa');
-    // The next sync reads Google's colour back: still violet, nothing pending.
+    expect(patch.body).toEqual({colorId: '23', backgroundColor: '#cd74e6', foregroundColor: '#000000'});
+    // The next sync reads Google's colour back: still Grape, nothing pending, nothing more written.
     w.advance(16 * 60_000);
     await run();
-    expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({colour: 'violet', command: null});
-    // ink3, a grey that hue alone reads as ink2, survives the read back too.
-    setCalendarColour(w.store, calendar(PERSONAL).id, 'ink3');
-    await run();
+    expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({colour: 'grape', command: null});
+    expect(google.requests.filter(request => request.method === 'PATCH')).toHaveLength(1);
+    // A colour changed in Google's own app arrives with the next sync: one of its palette, then one of the user's own.
+    Object.assign(google.calendar(PERSONAL)!, {colorId: '8', backgroundColor: '#16a765'});
     w.advance(16 * 60_000);
     await run();
-    expect(google.calendar(PERSONAL)).toMatchObject({backgroundColor: '#8b8d92', foregroundColor: '#000000'});
-    expect(calendar(PERSONAL).colour).toBe('ink3');
-    // A colour changed in Google's own app arrives with the next sync.
-    google.calendar(PERSONAL)!.backgroundColor = '#16a765';
+    expect(calendar(PERSONAL).colour).toBe('basil');
+    Object.assign(google.calendar(PERSONAL)!, {colorId: '16', backgroundColor: '#2A7F62'});
     w.advance(16 * 60_000);
     await run();
-    expect(calendar(PERSONAL).colour).toBe('good');
+    expect(calendar(PERSONAL).colour).toBe('#2a7f62');
+    expect(google.requests.filter(request => request.method === 'PATCH')).toHaveLength(1);
+  });
+
+  test('a colour an earlier build wrote is read as the nearest of Google\'s and written back to Google once', async () => {
+    const {w, google, run, calendar} = await calendarWorld();
+    Object.assign(google.calendar(PERSONAL)!, {colorId: '12', backgroundColor: '#f5ab77'});
+    await run();
+    expect(calendar(PERSONAL).colour).toBe('mango');
+    await run();
+    expect(google.calendar(PERSONAL)).toMatchObject({colorId: '6', backgroundColor: '#ffad46'});
+    w.advance(16 * 60_000);
+    await run();
+    expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({colour: 'mango', command: null});
+    expect(google.requests.filter(request => request.method === 'PATCH')).toHaveLength(1);
   });
 
   test('refused by Google: failed in place with Google\'s words, kept through a sync; Move back restores it, Try again sends it again', async () => {
     const {w, google, run, calendar, command} = await calendarWorld();
     await run();
     google.fault({method: 'PATCH', path: /\/users\/me\/calendarList\//, response: forbidden});
-    const picked = setCalendarColour(w.store, calendar(PERSONAL).id, 'warm');
+    const picked = setCalendarColour(w.store, calendar(PERSONAL).id, 'mango');
     await run();
     expect(command(picked.id)).toMatchObject({state: 'failed', providerMessage: 'The caller does not have permission (403 Forbidden)'});
     w.advance(16 * 60_000);
     await run();
     expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({
-      colour: 'warm', command: {state: 'failed', provider: 'google_calendar', can_retry: true, can_move_back: true, provider_message: 'The caller does not have permission (403 Forbidden)'},
+      colour: 'mango', command: {state: 'failed', provider: 'google_calendar', can_retry: true, can_move_back: true, provider_message: 'The caller does not have permission (403 Forbidden)'},
     });
     expect(google.calendar(PERSONAL)!.backgroundColor).toBe('#4986e7');
     moveBackCommand(w.store, picked.id);
-    expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({colour: 'cool', command: null});
+    expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({colour: 'blueberry', command: null});
     // Again, refused once more, then Try again: Google takes it.
     google.fault({method: 'PATCH', path: /\/users\/me\/calendarList\//, response: forbidden});
-    const again = setCalendarColour(w.store, calendar(PERSONAL).id, 'warm');
+    const again = setCalendarColour(w.store, calendar(PERSONAL).id, 'mango');
     await run();
     expect(command(again.id).state).toBe('failed');
     retryCommand(w.store, again.id);
     await run();
     expect(command(again.id).state).toBe('confirmed');
-    expect(google.calendar(PERSONAL)!.backgroundColor).toBe('#f5ab77');
+    expect(google.calendar(PERSONAL)!.backgroundColor).toBe('#ffad46');
   });
 
   test('a consent without calendar-list write (an older consent\'s tokens) fails only the colour, in place, saying to reconnect; the account stays healthy and events still write', async () => {
@@ -795,11 +895,11 @@ describe('a calendar\'s colour, written to Google', () => {
     await run();
     const scope = {status: 403, body: {error: {code: 403, message: 'Request had insufficient authentication scopes.', errors: [{domain: 'global', reason: 'insufficientPermissions'}], status: 'PERMISSION_DENIED'}}};
     google.fault({method: 'PATCH', path: /\/users\/me\/calendarList\//, response: scope});
-    const picked = setCalendarColour(w.store, calendar(PERSONAL).id, 'violet');
+    const picked = setCalendarColour(w.store, calendar(PERSONAL).id, 'grape');
     await run();
     const words = 'Request had insufficient authentication scopes. Reconnect this Google account in Settings › Accounts to allow colour changes. (403 Forbidden)';
     expect(command(picked.id)).toMatchObject({state: 'failed', providerMessage: words});
-    expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({colour: 'violet', command: {state: 'failed', can_retry: true, can_move_back: true}});
+    expect(calendarList(w.store).find(entry => entry.name === 'Personal')).toMatchObject({colour: 'grape', command: {state: 'failed', can_retry: true, can_move_back: true}});
     const health = (id: number) => sourceList(w.store).find(row => row.id === id)!.health.state;
     expect([health(source.id), health(gmail.id)]).toEqual(['healthy', 'healthy']);
     expect(push.pushed).toEqual([]);
@@ -810,7 +910,7 @@ describe('a calendar\'s colour, written to Google', () => {
     expect(google.event(PERSONAL, 'dinner')!.summary).toBe('Dinner at Blue Door');
     // Change back restores the colour. After a reconnect, Try again would send it again.
     moveBackCommand(w.store, picked.id);
-    expect(calendar(PERSONAL).colour).toBe('cool');
+    expect(calendar(PERSONAL).colour).toBe('blueberry');
   });
 });
 
