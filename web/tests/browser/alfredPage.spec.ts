@@ -39,7 +39,7 @@ function pageAlfred({question, results}: AlfredTurn): Call {
   if (question.includes('Check-in. The user asked')) return {name: 'answer', input: {found: true, text: 'Parkside hasn’t confirmed it yet. Nothing new since Sep 30.', source_ids: []}};
   const asked = question.split('The user\'s question: ').at(-1)!.trim();
   if (asked === PLUMBER) {
-    if (!results.some(result => 'ready' in result)) return {name: 'propose_item', input: {owner_instruction: PLUMBER, kind: 'task', title: 'Call the plumber', date: '2026-10-13', start_time: '15:00'}};
+    if (!results.some(result => 'ready' in result)) return {name: 'propose_item', input: {kind: 'task', title: 'Call the plumber', date: '2026-10-13', start_time: '15:00'}};
     return {name: 'answer', input: {found: true, text: 'I\'ve set up a task for you to review: Call the plumber, Tue Oct 13 at 3:00 PM.', source_ids: [], name: 'Plumber'}};
   }
   if (asked === PARKSIDE) {

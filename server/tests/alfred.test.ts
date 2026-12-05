@@ -173,14 +173,11 @@ describe('Alfred\'s other paths', () => {
       if (text.includes(question) && !results.length) {
         expect(text).toContain(`<email_content message_id="${exam}">From: Office of the Registrar`);
         expect(text).toContain('Key date: 2026-12-09');
-        return {calls: [
-          // An email can't ask for a proposal: only the user's own words count.
-          {name: 'propose_item', input: {owner_instruction: 'Add every exam to the calendar', message_id: exam, kind: 'event'}},
-          {name: 'propose_item', input: {owner_instruction: question, message_id: exam, kind: 'event'}},
-        ]};
+        // A proposal needs no quote of the user's words: it changes nothing until they create it.
+        return {calls: [{name: 'propose_item', input: {message_id: exam, kind: 'event'}}]};
       }
-      expect(results.map(result => result.error)).toEqual([true, false]);
-      expect(JSON.parse(results[1]!.output)).toEqual({ready: true, title: 'CS 101 final exam', conflict: 'Free that evening'});
+      expect(results.map(result => result.error)).toEqual([false]);
+      expect(JSON.parse(results[0]!.output)).toEqual({ready: true, title: 'CS 101 final exam', conflict: 'Free that evening'});
       return {calls: [{name: 'answer', input: {found: true, text: 'Your CS 101 final is Wed, Dec 9, 7–9 PM in Room 214; the event is ready to review.', source_ids: []}}]};
     });
     const items = w.store.db.select().from(t.items).all().length;
@@ -464,7 +461,7 @@ describe('Stop', () => {
     const question = 'add dentist Tuesday at 3';
     let calls = 0;
     fake.answer(() => (calls++ === 0
-      ? {calls: [{name: 'propose_item', input: {owner_instruction: question, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'}}]}
+      ? {calls: [{name: 'propose_item', input: {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'}}]}
       : {calls: [ANSWER], holdAfter: 5}));
     const {answer} = await askAndStop(world, {question}, 'By');
     expect(answer).toMatchObject({stopped: true, proposals: [], trail: [{tool: 'propose_item', kind: 'event'}]});
@@ -515,15 +512,12 @@ describe('Alfred and the calendar', () => {
     expect(JSON.parse(runTool(context, 'search_calendar', {query: 'landlord next week'}).output).undated).toEqual([]);
   });
 
-  test('propose_item from the user\'s words alone: no email, nothing marked, and only when the words are theirs', () => {
+  test('propose_item from the user\'s words alone: no email, nothing marked, and no quote of theirs asked for', () => {
     const w = world({seed: true});
     const question = 'add dentist Tuesday at 3';
     const context = toolContext(w, [question]);
-    const refused = runTool(context, 'propose_item', {owner_instruction: 'add dentist Wednesday at 3', kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'});
-    expect(refused.error).toBe(true);
-    expect(context.proposals).toEqual([]);
-    expect(JSON.parse(runTool(context, 'propose_item', {owner_instruction: question, kind: 'event', date: '2026-10-13'}).output).error).toBe('title is required for a proposal from the user\'s words.');
-    const out = runTool(context, 'propose_item', {owner_instruction: question, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'});
+    expect(JSON.parse(runTool(context, 'propose_item', {kind: 'event', date: '2026-10-13'}).output).error).toBe('title is required for a proposal from the user\'s words.');
+    const out = runTool(context, 'propose_item', {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'});
     expect(JSON.parse(out.output)).toMatchObject({ready: true, title: 'Dentist'});
     expect(context.proposals).toEqual([expect.objectContaining({
       kind: 'event', message_id: null, from_email: [],
@@ -538,17 +532,17 @@ describe('Alfred and the calendar', () => {
     updateSettings(w.store, {calendar: {home: {label: 'Home', address: '845 Example St, Los Angeles', lat: 34.1478, lng: -118.1445}}, places: {saved: [{name: 'Work', address: '1 Main St, Los Angeles'}]}});
     const question = 'lunch at work tuesday at noon';
     const context = toolContext(w, [question]);
-    runTool(context, 'propose_item', {owner_instruction: question, kind: 'event', title: 'Lunch', date: '2026-10-13', start_time: '12:00', place: 'work'});
+    runTool(context, 'propose_item', {kind: 'event', title: 'Lunch', date: '2026-10-13', start_time: '12:00', place: 'work'});
     expect(context.proposals[0]!.item.place).toBe('1 Main St, Los Angeles');
     // A change to a saved place, and a place none is called, as given.
     const move = 'move dinner home';
     const changing = toolContext(w, [move]);
     const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
-    runTool(changing, 'propose_change', {owner_instruction: move, key: String(dinner.id), place: 'Home'});
+    runTool(changing, 'propose_change', {key: String(dinner.id), place: 'Home'});
     expect(changing.proposals[0]!.change!.changes).toMatchObject({place: '845 Example St, Los Angeles'});
     const other = 'coffee at blue door';
     const plain = toolContext(w, [other]);
-    runTool(plain, 'propose_item', {owner_instruction: other, kind: 'event', title: 'Coffee', date: '2026-10-13', start_time: '09:00', place: 'Blue Door'});
+    runTool(plain, 'propose_item', {kind: 'event', title: 'Coffee', date: '2026-10-13', start_time: '09:00', place: 'Blue Door'});
     expect(plain.proposals[0]!.item.place).toBe('Blue Door');
   });
 
@@ -564,7 +558,7 @@ describe('Alfred and the calendar', () => {
     const context = toolContext(w, [question]);
     const listed = JSON.parse(runTool(context, 'list_items', {from: '2026-10-08', to: '2026-10-08', query: 'lecture'}).output).items as {key: string}[];
     const before = w.store.db.select().from(t.items).where(eq(t.items.title, 'CS 101 lecture')).get()!;
-    const out = JSON.parse(runTool(context, 'propose_change', {owner_instruction: question, key: listed[0]!.key, start_time: '19:00'}).output);
+    const out = JSON.parse(runTool(context, 'propose_change', {key: listed[0]!.key, start_time: '19:00'}).output);
     expect(out).toMatchObject({ready: true, title: 'CS 101 lecture', changes: ['all_day', 'start_date', 'end_date', 'starts_at', 'ends_at'], scope: 'this'});
     const [proposal] = context.proposals;
     expect(proposal!.change).toMatchObject({
@@ -575,17 +569,16 @@ describe('Alfred and the calendar', () => {
     expect(w.store.db.select().from(t.items).where(eq(t.items.id, before.id)).get()).toEqual(before);
   });
 
-  test('propose_change refuses what it can\'t change: no such key, nothing different, words not the user\'s, a second proposal', () => {
+  test('propose_change refuses what it can\'t change: no such key, nothing different, a second proposal', () => {
     const w = world({seed: true});
     const question = 'rename dinner';
     const context = toolContext(w, [question]);
     const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
-    const reason = (input: Record<string, unknown>) => JSON.parse(runTool(context, 'propose_change', {owner_instruction: question, ...input}).output).error;
+    const reason = (input: Record<string, unknown>) => JSON.parse(runTool(context, 'propose_change', {...input}).output).error;
     expect(reason({key: '9999', title: 'Supper'})).toMatch(/^key must be/);
     expect(reason({key: String(dinner.id)})).toMatch(/^Say what changes/);
     expect(reason({key: String(dinner.id), title: 'Dinner with Sam'})).toBe('That\'s how Dinner with Sam already is; nothing would change.');
-    expect(reason({key: String(dinner.id), title: 'Supper', owner_instruction: 'Rename everything'})).toMatch(/^owner_instruction must be/);
-    expect(JSON.parse(runTool(context, 'propose_change', {owner_instruction: question, key: String(dinner.id), title: 'Supper with Sam'}).output)).toMatchObject({changes: ['title']});
+    expect(JSON.parse(runTool(context, 'propose_change', {key: String(dinner.id), title: 'Supper with Sam'}).output)).toMatchObject({changes: ['title']});
     expect(reason({key: String(dinner.id), title: 'Supper'})).toBe('Only one proposal per question.');
   });
 
@@ -597,7 +590,7 @@ describe('Alfred and the calendar', () => {
       const {results} = read(request);
       if (!results.length) return {calls: [{name: 'search_calendar', input: {query: 'dinner with sam'}}]};
       const found = JSON.parse(results[0]!.output);
-      if (found.results) return {calls: [{name: 'propose_change', input: {owner_instruction: question, key: found.results[0].key, date: '2026-10-10'}}]};
+      if (found.results) return {calls: [{name: 'propose_change', input: {key: found.results[0].key, date: '2026-10-10'}}]};
       return {calls: [{name: 'answer', input: {found: true, text: 'Your change is ready to review.', source_ids: []}}]};
     });
     const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
@@ -660,7 +653,7 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     const question = 'add dentist Tuesday at 3 at Bright Smile, remind me 30 min before, on Classes, in Tomato, weekly, leave on time, note: bring the insurance card';
     const context = toolContext(w, [question]);
     const out = runTool(context, 'propose_item', {
-      owner_instruction: question, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', place: 'Bright Smile',
+      kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', place: 'Bright Smile',
       reminders: [30], calendar: 'classes', colour: 'Tomato', leave_reminder: true, repeat: 'weekly', description: 'Bring the insurance card',
     });
     expect(JSON.parse(out.output)).toMatchObject({ready: true, title: 'Dentist'});
@@ -675,7 +668,7 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
   test('a proposal Alfred sets nothing more on is as before: no reminders (Settings\' default), no repeat, nothing listed', () => {
     const w = world({seed: true});
     const context = toolContext(w, ['add dentist Tuesday at 3']);
-    runTool(context, 'propose_item', {owner_instruction: 'add dentist Tuesday at 3', kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'});
+    runTool(context, 'propose_item', {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'});
     const [proposal] = context.proposals;
     expect(proposal!.alfred).toBeUndefined();
     expect(Object.keys(proposal!.item)).not.toEqual(expect.arrayContaining(['reminders']));
@@ -686,11 +679,11 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     const w = world({seed: true});
     const question = 'add a conference Oct 20 to 22';
     const allDay = toolContext(w, [question]);
-    runTool(allDay, 'propose_item', {owner_instruction: question, kind: 'event', title: 'Conference', date: '2026-10-20', end_date: '2026-10-22'});
+    runTool(allDay, 'propose_item', {kind: 'event', title: 'Conference', date: '2026-10-20', end_date: '2026-10-22'});
     expect(allDay.proposals[0]!.item).toMatchObject({all_day: true, start_date: '2026-10-20', end_date: '2026-10-23'});
     expect(allDay.proposals[0]!.alfred).toEqual(['days']);
     const timed = toolContext(w, [question]);
-    runTool(timed, 'propose_item', {owner_instruction: question, kind: 'event', title: 'Conference', date: '2026-10-20', start_time: '09:00', end_time: '17:00', end_date: '2026-10-22'});
+    runTool(timed, 'propose_item', {kind: 'event', title: 'Conference', date: '2026-10-20', start_time: '09:00', end_time: '17:00', end_date: '2026-10-22'});
     expect(timed.proposals[0]!.item).toMatchObject({all_day: false, starts_at: '2026-10-20T16:00:00.000Z', ends_at: '2026-10-23T00:00:00.000Z'});
   });
 
@@ -698,14 +691,14 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     const w = world({seed: true});
     const question = 'remind me to water the plants every Friday';
     const context = toolContext(w, [question]);
-    runTool(context, 'propose_item', {owner_instruction: question, kind: 'task', title: 'Water the plants', date: '2026-10-09', repeat: 'weekly', reminders: [0], description: 'The ferns too'});
+    runTool(context, 'propose_item', {kind: 'task', title: 'Water the plants', date: '2026-10-09', repeat: 'weekly', reminders: [0], description: 'The ferns too'});
     expect(context.proposals[0]!.item).toMatchObject({repeat: 'every fri', reminders: [0], description: 'The ferns too'});
   });
 
   test('propose_item refuses extras that don\'t fit, saying why', () => {
     const w = world({seed: true});
     const question = 'add it';
-    const reason = (input: Record<string, unknown>) => JSON.parse(runTool(toolContext(w, [question]), 'propose_item', {owner_instruction: question, title: 'Dentist', date: '2026-10-13', ...input}).output).error;
+    const reason = (input: Record<string, unknown>) => JSON.parse(runTool(toolContext(w, [question]), 'propose_item', {title: 'Dentist', date: '2026-10-13', ...input}).output).error;
     expect(reason({kind: 'event', calendar: 'Gym'})).toBe('No calendar is called "Gym". Ask the user which they mean: Personal, Classes, Jobs.');
     expect(reason({kind: 'event', colour: 'red'})).toMatch(/^No colour is called "red"/);
     expect(reason({kind: 'task', calendar: 'Classes'})).toBe('A task goes to Todoist; calendar is for events.');
@@ -723,21 +716,21 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     const question = 'put dinner with Sam on Classes in Basil, remind me an hour before, and note to book a table';
     const context = toolContext(w, [question]);
     const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
-    const out = JSON.parse(runTool(context, 'propose_change', {owner_instruction: question, key: String(dinner.id), calendar: 'Classes', colour: 'Basil', reminders: [45], description: 'Book a table'}).output);
+    const out = JSON.parse(runTool(context, 'propose_change', {key: String(dinner.id), calendar: 'Classes', colour: 'Basil', reminders: [45], description: 'Book a table'}).output);
     expect(out.changes.sort()).toEqual(['calendar_id', 'colour', 'description', 'reminders']);
     const {changes} = context.proposals[0]!.change!;
     expect(changes).toMatchObject({calendar_id: calendarId(w, 'Classes'), colour: 'basil', reminders: [45]});
     expect(changes.description).toBe(dinner.description ? `${dinner.description}<br><br>Book a table` : 'Book a table');
     expect(context.proposals[0]!.item).toMatchObject({calendar_id: calendarId(w, 'Classes'), colour: 'basil', reminders: [45]});
     // Not on another account's calendar.
-    expect(JSON.parse(runTool(toolContext(w, [question]), 'propose_change', {owner_instruction: question, key: String(dinner.id), calendar: 'Jobs'}).output).error).toMatch(/^No calendar is called "Jobs"/);
+    expect(JSON.parse(runTool(toolContext(w, [question]), 'propose_change', {key: String(dinner.id), calendar: 'Jobs'}).output).error).toMatch(/^No calendar is called "Jobs"/);
   });
 
   test('a recurring event\'s calendar or repeat changes as a series', () => {
     const w = world({seed: true});
     const question = 'make the lecture daily';
     const listed = JSON.parse(runTool(toolContext(w, [question]), 'list_items', {from: '2026-10-08', to: '2026-10-08', query: 'lecture'}).output).items as {key: string}[];
-    const reason = (input: Record<string, unknown>) => JSON.parse(runTool(toolContext(w, [question]), 'propose_change', {owner_instruction: question, key: listed[0]!.key, ...input}).output);
+    const reason = (input: Record<string, unknown>) => JSON.parse(runTool(toolContext(w, [question]), 'propose_change', {key: listed[0]!.key, ...input}).output);
     expect(reason({repeat: 'daily'}).error).toBe('A recurring event\'s repeat changes for the series: give scope following or all.');
     expect(reason({calendar: 'Personal'}).error).toBe('A recurring event moves to another calendar as a series: give scope following or all.');
     expect(reason({repeat: 'daily', scope: 'all'})).toMatchObject({ready: true, changes: ['recurrence'], scope: 'all'});
@@ -753,7 +746,7 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
       if (results.some(result => result.output.includes('"ready":true'))) return {calls: [{name: 'answer', input: {found: true, text: 'Ready for you to review.', source_ids: []}}]};
       const refused = results.find(result => result.error);
       if (refused) refusals.push(refused.output);
-      return {calls: [{name: 'propose_change', input: {owner_instruction: question, key: String(dinner.id), leave_buffer: refused ? 17 : 150}}]};
+      return {calls: [{name: 'propose_change', input: {key: String(dinner.id), leave_buffer: refused ? 17 : 150}}]};
     });
     const out = (await ask(c, {question})).body;
     expect(refusals).toEqual([JSON.stringify({error: 'A Time to Leave buffer is 120 min at most; say so rather than proposing more.'})]);
@@ -765,7 +758,7 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     const w = world({seed: true});
     const question = 'add dentist Tuesday at 3 at Bright Smile, leave with 17 min to spare';
     const context = toolContext(w, [question]);
-    const base = {owner_instruction: question, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', place: 'Bright Smile'};
+    const base = {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', place: 'Bright Smile'};
     expect(JSON.parse(runTool(context, 'propose_item', {...base, leave_reminder: true, leave_buffer: 17}).output)).toMatchObject({ready: true});
     expect(context.proposals[0]!.item).toMatchObject({leave_reminder: true, leave_buffer: 17});
     expect(context.proposals[0]!.alfred).toEqual(['leave_reminder']);
@@ -776,7 +769,7 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     // A change back to Settings' (Dinner with Sam has its own 15).
     const dinner = w.store.db.select().from(t.items).where(eq(t.items.title, 'Dinner with Sam')).get()!;
     const change = toolContext(w, ['use the usual buffer for dinner']);
-    expect(JSON.parse(runTool(change, 'propose_change', {owner_instruction: 'use the usual buffer for dinner', key: String(dinner.id), leave_buffer: null}).output)).toMatchObject({ready: true, changes: ['leave_buffer']});
+    expect(JSON.parse(runTool(change, 'propose_change', {key: String(dinner.id), leave_buffer: null}).output)).toMatchObject({ready: true, changes: ['leave_buffer']});
   });
 
   /** A model that proposes Dentist for the first question, and again with a reminder for the follow-up. */
@@ -786,7 +779,7 @@ describe('Alfred sets the rest of the editor\'s fields', () => {
     heard.push(text);
     const follow = text.endsWith(questions[1]!);
     return {calls: [{name: 'propose_item', input: {
-      owner_instruction: follow ? questions[1] : questions[0], kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', ...(follow ? {reminders: [30]} : {}),
+      kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', ...(follow ? {reminders: [30]} : {}),
     }}]};
   };
 
@@ -831,10 +824,10 @@ describe('a new task\'s proposal set as a reminder instead', () => {
     const {text, results} = read(request);
     if (results.some(result => result.output.includes('"ready":true'))) return {calls: [{name: 'answer', input: {found: true, text: 'Ready for you to review.', source_ids: []}}]};
     heard.push(text);
-    if (heard.length === 1) return {calls: [{name: 'propose_item', input: {owner_instruction: PLUMBER, kind: 'task', title: 'Call the plumber', date: '2026-10-13', ...item}}]};
+    if (heard.length === 1) return {calls: [{name: 'propose_item', input: {kind: 'task', title: 'Call the plumber', date: '2026-10-13', ...item}}]};
     // A follow-up that proposes again, as a later answer may.
     const question = text.split('The user\'s question: ').at(-1)!;
-    if (question.startsWith('and ')) return {calls: [{name: 'propose_item', input: {owner_instruction: question, kind: 'task', title: 'Call the electrician', date: '2026-10-14'}}]};
+    if (question.startsWith('and ')) return {calls: [{name: 'propose_item', input: {kind: 'task', title: 'Call the electrician', date: '2026-10-14'}}]};
     return {calls: [{name: 'answer', input: {found: true, text: 'Noted.', source_ids: []}}]};
   };
   const remind = (c: Awaited<ReturnType<typeof alfredWorld>>['c'], turnId: number, body: Record<string, unknown>, index = 0) =>
@@ -999,7 +992,7 @@ describe('the tools on their own', () => {
     expect(reason('get_email', {message_id: 9999})).toBe('No email with message_id 9999; search again.');
     expect(reason('list_items', {from: '2026-10-01', to: '2027-03-01'})).toMatch(/^At most 92 days at a time without a query/);
     expect(reason('list_items', {from: '2026-10-09', to: '2026-10-01'})).toBe('to must be on or after from.');
-    expect(reason('propose_item', {owner_instruction: 'Hi', message_id: 1, kind: 'event'})).toBe('message_id must be an email from this conversation\'s searches or reads; leave it out for a proposal from the user\'s words.');
+    expect(reason('propose_item', {message_id: 1, kind: 'event'})).toBe('message_id must be an email from this conversation\'s searches or reads; leave it out for a proposal from the user\'s words.');
     expect(reason('send_email', {})).toBe('There\'s no tool called send_email.');
     expect(reason('get_email', null)).toBe('The arguments weren\'t a JSON object.');
   });

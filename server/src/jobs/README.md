@@ -60,7 +60,7 @@ files marked *imports* import the folders.
 | `server/src/server.ts`, `createApp`'s `routes` | `routes: [jobsApi(store)]`: Jobs's routes under /api, behind the session |
 | `server/src/server.ts`, `createApp`'s `tokenRoutes` | `tokenRoutes: [jobsTokenApi(store)]`: the browser extension's POST /api/jobs/check, before the session, with Jobs's own token ([`token.ts`](token.ts)) |
 | `server/src/server.ts`, `createApp`'s `alfred.registered` | `registered: [jobsAlfred]`: Jobs's tools for Alfred ([`alfred.ts`](alfred.ts)), reads and `propose_fix`, offered only while Jobs is on and its Read applications row in Settings › Alfred allows |
-| `server/src/alfred/registered.ts`, `AlfredOptions.registered` in `ask.ts`, `alfredSystem`'s and `alfredTools`' `registered` in `prompt.ts`, and `runTool`'s registered tools in `tools.ts` | the generic hook the line above uses: a module's tools, the words the prompt adds for them, the source kind they cite, and its `proposing` tools' fixes (quoting the user, `MAX_FIXES` an answer, the fix on screen named in a follow-up), and its `permissions`, its rows in Settings › Alfred (listed by `permissions.ts` while it's on; denied, the registration is left out of the question); with none registered, Alfred's prompt and tools are mail and calendar alone; it names no module, so it can stay |
+| `server/src/alfred/registered.ts`, `AlfredOptions.registered` in `ask.ts`, `alfredSystem`'s and `alfredTools`' `registered` in `prompt.ts`, and `runTool`'s registered tools in `tools.ts` | the generic hook the line above uses: a module's tools, the words the prompt adds for them, the source kind they cite, and its `proposing` tools' fixes (`MAX_FIXES` an answer, the fix on screen named in a follow-up), and its `permissions`, its rows in Settings › Alfred (listed by `permissions.ts` while it's on; denied, the registration is left out of the question); with none registered, Alfred's prompt and tools are mail and calendar alone; it names no module, so it can stay |
 | `shared/src/api/search.ts`, `AnswerApplicationOut`, `AnswerOut.applications`, `AskStep`'s `search_jobs`, `get_application`, `list_needs_you`, `jobs_for_emails` and `propose_fix`, and `askContextSchema`'s `application_id` | an answer's applications, Alfred's steps while he reads them, and the application open on Jobs; they import nothing, and with Jobs removed answers carry none |
 | `server/src/db/schema.ts`, `alfred_turns.application_sources`, and `server/drizzle/0059_alfred_application_sources.sql` | each answer's applications, kept with it; with Jobs removed it stays empty, so it can stay |
 | `server/src/alfred/ask.ts`, `contextLine`'s job application line | names the application open on Jobs in a thread's first question; it imports nothing |
@@ -264,8 +264,8 @@ the lint rule still refuses an import of Jobs from triage.
   job, move, not about this, status, pick a JD, not an application) for the user to apply. It changes
   nothing. The model gives the action and ids; the line ("Merge Litware · QA Engineer (Platform) into
   Litware · QA Engineer"), the route, the toast's words and Undo (`/jobs/undo/{undo}`) are Jobs' own,
-  checked as the route would check them. Alfred refuses it unless it quotes the user's own message,
-  and past five an answer. The page shows the fixes one at a time and Apply posts the route.
+  checked as the route would check them. Alfred refuses it past five an answer; it needs no other
+  guard, since it changes nothing until the user applies it. The page shows the fixes one at a time and Apply posts the route.
 - **Citing:** every application the tools gave can be one of the answer's sources: `{application_id,
   company, title, status}`, the status the word the row shows. Posting text and the lines taken from
   emails are fenced as `<job_content>`, untrusted.

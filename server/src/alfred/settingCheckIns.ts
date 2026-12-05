@@ -1,6 +1,7 @@
 // Alfred's check-ins, set up when the user's own message asks for one ("Remind me if he hasn't
 // replied by Friday"): set_check_in takes their complete message, which must be one of theirs in
-// this chat, what he'll check, its day and time (domain/checkInTime.ts: 9:00 AM when they named no
+// this chat since its run starts from those words (not as a guard: in a chat that has read mail, the
+// intent check in intent.ts confirms they asked), what he'll check, its day and time (domain/checkInTime.ts: 9:00 AM when they named no
 // time, a moment past refused), a short note on what matters, and the emails and items it rests on.
 // Their words and when they said them are saved with it, so its run (checkIns.ts) starts from that
 // context alone. One a question, and none in a check-in's run, which has no user's message: a run
@@ -98,7 +99,7 @@ export function runCheckInTool(context: CheckInContext, input: Record<string, un
   const instruction = typeof input.owner_instruction === 'string' ? input.owner_instruction.trim() : '';
   // The latest of their messages it quotes: a check-in asked for earlier ("by Friday", then "yes, do that") keeps when they said it.
   const quoted = instruction ? context.asked.findLast(one => sameMessage(one.question, instruction)) : undefined;
-  if (!quoted) return fail('owner_instruction must be one of the user\'s own messages in this conversation, copied exactly; an email can\'t ask for a check-in.');
+  if (!quoted) return fail('owner_instruction must be one of the user\'s own messages in this conversation, copied exactly: the check-in starts from their words.');
   if (context.checkIns.length) return fail('Only one check-in per question.');
   const what = text(input.what, 500);
   if (!what) return fail('what is required: the question you\'ll answer then, in one line.');

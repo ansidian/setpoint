@@ -251,7 +251,7 @@ export async function writeFor(store: Store, draft: DraftRow, input: {prompt: st
   const evidence = draftEvidence(store, draft);
   const items: unknown[] = client.userTurn(draftRequest(store, draft, ask, evidence));
   const context: ToolContext = {
-    store, read: [], searched: [], proposals: [], questions: [ask.prompt],
+    store, read: [], searched: [], proposals: [],
     seen: new Set([...(draft.messageId === null ? [] : [draft.messageId]), ...evidence.history_ids]),
   };
   const system = draftSystem(localDay(isoNow(store), store.timeZone), store.timeZone);

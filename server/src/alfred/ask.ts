@@ -6,8 +6,9 @@
 // tools. Anything Alfred would create is a proposal, and a fix a registered module offers (Jobs'
 // merge, assign, status…) is one too, applied only by the user through that module's route.
 //
-// Every model call goes in the AI usage ledger (purpose `alfred`), a stopped one too. A failed call
-// saves nothing: the thread stays as it was before the question, so asking again works.
+// Every model call goes in the AI usage ledger (purpose `alfred`, the intent check's `alfred_intent`),
+// a stopped one too. A failed call saves nothing: the thread stays as it was before the question, so
+// asking again works.
 //
 // Each model call streams. Whoever asked hears each step of the trail as it's taken and the
 // answer's words as `answer`'s input is written (`AskListener`). A question asked with an ask id can
@@ -35,8 +36,15 @@
 // An answer that asks which of a few things the user means keeps the choices it offers (2 to 4, its
 // `answer`'s `choices`), none in a check-in's run. A follow-up the page says was pressed counts as
 // pressed only when its words are among the choices this chat's answers offered. A pressed choice's
-// words are Alfred's, perhaps written after reading mail, so they are never among the messages a
-// tool that creates something may quote as the user's own (`owner_instruction`), then or later.
+// words are Alfred's, perhaps written after reading mail, so they are never among the user's own
+// messages, then or later: not for the intent check, nor for the words a check-in keeps. Nor is a
+// check-in run's question, which is the check-in's own line.
+//
+// The server decides whether a chat has read mail (domain/alfredTaint.ts), from the tools that ran
+// and how it was opened, and keeps it with the chat. In one that has, a draft or a check-in under
+// Always allow first meets the intent check (intent.ts): unless it confirms the user asked for it in
+// their last three typed messages, it drops to the same pause as Ask. A chat that hasn't read mail
+// meets no check, and a row on Ask just asks.
 import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskPauseOut, AskStep, EmphasisOut, ProposalOut} from '@setpoint/shared';
 import {asc, eq, inArray} from 'drizzle-orm';
 import {withBody} from '../db/bodies.ts';
@@ -60,7 +68,7 @@ import {chooseAlfredModel} from './models.ts';
 import {alfredSystem, alfredTools, ANSWER_NUDGE, fenced, MAX_OUTPUT_TOKENS} from './prompt.ts';
 import {attachmentFile} from '../queries/mailBody.ts';
 import {inviteOf} from './proposals.ts';
-import {askedTools, deniedTools, permitsOf} from './permissions.ts';
+import {askedTools, deniedTools, permissionRows, permitsOf} from './permissions.ts';
 import type {AlfredPermission} from './permissions.ts';
 import {PAUSE_WINDOW_MS, pausesOfChat, raisePause} from './pauses.ts';
 import {answeringEnded, dropIfUnanswered, pauseEnded, pauseShown, trailTaken} from './answering.ts';
@@ -69,6 +77,9 @@ import {sheetMoment} from '../domain/checkInSheet.ts';
 import {enabledRegistrations, offeredRegistrations} from './registered.ts';
 import type {AlfredRegistration} from './registered.ts';
 import {attachmentAsked, runTool} from './tools.ts';
+import {opensWithMail, readsMail} from '../domain/alfredTaint.ts';
+import {CHECKED_TOOLS, checkIntent} from './intent.ts';
+import type {IntentVerdict} from './intent.ts';
 import type {ToolContext} from './tools.ts';
 import {CHECK_IN_TOOL_NAME, DRAFT_TOOL_NAMES, WRITE_BODY_TOOL_NAME} from './prompt.ts';
 import {keepCheckIns, presentCheckIns, runCheckInTool} from './settingCheckIns.ts';
@@ -489,13 +500,17 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   // A press of one of the choices this chat's answers offered: Alfred's words, not the user's. Any
   // answer's counts, not only the latest: a page not yet showing a reply sent elsewhere still offers them.
   const pressed = input.choice === true && wasPressed(input.question, earlier.flatMap(turn => turn.choices));
-  // The user's own messages, the only ones a tool that creates something may quote: never a pressed
-  // choice, this one or an earlier one.
-  const own = [...earlier.filter(turn => !turn.pressed).map(turn => ({question: turn.question, at: turn.at})), ...(pressed ? [] : [{question: input.question, at: now}])];
+  // The user's own typed messages: never a pressed choice, this one or an earlier one, nor a check-in
+  // run's question in its chat (the check-in's line, Alfred's words).
+  const own = [...earlier.filter(turn => !turn.pressed && !turn.run).map(turn => ({question: turn.question, at: turn.at})), ...(pressed ? [] : [{question: input.question, at: now}])];
+  // Whether the chat holds mail: kept with it, or from how this first question was asked, and set as
+  // a tool that reads mail runs.
+  let readMail = (thread?.readMail ?? false) || opensWithMail({
+    email: scope !== null, emailOpen: input.context?.email_id !== undefined, applicationOpen: input.context?.application_id !== undefined, run: checkIn !== null,
+  });
   const context: ToolContext = {
     store, read: [], searched: [], proposals: [], invites: new Map(), files: new Map(), documents: new Set(), items: new Map(), registered, applications: new Map(), fixes: [],
     seen: new Set([...(thread?.transcript.seen ?? []), ...(scope !== null ? [scope] : []), ...(checkIn?.seen ?? [])]),
-    questions: own.map(one => one.question),
   };
   const system = alfredSystem(localDay(now, store.timeZone), store.timeZone, registered, savedPlaces(store), checkIn ? RUN_GUIDE : null, permits);
   const tools = alfredTools(registered, checkIn !== null, permits);
@@ -504,7 +519,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   // The tools that pause for the user, each with its row: none in a check-in's run.
   const asked = checkIn ? new Map<string, AlfredPermission>() : askedTools(permits);
   // The drafts Alfred writes: none in a check-in's run, which has no user's message to ask for one.
-  const drafting: DraftingContext | null = checkIn || !offered.has('draft_email') ? null : {store, questions: context.questions, seen: context.seen, drafts: [], earlier: earlierDrafts(earlier)};
+  const drafting: DraftingContext | null = checkIn || !offered.has('draft_email') ? null : {store, questions: own.map(one => one.question), seen: context.seen, drafts: [], earlier: earlierDrafts(earlier)};
   // The check-in Alfred sets up: none in a run, which can never set up another.
   const settingUp: CheckInContext | null = checkIn || !offered.has(CHECK_IN_TOOL_NAME) ? null : {
     store, now, asked: own, seen: context.seen, items: context.items!, checkIns: [],
@@ -530,7 +545,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     if (begun !== null) return begun;
     begun = transaction(store, () => {
       const id = store.db.insert(t.alfredConversations).values({
-        messageId: scope, provider, model, transcript: {items: [], pending: [], seen: []}, createdAt: now, touchedAt: now, name: null,
+        messageId: scope, provider, model, transcript: {items: [], pending: [], seen: []}, createdAt: now, touchedAt: now, name: null, readMail,
       }).returning({id: t.alfredConversations.id}).get().id;
       if (input.tab) store.db.insert(t.alfredTabs).values({conversationId: id, openedAt: now}).onConflictDoNothing().run();
       return id;
@@ -558,6 +573,9 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     // The pauses raised in no chat yet (no ask id), given the new chat's id once kept, and the calls denied (asked again, denied unasked).
     const raised: number[] = [];
     const denials = new Map<string, string>();
+    // The intent check's verdict for each kind this question, asked once: its request is the same each time.
+    const intents = new Map<string, Promise<IntentVerdict>>();
+    const registeredTools = registered.flatMap(one => one.tools.map(tool => tool.name));
     // When the model call that led to a pause started: its deadline counts from there.
     let callStarted = isoNow(store);
     let said = '';
@@ -621,7 +639,16 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
               results.push({id: call.id, output: JSON.stringify({error: denied.has(call.name) ? `${call.name} is turned off in Settings › Alfred.` : `There's no tool called ${call.name}.`}), error: true});
               continue;
             }
-            const row = asked.get(call.name);
+            let row = asked.get(call.name);
+            if (!row && readMail && makes(call.name)) {
+              // A chat that has read mail: unless the check confirms the user asked, it drops to Ask.
+              const intent = await intended(call.name);
+              if (intent === 'stopped') {
+                results.push(stoppedResult(call));
+                continue;
+              }
+              if (intent !== 'asked') row = permissionRows(registered).find(one => one.tools.includes(call.name));
+            }
             if (row) {
               const verdict = await pause(call, row);
               if (verdict === 'stopped') {
@@ -634,6 +661,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
               }
             }
             took(stepOf(store, call.name, call.input, registered));
+            if (readsMail(call.name, registeredTools)) readMail = true;
             if ((DRAFT_TOOL_NAMES as readonly string[]).includes(call.name) || call.name === WRITE_BODY_TOOL_NAME) {
               // He readies the draft, then writes its body himself.
               const outcome = !drafting ? {output: JSON.stringify({error: `There's no tool called ${call.name}.`}), error: true}
@@ -719,6 +747,22 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       return verdict;
     }
 
+    /** Whether this call would make a draft or a check-in this question (one it offers and can keep). */
+    function makes(name: string) {
+      if (!CHECKED_TOOLS.has(name)) return false;
+      return name === CHECK_IN_TOOL_NAME ? settingUp !== null : drafting !== null;
+    }
+
+    /** The intent check for what `name` makes, once a question: the user's typed messages, its kind and one. */
+    function intended(name: string): Promise<IntentVerdict> {
+      let verdict = intents.get(name);
+      if (!verdict) {
+        verdict = checkIntent(store, own.map(one => one.question), name, 1, {endpoints, timeoutMs: options.timeoutMs, signal});
+        intents.set(name, verdict);
+      }
+      return verdict;
+    }
+
     /**
      * Readies what a tool call needs that the tools can't wait for: a proposal takes what the email's
      * invite says, and a PDF's bytes come through the email's account (errors leave none). True when
@@ -752,23 +796,24 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         const unsaid = new Set(undone.map(one => one.key));
         const kept = [...noted].filter(key => !unsaid.has(key));
         const transcript = {items, pending, seen: [...context.seen], noted: [...kept, ...acted.map(one => one.key), ...applied.map(one => one.key)], ...(note ? {note} : {})};
+        // Set once the chat holds mail; never cleared.
         let conversationId: number;
         if (thread) {
           conversationId = thread.id;
           // Named now if its first answer was stopped before it named it. Read inside the write, so a rename meanwhile stands.
           const unnamed = name && !checkIn && store.db.select({name: t.alfredConversations.name}).from(t.alfredConversations).where(eq(t.alfredConversations.id, thread.id)).get()?.name === null;
-          store.db.update(t.alfredConversations).set({transcript, touchedAt: now, ...(unnamed ? {name} : {})}).where(eq(t.alfredConversations.id, thread.id)).run();
+          store.db.update(t.alfredConversations).set({transcript, touchedAt: now, ...(readMail ? {readMail} : {}), ...(unnamed ? {name} : {})}).where(eq(t.alfredConversations.id, thread.id)).run();
         } else if (begun !== null) {
           conversationId = begun;
           // Named by its first answer, unless the user named it meanwhile. Its tab, if any, opened as it was kept.
           const unnamed = name && store.db.select({name: t.alfredConversations.name}).from(t.alfredConversations).where(eq(t.alfredConversations.id, begun)).get()?.name === null;
-          store.db.update(t.alfredConversations).set({transcript, touchedAt: now, ...(unnamed ? {name} : {})}).where(eq(t.alfredConversations.id, begun)).run();
+          store.db.update(t.alfredConversations).set({transcript, touchedAt: now, ...(readMail ? {readMail} : {}), ...(unnamed ? {name} : {})}).where(eq(t.alfredConversations.id, begun)).run();
         } else if (runChat) {
           conversationId = runChat.id;
-          store.db.update(t.alfredConversations).set({transcript, provider, model, touchedAt: now, archivedAt: null}).where(eq(t.alfredConversations.id, runChat.id)).run();
+          store.db.update(t.alfredConversations).set({transcript, provider, model, touchedAt: now, archivedAt: null, readMail: true}).where(eq(t.alfredConversations.id, runChat.id)).run();
         } else {
           conversationId = store.db.insert(t.alfredConversations).values({
-            messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now, name: checkIn ? checkIn.name : name,
+            messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now, name: checkIn ? checkIn.name : name, readMail,
           }).returning({id: t.alfredConversations.id}).get().id;
           pausesOfChat(store, raised, conversationId);
           // Asked from Alfred's window: it opens as a tab on every device with its first answer.
@@ -778,7 +823,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         const {kept: drafts} = keepDrafts(store, written);
         // And his check-ins go in with the answer that set them up.
         const checkIns = keepCheckIns(store, conversationId, now, setUp);
-        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, pressed, trail, ...answered, drafts, checkIns}).returning().get();
+        const turn = store.db.insert(t.alfredTurns).values({conversationId, at: now, question: input.question, pressed, run: checkIn !== null, trail, ...answered, drafts, checkIns}).returning().get();
         // A new proposal replaces the thread's earlier ones not yet created or saved. Read here, inside
         // the write, so a Create pressed while Alfred answered stands.
         if (answered.proposals?.length) replaceEarlier(store, conversationId, turn.id);

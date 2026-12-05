@@ -5,7 +5,9 @@
 // refusal, reading the transcript the request carries. A request that asks to stream (Alfred's) is
 // answered as Anthropic streams: each block in several chunks of server-sent events. A streamed turn
 // can stop part way (`holdAfter`), held until the test lets it go or Setpoint drops it, or break
-// off without its end (`cut`). No test reaches a real model provider.
+// off without its end (`cut`). Alfred's intent check (its one tool `judge_request`) is answered
+// apart, "asked" unless the test says otherwise (`intent`), and kept apart (`intents`), so a test's
+// script for Alfred's turns never meets it. No test reaches a real model provider.
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {onTestFinished} from 'vitest';
@@ -49,6 +51,8 @@ export async function fakeModels() {
   const requests: FakeRequest[] = [];
   const hanging: http.ServerResponse[] = [];
   let handler: Handler = () => ({status: 500, body: {error: {message: 'No answer set in the test'}}});
+  const intents: FakeRequest[] = [];
+  let intentHandler: Handler = () => ({tool: {verdict: 'asked'}});
   let ids = 0;
   // A streamed turn held part way: let go by `release`; `paused` resolves once one is held.
   let held: (() => void) | null = null;
@@ -106,8 +110,9 @@ export async function fakeModels() {
       const body = JSON.parse(raw);
       if (req.headers['x-api-key'] !== FAKE_KEYS.anthropic) return send(res, 401, ERRORS.auth);
       const request: FakeRequest = {model: body.model, headers: req.headers, body, system: body.system?.[0]?.text ?? '', input: body.messages?.[0]?.content ?? ''};
-      requests.push(request);
-      const answer = handler(request);
+      const intent = body.tools?.[0]?.name === 'judge_request';
+      (intent ? intents : requests).push(request);
+      const answer = (intent ? intentHandler : handler)(request);
       const toolName = body.tools?.[0]?.name;
       if (answer === 'hang') return void hanging.push(res);
       if (answer === 'not_json') return send(res, 200, '<html>Bad gateway</html>', {'content-type': 'text/html'});
@@ -155,6 +160,11 @@ export async function fakeModels() {
     requests,
     answer(next: Handler) {
       handler = next;
+    },
+    /** The intent check's requests, and how it answers them ("asked" until told). */
+    intents,
+    intent(next: Handler) {
+      intentHandler = next;
     },
     /** Resolves once a streamed turn is held part way (`holdAfter`). */
     paused: () => pausing,

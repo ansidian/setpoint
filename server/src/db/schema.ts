@@ -1086,6 +1086,9 @@ export const alfredConversations = sqliteTable('alfred_conversations', {
   name: text('name'),
   // Archived by hand, or once untouched past Settings › Alfred's time. Unarchive touches it again.
   archivedAt: text('archived_at'),
+  // Whether it holds anything built from mail (domain/alfredTaint.ts): from then on, a draft or a
+  // check-in he makes meets the intent check (alfred/intent.ts). Once set it stays.
+  readMail: integer('read_mail', {mode: 'boolean'}).notNull().default(false),
 }, table => [
   index('alfred_conversations_touched').on(table.touchedAt),
   check('alfred_conversations_provider', sql`${table.provider} in (${quoted(AI_PROVIDERS)})`),
@@ -1151,9 +1154,11 @@ export const alfredTurns = sqliteTable('alfred_turns', {
   stopped: integer('stopped', {mode: 'boolean'}).notNull().default(false),
   // The choices the answer offers when it asks which of a few things the user means: 2 to 4, or none.
   choices: text('choices', {mode: 'json'}).$type<string[]>().notNull().default(sql`'[]'`),
-  // Its question was a pressed choice of the answer before it: Alfred's words, which no tool may quote
-  // as the user's own message.
+  // Its question was a pressed choice of the answer before it: Alfred's words, never one of the user's
+  // own typed messages.
   pressed: integer('pressed', {mode: 'boolean'}).notNull().default(false),
+  // A check-in's run asked it: its question is the check-in's line, Alfred's words, never one the user typed.
+  run: integer('run', {mode: 'boolean'}).notNull().default(false),
 }, table => [index('alfred_turns_conversation').on(table.conversationId)]);
 
 /**

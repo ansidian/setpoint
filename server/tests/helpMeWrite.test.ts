@@ -191,7 +191,7 @@ describe('Writing through the model', () => {
     const draft = await start('reply', THEO);
     fake.answer(request => {
       const {results} = read(request);
-      if (!results.length) return {calls: [{name: 'propose_item', input: {owner_instruction: 'say 4 works', message_id: THEO, kind: 'event'}}, {name: 'send_email', input: {}}]};
+      if (!results.length) return {calls: [{name: 'propose_item', input: {message_id: THEO, kind: 'event'}}, {name: 'send_email', input: {}}]};
       return {calls: [{name: 'write_draft', input: {text: 'Done.'}}]};
     });
     const written = await api.send('POST', `/api/mail/drafts/${draft.id}/write`, {body: {prompt: 'say 4 works', body: []}});

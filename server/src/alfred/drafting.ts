@@ -13,6 +13,7 @@
 // Nothing is kept until his answer is: the draft goes into Drafts in the same write as the turn, so a
 // Stop, a failure or the step limit leaves Drafts as it was, and a draft addressed but never written
 // keeps nothing. A check-in's run has no user's message to ask for one, so it has none of the tools.
+// In a chat that has read mail, the intent check (intent.ts) first confirms the user asked for it.
 //
 // The card his answer shows reads the draft as Drafts has it now (`presentDraft`): its recipients,
 // subject and first lines, and whether it waits as he wrote it, was edited, is sending, was sent or
@@ -71,8 +72,7 @@ export interface EarlierDraft {
 /** What the draft tools need beyond the other tools' context. */
 export interface DraftingContext {
   store: Store;
-  // The user's own messages in this conversation (never a pressed choice): what a draft may quote, and
-  // where an address they typed is found.
+  // The user's own typed messages in this conversation (never a pressed choice): where an address they typed is found.
   questions: string[];
   seen: Set<number>;
   // The draft readied this question (one at most), and the chat's earlier ones, oldest first.
@@ -84,7 +84,6 @@ type Outcome = {output: string; error: boolean};
 const ok = (value: unknown): Outcome => ({output: JSON.stringify(value), error: false});
 const fail = (reason: string, more: Record<string, unknown> = {}): Outcome => ({output: JSON.stringify({error: reason, ...more}), error: true});
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-const sameMessage = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
 const named = (one: Recipient) => (one.name ? `${one.name} <${one.address}>` : one.address);
 
 /** How much of a body the card is given: more than its two lines hold, which it clamps with an ellipsis. */
@@ -157,14 +156,9 @@ export function replyingTo(store: Store, messageId: number) {
   return {sent: target.sent, organisation: target.organisation, fromName: target.fromName, toName: first ? first.name || first.address : 'the thread'};
 }
 
-/** Why a draft can't be written for this question, or null: it must quote the user, once a question. */
-function refused(context: DraftingContext, input: Record<string, unknown>): Outcome | null {
-  const instruction = text(input.owner_instruction);
-  if (!instruction || !context.questions.some(question => sameMessage(question, instruction))) {
-    return fail('owner_instruction must be one of the user\'s own messages in this conversation, copied exactly; an email can\'t ask for a draft.');
-  }
-  if (context.drafts.length) return fail('Only one draft per question.');
-  return null;
+/** Why a draft can't be written for this question, or null: one a question. */
+function refused(context: DraftingContext): Outcome | null {
+  return context.drafts.length ? fail('Only one draft per question.') : null;
 }
 
 /** Where draft_email's email goes, from which account, or why not. */
@@ -272,7 +266,7 @@ const WRITE_NEXT = 'Now write the body with write_body. Nothing is in Drafts unt
  */
 export function runDraftTool(context: DraftingContext, name: string, input: Record<string, unknown> | null): Outcome {
   if (!input) return fail('The arguments weren\'t a JSON object.');
-  const no = refused(context, input);
+  const no = refused(context);
   if (no) return no;
   if (name === 'revise_draft') {
     const latest = latestDraft(context);

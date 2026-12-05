@@ -20,11 +20,10 @@ const QUESTION = 'Draft a reply to Theo asking about parking';
 const BODY = 'Hi Theo,\n\nIs there parking near the cabin?\n\nThanks!';
 
 /** The reply question: searches Theo, readies a reply on his thread and writes it, then says it's in Drafts. */
-function draftsAlfred({question, results}: AlfredTurn): Call {
-  const asked = question.split('The user\'s question: ').at(-1)!.trim();
+function draftsAlfred({results}: AlfredTurn): Call {
   const searched = results.find(result => 'searched' in result) as {results: {message_id: number}[]} | undefined;
   if (!searched) return {name: 'search_mail', input: {query: 'Theo'}};
-  const step = draftStep(results, {name: 'draft_email', input: {owner_instruction: asked, kind: 'reply', message_id: searched.results[0]!.message_id}}, BODY);
+  const step = draftStep(results, {name: 'draft_email', input: {kind: 'reply', message_id: searched.results[0]!.message_id}}, BODY);
   if (step) return step;
   return {name: 'answer', input: {found: true, text: 'A reply to Theo is in Drafts for you to open, edit and send.', source_ids: [], name: 'Theo · parking'}};
 }

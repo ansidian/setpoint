@@ -40,12 +40,12 @@ function phoneAlfred(turn: AlfredTurn): Call {
 }
 
 /** The proposal question: searches the lease email, proposes its signing as an event, then answers. */
-function proposeAlfred({question, results}: AlfredTurn): Call {
+function proposeAlfred({results}: AlfredTurn): Call {
   const searched = results.find(result => 'searched' in result) as {results: {message_id: number; email: string}[]} | undefined;
   const lease = searched?.results.find(row => row.email.includes('Subject: Lease renewal terms'));
   if (!lease) return {name: 'search_mail', input: {query: 'lease renewal'}};
   if (!results.some(result => result.ready === true)) {
-    return {name: 'propose_item', input: {owner_instruction: question, message_id: lease.message_id, kind: 'event', title: PROPOSED_TITLE, date: '2026-10-29', start_time: '17:30', end_time: '18:30'}};
+    return {name: 'propose_item', input: {message_id: lease.message_id, kind: 'event', title: PROPOSED_TITLE, date: '2026-10-29', start_time: '17:30', end_time: '18:30'}};
   }
   return {name: 'answer', input: {found: true, text: 'Here it is, the Thursday before it\'s due.', source_ids: [lease.message_id], emphasis: []}};
 }

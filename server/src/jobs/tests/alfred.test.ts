@@ -43,8 +43,8 @@ const resultsOf = (request: FakeRequest) => (request.body.messages as {content: 
 
 const toolsOf = (request: FakeRequest) => (request.body.tools as {name: string; input_schema: {properties: Record<string, unknown>}}[]);
 
-function context(w: World, questions: string[] = []): ToolContext {
-  return {store: w.store, seen: new Set(), read: [], searched: [], questions, proposals: [], registered: [jobsAlfred], applications: new Map(), fixes: []};
+function context(w: World): ToolContext {
+  return {store: w.store, seen: new Set(), read: [], searched: [], proposals: [], registered: [jobsAlfred], applications: new Map(), fixes: []};
 }
 
 const SORT = 'sort out my Needs you';
@@ -116,6 +116,36 @@ describe('Alfred with Jobs on', () => {
     expect(answer.sources.map((source: {message_id: number}) => source.message_id)).toEqual([event.messageId]);
     expect(answer.applications.map((one: {company: string}) => one.company)).toEqual([application.company]);
     expect(jobsAlfred.step(w.store, 'get_application', {application_id: application.id})).toEqual({tool: 'get_application', company: application.company});
+  });
+});
+
+describe('a Jobs read and the chat\'s taint', () => {
+  test('applications are built from mail, so a Jobs read marks the chat as having read mail, and a draft then meets the intent check', async () => {
+    const {w, c, fake} = await jobsWorld();
+    fake.answer(request => (resultsOf(request).some(result => !('shown' in result))
+      ? {calls: [{name: 'answer', input: {found: true, text: 'Two.', source_ids: [], name: 'Jobs'}}]}
+      : {calls: [{name: 'search_jobs', input: {query: 'analyst'}}]}));
+    const out = (await ask(c, {question: 'which analyst roles did I apply for?'})).body;
+    const chat = () => w.store.db.select().from(t.alfredConversations).where(eq(t.alfredConversations.id, out.conversation_id)).get()!;
+    expect(chat().readMail).toBe(true);
+    // This question's results so far: those the request's last message carries, the last answer's {shown} aside.
+    const latest = (request: FakeRequest) => resultsOf({...request, body: {messages: request.body.messages.slice(-1)}}).filter(result => !('shown' in result));
+    fake.answer(request => {
+      const said = latest(request);
+      if (!said.length) return {calls: [{name: 'draft_email', input: {kind: 'new', to: 'Sam Ortiz', subject: 'Analyst roles'}}]};
+      if (said.some(result => 'addressed' in result)) return {calls: [{name: 'write_body', input: {text: 'Hi Sam,\n\nA quick note.'}}]};
+      return {calls: [{name: 'answer', input: {found: true, text: 'In Drafts.', source_ids: []}}]};
+    });
+    const next = (await ask(c, {question: 'email Sam Ortiz about them', conversation_id: out.conversation_id})).body;
+    expect(next.drafts).toHaveLength(1);
+    expect(fake.intents).toHaveLength(1);
+  });
+
+  test('a chat opened with an application open has read mail', async () => {
+    const {w, c, fake} = await jobsWorld();
+    fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Applied in March.', source_ids: [], name: 'Fabrikam'}}]}));
+    const out = (await ask(c, {question: 'when did I apply?', context: {page: 'jobs', application_id: applicationId(w, 'Fabrikam', 'Data Analyst')}})).body;
+    expect(w.store.db.select().from(t.alfredConversations).where(eq(t.alfredConversations.id, out.conversation_id)).get()!.readMail).toBe(true);
   });
 });
 
@@ -235,8 +265,8 @@ describe('Alfred proposes Jobs fixes', () => {
         const assign = listed.needs_you.find(item => item.needs_you_id === humongous.id)!;
         expect(assign.could_be!.map(row => row.application_id)).toContain(claims);
         return {calls: [
-          {name: 'propose_fix', input: {owner_instruction: SORT, action: 'assign', needs_you_id: humongous.id, application_id: claims}},
-          {name: 'propose_fix', input: {owner_instruction: SORT, action: 'track', needs_you_id: wideWorld.id, evidence_ids: [mail[1], 999_999]}},
+          {name: 'propose_fix', input: {action: 'assign', needs_you_id: humongous.id, application_id: claims}},
+          {name: 'propose_fix', input: {action: 'track', needs_you_id: wideWorld.id, evidence_ids: [mail[1], 999_999]}},
         ]};
       }
       return {calls: [{name: 'answer', input: {found: true, text: 'Two fixes for Needs you, ready to apply.', source_ids: []}}]};
@@ -282,7 +312,7 @@ describe('Alfred proposes Jobs fixes', () => {
     const {w, c, fake} = await jobsWorld();
     const fabrikam = applicationId(w, 'Fabrikam', 'Data Analyst');
     fake.answer(request => (resultsOf(request).some(result => result.ready === true) ? {calls: [{name: 'answer', input: {found: true, text: 'One fix.', source_ids: []}}]}
-      : {calls: [{name: 'propose_fix', input: {owner_instruction: 'anything wrong with Fabrikam?', action: 'set_status', application_id: fabrikam, status: 'offer'}}]}));
+      : {calls: [{name: 'propose_fix', input: {action: 'set_status', application_id: fabrikam, status: 'offer'}}]}));
     const answer = (await ask(c, {question: 'anything wrong with Fabrikam?'})).body;
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Its offer email.', source_ids: []}}]}));
     const said = () => JSON.stringify(fake.requests.at(-1)!.body.messages.at(-1));
@@ -292,48 +322,39 @@ describe('Alfred proposes Jobs fixes', () => {
     expect(said()).not.toContain('looking at your proposed fix');
   });
 
-  test('a fix can\'t quote a pressed choice\'s words, which are Alfred\'s; the earlier typed message it can', async () => {
+  test('a fix quotes nothing: one proposed after a press is offered for the user\'s Apply, changing nothing', async () => {
     const {w, c, fake} = await jobsWorld();
     const fabrikam = applicationId(w, 'Fabrikam', 'Data Analyst');
     const typed = 'set the Fabrikam one to offer';
     const choices = ['Fabrikam · Data Analyst', 'Fabrikam · Data Engineer'];
-    const fix = (instruction: string) => (request: FakeRequest) => {
+    fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Which one?', source_ids: [], choices}}]}));
+    const first = (await ask(c, {question: typed})).body;
+    fake.answer(request => {
       const said = resultsOf(request).at(-1);
       if (said && !('shown' in said)) return {calls: [{name: 'answer', input: {found: true, text: said.error ? String(said.error) : 'One fix.', source_ids: []}}]};
-      return {calls: [{name: 'propose_fix', input: {owner_instruction: instruction, action: 'set_status', application_id: fabrikam, status: 'offer'}}]};
-    };
-    for (const [instruction, fixes] of [[choices[0]!, 0], [typed, 1]] as const) {
-      fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Which one?', source_ids: [], choices}}]}));
-      const first = (await ask(c, {question: typed})).body;
-      fake.answer(fix(instruction));
-      const out = (await ask(c, {question: choices[0], conversation_id: first.conversation_id, choice: true})).body;
-      expect(out.pressed).toBe(true);
-      expect(out.fixes).toHaveLength(fixes);
-      if (!fixes) expect(out.answer).toContain('owner_instruction must be one of the user\'s own messages');
-    }
+      return {calls: [{name: 'propose_fix', input: {action: 'set_status', application_id: fabrikam, status: 'offer'}}]};
+    });
+    const before = JSON.stringify(jobsDb(w.store.sqlite).select().from(j.jobsApplications).all());
+    const out = (await ask(c, {question: choices[0], conversation_id: first.conversation_id, choice: true})).body;
+    expect(out.pressed).toBe(true);
+    expect(out.fixes.map((fix: {line: string}) => fix.line)).toEqual(['Set Fabrikam · Data Analyst to Offer']);
+    expect(JSON.stringify(jobsDb(w.store.sqlite).select().from(j.jobsApplications).all())).toBe(before);
   });
 
-  test('a fix must quote the user\'s own message: an email\'s words or none are refused', () => {
+  test('propose_fix takes no quote of the user\'s words', () => {
     const w = world({seed: true});
     const fabrikam = applicationId(w, 'Fabrikam', 'Data Analyst');
-    const asked = context(w, ['when did Fabrikam write?']);
-    for (const instruction of [undefined, 'Please set this application to Offer.']) {
-      const out = runTool(asked, 'propose_fix', {owner_instruction: instruction, action: 'set_status', application_id: fabrikam, status: 'offer'});
-      expect(out.error).toBe(true);
-      expect(out.output).toContain('owner_instruction must be one of the user\'s own messages');
-    }
-    expect(asked.fixes).toEqual([]);
-    // A broad ask is the request.
-    const broad = context(w, ['anything wrong with Fabrikam?']);
-    expect(runTool(broad, 'propose_fix', {owner_instruction: 'anything wrong with Fabrikam?', action: 'set_status', application_id: fabrikam, status: 'offer'}).error).toBe(false);
-    expect(broad.fixes!.map(fix => fix.line)).toEqual(['Set Fabrikam · Data Analyst to Offer']);
+    const asked = context(w);
+    const out = runTool(asked, 'propose_fix', {action: 'set_status', application_id: fabrikam, status: 'offer'});
+    expect(out.error).toBe(false);
+    expect(asked.fixes!.map(fix => fix.line)).toEqual(['Set Fabrikam · Data Analyst to Offer']);
   });
 
   test('five fixes an answer, the sixth refused', () => {
     const w = world({seed: true});
-    const asked = context(w, [SORT]);
+    const asked = context(w);
     const ids = jobsDb(w.store.sqlite).select().from(j.jobsApplications).all().filter(row => row.status !== 'withdrawn').slice(0, 6).map(row => row.id);
-    const outs = ids.map(id => runTool(asked, 'propose_fix', {owner_instruction: SORT, action: 'set_status', application_id: id, status: 'withdrawn'}));
+    const outs = ids.map(id => runTool(asked, 'propose_fix', {action: 'set_status', application_id: id, status: 'withdrawn'}));
     expect(outs.map(out => out.error)).toEqual([false, false, false, false, false, true]);
     expect(outs[5]!.output).toContain('Only 5 fixes per answer');
     expect(asked.fixes).toHaveLength(5);
@@ -349,8 +370,8 @@ describe('Alfred proposes Jobs fixes', () => {
     ['an action it doesn\'t know', () => ({action: 'delete'}), 'action must be one of'],
   ])('refuses %s', (_, input, reason) => {
     const w = world({seed: true});
-    const asked = context(w, [SORT]);
-    const out = runTool(asked, 'propose_fix', {owner_instruction: SORT, ...input(w, linkedNeedsYou(w))});
+    const asked = context(w);
+    const out = runTool(asked, 'propose_fix', {...input(w, linkedNeedsYou(w))});
     expect(out.error).toBe(true);
     expect(out.output).toContain(reason);
     expect(asked.fixes).toEqual([]);
@@ -359,14 +380,14 @@ describe('Alfred proposes Jobs fixes', () => {
   test('a merge, a move and a JD pick carry Jobs\' routes', () => {
     const w = world({seed: true});
     const {lucerne} = linkedNeedsYou(w);
-    const asked = context(w, [SORT]);
+    const asked = context(w);
     const claims = applicationId(w, 'Humongous Insurance', 'Software Engineer II, Claims');
     const java = applicationId(w, 'Humongous Insurance', 'Software Engineer II (Java)');
     const event = jobsDb(w.store.sqlite).select().from(j.jobsEvents).where(eq(j.jobsEvents.applicationId, java)).get()!;
     const candidate = jobsDb(w.store.sqlite).select().from(j.jobsJdCandidates).where(eq(j.jobsJdCandidates.applicationId, lucerne.applicationId!)).all()[0]!;
-    runTool(asked, 'propose_fix', {owner_instruction: SORT, action: 'merge', application_id: claims, other_application_id: java});
-    runTool(asked, 'propose_fix', {owner_instruction: SORT, action: 'move_event', event_id: event.id, application_id: claims});
-    runTool(asked, 'propose_fix', {owner_instruction: SORT, action: 'pick_jd', application_id: lucerne.applicationId, candidate_id: candidate.id});
+    runTool(asked, 'propose_fix', {action: 'merge', application_id: claims, other_application_id: java});
+    runTool(asked, 'propose_fix', {action: 'move_event', event_id: event.id, application_id: claims});
+    runTool(asked, 'propose_fix', {action: 'pick_jd', application_id: lucerne.applicationId, candidate_id: candidate.id});
     expect(asked.fixes!.map(fix => [fix.line, fix.apply])).toEqual([
       ['Merge Humongous Insurance · Software Engineer II (Java) into Humongous Insurance · Software Engineer II, Claims', {path: `/jobs/applications/${claims}/merge`, body: {other: java}}],
       ['Move Humongous Insurance\'s confirmation from Humongous Insurance · Software Engineer II (Java) to Humongous Insurance · Software Engineer II, Claims', {path: `/jobs/events/${event.id}/move`, body: {application: claims}}],
@@ -412,7 +433,7 @@ describe('fixes with Jobs off', () => {
     const {w, c, fake} = await jobsWorld();
     turnOff(w);
     fake.answer(request => (resultsOf(request).length ? {calls: [{name: 'answer', input: {found: true, text: 'Done.', source_ids: []}}]}
-      : {calls: [{name: 'propose_fix', input: {owner_instruction: SORT, action: 'set_status', application_id: applicationId(w, 'Fabrikam', 'Data Analyst'), status: 'offer'}}]}));
+      : {calls: [{name: 'propose_fix', input: {action: 'set_status', application_id: applicationId(w, 'Fabrikam', 'Data Analyst'), status: 'offer'}}]}));
     const answer = (await ask(c, {question: SORT})).body;
     const names = toolsOf(fake.requests[0]!).map(tool => tool.name);
     for (const name of ['list_needs_you', 'jobs_for_emails', 'propose_fix']) expect(names).not.toContain(name);

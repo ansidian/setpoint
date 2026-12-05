@@ -3,8 +3,8 @@
 // tools are as if it weren't there. Its tools read, and an answer cites what they gave as the
 // module's source kind (job applications, the one kind there is). The tools it names in `proposing`
 // propose fixes to its records: each is a chip in the answer that the user applies through the
-// module's own route. Alfred never applies one. A proposing call is refused unless it quotes the
-// user's own message in `owner_instruction`, and past MAX_FIXES a question. Its `permissions` are its
+// module's own route. Alfred never applies one. A proposing call is refused past MAX_FIXES a
+// question; it needs no other guard, since a fix changes nothing until the user applies it. Its `permissions` are its
 // rows in Settings › Alfred, in a section of their own while it's on: a question leaves out a denied
 // row's tools, and the whole registration once none of its reading tools is left, since its proposing
 // tools rest on what those read.

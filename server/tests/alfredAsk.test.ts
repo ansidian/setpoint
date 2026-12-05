@@ -311,7 +311,7 @@ describe('the lines and the tools asked', () => {
     ['read_calendar', {name: 'search_calendar', input: {query: 'dentist'}}, 'Search your calendar for “dentist”'],
     ['read_calendar', {name: 'list_items', input: {from: '2026-10-07', to: '2026-10-08'}}, 'Look at your calendar and tasks'],
     ['set_check_ins', {name: 'set_check_in', input: {what: 'Has Parkside replied?', date: '2026-10-09', owner_instruction: QUESTION, source_ids: [], note: 'x'}}, 'Set a check-in for Fri, Oct 9, 9:00 AM'],
-    ['write_drafts', {name: 'draft_email', input: {kind: 'new', to: 'Dana', subject: 'Lease', owner_instruction: QUESTION}}, 'Write an email to Dana'],
+    ['write_drafts', {name: 'draft_email', input: {kind: 'new', to: 'Dana', subject: 'Lease'}}, 'Write an email to Dana'],
   ])('%s: %j reads as %s', async (row, call, line) => {
     const {paused, reply, answered} = await asking([row], thenAnswer(call));
     const pause = await paused();

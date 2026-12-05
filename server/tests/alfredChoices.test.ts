@@ -2,10 +2,12 @@
 // answer that asks which of a few things the user means keeps its choices with its turn, a set that
 // fails Setpoint's rules is dropped, and a check-in's run offers none. A press sends the choice's words
 // as the next question, and the server checks them against the choices of the answer before it. A
-// pressed choice's words are Alfred's, so no tool may quote them as the user's own message: a
-// proposal, a draft and a check-in quoting them are refused, while the earlier typed message, the
-// same words typed and a "press" of words that weren't offered all count. A choice an older answer
-// offered counts as pressed too, and a reminder set from a later proposal records the typed message.
+// pressed choice's words are Alfred's, so they are never the user's own message: a check-in quoting
+// them is refused, while the earlier typed message, the same words typed and a "press" of words that
+// weren't offered all count. A proposal and a draft quote nothing: in a chat that hasn't read mail
+// they're made after a press as after a typed message (in one that has, the intent check never sees
+// the pressed words: alfredIntent.test.ts). A choice an older answer offered counts as pressed too,
+// and a reminder set from a later proposal records the typed message.
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {answerChoices, CHOICE_MAX} from '../src/domain/alfredChoices.ts';
@@ -62,8 +64,8 @@ async function pressed(world: ChoicesWorld, typed: string, choices: string[], th
   return {first, out};
 }
 
-const proposal = (instruction: string) => call('propose_item', {owner_instruction: instruction, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'});
-const draft = (instruction: string, to = 'Sam Ortiz') => call('draft_email', {owner_instruction: instruction, kind: 'new', to, subject: 'Running late'});
+const proposal = () => call('propose_item', {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'});
+const draft = (_instruction: string, to = 'Sam Ortiz') => call('draft_email', {kind: 'new', to, subject: 'Running late'});
 const checkIn = (instruction: string) => call('set_check_in', {owner_instruction: instruction, what: 'Has the dentist confirmed?', title: 'Dentist', date: '2026-10-09', note: ''});
 
 /** What each tool made for an answer. */
@@ -133,16 +135,27 @@ describe('an answer\'s choices', () => {
 });
 
 describe('a pressed choice is not the user\'s own ask', () => {
-  test.each(TOOLS)('a %s quoting the pressed words is refused, and one quoting the earlier typed message goes through', async (kind, typed, make) => {
+  test('a check-in quoting the pressed words is refused, and one quoting the earlier typed message goes through', async () => {
     const world = await choicesWorld();
-    const choices = kind === 'draft' ? ['Sam Ortiz · sam.ortiz@example.org', 'Sam Lee · sam.lee@example.com'] : [DENTIST, CLEANING];
-    const refused = await pressed(world, typed, choices, make(choices[0]!));
+    const typed = 'check Friday whether the dentist has confirmed';
+    const refused = await pressed(world, typed, [DENTIST, CLEANING], checkIn(DENTIST));
     expect(refused.out.body.answer).toContain(REFUSED);
-    expect(made[kind](refused.out.body)).toBe(0);
+    expect(refused.out.body.check_ins).toEqual([]);
 
-    const allowed = await pressed(world, typed, choices, make(typed));
+    const allowed = await pressed(world, typed, [DENTIST, CLEANING], checkIn(typed));
     expect(allowed.out.body.answer).not.toContain(REFUSED);
-    expect(made[kind](allowed.out.body)).toBe(1);
+    expect(allowed.out.body.check_ins).toHaveLength(1);
+  });
+
+  test.each<[keyof typeof made, string, string[], FakeAnswer]>([
+    ['proposal', 'move the dentist one to Tuesday at 3', [DENTIST, CLEANING], proposal()],
+    ['draft', 'email Sam that I\'m running late', ['Sam Ortiz · sam.ortiz@example.org', 'Sam Lee · sam.lee@example.com'], draft('')],
+  ])('a %s quotes nothing, so in a chat that hasn\'t read mail it\'s made after a press, with no intent check', async (kind, typed, choices, make) => {
+    const world = await choicesWorld();
+    const {out} = await pressed(world, typed, choices, make);
+    expect(out.body.pressed).toBe(true);
+    expect(made[kind](out.body)).toBe(1);
+    expect(world.fake.intents).toEqual([]);
   });
 
   test.each(TOOLS)('a %s quoting the same words typed goes through', async (kind, typed, make) => {
@@ -170,7 +183,7 @@ describe('a pressed choice is not the user\'s own ask', () => {
     const world = await choicesWorld();
     asking(world.fake, []);
     const first = await ask(world.c, {question: 'when is my dentist appointment?'});
-    script(world.fake, proposal(DENTIST));
+    script(world.fake, proposal());
     const out = await ask(world.c, {question: DENTIST, conversation_id: first.body.conversation_id, choice: true});
     expect(out.body.pressed).toBe(false);
     expect(out.body.proposals).toHaveLength(1);
@@ -178,22 +191,22 @@ describe('a pressed choice is not the user\'s own ask', () => {
 
   test('a choice an older answer offered, pressed later (a page not yet showing the reply), is pressed too, and can\'t be quoted', async () => {
     const world = await choicesWorld();
-    const typed = 'move the dentist one to Tuesday at 3';
+    const typed = 'check Friday whether the dentist has confirmed';
     asking(world.fake, [DENTIST, CLEANING]);
     const first = await ask(world.c, {question: typed});
     asking(world.fake, []);
     await ask(world.c, {question: 'the Tuesday one', conversation_id: first.body.conversation_id});
-    script(world.fake, proposal(DENTIST));
+    script(world.fake, checkIn(DENTIST));
     const out = await ask(world.c, {question: DENTIST, conversation_id: first.body.conversation_id, choice: true});
     expect(out.body.pressed).toBe(true);
     expect(out.body.answer).toContain(REFUSED);
-    expect(out.body.proposals).toEqual([]);
+    expect(out.body.check_ins).toEqual([]);
   });
 
   test('a task proposed after a press and set as a reminder instead records the typed message that asked for it, not the pressed words', async () => {
     const world = await choicesWorld();
     const typed = 'remind me to call the dentist Tuesday';
-    const task = call('propose_item', {owner_instruction: typed, kind: 'task', title: 'Call the dentist', date: '2026-10-13'});
+    const task = call('propose_item', {kind: 'task', title: 'Call the dentist', date: '2026-10-13'});
     const {first, out} = await pressed(world, typed, [DENTIST, CLEANING], task);
     expect(out.body.proposals).toHaveLength(1);
     const set = await world.c.send('POST', `/api/alfred/turns/${out.body.turn_id}/proposals/0/reminder`, {body: {title: 'Call the dentist', due_date: '2026-10-13', due_at: null}});
@@ -206,10 +219,10 @@ describe('a pressed choice is not the user\'s own ask', () => {
     const world = await choicesWorld();
     const typed = 'move the dentist one to Tuesday at 3';
     const {first} = await pressed(world, typed, [DENTIST, CLEANING], answer({text: 'Tuesday\'s, then.'}));
-    script(world.fake, proposal(DENTIST));
+    script(world.fake, checkIn(DENTIST));
     const out = await ask(world.c, {question: 'yes, go ahead', conversation_id: first.body.conversation_id});
     expect(out.body.answer).toContain(REFUSED);
-    expect(out.body.proposals).toEqual([]);
+    expect(out.body.check_ins).toEqual([]);
   });
 
   test('an address in a pressed choice doesn\'t count as one the user typed', async () => {

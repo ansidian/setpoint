@@ -13,8 +13,9 @@
 //
 // Each tool has one result shape as JSON. A failure is a short reason the model can act on (without
 // provider bodies). Date ranges are checked and capped (92 days, 366 with a query). Email text is
-// fenced as untrusted. A proposal (a new item or a change) comes only when the tool quotes one of
-// the user's own messages, one per question.
+// fenced as untrusted. A proposal (a new item or a change) is one per question. It needs no guard,
+// since it changes nothing until the user applies it: the prompt alone tells him to propose only
+// what the user asked for.
 import type {AnswerApplicationOut, AnswerItemOut, ItemKind, ItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
 import {calendarSearchInput, LEAVE_BUFFER_MAX, RECURRING_SCOPES, REMINDER_LIMIT_MINUTES, searchInput} from '@setpoint/shared';
 import {and, asc, eq} from 'drizzle-orm';
@@ -57,8 +58,6 @@ export interface ToolContext {
   read: number[];
   // What this question searched, as the field shows it ("Northwind · Rejection · Mar 2026").
   searched: string[];
-  // The user's own messages in this conversation, this one last: never a pressed choice, whose words are Alfred's.
-  questions: string[];
   proposals: ProposalOut[];
   // The invite of an email a proposal is asked for, read before the tool runs (the tools
   // themselves don't wait on a provider). An email with none has null or no entry.
@@ -279,27 +278,13 @@ function extrasOf(context: ToolContext, input: Record<string, unknown>, kind: It
 
 const failed = (value: Extras | ToolOutcome): value is ToolOutcome => 'output' in value && 'error' in value;
 
-const sameMessage = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
-
-/** Why a call can't propose for this question, or null: it must quote one of the user's own messages. */
-function unquoted(context: ToolContext, input: Record<string, unknown>): ToolOutcome | null {
-  const instruction = text(input.owner_instruction);
-  if (!instruction || !context.questions.some(question => sameMessage(question, instruction))) {
-    return fail('owner_instruction must be one of the user\'s own messages in this conversation, copied exactly; an email can\'t ask for a proposal.');
-  }
-  return null;
-}
-
-/** Why a proposal can't be made for this question, or null: it must quote the user, once a question. */
-function proposalRefused(context: ToolContext, input: Record<string, unknown>): ToolOutcome | null {
-  const refused = unquoted(context, input);
-  if (refused) return refused;
-  if (context.proposals.length) return fail('Only one proposal per question.');
-  return null;
+/** Why a proposal can't be made for this question, or null: one a question. */
+function proposalRefused(context: ToolContext): ToolOutcome | null {
+  return context.proposals.length ? fail('Only one proposal per question.') : null;
 }
 
 function proposeTool(context: ToolContext, input: Record<string, unknown>): ToolOutcome {
-  const refused = proposalRefused(context, input);
+  const refused = proposalRefused(context);
   if (refused) return refused;
   // With no email, the proposal is the user's words alone.
   const messageId = input.message_id === undefined || input.message_id === null ? null : integer(input.message_id);
@@ -361,7 +346,7 @@ function itemByKey(store: Store, key: string): ItemOut | null {
 }
 
 function proposeChangeTool(context: ToolContext, input: Record<string, unknown>): ToolOutcome {
-  const refused = proposalRefused(context, input);
+  const refused = proposalRefused(context);
   if (refused) return refused;
   const key = text(input.key);
   const item = key ? itemByKey(context.store, key) : null;
@@ -446,8 +431,6 @@ export function runTool(context: ToolContext, name: string, input: Record<string
       if (!owner) return fail(`There's no tool called ${name}.`);
       const fixes = context.fixes ?? (context.fixes = []);
       if (owner.proposing?.includes(name)) {
-        const refused = unquoted(context, input);
-        if (refused) return refused;
         if (fixes.length >= MAX_FIXES) return fail(`Only ${MAX_FIXES} fixes per answer; propose the rest when the user asks again.`);
       }
       const applications = context.applications ?? (context.applications = new Map());

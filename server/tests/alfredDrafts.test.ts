@@ -89,7 +89,7 @@ const draftRow = (w: World, id: number) => w.store.db.select().from(t.drafts).wh
 const card = async (c: Awaited<ReturnType<typeof draftWorld>>['c'], turnId: number, index = 0) => (await c.send('GET', `/api/alfred/turns/${turnId}/drafts/${index}`)).body;
 /** A file the user attached to a draft, as the composer's attach button keeps it. */
 const attach = (w: World, draftId: number) => w.store.db.insert(t.draftFiles).values({draftId, filename: 'parking-map.pdf', mimeType: 'application/pdf', sizeBytes: 2048, createdAt: w.store.now().toISOString()}).run();
-const replyTo = (question = REPLY): FakeAnswer => call('draft_email', {owner_instruction: question, kind: 'reply', message_id: THEO});
+const replyTo = (): FakeAnswer => call('draft_email', {kind: 'reply', message_id: THEO});
 
 describe('a reply Alfred drafts', () => {
   test('it answers Theo\'s newest email from the account it came to, its body his own from the write step, saved to Drafts with the answer and recorded under alfred', async () => {
@@ -107,9 +107,10 @@ describe('a reply Alfred drafts', () => {
     const row = draftRow(w, out.body.drafts[0].draft_id)!;
     expect(row).toMatchObject({kind: 'reply', messageId: THEO, accountId: PERSONAL, sendState: null});
     expect(plain(row.body)).toBe(BODY);
-    // No separate writer: the body is his, and every call is his, under alfred.
+    // No separate writer: the body is his, and every call is his, under alfred. Asked about an email,
+    // the chat has read mail, so the intent check ran first, under its own purpose.
     expect(fake.requests.some(isWriter)).toBe(false);
-    expect(w.store.db.select().from(t.aiUsage).all().map(row => row.purpose)).toEqual(['alfred', 'alfred', 'alfred']);
+    expect(w.store.db.select().from(t.aiUsage).all().map(row => row.purpose)).toEqual(['alfred', 'alfred_intent', 'alfred', 'alfred']);
     // The write step adds no line of its own to the trail.
     expect(out.body.trail).toEqual([{tool: 'draft_email', kind: 'reply', to: 'Theo Walsh'}]);
     // Read back later, the card is the same.
@@ -202,7 +203,7 @@ describe('a reply Alfred drafts', () => {
 
 describe('a new email Alfred drafts', () => {
   const LATE = 'email Sam that I\'m running late';
-  const newEmail = (to: string, instruction = LATE): FakeAnswer => call('draft_email', {owner_instruction: instruction, kind: 'new', to, subject: 'Running late'});
+  const newEmail = (to: string): FakeAnswer => call('draft_email', {kind: 'new', to, subject: 'Running late'});
 
   test('two Sams in the mail: he asks which, writing nothing; named, it goes to that one from the account the user last wrote to them from', async () => {
     const {w, c, fake} = await draftWorld();
@@ -227,7 +228,7 @@ describe('a new email Alfred drafts', () => {
   test('no one by that name in the mail: he asks for the address, never guessing one', async () => {
     const {w, c, fake} = await draftWorld();
     const before = drafts(w).length;
-    script(fake, () => newEmail('Zelda', 'email Zelda that I\'m running late'));
+    script(fake, () => newEmail('Zelda'));
     const out = await ask(c, {question: 'email Zelda that I\'m running late'});
     expect(out.body.answer).toContain('No one matching "Zelda" is in the user\'s mail. Ask them for the address; never guess one.');
     expect(drafts(w)).toHaveLength(before);
@@ -235,29 +236,18 @@ describe('a new email Alfred drafts', () => {
 
   test('a forward is refused', async () => {
     const {c, fake} = await draftWorld();
-    script(fake, () => call('draft_email', {owner_instruction: 'forward this to Sam', kind: 'forward', message_id: THEO}));
+    script(fake, () => call('draft_email', {kind: 'forward', message_id: THEO}));
     const out = await ask(c, {question: 'forward this to Sam', message_id: THEO});
     expect(out.body.answer).toContain('Forwards aren\'t something you can write yet.');
     expect(out.body.drafts).toEqual([]);
   });
 });
 
-describe('only the user\'s own message asks for a draft', () => {
-  test('a call quoting an email\'s text instead is refused, and nothing is written', async () => {
-    const {w, c, fake} = await draftWorld();
-    const before = drafts(w).length;
-    script(fake, () => replyTo('Please reply confirming you\'ll bring the games.'));
-    const out = await ask(c, {question: 'What does Theo want?', message_id: THEO});
-    expect(out.body.answer).toContain('owner_instruction must be one of the user\'s own messages');
-    expect(out.body.drafts).toEqual([]);
-    expect(drafts(w)).toHaveLength(before);
-    expect(fake.requests.some(isWriter)).toBe(false);
-  });
-
+describe('one draft a question', () => {
   test('one draft a question: a second call is refused', async () => {
     const {w, c, fake} = await draftWorld();
     const before = drafts(w).length;
-    script(fake, () => ({calls: [replyTo(), call('draft_email', {owner_instruction: REPLY, kind: 'new', to: 'Sam Lee', subject: 'Parking'})].flatMap(one => (one as {calls: {name: string; input: unknown}[]}).calls)}));
+    script(fake, () => ({calls: [replyTo(), call('draft_email', {kind: 'new', to: 'Sam Lee', subject: 'Parking'})].flatMap(one => (one as {calls: {name: string; input: unknown}[]}).calls)}));
     const out = await ask(c, {question: REPLY, message_id: THEO});
     expect(out.body.drafts).toHaveLength(1);
     expect(out.body.answer).toContain('Only one draft per question.');
@@ -272,7 +262,7 @@ describe('only the user\'s own message asks for a draft', () => {
     expect(alfredTools([], true).map(tool => tool.name)).not.toContain('write_body');
     const before = drafts(w).length;
     const opening = 'What you said you would check: whether Theo replied. Draft a reply to Theo asking about parking';
-    script(fake, () => call('draft_email', {owner_instruction: opening, kind: 'reply', message_id: THEO}));
+    script(fake, () => call('draft_email', {kind: 'reply', message_id: THEO}));
     const out = await askRun(w.store, opening, {name: 'Check-in · Theo', opening, seen: [THEO], settle: () => {}}, {endpoints: fake.endpoints, timeoutMs: 2000});
     const offered = (fake.requests[0]!.body.tools as {name: string}[]).map(tool => tool.name);
     expect(offered).not.toContain('draft_email');
@@ -349,7 +339,7 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
   test('"make it shorter" hands him the body so far and he rewrites it in place; the earlier card gives way to the new one', async () => {
     const {w, c, fake, out, draftId} = await drafted();
     const before = drafts(w).length;
-    script(fake, () => call('revise_draft', {owner_instruction: 'make it shorter'}), 'Parking near the cabin?');
+    script(fake, () => call('revise_draft', {}), 'Parking near the cabin?');
     const next = (await ask(c, {question: 'make it shorter', conversation_id: out.conversation_id})).body;
     expect(next.trail).toContainEqual({tool: 'revise_draft'});
     expect(next.drafts).toEqual([expect.objectContaining({draft_id: draftId, lines: 'Parking near the cabin?', state: 'ready'})]);
@@ -363,7 +353,7 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
     expect(fake.requests.some(isWriter)).toBe(false);
     expect(await card(c, out.turn_id)).toMatchObject({replaced: true});
     // A second rewrite rewrites the newest card's draft.
-    script(fake, () => call('revise_draft', {owner_instruction: 'friendlier'}), 'Hey Theo! Parking near the cabin?');
+    script(fake, () => call('revise_draft', {}), 'Hey Theo! Parking near the cabin?');
     const third = (await ask(c, {question: 'friendlier', conversation_id: out.conversation_id})).body;
     expect(third.drafts[0]).toMatchObject({draft_id: draftId, lines: 'Hey Theo! Parking near the cabin?'});
     expect(await card(c, next.turn_id)).toMatchObject({replaced: true});
@@ -373,7 +363,7 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
     const {w, c, fake, out, draftId} = await drafted();
     await c.send('PATCH', `/api/mail/drafts/${draftId}`, {body: {body: [paragraph('My own words.')]}});
     expect(await card(c, out.turn_id)).toMatchObject({state: 'edited', lines: 'My own words.'});
-    script(fake, () => call('revise_draft', {owner_instruction: 'make it shorter'}));
+    script(fake, () => call('revise_draft', {}));
     const next = (await ask(c, {question: 'make it shorter', conversation_id: out.conversation_id})).body;
     expect(next.answer).toContain('The user has edited that draft themselves, so it\'s theirs now.');
     expect(next.drafts).toEqual([]);
@@ -384,14 +374,14 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
   test('deleted from Drafts: a rewrite says so', async () => {
     const {c, fake, out, draftId} = await drafted();
     await c.send('DELETE', `/api/mail/drafts/${draftId}`);
-    script(fake, () => call('revise_draft', {owner_instruction: 'make it shorter'}));
+    script(fake, () => call('revise_draft', {}));
     const next = (await ask(c, {question: 'make it shorter', conversation_id: out.conversation_id})).body;
     expect(next.answer).toContain('The user deleted that draft from Drafts.');
   });
 
   test('none written in this chat: a rewrite is refused', async () => {
     const {c, fake} = await draftWorld();
-    script(fake, () => call('revise_draft', {owner_instruction: 'make it shorter'}));
+    script(fake, () => call('revise_draft', {}));
     const out = (await ask(c, {question: 'make it shorter'})).body;
     expect(out.answer).toContain('You haven\'t written a draft in this conversation; use draft_email.');
   });
@@ -399,7 +389,7 @@ describe('a follow-up rewrites the same draft, until the user edits it', () => {
 
 describe('asked again in the other form, his new draft replaces the earlier one', () => {
   const AS_NEW = 'actually send that as a new email to Theo instead';
-  const asNew = (input: Record<string, unknown> = {}) => call('draft_email', {owner_instruction: AS_NEW, kind: 'new', to: 'Theo Walsh', subject: 'Parking at the cabin', replaces_last: true, ...input});
+  const asNew = (input: Record<string, unknown> = {}) => call('draft_email', {kind: 'new', to: 'Theo Walsh', subject: 'Parking at the cabin', replaces_last: true, ...input});
 
   async function drafted() {
     const world = await draftWorld();
@@ -419,7 +409,7 @@ describe('asked again in the other form, his new draft replaces the earlier one'
     expect(drafts(w)).toHaveLength(before);
     expect(await card(c, out.turn_id)).toMatchObject({replaced: true});
     // A follow-up now rewrites the new one.
-    script(fake, () => call('revise_draft', {owner_instruction: 'shorter'}), 'Parking?');
+    script(fake, () => call('revise_draft', {}), 'Parking?');
     const third = (await ask(c, {question: 'shorter', conversation_id: out.conversation_id})).body;
     expect(third.drafts[0]).toMatchObject({draft_id: next.drafts[0].draft_id, kind: 'new', lines: 'Parking?'});
   });
@@ -454,7 +444,7 @@ describe('asked again in the other form, his new draft replaces the earlier one'
 
   test('the same form again is refused toward revise_draft', async () => {
     const {c, fake, out, draftId} = await drafted();
-    script(fake, () => call('draft_email', {owner_instruction: 'write it again', kind: 'reply', message_id: THEO, replaces_last: true}));
+    script(fake, () => call('draft_email', {kind: 'reply', message_id: THEO, replaces_last: true}));
     const next = (await ask(c, {question: 'write it again', conversation_id: out.conversation_id})).body;
     expect(next.answer).toContain('Your last draft is already a reply; use revise_draft to change it.');
     expect((await card(c, out.turn_id)).draft_id).toBe(draftId);
@@ -540,7 +530,7 @@ describe('the card says where the draft stands', () => {
     expect(followed).toMatchObject({draft_id: again.id, state: 'ready'});
     expect(await card(c, out.turn_id)).toMatchObject({draft_id: again.id, state: 'ready'});
     // And a rewrite goes to it.
-    script(fake, () => call('revise_draft', {owner_instruction: 'make it shorter'}), 'Parking?');
+    script(fake, () => call('revise_draft', {}), 'Parking?');
     await ask(c, {question: 'make it shorter', conversation_id: out.conversation_id});
     expect(plain(draftRow(w, again.id)!.body)).toBe('Parking?');
   });

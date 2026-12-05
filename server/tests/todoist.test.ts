@@ -191,7 +191,7 @@ describe('a task with no date', () => {
     await run();
     const question = 'put learn piano on friday';
     const context = toolContext(w, [question]);
-    expect(JSON.parse(runTool(context, 'propose_change', {owner_instruction: question, key: String(piano(w)!.id), date: '2026-10-09'}).output)).toMatchObject({ready: true, changes: ['due_date']});
+    expect(JSON.parse(runTool(context, 'propose_change', {key: String(piano(w)!.id), date: '2026-10-09'}).output)).toMatchObject({ready: true, changes: ['due_date']});
     const {change} = context.proposals[0]!;
     const saved = updateItem(w.store, change!.item.id, itemUpdateInput.parse({changes: change!.changes, scope: change!.scope}));
     await run();

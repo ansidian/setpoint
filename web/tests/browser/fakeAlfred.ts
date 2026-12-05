@@ -3,7 +3,7 @@
 // board 07 can show Alfred answering (a draft of his in two steps: `draftStep`), and the composer's
 // help me write's turns with the calls a `writer` scripts. It also answers a suggestion's reading of a search with
 // invented readings of the seed's mail (`SEED_READINGS`), and a proposal's prefill with invented
-// fields for the seed's mail (`SEED_PREFILLS`). Setpoint reaches it through SETPOINT_DEV_AI_URL, which only a
+// fields for the seed's mail (`SEED_PREFILLS`), and Alfred's intent check that the user asked. Setpoint reaches it through SETPOINT_DEV_AI_URL, which only a
 // dev run accepts. With the key set, triage and the history pass ask it too. The fake tells them
 // it's overloaded, so they change nothing, unless a check gives it `triage`: then triage sorts each
 // email it asks about into FYI with that email's summary, and a conversation's summary answers as
@@ -223,6 +223,8 @@ export async function fakeAlfred(answer: (turn: AlfredTurn) => Call, {held = fal
         else answerIt();
         return;
       }
+      // Alfred's intent check, in a chat that has read mail: the user asked.
+      if (body.tools?.some(tool => tool.name === 'judge_request')) return called({name: 'judge_request', input: {verdict: 'asked'}}, false);
       if (writer && body.tools?.some(tool => tool.name === 'write_draft')) {
         // Help me write: the question is the opening turn, which carries the email, its history and the ask.
         const opening = blocks(body.messages[0]!.content).map(block => block.text ?? '').join('');
@@ -313,16 +315,16 @@ export function calendarAlfred(turn: AlfredTurn): Call {
   if (asked === AMEND_QUESTION) {
     // The thread's second proposal: the first question's result is ready too.
     if (results.filter(result => result.ready === true).length > 1) return {name: 'answer', input: {found: true, text: 'Added a 30 min reminder, made it weekly and moved it to Classes.', source_ids: []}};
-    return {name: 'propose_item', input: {owner_instruction: asked, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', reminders: [30], repeat: 'weekly', calendar: 'Classes'}};
+    return {name: 'propose_item', input: {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', reminders: [30], repeat: 'weekly', calendar: 'Classes'}};
   }
   if (asked === ADD_QUESTION) {
-    return ready ? done : {name: 'propose_item', input: {owner_instruction: asked, kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'}};
+    return ready ? done : {name: 'propose_item', input: {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00'}};
   }
   if (asked === MOVE_QUESTION) {
     if (ready) return done;
     const found = results.find(result => 'searched' in result && Array.isArray(result.results)) as {results: {key: string}[]} | undefined;
     if (!found) return {name: 'search_calendar', input: {query: 'dentist'}};
-    return {name: 'propose_change', input: {owner_instruction: asked, key: found.results[0]!.key, date: '2026-10-08'}};
+    return {name: 'propose_change', input: {key: found.results[0]!.key, date: '2026-10-08'}};
   }
   return leaseAlfred(turn);
 }
@@ -359,7 +361,7 @@ export function jobsAlfred(turn: AlfredTurn): Call {
       {action: 'assign', needs_you_id: assign.needs_you_id, application_id: assign.could_be!.find(row => row.role.includes('Claims'))!.application_id},
       {action: 'track', needs_you_id: track.needs_you_id},
     ];
-    if (ready < fixes.length) return {name: 'propose_fix', input: {owner_instruction: asked, ...fixes[ready]}};
+    if (ready < fixes.length) return {name: 'propose_fix', input: {...fixes[ready]}};
     return {name: 'answer', input: {found: true, text: 'Two fixes for Needs you, ready to apply.', source_ids: []}};
   }
   if (asked === NEEDS_YOU_QUESTION) {

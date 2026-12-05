@@ -583,7 +583,7 @@ describe('Gmail: an attachment for the reader\'s preview', () => {
     const interview = bySubject(w, 'Interview confirmed').id;
     fake.answer(request => (JSON.stringify(request.body.messages.at(-1)).includes('tool_result')
       ? {calls: [{name: 'answer', input: {found: true, text: 'Ready to review.', source_ids: []}}]}
-      : {calls: [{name: 'propose_item', input: {owner_instruction: question, message_id: interview, kind: 'event', title: 'Contoso interview'}}]}));
+      : {calls: [{name: 'propose_item', input: {message_id: interview, kind: 'event', title: 'Contoso interview'}}]}));
     const asked = await askAlfred(w.store, {question, message_id: interview}, {endpoints: fake.endpoints, timeoutMs: 2000, engine: env.engine});
     expect(asked.proposals).toMatchObject([{item: {title: 'Contoso interview', starts_at: '2026-11-10T19:00:00.000Z', ends_at: '2026-11-10T19:30:00.000Z', place: 'https://meet.example.com/j/482-193-775'}, from_email: ['date', 'time', 'place']}]);
     // Gmail no longer has the email: the proposal is the text's, not an error.
