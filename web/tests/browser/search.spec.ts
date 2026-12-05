@@ -1103,8 +1103,10 @@ test('Alfred: ⌘Enter answers above the results with its source, a follow-up go
     await page.keyboard.type('When does my lease renewal need to be signed?');
     await page.locator('.arow.result').first().waitFor();
     await page.keyboard.press('Meta+Enter');
-    await page.locator('.answer .ans').first().waitFor();
-    assert.equal(await page.locator('.answer .ans').first().innerHTML(), 'By <b>Oct 31, 2026</b>, per Parkside\'s Sep 30 email.');
+    // His words come first as he writes them (.writing, plain); the finished answer is the one read, with its bold.
+    const answers = page.locator('.answer .ans:not(.writing)');
+    await answers.first().waitFor();
+    assert.equal(await answers.first().innerHTML(), 'By <b>Oct 31, 2026</b>, per Parkside\'s Sep 30 email.');
     assert.equal(await page.locator('.ask').count(), 0, 'the Answer card stands in for Ask Alfred');
     assert.equal(await page.locator('.answer .q').count(), 0, 'the first question is the field\'s');
     // The source opens in the reading pane, where the answer's bold phrase is highlighted.
@@ -1119,8 +1121,8 @@ test('Alfred: ⌘Enter answers above the results with its source, a follow-up go
     await page.keyboard.type('what\'s the new rent?');
     await page.keyboard.press('Enter');
     await page.locator('.answer .q', {hasText: 'what\'s the new rent?'}).waitFor();
-    await until('the second answer', () => page.locator('.answer .ans').count(), count => count === 2);
-    assert.equal(await page.locator('.answer .ans').nth(1).innerHTML(), '<b>$2,140</b> a month, up from $2,060.');
+    await answers.nth(1).waitFor();
+    assert.equal(await answers.nth(1).innerHTML(), '<b>$2,140</b> a month, up from $2,060.');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Ask a follow-up');
     // Esc in the follow-up closes the card (a copy that takes nothing folds away in its place). The results stay.
     await page.keyboard.press('Escape');
