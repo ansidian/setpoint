@@ -13,13 +13,14 @@
 // from then, after a reload and on another screen, either one's Allow ending it on both; and with
 // Create events and tasks on Always allow, "add dentist Tuesday at 3" put on the calendar by him,
 // its line under his answer, and Undo taking it off; and with Complete tasks on Always allow, "mark
-// pay rent done" completed by him, its line opening the task, and Undo reopening it.
+// pay rent done" completed by him, its line opening the task, and Undo reopening it; and with Mark
+// done on Always allow, "mark the Northwind email done" taking it out of the Inbox, and Undo bringing it back.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {ChatsOut, CheckInsOut, ItemsOut} from '@setpoint/shared';
+import type {ChatsOut, CheckInsOut, ItemsOut, MailCountsOut} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
@@ -34,6 +35,8 @@ const DENTIST = 'when is my dentist appointment?';
 const PARKSIDE = 'what has Parkside written?';
 const ADD_DENTIST = 'add dentist Tuesday at 3';
 const RENT_DONE = 'mark pay rent done';
+const NORTHWIND_DONE = 'mark the Northwind email done';
+const NORTHWIND = 'Interview availability for Software Engineer I';
 // The seeded Pay rent's key, read by the check that completes it.
 let rentKey = '';
 const DENTIST_CHOICES = ['Dentist · Tue Oct 13, 3:00 PM', 'Dentist cleaning · Thu Oct 15, 10:00 AM'];
@@ -61,6 +64,13 @@ function pageAlfred({question, results}: AlfredTurn): Call {
   if (asked === RENT_DONE) {
     if (!results.some(result => 'done' in result)) return {name: 'complete_task', input: {key: rentKey}};
     return {name: 'answer', input: {found: true, text: 'I marked Pay rent done.', source_ids: [], name: 'Rent'}};
+  }
+  if (asked === NORTHWIND_DONE) {
+    if (results.some(result => 'done' in result)) return {name: 'answer', input: {found: true, text: 'I marked the Northwind email done.', source_ids: [], name: 'Northwind'}};
+    const searched = results.find(result => 'searched' in result) as {results: {message_id: number; email: string}[]} | undefined;
+    if (!searched) return {name: 'search_mail', input: {query: 'northwind'}};
+    const found = searched.results.find(one => one.email.includes(`Subject: ${NORTHWIND}`))!;
+    return {name: 'mark_conversation', input: {message_id: found.message_id, action: 'done'}};
   }
   if (asked === DENTIST) return {name: 'answer', input: {found: true, text: 'You have two dentist visits coming up. Which one do you mean?', source_ids: [], choices: DENTIST_CHOICES, name: 'Dentist'}};
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
@@ -220,6 +230,31 @@ test('Alfred\'s page with Complete tasks on Always allow: "mark pay rent done" c
     await done.getByRole('button', {name: 'Undo'}).click();
     await done.getByText('Undone').waitFor();
     await until('it was reopened', async () => (await rent()).done, isDone => !isDone);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page with Mark done on Always allow: "mark the Northwind email done" takes it out of the Inbox, its line under his answer, and Undo brings it back', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {mark_done: 'allow'}}});
+    const attention = async () => (await setpoint.api<MailCountsOut>('GET', '/mail/counts')).attention;
+    const before = await attention();
+    const page = await chatsPage(setpoint);
+    await page.getByRole('button', {name: 'New chat'}).click();
+    await page.getByLabel('Ask Alfred').fill(NORTHWIND_DONE);
+    await page.keyboard.press('Enter');
+    await pane(page).locator('.ans', {hasText: 'I marked the Northwind email done.'}).waitFor();
+    const done = pane(page).getByRole('group', {name: new RegExp(`^Marked ‘${NORTHWIND}’ from .+ done$`)});
+    await done.getByRole('button', {name: 'Undo'}).waitFor();
+    assert.equal(await attention(), before - 1, 'he took it out of the Inbox, with no Apply pressed');
+    assert.equal(await pane(page).getByRole('region', {name: /^Proposal: /}).count(), 0, 'no proposal beside it');
+
+    await done.getByRole('button', {name: 'Undo'}).click();
+    await done.getByText('Undone').waitFor();
+    await until('it is back in the Inbox', attention, count => count === before);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

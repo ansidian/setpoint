@@ -109,6 +109,9 @@ export const proposalReminder = (turnId: number, index: number, input: ProposalR
 /** An answer's fix was applied (or undone): the next question says so. */
 export const alfredFixActed = (turnId: number, index: number, acted: boolean) => sendJson<void>('POST', '/alfred/acted', {turn_id: turnId, index, fix: true, acted});
 
+/** An answer's mail proposal was applied (or undone): the next question says so. */
+export const alfredMailActed = (turnId: number, index: number, acted: boolean) => sendJson<void>('POST', '/alfred/acted', {turn_id: turnId, index, mail: true, acted});
+
 /** What a fix's route answers: its Undo's token, when it has one. */
 export interface FixApplied {
   undo?: number;

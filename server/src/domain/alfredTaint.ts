@@ -5,8 +5,11 @@
 // task reads leave it clean. A check-in's run chat opens from what an earlier answer saved, which
 // may have come from mail, so it holds mail from the start. Once a chat holds mail it always does.
 
-/** The tools whose result carries mail text: a call to one that ran taints the chat. */
-const MAIL_TOOLS = new Set(['search_mail', 'get_email', 'read_attachment', 'draft_email', 'revise_draft']);
+/**
+ * The tools whose result carries mail text: a call to one that ran taints the chat. Acting on a
+ * conversation does too: its result names it by its subject and sender.
+ */
+const MAIL_TOOLS = new Set(['search_mail', 'get_email', 'read_attachment', 'draft_email', 'revise_draft', 'mark_conversation']);
 
 /**
  * Whether running this tool puts mail in the chat. `registered` names a module's tools (Jobs'), every

@@ -119,6 +119,26 @@ export function undoConversation(store: Store, undo: ConversationUndo): Conversa
   });
 }
 
+/** The fields of an email's own state an Undo can put back. */
+export type UndoField = keyof Omit<ConversationUndo['emails'][number], 'id'>;
+
+/**
+ * Undo of part of a change: only `fields` of each email go back as they were, the rest staying as
+ * they are now (a pin made since stays when a Done is undone), and its read state and trash as
+ * `undoConversation` puts them back.
+ */
+export function undoConversationPart(store: Store, undo: ConversationUndo, fields: readonly UndoField[]): ConversationChange {
+  return transaction(store, () => {
+    const ids = undo.emails.map(email => email.id);
+    const now = new Map((ids.length ? store.db.select().from(t.messages).where(inArray(t.messages.id, ids)).all() : []).map(row => [row.id, stateOf(row)]));
+    const emails = undo.emails.flatMap(email => {
+      const current = now.get(email.id);
+      return current ? [{...current, ...Object.fromEntries(fields.map(field => [field, email[field]]))}] : [];
+    });
+    return undoConversation(store, {...undo, emails});
+  });
+}
+
 /**
  * Opening a conversation opens each of its emails: each unread one is marked read at its provider,
  * except one with a change of its own still waiting, which is left as it is. Answers which emails

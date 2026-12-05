@@ -1,5 +1,5 @@
 // The intent check: in a chat that has read mail (domain/alfredTaint.ts), before Alfred makes
-// something or acts on the calendar or a module's records (a Jobs fix) under Always allow, a small model call judges whether the user asked for it. Mail he has
+// something or acts on the calendar, the mail or a module's records (a Jobs fix) under Always allow, a small model call judges whether the user asked for it. Mail he has
 // read could steer him to make what nobody asked for; the check can't be steered by it, since it sees
 // none of it. Its request holds the user's last three typed messages in this chat (never a pressed
 // choice, never a check-in run's question, which are Alfred's words), the kind of thing he wants to
@@ -41,6 +41,10 @@ export const INTENT_KINDS: Record<string, string> = {
   propose_item: 'new events added to the user\'s calendar, or new tasks added to their Todoist',
   propose_change: 'changes to events or tasks already on the user\'s calendar or in their Todoist (moving one to another time, renaming it, changing its details)',
   complete_task: 'tasks in the user\'s Todoist marked done',
+  // A mail conversation's change, by its row's pair (permissions.ts's mailTool).
+  'mark_conversation.done': 'conversations in the user\'s mail marked done (out of their Inbox), or moved back to their Inbox',
+  'mark_conversation.read': 'conversations in the user\'s mail marked read or unread',
+  'mark_conversation.pin': 'conversations in the user\'s mail pinned, or unpinned',
 };
 
 /** The tools whose making meets the check in a chat that has read mail, as ask.ts's tool loop runs them; an action's call meets it in its own path. */

@@ -22,7 +22,7 @@ const denying = (...ids: string[]): Settings => ({...DEFAULT_SETTINGS, alfred: {
 const toolsOf = (request: FakeRequest) => names(request.body.tools as {name: string}[]);
 
 /** Today's tools, in order: his reads, the proposals, drafts, the check-in, then answer. */
-const TODAYS_TOOLS = ['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'complete_task', 'delete_item', 'draft_email', 'revise_draft', 'write_body', 'set_check_in', 'answer'];
+const TODAYS_TOOLS = ['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'complete_task', 'delete_item', 'mark_conversation', 'draft_email', 'revise_draft', 'write_body', 'set_check_in', 'answer'];
 
 describe('the default settings', () => {
   test('give exactly today\'s tools and prompt, with no line naming anything off', () => {
@@ -56,9 +56,9 @@ describe('a row denied', () => {
     expect(system).toContain(`Turned off in Settings › Alfred now: ${off}.`);
   });
 
-  test('every row denied leaves only the proposals and answer, and names each as off', () => {
+  test('every row denied leaves only the actions and answer, and names each as off', () => {
     const permits = permitsOf(denying(...ALFRED_PERMISSIONS.map(row => row.id)));
-    expect(names(alfredTools([], false, permits))).toEqual(['propose_item', 'propose_change', 'complete_task', 'delete_item', 'answer']);
+    expect(names(alfredTools([], false, permits))).toEqual(['propose_item', 'propose_change', 'complete_task', 'delete_item', 'mark_conversation', 'answer']);
     expect(alfredSystem(TODAY, ZONE, [], [], null, permits)).toContain('Turned off in Settings › Alfred now: searching and reading their mail, reading PDF attachments, reading their calendar and tasks, writing drafts and setting check-ins.');
   });
 
@@ -107,7 +107,7 @@ test('GET /api/alfred/permissions: his own rows in Mail, Calendar and tasks, and
   const {c} = await pageWorld();
   const out = (await c.send('GET', '/api/alfred/permissions')).body;
   expect(out.sections.map((section: {name: string; rows: {name: string}[]}) => [section.name, section.rows.map(row => row.name)])).toEqual([
-    ['Mail', ['Search and read mail', 'Read PDF attachments']],
+    ['Mail', ['Search and read mail', 'Read PDF attachments', 'Mark done', 'Mark read or unread', 'Pin']],
     ['Calendar and tasks', ['Read the calendar and tasks', 'Create events and tasks', 'Change events and tasks', 'Complete tasks', 'Delete events and tasks']],
     ['Alfred', ['Write drafts', 'Set check-ins']],
   ]);

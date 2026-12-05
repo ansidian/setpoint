@@ -2,7 +2,7 @@
 // asks, the results line, each reason's parts, the highlighted runs, what the reader highlights,
 // and how a proposal's time reads.
 import {parseOperators, searchTokens} from '@setpoint/shared';
-import type {AnswerItemOut, AnswerOut, AskContext, CalendarOut, PlaceSuggestionOut, SavedPlace, CalendarColour, ItemOut, ProposalItemOut, ProposalOut, ProposalReminderInput, AskStep, ProposalPrefillFailure, CalendarMatchReasonOut, CalendarSearchResultOut, HighlightOut, MatchReasonOut, SearchChip, SearchOut, SearchResultOut, SearchSuggestionOut, SourceProvider} from '@setpoint/shared';
+import type {AnswerItemOut, AnswerOut, AskContext, CalendarOut, MailAction, PlaceSuggestionOut, SavedPlace, CalendarColour, ItemOut, ProposalItemOut, ProposalOut, ProposalReminderInput, AskStep, ProposalPrefillFailure, CalendarMatchReasonOut, CalendarSearchResultOut, HighlightOut, MatchReasonOut, SearchChip, SearchOut, SearchResultOut, SearchSuggestionOut, SourceProvider} from '@setpoint/shared';
 import {timeRange} from './calendar.ts';
 import {describeRule, describeTaskRepeat} from './compose.ts';
 import {clockTime, instantAt, localDate} from './format.ts';
@@ -358,6 +358,25 @@ export function searchedLine(searched: readonly string[]): string | null {
   return `Searched ${quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}` : quoted[0]}`;
 }
 
+/** Each mail action's glyph, the Inbox's own for it: Done's check, the Inbox, read and unread, pin and unpin. */
+export const MAIL_GLYPHS: Record<MailAction, IconName> = {done: 'check', inbox: 'inbox', read: 'mark_email_read', unread: 'mark_email_unread', pin: 'keep', unpin: 'keep_off'};
+
+/** A mail action as the trail says he prepared it, never naming the conversation: "mark a conversation done". */
+const MAIL_STEP_WORDS: Record<MailAction, string> = {
+  done: 'mark a conversation done', inbox: 'move a conversation back to the Inbox', read: 'mark a conversation read', unread: 'mark a conversation unread',
+  pin: 'pin a conversation', unpin: 'unpin a conversation',
+};
+
+/**
+ * What the toast says once the user applied his mail proposal, as the Inbox's own actions say it
+ * (Mark unread has no toast of its own there, so its words are new), and its chip's name.
+ */
+export const MAIL_TOAST_WORDS: Record<MailAction, {done: string; failed: string; chip: string}> = {
+  done: {done: 'Marked Done', failed: 'Failed to mark Done', chip: 'mark done'}, inbox: {done: 'Back in the Inbox', failed: 'Failed to move back to the Inbox', chip: 'back to the Inbox'},
+  read: {done: 'Marked as read', failed: 'Failed to mark read', chip: 'mark read'}, unread: {done: 'Marked as unread', failed: 'Failed to mark unread', chip: 'mark unread'},
+  pin: {done: 'Pinned', failed: 'Failed to pin', chip: 'pin'}, unpin: {done: 'Unpinned', failed: 'Failed to unpin', chip: 'unpin'},
+};
+
 /**
  * The Answer card while Alfred works: what it's doing, from the tool it last ran. Before its first,
  * it is reading the email a scoped card (Ask about this email) is about, or looking through the mail.
@@ -379,6 +398,7 @@ export function alfredStepLine(step: AskStep | null, scoped = false): string {
   if (step.tool === 'draft_email') return step.kind === 'reply' ? `Writing a reply to ${step.to}…` : `Writing an email to ${step.to}…`;
   if (step.tool === 'revise_draft') return 'Rewriting the draft…';
   if (step.tool === 'set_check_in') return 'Setting up a check-in…';
+  if (step.tool === 'mark_conversation') return `Preparing to ${MAIL_STEP_WORDS[step.action]}…`;
   if (step.tool === 'acted') return `${step.line}…`;
   return `Preparing the ${step.kind}…`;
 }
@@ -401,8 +421,9 @@ export function alfredStepDone(step: AskStep): {icon: IconName; text: string} {
   if (step.tool === 'draft_email') return {icon: 'edit', text: step.kind === 'reply' ? `Reply to ${step.to}` : `Email to ${step.to}`};
   if (step.tool === 'revise_draft') return {icon: 'edit', text: 'Rewrote the draft'};
   if (step.tool === 'set_check_in') return {icon: 'schedule', text: 'Set up a check-in'};
+  if (step.tool === 'mark_conversation') return {icon: MAIL_GLYPHS[step.action], text: `Prepared to ${MAIL_STEP_WORDS[step.action]}`};
   // Something he did himself, as its line in the answer says it.
-  if (step.tool === 'acted') return {icon: step.kind === 'fix' ? 'work' : step.item_kind === 'task' ? 'task_alt' : 'event', text: step.line};
+  if (step.tool === 'acted') return {icon: step.kind === 'fix' ? 'work' : step.kind === 'mail' ? MAIL_GLYPHS[step.action] : step.item_kind === 'task' ? 'task_alt' : 'event', text: step.line};
   return {icon: 'event', text: `Prepared the ${step.kind}`};
 }
 

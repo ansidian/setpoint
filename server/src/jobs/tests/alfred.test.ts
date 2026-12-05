@@ -74,7 +74,7 @@ describe('Alfred with Jobs on', () => {
     const asked = await ask(c, {question: KUBERNETES, context: {page: 'jobs', application_id: woodgrove}});
     expect(asked.status).toBe(200);
     const opening = fake.requests[0]!;
-    expect(toolsOf(opening).map(tool => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'complete_task', 'delete_item', 'draft_email', 'revise_draft', 'write_body', 'set_check_in', 'search_jobs', 'get_application', 'list_needs_you', 'jobs_for_emails', 'propose_fix', 'answer']);
+    expect(toolsOf(opening).map(tool => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'complete_task', 'delete_item', 'mark_conversation', 'draft_email', 'revise_draft', 'write_body', 'set_check_in', 'search_jobs', 'get_application', 'list_needs_you', 'jobs_for_emails', 'propose_fix', 'answer']);
     expect(toolsOf(opening).at(-1)!.input_schema.properties).toHaveProperty('application_ids');
     const system = opening.body.system[0].text as string;
     expect(system).toContain('their mail, their calendar (events and Todoist tasks) and their job applications');
@@ -169,9 +169,9 @@ describe('Jobs\' row in Settings › Alfred', () => {
 
   test('Read applications is a section of its own between Calendar and tasks and Alfred\'s while Jobs is on, and goes with Jobs', async () => {
     const {w, c} = await jobsWorld();
-    expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments']], ['Calendar and tasks', ['read_calendar', 'create_items', 'change_items', 'complete_items', 'delete_items']], ['Jobs', ['read_jobs', 'fix_jobs']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
+    expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments', 'mark_done', 'mark_read', 'pin']], ['Calendar and tasks', ['read_calendar', 'create_items', 'change_items', 'complete_items', 'delete_items']], ['Jobs', ['read_jobs', 'fix_jobs']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
     turnOff(w);
-    expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments']], ['Calendar and tasks', ['read_calendar', 'create_items', 'change_items', 'complete_items', 'delete_items']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
+    expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments', 'mark_done', 'mark_read', 'pin']], ['Calendar and tasks', ['read_calendar', 'create_items', 'change_items', 'complete_items', 'delete_items']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
   });
 
   test('allowed (the default), the question\'s tools and prompt are today\'s', async () => {

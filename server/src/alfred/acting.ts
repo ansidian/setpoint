@@ -13,7 +13,8 @@
 //
 // A registered module's fix (a Jobs merge) he applies through the module's own code (registered.ts's
 // `fixing`), in the same write as its record, and its Undo is the module's: it works while the
-// module says nothing has changed what it would put back.
+// module says nothing has changed what it would put back. A change to a mail conversation (Done,
+// read, pin) is mailActions.ts's, recorded here with the rest.
 //
 // The record is kept with its chat from the moment it's written, before the answer's turn exists
 // (`turn_id` null until then): a stopped or failed answer keeps its actions in a turn of its own, and
@@ -34,6 +35,7 @@ import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import type {StoredFix} from '../db/schema.ts';
 import type {AlfredRegistration, Fixing} from './registered.ts';
+import {presentMail, undoMail} from './mailActions.ts';
 
 /** Actions a question may take, proposals counted: past it the tool refuses. */
 export const MAX_ACTIONS = 10;
@@ -293,6 +295,7 @@ export function presentActions(store: Store, turnId: number, registered: AlfredR
     .where(inArray(t.commands.id, rows.flatMap(row => [...(row.commandId ? [row.commandId] : []), ...(row.undoCommandId ? [row.undoCommandId] : [])]))).all().map(row => [row.id, row]));
   return rows.map((row): AnswerActionOut => {
     if (row.kind === 'fix') return presentFix(store, row, registered);
+    if (row.kind === 'mail') return presentMail(store, row);
     const command = commands.get(row.commandId!)!;
     const undo = row.undoCommandId ? commands.get(row.undoCommandId) ?? null : null;
     return {
@@ -311,14 +314,18 @@ export function presentAction(store: Store, actionId: number, registered: Alfred
 }
 
 /**
- * POST /api/alfred/actions/:id/undo: a create deleted, a change changed back, as its own command, or
- * a fix put back by its module, recorded with the action in the same write. Refused (409
+ * POST /api/alfred/actions/:id/undo: a create deleted, a change changed back, as its own command, a
+ * fix put back by its module, or a conversation's Done, read state or pin put back, recorded with the action in the same write. Refused (409
  * not_undoable) once it can't work.
  */
 export function undoAction(store: Store, actionId: number, registered: AlfredRegistration[] = []): AnswerActionOut {
   transaction(store, () => {
     const row = store.db.select().from(t.alfredActions).where(eq(t.alfredActions.id, actionId)).get();
     if (!row?.turnId) throw notFound('No such action.');
+    if (row.kind === 'mail') {
+      undoMail(store, row);
+      return;
+    }
     if (row.kind === 'fix') {
       const fixing = fixer(registered);
       const state = presentFix(store, row, registered).undo;

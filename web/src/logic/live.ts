@@ -48,7 +48,9 @@ export function pathsForEvent(event: LiveEvent, mounted: readonly string[]): str
       const draftOnly = !!event.drafts?.length && !event.messages.length && !event.commands.length;
       // A card in Alfred's answer showing a draft he wrote reads it as Drafts has it now: any draft's change refreshes them.
       const draftCard = (path: string) => !!event.drafts?.length && /^\/alfred\/turns\/\d+\/drafts\/\d+$/.test(path);
-      return mounted.filter(path => (!draftOnly && MAIL_LISTS.some(prefix => under(prefix)(path))) || named.has(path) || (path === '/mail/drafts' && !!event.drafts?.length) || draftCard(path));
+      // What Alfred did to a conversation himself: a later change ends its Undo, and a read command settling lets it.
+      const mailAction = (path: string) => !draftOnly && /^\/alfred\/actions\/\d+$/.test(path);
+      return mounted.filter(path => (!draftOnly && MAIL_LISTS.some(prefix => under(prefix)(path))) || named.has(path) || (path === '/mail/drafts' && !!event.drafts?.length) || draftCard(path) || mailAction(path));
     }
     // A task ticked or unticked puts an "only if it's not done" check-in on hold or back, so Alfred's
     // check-ins, his chats' rows and his answers' check-in cards read it again.

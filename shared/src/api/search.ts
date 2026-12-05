@@ -9,9 +9,9 @@
 //   POST /api/alfred/ask                    AskInput           text/event-stream of AskEvent: the question answered as it's written
 //   POST /api/alfred/asks/:ask_id/stop                         204 (stops that question where it is)
 //   POST /api/alfred/asks/:ask_id/pause     AskPauseAnswerInput 204 (Allow or Deny for the pause he waits at; 409 pause_answered once it isn't waiting)
-//   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, or a fix applied or undone)
+//   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, a fix or a mail proposal applied or undone)
 //   GET  /api/alfred/actions/:id                               AnswerActionOut (something he did himself, as its line shows it now)
-//   POST /api/alfred/actions/:id/undo                          AnswerActionOut (Undo on what he did: a create deleted, a change changed back, a fix put back; 409 not_undoable once it can't)
+//   POST /api/alfred/actions/:id/undo                          AnswerActionOut (Undo on what he did: a create deleted, a change changed back, a fix or a conversation put back; 409 not_undoable once it can't)
 //   POST /api/alfred/turns/:id/proposals/:index/reminder ProposalReminderInput AnswerCheckInOut (a new task's proposal set as a reminder instead)
 //   POST /api/proposals/from-message        ProposalInput      ProposalOut (Add to calendar / Add as task)
 //   POST /api/proposals/prefill             ProposalInput      ProposalPrefillOut (the same, filled by a model)
@@ -301,10 +301,37 @@ export type AskStep =
   | {tool: 'list_needs_you'}
   | {tool: 'jobs_for_emails'}
   | {tool: 'propose_fix'}
+  // A change to a mail conversation, prepared: proposed, or asked for before it's done.
+  | {tool: 'mark_conversation'; action: MailAction}
   // Something he did himself: "Created ‘Dentist’ Tue at 3:00 PM", "Moved ‘Dentist’ to Thu at 3:00 PM",
   // or a registered module's fix he applied ("Merged Woodgrove Bank · Developer into …").
   | {tool: 'acted'; kind: ProposalAction; item_kind: ItemKind; line: string}
-  | {tool: 'acted'; kind: 'fix'; line: string};
+  | {tool: 'acted'; kind: 'fix'; line: string}
+  // Or to a mail conversation ("Marked ‘Lease renewal’ from Jordan done").
+  | {tool: 'acted'; kind: 'mail'; action: MailAction; line: string};
+
+/**
+ * What Alfred does to a mail conversation, as the Inbox's own actions do: Done or back to the Inbox,
+ * read or unread, pinned or unpinned. Each pair is one row of Settings › Alfred.
+ */
+export const MAIL_ACTIONS = ['done', 'inbox', 'read', 'unread', 'pin', 'unpin'] as const;
+export type MailAction = (typeof MAIL_ACTIONS)[number];
+
+/**
+ * Alfred's proposal to change a mail conversation (`action`), named by one of its emails: the
+ * conversation's newest email that came to the user, by its subject and sender, shown on screen
+ * only. `line` says it as he asks it ("Mark ‘Lease renewal’ from Jordan done"). Nothing happens until
+ * the user presses Apply, which does it as the Inbox does, with its Undo.
+ */
+export interface MailProposalOut {
+  action: MailAction;
+  message_id: number;
+  subject: string;
+  from: string;
+  line: string;
+  // Applied (and not undone since), so the next question says so.
+  acted?: boolean;
+}
 
 /**
  * POST /api/alfred/ask, one server-sent event each: a step of the trail as Alfred takes it,
@@ -506,6 +533,8 @@ export interface AnswerOut {
   drafts?: AnswerDraftOut[];
   // The check-ins he set up in it, after the drafts. Missing from a turn saved before he could.
   check_ins?: AnswerCheckInOut[];
+  // His proposals to change a mail conversation, after the fixes. Missing from a turn saved before he could.
+  mail?: MailProposalOut[];
   // What he did himself in it (Settings › Alfred lets him), in order, after the fixes: each a line
   // with its command's state and Undo. Missing from a turn saved before he could.
   actions?: AnswerActionOut[];
@@ -539,7 +568,7 @@ export type ActionUndoState = 'ready' | 'changed' | 'repeating' | 'undone' | 'wa
  * task or deleted an event or task (AnswerItemActionOut), or applied a registered module's fix
  * (AnswerFixActionOut).
  */
-export type AnswerActionOut = AnswerItemActionOut | AnswerFixActionOut;
+export type AnswerActionOut = AnswerItemActionOut | AnswerFixActionOut | AnswerMailActionOut;
 
 /**
  * An event or task he created, changed, completed or deleted. `line` says
@@ -572,6 +601,22 @@ export interface AnswerFixActionOut {
   kind: 'fix';
   line: string;
   undo: Extract<ActionUndoState, 'ready' | 'changed' | 'undone'>;
+}
+
+/**
+ * A change to a mail conversation he made himself, as the Inbox's own action makes it: `line` says it
+ * in the past ("Marked ‘Lease renewal’ from Jordan done"), and its email opens the conversation. Its
+ * Undo puts back what he changed, and only that, while the conversation is still as he left it
+ * (`ready`); `waiting` while a read or unread he sent still waits for its provider; `changed` once
+ * anything has changed it since; `undone` once Undo went through.
+ */
+export interface AnswerMailActionOut {
+  action_id: number;
+  kind: 'mail';
+  action: MailAction;
+  message_id: number;
+  line: string;
+  undo: Extract<ActionUndoState, 'ready' | 'changed' | 'undone' | 'waiting'>;
 }
 
 /**
@@ -672,9 +717,9 @@ export interface ConversationOut {
 
 /**
  * POST /api/alfred/acted: an answer's proposal (by its turn and its place in it) was created or
- * saved, or with `fix`, its fix was applied (`acted` true) or undone (false).
+ * saved, or with `fix` or `mail`, its fix or its mail proposal was applied (`acted` true) or undone (false).
  */
-export const alfredActedInput = z.strictObject({turn_id: id, index: z.int().min(0).max(20), fix: z.boolean().default(false), acted: z.boolean().default(true)});
+export const alfredActedInput = z.strictObject({turn_id: id, index: z.int().min(0).max(20), fix: z.boolean().default(false), mail: z.boolean().default(false), acted: z.boolean().default(true)});
 export type AlfredActedInput = z.infer<typeof alfredActedInput>;
 
 /**

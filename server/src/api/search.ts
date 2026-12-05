@@ -9,7 +9,7 @@ import {Hono} from 'hono';
 import {streamSSE} from 'hono/streaming';
 import type {Context} from 'hono';
 import {z} from 'zod';
-import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
+import {beginAsk, fixActed, mailActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
 import {presentAction, undoAction} from '../alfred/acting.ts';
 import {answerDraft, draftRestored} from '../alfred/drafting.ts';
 import {commandPresenter} from '../commands/index.ts';
@@ -182,12 +182,13 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     return c.body(null, 204);
   });
   api.post('/alfred/acted', async c => {
-    const {turn_id, index, fix, acted} = parse(alfredActedInput, await body(c));
+    const {turn_id, index, fix, mail, acted} = parse(alfredActedInput, await body(c));
     if (fix) fixActed(store, turn_id, index, acted);
+    else if (mail) mailActed(store, turn_id, index, acted);
     else proposalActed(store, turn_id, index);
     return c.body(null, 204);
   });
-  // Undo on something he did himself: a create deleted, a change changed back, a fix put back.
+  // Undo on something he did himself: a create deleted, a change changed back, a fix or a conversation put back.
   api.get('/alfred/actions/:id', c => c.json(presentAction(store, id(c.req.param('id')), alfred.registered)));
   api.post('/alfred/actions/:id/undo', c => c.json(undoAction(store, id(c.req.param('id')), alfred.registered)));
   // A new task's proposal set as a reminder instead, shown in its place as his check-ins are.

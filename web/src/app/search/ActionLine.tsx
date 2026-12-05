@@ -11,22 +11,78 @@
 // is still there (a completed task is, a deleted one isn't), its glyph and words open it, as a cited
 // item's row does (`onOpen`).
 //
+// A change to a mail conversation he made (Done, read, pin) leads with the Inbox's own glyph for it,
+// and its words open the conversation, as a cited email's row does (`onOpenEmail`). It's done once
+// written; a read or unread waits for its provider (the spinner) before Undo shows. Undo puts back
+// what he changed while the conversation is as he left it; then the line says it can no longer be
+// undone. A `mail` live event refreshes it, as a later change ends it.
+//
 // A Jobs fix he applied leads with Jobs' glyph and has no change to settle: it's done once written.
 // Its Undo is Jobs' own, offered while nothing has changed what it would put back; then the line
 // says it can no longer be undone. A `jobs` live event refreshes it, as a later change ends it.
-import type {AnswerActionOut, AnswerFixActionOut, AnswerItemActionOut, AnswerItemOut} from '@setpoint/shared';
+import type {AnswerActionOut, AnswerFixActionOut, AnswerItemActionOut, AnswerItemOut, AnswerMailActionOut} from '@setpoint/shared';
 import {useState} from 'react';
 import {refresh, setCached, useResource} from '../../api/client.ts';
 import {moveBack, retryChange} from '../../api/items.ts';
 import {actionPath, undoAlfredAction} from '../../api/search.ts';
 import {refusalWords} from '../../logic/providerWords.ts';
+import {MAIL_GLYPHS} from '../../logic/search.ts';
 import {Icon} from '../../ui/Icon.tsx';
 
 export const CAN_NO_LONGER_UNDO = 'Can no longer be undone';
 export const CANT_UNDO_REPEATING = 'Can’t be undone here';
 
-export function ActionLine({action, turn, open = false, onOpen}: {action: AnswerActionOut; turn: number; open?: boolean; onOpen?: (item: AnswerItemOut) => void}) {
-  return action.kind === 'fix' ? <FixLine action={action} /> : <ItemLine action={action} turn={turn} open={open} onOpen={onOpen} />;
+export function ActionLine({action, turn, open = false, onOpen, onOpenEmail}: {
+  action: AnswerActionOut;
+  turn: number;
+  open?: boolean;
+  onOpen?: (item: AnswerItemOut) => void;
+  onOpenEmail?: (id: number) => void;
+}) {
+  if (action.kind === 'fix') return <FixLine action={action} />;
+  if (action.kind === 'mail') return <MailLine action={action} onOpenEmail={onOpenEmail} />;
+  return <ItemLine action={action} turn={turn} open={open} onOpen={onOpen} />;
+}
+
+/** A change to a mail conversation he made: its line with the Inbox's glyph, and Undo while it can work. */
+function MailLine({action: given, onOpenEmail}: {action: AnswerMailActionOut; onOpenEmail?: (id: number) => void}) {
+  const path = actionPath(given.action_id);
+  const {data} = useResource<AnswerActionOut>(path);
+  const action = data?.kind === 'mail' ? data : given;
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const undo = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      setCached(path, await undoAlfredAction(action.action_id));
+    } catch (error) {
+      // Refused once it can no longer work: the line reads itself again to say so.
+      setFailed((error as Error).message);
+      await refresh(path);
+    }
+    setBusy(false);
+  };
+  const pending = busy || action.undo === 'waiting';
+  const note = action.undo === 'changed' ? CAN_NO_LONGER_UNDO : action.undo === 'undone' ? 'Undone' : null;
+  const words = (
+    <>
+      <Icon name={MAIL_GLYPHS[action.action]} size={16} className="act-g" />
+      <span className="act-t grow">{action.line}</span>
+    </>
+  );
+  return (
+    <div className={['act', pending && 'pending', action.undo === 'undone' && 'undone'].filter(Boolean).join(' ')} role="group" aria-label={action.line} data-action={action.action_id}>
+      <div className="act-row">
+        {onOpenEmail ? <button type="button" className="act-open" onClick={() => onOpenEmail(action.message_id)}>{words}</button> : words}
+        {pending && <span className="spin" aria-label="Saving"><Icon name="progress_activity" size={16} /></span>}
+        {note && <span className="act-s">{note}</span>}
+        {action.undo === 'ready' && !busy && <button type="button" className="btn quiet sm" onClick={() => void undo()}>Undo</button>}
+      </div>
+      {failed && <span className="failed-line" role="alert"><Icon name="error" size={16} />{failed}</span>}
+    </div>
+  );
 }
 
 /** A fix he applied: its line with Jobs' glyph, and Undo while it can work. */
@@ -68,7 +124,7 @@ function FixLine({action: given}: {action: AnswerFixActionOut}) {
 function ItemLine({action: given, turn, open, onOpen}: {action: AnswerItemActionOut; turn: number; open: boolean; onOpen?: (item: AnswerItemOut) => void}) {
   const path = actionPath(given.action_id);
   const {data} = useResource<AnswerActionOut>(path);
-  const action = data && data.kind !== 'fix' ? data : given;
+  const action = data && data.kind !== 'fix' && data.kind !== 'mail' ? data : given;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const {command, undo_command: undoCommand} = action;

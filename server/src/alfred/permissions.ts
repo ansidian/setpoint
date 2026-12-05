@@ -8,16 +8,29 @@
 // denies it (ask.ts). A check-in's run has nobody to ask, so there Ask counts as allowed. Help me
 // write and the prefill aren't Alfred's chats and never read these.
 //
-// An action row (`action`: creating or changing events and tasks, and later slices' actions) is
+// An action row (`action`: creating or changing events and tasks, a mail conversation's Done, read
+// state or pin, and later slices' actions) is
 // another kind: its tools are always his, and its state says what a call does. Always allow, he does
 // it himself; Ask, he pauses first and a denial falls back to a proposal; Deny, the default, he
 // proposes it for the user to apply, as before these rows. A state not stored or not known is Deny:
 // an action fails closed. A check-in's run never acts, whatever the row.
 import {getSettings} from '../settings.ts';
-import type {AlfredPermissionRowOut, AlfredPermissionsOut, AlfredPermissionState, Settings} from '@setpoint/shared';
+import type {AlfredPermissionRowOut, AlfredPermissionsOut, AlfredPermissionState, MailAction, Settings} from '@setpoint/shared';
 import {ALFRED_PERMISSION_STATES} from '@setpoint/shared';
 import type {Store} from '../store.ts';
 import type {AlfredRegistration} from './registered.ts';
+
+/** The tool that changes a mail conversation; its actions split over three rows. */
+export const MAIL_TOOL = 'mark_conversation';
+
+/** Each mail action's row, by the pair it's one of: done and back to the Inbox, read and unread, pin and unpin. */
+const MAIL_ROWS: Record<MailAction, 'done' | 'read' | 'pin'> = {done: 'done', inbox: 'done', read: 'read', unread: 'read', pin: 'pin', unpin: 'pin'};
+
+/**
+ * The name a mail action goes by in the rows, the intent check and the counts: mark_conversation's,
+ * with its row's pair ("mark_conversation.done" for done and back to the Inbox).
+ */
+export const mailTool = (action: MailAction) => `${MAIL_TOOL}.${MAIL_ROWS[action]}`;
 
 export interface AlfredPermission {
   id: string;
@@ -25,7 +38,8 @@ export interface AlfredPermission {
   name: string;
   description: string;
   default: AlfredPermissionState;
-  // The tools it covers.
+  // The tools it covers. A mail row covers mark_conversation's actions of its own (mailTool): the
+  // one tool has three rows.
   tools: string[];
   // The prompt's words for it when it's off: "searching and reading their mail". An action row is
   // never off: Deny proposes.
@@ -47,6 +61,21 @@ export const ALFRED_PERMISSIONS: AlfredPermission[] = [
     id: 'read_attachments', section: 'Mail', name: 'Read PDF attachments', default: 'allow',
     description: 'Read a PDF attached to an email, such as a statement or an agreement',
     tools: ['read_attachment'], off: 'reading PDF attachments',
+  },
+  {
+    id: 'mark_done', section: 'Mail', name: 'Mark done', default: 'deny', action: true,
+    description: 'Mark a conversation done, or move it back to the Inbox, when you ask. Undo puts it back',
+    tools: [mailTool('done')], off: 'marking conversations done himself',
+  },
+  {
+    id: 'mark_read', section: 'Mail', name: 'Mark read or unread', default: 'deny', action: true,
+    description: 'Mark a conversation read or unread when you ask. Undo puts it back',
+    tools: [mailTool('read')], off: 'marking conversations read or unread himself',
+  },
+  {
+    id: 'pin', section: 'Mail', name: 'Pin', default: 'deny', action: true,
+    description: 'Pin a conversation, or unpin it, when you ask. Undo puts it back',
+    tools: [mailTool('pin')], off: 'pinning conversations himself',
   },
   {
     id: 'read_calendar', section: 'Calendar and tasks', name: 'Read the calendar and tasks', default: 'allow',

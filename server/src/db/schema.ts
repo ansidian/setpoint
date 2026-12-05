@@ -14,7 +14,7 @@ import {
   ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, CHECK_IN_CLOSINGS, CHECK_IN_SHEET_SOURCES, CHECK_IN_STATUSES, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
   COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
-  DRAFT_KINDS, GOOGLE_COLOUR_NAMES, SEND_STATES, type AnswerApplicationOut, type CalendarColour, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type ItemChanges, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
+  DRAFT_KINDS, GOOGLE_COLOUR_NAMES, SEND_STATES, type AnswerApplicationOut, type CalendarColour, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type MailProposalOut, type ItemChanges, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
 } from '@setpoint/shared';
 import type {Block} from '@setpoint/shared/richText';
 import type {ConditionTask} from '../domain/checkInCondition.ts';
@@ -1144,6 +1144,8 @@ export const alfredTurns = sqliteTable('alfred_turns', {
   proposals: text('proposals', {mode: 'json'}).$type<ProposalOut[]>().notNull(),
   // The fixes a registered module (Jobs) proposed, their evidence emails by id.
   fixes: text('fixes', {mode: 'json'}).$type<StoredFix[]>().notNull().default(sql`'[]'`),
+  // His proposals to change a mail conversation (Done, read, pin), for the user's Apply.
+  mail: text('mail', {mode: 'json'}).$type<MailProposalOut[]>().notNull().default(sql`'[]'`),
   // The drafts he wrote for it, waiting in Drafts.
   drafts: text('drafts', {mode: 'json'}).$type<StoredDraft[]>().notNull().default(sql`'[]'`),
   // The check-ins he set up in it.
@@ -1165,8 +1167,9 @@ export const alfredTurns = sqliteTable('alfred_turns', {
 
 /**
  * Something Alfred did himself in an answer (Settings › Alfred let him): created, changed, completed
- * or deleted an event or task through the command layer, or applied a registered module's fix (a
- * Jobs merge) through the module. Written in the same transaction as its command or fix, before
+ * or deleted an event or task through the command layer, applied a registered module's fix (a
+ * Jobs merge) through the module, or changed a mail conversation (`mail`: Done, read, pin) as the
+ * Inbox does, `after` then holding what he changed, its Undo and any read commands it sent. Written in the same transaction as its command or fix, before
  * the answer's turn exists, so `turn_id` is null until the turn is kept (a stopped or failed one too).
  * `line` says it in the past. `after` holds the fields as he left them, what Undo checks the item
  * against; for a fix, what the module keeps to undo it and to tell whether it still can. `inverse` is
@@ -1182,7 +1185,7 @@ export const alfredActions = sqliteTable('alfred_actions', {
   askId: text('ask_id'),
   // The question it was done for, for a turn a restart cut off (keepCutOff).
   question: text('question').notNull(),
-  kind: text('kind', {enum: ['create', 'change', 'complete', 'delete', 'fix']}).notNull(),
+  kind: text('kind', {enum: ['create', 'change', 'complete', 'delete', 'fix', 'mail']}).notNull(),
   itemKind: text('item_kind', {enum: ITEM_KINDS}),
   itemId: integer('item_id'),
   // A recurring event's occurrence he changed, by its start, so his line opens that one.
@@ -1198,7 +1201,7 @@ export const alfredActions = sqliteTable('alfred_actions', {
 }, table => [
   index('alfred_actions_turn').on(table.turnId),
   index('alfred_actions_conversation').on(table.conversationId),
-  check('alfred_actions_kind', sql`${table.kind} in ('create', 'change', 'complete', 'delete', 'fix')`),
+  check('alfred_actions_kind', sql`${table.kind} in ('create', 'change', 'complete', 'delete', 'fix', 'mail')`),
 ]);
 
 /**

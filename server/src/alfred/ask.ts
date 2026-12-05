@@ -63,11 +63,18 @@
 // Allowed, the module applies it as its route would, in the same write as its record (acting.ts),
 // with the module's Undo. Up to five fixes a question, applied and proposed, inside the 10.
 //
+// A mail conversation's Done, read state and pin are action rows too, one row each pair, over one
+// tool (mark_conversation, its action a field). Deny proposes it, a chip with Apply; Ask pauses with
+// the chip's words; Always allow does it, always first meeting the intent check (acting on mail is
+// reading it), which sees the row's kind and how many, never the conversation's subject or sender.
+// Done, it goes through the Inbox's own functions with its record (mailActions.ts), with Undo. Each
+// counts in the 10.
+//
 // A model call that resumes him after a pause isn't counted
 // against the step limit, so asking can't use it up. What he did stays done on a stopped or failed
 // answer: such a turn is kept for its actions, which nothing rolls back.
-import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskPauseOut, AskStep, EmphasisOut, ProposalAction, ProposalOut} from '@setpoint/shared';
-import {proposalAction} from '@setpoint/shared';
+import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskPauseOut, AskStep, EmphasisOut, MailAction, MailProposalOut, ProposalAction, ProposalOut} from '@setpoint/shared';
+import {MAIL_ACTIONS, proposalAction} from '@setpoint/shared';
 import {asc, eq, inArray} from 'drizzle-orm';
 import {withBody} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
@@ -91,7 +98,8 @@ import {chooseAlfredModel} from './models.ts';
 import {alfredSystem, alfredTools, ANSWER_NUDGE, fenced, MAX_OUTPUT_TOKENS} from './prompt.ts';
 import {attachmentFile} from '../queries/mailBody.ts';
 import {inviteOf} from './proposals.ts';
-import {actionMode, actionRow, askedTools, deniedTools, permissionRows, permitsOf} from './permissions.ts';
+import {actionMode, actionRow, askedTools, deniedTools, MAIL_TOOL, mailTool, permissionRows, permitsOf} from './permissions.ts';
+import {actMail, failedMail, mailLine, mailProposalFor} from './mailActions.ts';
 import type {AlfredPermission} from './permissions.ts';
 import {PAUSE_WINDOW_MS, pausesOfChat, raisePause} from './pauses.ts';
 import {answeringEnded, dropIfUnanswered, pauseEnded, pauseShown, trailTaken} from './answering.ts';
@@ -160,6 +168,9 @@ export const REFUSED_RESULT = `The user denied this. ${withoutIt('they denied it
 /** The result a call under Ask gets when the user didn't answer by its deadline. */
 export const EXPIRED_RESULT = `The user didn't answer in time, so this counts as denied. ${withoutIt('they didn\'t answer in time')}`;
 
+/** The result an action gets past the most a question may do or propose. */
+const TOO_MANY = `That's ${MAX_ACTIONS} for this question, the most one question can do or propose, so this wasn't done: don't call it again. Say how many of what they asked for are left, and that they can ask again for those.`;
+
 /** The result a tool call gets when the user stopped the answer before it ran. */
 export const STOPPED_RESULT = 'Stopped by the user.';
 /** Said before the next question after a stopped answer. */
@@ -206,6 +217,7 @@ function stepOf(store: Store, name: string, input: Record<string, unknown> | nul
   if (name === 'propose_change') return {tool: 'propose_change'};
   if (name === 'complete_task') return {tool: 'complete_task'};
   if (name === 'delete_item') return {tool: 'delete_item'};
+  if (name === MAIL_TOOL && (MAIL_ACTIONS as readonly unknown[]).includes(input?.action)) return {tool: 'mark_conversation', action: input!.action as MailAction};
   if (name === 'draft_email' && (input?.kind === 'reply' || input?.kind === 'new')) {
     if (input.kind === 'new') return typeof input.to === 'string' && input.to.trim() ? {tool: 'draft_email', kind: 'new', to: input.to.trim().slice(0, 80)} : null;
     // Named by whom the reply answers: the thread's newest email the user didn't send.
@@ -340,7 +352,7 @@ export function present(store: Store, conversationId: number, turn: Turn, regist
   const fixes: FixProposalOut[] = turn.fixes.map(({evidence_ids: evidence, ...fix}) => ({...fix, evidence: sourcesOf(store, evidence)}));
   return {
     conversation_id: conversationId, turn_id: turn.id, at: turn.at, question: turn.question, answer: turn.answer, emphasis: turn.emphasis,
-    sources: sourcesOf(store, turn.sourceIds), items: turn.itemSources, applications: turn.applicationSources, searched: turn.searched, proposals: turn.proposals, fixes,
+    sources: sourcesOf(store, turn.sourceIds), items: turn.itemSources, applications: turn.applicationSources, searched: turn.searched, proposals: turn.proposals, fixes, mail: turn.mail,
     trail: turn.trail, stopped: turn.stopped, choices: turn.choices, pressed: turn.pressed, drafts: presentDrafts(store, turn.id, turn.drafts), check_ins: presentCheckIns(store, turn.id, turn.checkIns),
     actions: presentActions(store, turn.id, registered), ...(turn.failed ? {failed: true} : {}),
   };
@@ -368,6 +380,19 @@ export function fixActed(store: Store, turnId: number, index: number, acted: boo
   if (!turn?.fixes[index]) throw notFound('No such fix.');
   const fixes = turn.fixes.map((fix, at) => (at === index ? {...fix, acted} : fix));
   store.db.update(t.alfredTurns).set({fixes}).where(eq(t.alfredTurns.id, turnId)).run();
+}
+
+/**
+ * POST /api/alfred/acted with `mail`: an answer's mail proposal was applied, so the next question
+ * says so, or undone, so it no longer is (and one already said is said again, undone).
+ */
+export function mailActed(store: Store, turnId: number, index: number, acted: boolean) {
+  const turn = store.db.select({mail: t.alfredTurns.mail, conversationId: t.alfredTurns.conversationId}).from(t.alfredTurns).where(eq(t.alfredTurns.id, turnId)).get();
+  if (!turn?.mail[index]) throw notFound('No such proposal.');
+  const mail = turn.mail.map((one, at) => (at === index ? {...one, acted} : one));
+  store.db.update(t.alfredTurns).set({mail}).where(eq(t.alfredTurns.id, turnId)).run();
+  // The chat shows it on the user's other screens too: applied, the chip goes; undone, it's back.
+  noteLive(store, {type: 'alfred', conversations: [turn.conversationId], check_ins: []});
 }
 
 /**
@@ -508,6 +533,10 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   const fixKey = (turnId: number, index: number) => `fix:${turnId}:${index}`;
   const applied = earlier.flatMap(turn => turn.fixes.flatMap((fix, index) => (fix.acted && !noted.has(fixKey(turn.id, index)) ? [{key: fixKey(turn.id, index), fix}] : [])));
   const undone = earlier.flatMap(turn => turn.fixes.flatMap((fix, index) => (!fix.acted && noted.has(fixKey(turn.id, index)) ? [{key: fixKey(turn.id, index), fix}] : [])));
+  // Mail proposals applied since, and undone, as fixes are ("mail:turn:index").
+  const mailKey = (turnId: number, index: number) => `mail:${turnId}:${index}`;
+  const mailApplied = earlier.flatMap(turn => turn.mail.flatMap((one, index) => (one.acted && !noted.has(mailKey(turn.id, index)) ? [{key: mailKey(turn.id, index), one}] : [])));
+  const mailUndone = earlier.flatMap(turn => turn.mail.flatMap((one, index) => (!one.acted && noted.has(mailKey(turn.id, index)) ? [{key: mailKey(turn.id, index), one}] : [])));
   const actedLine = [
     ...acted.map(({turn, proposal}) => {
       // Set as a reminder instead: its words and time as set, which may have been edited.
@@ -518,6 +547,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     }),
     ...applied.map(({fix}) => `The user applied the proposed fix ${JSON.stringify(fix.line)}.`),
     ...undone.map(({fix}) => `The user undid the fix ${JSON.stringify(fix.line)}.`),
+    ...mailApplied.map(({one}) => `The user applied your proposal: ${mailLine(one, true)}.`),
+    ...mailUndone.map(({one}) => `The user undid it after applying your proposal: ${mailLine(one, true)}; it's back as it was.`),
   ].join(' ');
   // The fix on screen as a follow-up is asked: one of this thread's, in its own words.
   const shownTurn = input.fix ? earlier.find(turn => turn.id === input.fix!.turn_id) : undefined;
@@ -625,6 +656,10 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     // the applications they touched, left out of the answer's cited ones.
     let fixesDone = 0;
     const fixedApplications = new Set<number>();
+    // His proposals to change a mail conversation this question, for the user's Apply.
+    const mails: MailProposalOut[] = [];
+    // What a question has taken of its MAX_ACTIONS: done, proposed, fixes and mail proposals.
+    const taken = () => context.proposals.length + actions.length + (context.fixes?.length ?? 0) + mails.length;
     // A pause was raised in this model call's tools: the call that resumes him isn't a step.
     let raisedNow = false;
     // How many of each action tool he did, all told and before this model call.
@@ -700,6 +735,12 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
             }
             if (isActionTool(call.name)) {
               results.push(await actionCall(call, turn.toolCalls));
+              continue;
+            }
+            if (call.name === MAIL_TOOL) {
+              // Its result names the conversation, by its subject and sender.
+              readMail = true;
+              results.push(await mailCall(call, turn.toolCalls));
               continue;
             }
             const fixing = fixingOf(registered, call.name)?.fixing;
@@ -798,7 +839,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     const quiet = final.quiet;
     return save({
       answer: found ? final.text : null, emphasis: found ? emphasisOf(final.text, final.emphasis) : [],
-      sourceIds, itemSources, applicationSources, searched, proposals, fixes,
+      sourceIds, itemSources, applicationSources, searched, proposals, fixes, mail: mails,
       // A check-in's run asks the user nothing, so it offers none; nor does an answer that couldn't find it.
       choices: found && !checkIn ? final.choices : [],
     }, null, final.name, quiet, drafting?.drafts ?? [], settingUp?.checkIns ?? []);
@@ -858,9 +899,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     async function actionCall(call: ToolCall, calls: ToolCall[]): Promise<ToolResult> {
       const name = call.name as ActionTool;
       const refused = (reason: string): ToolResult => ({id: call.id, output: JSON.stringify({error: reason}), error: true});
-      if (context.proposals.length + actions.length + (context.fixes?.length ?? 0) >= MAX_ACTIONS) {
-        return refused(`That's ${MAX_ACTIONS} for this question, the most one question can do or propose, so this wasn't done: don't call it again. Say how many of what they asked for are left, and that they can ask again for those.`);
-      }
+      if (taken() >= MAX_ACTIONS) return refused(TOO_MANY);
       const key = `${call.name} ${JSON.stringify(call.input)}`;
       if (fellBack.has(key)) return refused('That is already proposed in your answer; don\'t propose it again.');
       if (await prepared(call)) return stoppedResult(call);
@@ -929,9 +968,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     async function fixCall(call: ToolCall, calls: ToolCall[], fixing: Fixing): Promise<ToolResult> {
       const refused = (reason: string): ToolResult => ({id: call.id, output: JSON.stringify({error: reason}), error: true});
       const fixes = context.fixes ?? (context.fixes = []);
-      if (context.proposals.length + actions.length + fixes.length >= MAX_ACTIONS) {
-        return refused(`That's ${MAX_ACTIONS} for this question, the most one question can do or propose, so this wasn't done: don't call it again. Say how many of what they asked for are left, and that they can ask again for those.`);
-      }
+      if (taken() >= MAX_ACTIONS) return refused(TOO_MANY);
       if (fixes.length + fixesDone >= MAX_FIXES) return refused(`Only ${MAX_FIXES} fixes per answer; propose the rest when the user asks again.`);
       const key = `${call.name} ${JSON.stringify(call.input)}`;
       if (fellBack.has(key)) return refused('That is already proposed in your answer; don\'t propose it again.');
@@ -983,6 +1020,60 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     }
 
     /**
+     * A mark_conversation call: built as a proposal, then proposed, asked for or done as its pair's
+     * row in Settings › Alfred says (see the top of this file). Done, it always meets the intent
+     * check first: acting on mail is reading it. `calls` are the model call's own, for how many of
+     * this row's the check is asked about.
+     */
+    async function mailCall(call: ToolCall, calls: ToolCall[]): Promise<ToolResult> {
+      const refused = (reason: string): ToolResult => ({id: call.id, output: JSON.stringify({error: reason}), error: true});
+      if (taken() >= MAX_ACTIONS) return refused(TOO_MANY);
+      const key = `${call.name} ${JSON.stringify(call.input)}`;
+      if (fellBack.has(key)) return refused('That is already proposed in your answer; don\'t propose it again.');
+      const built = mailProposalFor(context, call.input);
+      if (failedMail(built)) return {id: call.id, output: built.output, error: true};
+      const tool = mailTool(built.action);
+      const keep = (extra: Record<string, unknown> = {}): ToolResult => {
+        took({tool: 'mark_conversation', action: built.action});
+        mails.push(built);
+        return {id: call.id, output: JSON.stringify({ready: true, proposed: built.line, ...extra})};
+      };
+      const row = actionRow(permits, tool);
+      let mode = checkIn || !row ? 'propose' : actionMode(permits, tool);
+      if (mode === 'propose') return keep();
+      if (mode === 'act') {
+        // How many of this row's: those done in earlier model calls, and this call's own.
+        const ofRow = calls.filter(one => one.name === MAIL_TOOL && (MAIL_ACTIONS as readonly unknown[]).includes(one.input?.action) && mailTool(one.input!.action as MailAction) === tool).length;
+        const intent = await intended(tool, (doneEarlier.get(tool) ?? 0) + ofRow);
+        if (intent === 'stopped') return stoppedResult(call);
+        if (intent !== 'asked') mode = 'ask';
+      }
+      if (mode === 'ask') {
+        const verdict = await pause(call, row!, built.line);
+        if (verdict === 'stopped') return stoppedResult(call);
+        if (verdict !== 'allowed') {
+          fellBack.add(key);
+          const why = verdict === 'denied' ? 'The user denied doing it directly' : 'The user didn\'t answer in time';
+          return keep({note: `${why}, so it's proposed instead: a card in your answer they can apply themselves. Say so in a few words; never say it was done.`});
+        }
+      }
+      if (signal.aborted) return stoppedResult(call);
+      const line = mailLine(built, true);
+      let actionId: number;
+      try {
+        actionId = actMail(store, built, line, {conversationId: thread?.id ?? begin(), askId: input.ask_id ?? null, question: input.question});
+      } catch (error) {
+        if (!(error instanceof SetpointError)) throw error;
+        return refused(`Setpoint couldn't do it: ${error.message} Say so; never say it was done.`);
+      }
+      actions.push(actionId);
+      actionLines.push(line);
+      doneBy.set(tool, (doneBy.get(tool) ?? 0) + 1);
+      took({tool: 'acted', kind: 'mail', action: built.action, line});
+      return {id: call.id, output: JSON.stringify({done: true, did: line, note: 'It\'s done now, shown in your answer with Undo. Say so in a few words.'})};
+    }
+
+    /**
      * Readies what a tool call needs that the tools can't wait for: a proposal takes what the email's
      * invite says, and a PDF's bytes come through the email's account (errors leave none). True when
      * the user stopped the answer meanwhile, so the call isn't run.
@@ -999,11 +1090,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
 
     /** The stopped turn, kept: its trail and the words written, and the thread ready to go on from it. */
     function keepStopped(words: string | null): AnswerOut {
-      const proposed = context.proposals.length > 0 || (context.fixes?.length ?? 0) > 0;
+      const proposed = context.proposals.length > 0 || (context.fixes?.length ?? 0) > 0 || mails.length > 0;
       const wrote = (drafting?.drafts.length ?? 0) > 0;
       const setUp = (settingUp?.checkIns.length ?? 0) > 0;
       const did = actionLines.length ? `What you did before it was stopped stands, and the user can see it: ${actionLines.join('; ')}.` : '';
-      return save({answer: words, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], stopped: true},
+      return save({answer: words, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], mail: [], stopped: true},
         [STOPPED_NOTE, did, proposed && STOPPED_UNSHOWN, wrote && STOPPED_UNSAVED, setUp && STOPPED_NO_CHECK_IN].filter(Boolean).join(' '));
     }
 
@@ -1013,7 +1104,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
      * of what stands said before the next.
      */
     function keepFailed() {
-      save({answer: null, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], failed: true}, failedNote(actionLines), null, false, [], [], true);
+      save({answer: null, emphasis: [], sourceIds: [], itemSources: [], applicationSources: [], searched: [], proposals: [], fixes: [], mail: [], failed: true}, failedNote(actionLines), null, false, [], [], true);
     }
 
     /**
@@ -1022,12 +1113,12 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
      */
     function save(answered: Omit<typeof t.alfredTurns.$inferInsert, 'id' | 'conversationId' | 'at' | 'question' | 'trail' | 'drafts' | 'checkIns'>, note: string | null, name: string | null = null, quiet = false, written: PreparedDraft[] = [], setUp: PreparedCheckIn[] = [], failed = false): AnswerOut {
       return transaction(store, () => {
-        const unsaid = new Set(undone.map(one => one.key));
+        const unsaid = new Set([...undone, ...mailUndone].map(one => one.key));
         const kept = [...noted].filter(key => !unsaid.has(key));
         // A failed turn leaves the transcript as it was before the question, which wasn't heard.
         const transcript = failed
           ? {...(thread?.transcript ?? {items: [], pending: [], seen: []}), ...(note ? {note} : {})}
-          : {items, pending, seen: [...context.seen], noted: [...kept, ...acted.map(one => one.key), ...applied.map(one => one.key)], ...(note ? {note} : {})};
+          : {items, pending, seen: [...context.seen], noted: [...kept, ...acted.map(one => one.key), ...applied.map(one => one.key), ...mailApplied.map(one => one.key)], ...(note ? {note} : {})};
         // Set once the chat holds mail; never cleared.
         let conversationId: number;
         if (thread) {
