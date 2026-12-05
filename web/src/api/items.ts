@@ -169,6 +169,12 @@ export const completeItem = (id: number, done: boolean, occurrenceDate: string |
     return command;
   }));
 
+/** Alfred's proposed complete or delete, pressed on his card: waited on until its provider settles it, as his card has nothing on the grid to fail in place. */
+export const closeSettled = (id: number, close: {kind: 'complete' | 'delete'; scope: RecurringScope; occurrence_start: string | null; due_date: string | null; recurring: boolean}) =>
+  change(() => afterPending(async () => untilSettled(await (close.kind === 'complete'
+    ? sendJson<CommandOut>('POST', taskCompletePath(id, true), {done: true, occurrence_date: close.recurring ? close.due_date : null})
+    : sendJson<CommandOut>('POST', `/items/${id}/delete`, {scope: close.scope, occurrence_start: close.occurrence_start})))));
+
 /** A task's subtasks in a new order, every one named. */
 export const reorderSubtasks = (id: number, subtaskIds: number[]) =>
   change(() => afterPending(() => sendJson<CommandOut>('PUT', `/items/${id}/subtasks/order`, {subtask_ids: subtaskIds})));

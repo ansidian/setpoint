@@ -1179,9 +1179,11 @@ export const alfredActions = sqliteTable('alfred_actions', {
   askId: text('ask_id'),
   // The question it was done for, for a turn a restart cut off (keepCutOff).
   question: text('question').notNull(),
-  kind: text('kind', {enum: ['create', 'change']}).notNull(),
+  kind: text('kind', {enum: ['create', 'change', 'complete', 'delete']}).notNull(),
   itemKind: text('item_kind', {enum: ITEM_KINDS}).notNull(),
   itemId: integer('item_id').notNull(),
+  // A recurring event's occurrence he changed, by its start, so his line opens that one.
+  occurrenceStart: text('occurrence_start'),
   commandId: integer('command_id').notNull().references(() => commands.id),
   line: text('line').notNull(),
   after: text('after', {mode: 'json'}).$type<Record<string, unknown>>().notNull(),
@@ -1192,7 +1194,7 @@ export const alfredActions = sqliteTable('alfred_actions', {
 }, table => [
   index('alfred_actions_turn').on(table.turnId),
   index('alfred_actions_conversation').on(table.conversationId),
-  check('alfred_actions_kind', sql`${table.kind} in ('create', 'change')`),
+  check('alfred_actions_kind', sql`${table.kind} in ('create', 'change', 'complete', 'delete')`),
 ]);
 
 /**

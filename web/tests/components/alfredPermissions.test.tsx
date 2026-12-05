@@ -1,10 +1,11 @@
 // Settings › Alfred › Permissions: a row's menu changes its setting, keeping only what differs from
 // the row's default; a section's menu sets every row in it at once and reads Mixed while they differ.
-// Each offers Always allow, Ask and Deny. The server is faked at fetch, its settings changed by each PATCH.
+// Each offers Always allow, Ask and Deny, but a row offering fewer (a delete's Ask and Deny) offers
+// only those, and its section's Always allow leaves it at Ask while the section reads Always allow. The server is faked at fetch, its settings changed by each PATCH.
 import type {AlfredPermissionsOut, Settings, SettingsPatch} from '@setpoint/shared';
 import {DEFAULT_SETTINGS} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
-import {page} from 'vitest/browser';
+import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {clearCache} from '../../src/api/client.ts';
 import {AlfredSettingsPage} from '../../src/app/settings/Alfred.tsx';
@@ -14,6 +15,10 @@ const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200,
 const row = (id: string, name: string) => ({id, name, description: `${name}, described`, default: 'allow' as const, states: ['allow' as const, 'ask' as const, 'deny' as const]});
 const ROWS: AlfredPermissionsOut = {sections: [
   {name: 'Mail', rows: [row('read_mail', 'Search and read mail'), row('read_attachments', 'Read PDF attachments')]},
+  {name: 'Calendar and tasks', rows: [
+    {...row('complete_items', 'Complete tasks'), default: 'deny' as const},
+    {...row('delete_items', 'Delete events and tasks'), default: 'deny' as const, states: ['ask' as const, 'deny' as const]},
+  ]},
   {name: 'Alfred', rows: [row('write_drafts', 'Write drafts')]},
 ]};
 
@@ -90,4 +95,19 @@ test('a row and a section can be set to Ask', async () => {
   await pick('Every row in Mail', 'Ask');
   await expect.element(menu('Every row in Mail')).toHaveTextContent('Ask');
   expect(patches.at(-1)).toEqual({alfred: {permissions: {read_mail: 'ask', read_attachments: 'ask'}}});
+});
+
+test('a row offering only Ask and Deny offers no Always allow, and its section\'s Always allow leaves it at Ask', async () => {
+  await render(<div className="settings"><AlfredSettingsPage /></div>);
+  await expect.element(menu('Delete events and tasks')).toHaveTextContent('Deny');
+  await menu('Delete events and tasks').click();
+  await expect.element(page.getByRole('menuitemradio', {name: 'Ask'})).toBeVisible();
+  expect(page.getByRole('menuitemradio', {name: 'Always allow'}).query()).toBeNull();
+  await userEvent.keyboard('{Escape}');
+
+  await pick('Every row in Calendar and tasks', 'Always allow');
+  await expect.element(menu('Complete tasks')).toHaveTextContent('Always allow');
+  await expect.element(menu('Delete events and tasks')).toHaveTextContent('Ask');
+  await expect.element(menu('Every row in Calendar and tasks')).toHaveTextContent('Always allow');
+  expect(patches.at(-1)).toEqual({alfred: {permissions: {complete_items: 'allow', delete_items: 'ask'}}});
 });

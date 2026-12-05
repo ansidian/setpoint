@@ -1,21 +1,21 @@
 // What Alfred does himself, when Settings › Alfred lets him: a proposal he'd have made (propose_item,
-// propose_change) carried out through the command layer the app's own Create and Save use, as
-// createItem and updateItem. The command and its record (alfred_actions) are one write: a record
+// propose_change, complete_task, delete_item) carried out through the command layer the app's own
+// Create, Save, check and Delete use, as createItem, updateItem, completeItem and deleteItem. The command and its record (alfred_actions) are one write: a record
 // that can't be written leaves no command, and a command refused (a read-only calendar, a bad time)
 // leaves no record and falls back to the proposal.
 //
 // Each action shows in his answer as a line in the past ("Created ‘Dentist’ Tue at 3:00 PM") with its
 // command's state: pending, confirmed, or failed with the provider's words, Try again and Move back.
-// Its Undo works for as long as it can: a create is deleted, a change is changed back, through the
-// same commands. Once the item has changed since (a later change to it, here or at the provider, or
+// Its Undo works for as long as it can: a create is deleted, a change is changed back, a completed
+// task reopened, through the same commands. A delete has none: it's only ever done after asking. Once the item has changed since (a later change to it, here or at the provider, or
 // it's gone), the line says it can no longer be undone. A repeating item's change has no Undo, as the
 // calendar has none. An undo is said to him before the next question, once.
 //
 // The record is kept with its chat from the moment it's written, before the answer's turn exists
 // (`turn_id` null until then): a stopped or failed answer keeps its actions in a turn of its own, and
 // one a restart cut off is kept at start (keepCutOff) with what it did.
-import type {ActionUndoState, AnswerActionOut, ItemChanges, ItemCreateInput, ItemOut, ProposalItemOut, ProposalOut, RecurringScope, SavedPlace} from '@setpoint/shared';
-import {itemCreateInput, savedPlaceFor} from '@setpoint/shared';
+import type {ActionUndoState, AnswerActionOut, AnswerItemOut, ItemChanges, ItemCreateInput, ItemOut, ProposalItemOut, ProposalOut, RecurringScope, SavedPlace} from '@setpoint/shared';
+import {itemCreateInput, proposalAction, savedPlaceFor} from '@setpoint/shared';
 import {formatOf, readDescription, sourceLine, writeDescription} from '@setpoint/shared/richText';
 import {and, asc, eq, gt, inArray, isNull} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
@@ -23,8 +23,9 @@ import {addDays, daysBetween, localDay, localTime} from '../domain/time.ts';
 import {conflict, notFound, SetpointError} from '../errors.ts';
 import {commandPresenter, getCommand} from '../commands/index.ts';
 import type {CommandRow} from '../commands/index.ts';
-import {createItem, deleteItem, updateItem} from '../commands/items.ts';
-import {itemDetail} from '../queries/items.ts';
+import {completeItem, createItem, deleteItem, updateItem} from '../commands/items.ts';
+import {itemDetail, itemsInRange} from '../queries/items.ts';
+import {answerItemOf} from './tools.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 
@@ -70,7 +71,15 @@ const FIELD_WORDS: Partial<Record<keyof ItemChanges, string>> = {
  * ‘Dentist’ to Thu at 3:00 PM"), or as he asks to do it ("Create ‘Dentist’ Tue at 3:00 PM").
  */
 export function actionLine(proposal: ProposalOut, timeZone: string, today: string, done: boolean): string {
-  const {change} = proposal;
+  const {change, close} = proposal;
+  if (close) {
+    const {item} = close;
+    const when = whenWords(item, timeZone, today);
+    if (close.kind === 'complete') return `${done ? 'Completed' : 'Complete'} ‘${item.title}’${item.recurring && when ? ` for ${when}` : ''}`;
+    // A recurring event's delete says which of its events; a repeating task goes with all its repeats.
+    const scope = item.kind === 'event' && item.recurring ? `, ${SCOPE_WORDS[close.scope]}` : item.recurring ? ', and all its repeats' : '';
+    return `${done ? 'Deleted' : 'Delete'} ‘${item.title}’${when ? ` ${when}` : ''}${scope}`;
+  }
   if (!change) {
     const when = whenWords(proposal.item, timeZone, today);
     return `${done ? 'Created' : 'Create'} ‘${proposal.item.title}’${when ? ` ${when}` : ''}`;
@@ -99,7 +108,7 @@ export function actionLine(proposal: ProposalOut, timeZone: string, today: strin
  */
 export function createInputOf(proposal: ProposalOut, timeZone: string, places: readonly SavedPlace[], origin: string | null): ItemCreateInput | null {
   const item = proposal.item;
-  if (proposal.change || !item.title.trim() || item.calendar_id === null) return null;
+  if (proposal.change || proposal.close || !item.title.trim() || item.calendar_id === null) return null;
   const source = proposal.source;
   const url = source?.url?.startsWith('/') ? (origin ? new URL(source.url, origin).href : null) : source?.url ?? null;
   const blocks = [...(source ? sourceLine({subject: source.subject, url}) : []), ...readDescription(formatOf(item.kind), item.description).blocks];
@@ -165,11 +174,18 @@ export interface ActionFor {
  */
 export function act(store: Store, proposal: ProposalOut, create: ItemCreateInput | null, line: string, done: ActionFor): ActionDone {
   return transaction(store, () => {
-    const {change} = proposal;
+    const {change, close} = proposal;
     let command: CommandRow;
-    let after: Record<string, unknown>;
+    let after: Record<string, unknown> = {};
     let inverse: ItemChanges | null = null;
-    if (change) {
+    if (close?.kind === 'complete') {
+      // A repeating task completes its open occurrence, which becomes an item of its own: Undo reopens that.
+      command = completeItem(store, close.item.id, true, close.item.recurring ? close.item.due_date : null);
+      after = {done: true};
+    } else if (close?.kind === 'delete') {
+      // As the calendar's own Delete sends it: the occurrence it was asked from, whatever the scope.
+      command = deleteItem(store, close.item.id, {scope: close.scope, occurrence_start: close.item.occurrence_start});
+    } else if (change) {
       command = updateItem(store, change.item.id, {changes: change.changes, scope: change.scope, occurrence_start: change.item.occurrence_start});
       const keys = KEPT.filter(key => key in change.changes);
       after = keptOf({...change.item, ...change.changes} as ItemOut, keys);
@@ -181,8 +197,8 @@ export function act(store: Store, proposal: ProposalOut, create: ItemCreateInput
       after = keptOf({...create, calendar_id: create.calendar_id} as unknown as ItemOut);
     }
     const id = store.db.insert(t.alfredActions).values({
-      conversationId: done.conversationId, askId: done.askId, question: done.question, kind: change ? 'change' : 'create', itemKind: proposal.kind,
-      itemId: command.targetId, commandId: command.id, line, after, inverse, createdAt: isoNow(store),
+      conversationId: done.conversationId, askId: done.askId, question: done.question, kind: proposalAction(proposal), itemKind: proposal.kind,
+      itemId: command.targetId, occurrenceStart: change?.item.occurrence_start ?? null, commandId: command.id, line, after, inverse, createdAt: isoNow(store),
     }).returning({id: t.alfredActions.id}).get().id;
     return {actionId: id, command, line};
   });
@@ -192,6 +208,8 @@ type ActionRow = typeof t.alfredActions.$inferSelect;
 
 /** Whether an action's Undo can work now, as its line shows it. */
 function undoState(store: Store, row: ActionRow, command: CommandRow): ActionUndoState {
+  // A delete has no Undo: asking first was its confirmation.
+  if (row.kind === 'delete') return 'none';
   if (row.undoCommandId !== null) return 'undone';
   if (command.state !== 'confirmed') return 'waiting';
   if (row.kind === 'change' && row.inverse === null) return 'repeating';
@@ -205,7 +223,32 @@ function undoState(store: Store, row: ActionRow, command: CommandRow): ActionUnd
   } catch {
     return 'changed';
   }
+  if (row.kind === 'complete') {
+    // Todoist moved a repeating task on past it, or it was reopened since.
+    if (!item.done || !item.can_reopen) return 'changed';
+    // A repeating task Todoist didn't say how it repeats reopens in Todoist only.
+    return item.recurring && !item.due_string ? 'repeating' : 'ready';
+  }
   return Object.entries(row.after).every(([key, value]) => same(item[key as Kept], value)) ? 'ready' : 'changed';
+}
+
+/**
+ * The item an action's line opens, as the calendar has it now (a completed task is still there): an
+ * occurrence changed alone is an item of its own; one changed with the series is found by its start.
+ * None for a delete, an undone create, or one gone.
+ */
+function opened(store: Store, row: ActionRow): AnswerItemOut | null {
+  if (row.kind === 'delete' || (row.kind === 'create' && row.undoCommandId !== null)) return null;
+  try {
+    // An item of its own (an occurrence changed alone is one), else the series' occurrence by its start.
+    const item = itemDetail(store, row.itemId);
+    if (!row.occurrenceStart || !item.recurrence) return answerItemOf(item, store.timeZone);
+    const day = localDay(row.occurrenceStart, store.timeZone);
+    const occurrence = itemsInRange(store, addDays(day, -1), addDays(day, 2)).items.find(one => one.id === row.itemId && one.occurrence_start === row.occurrenceStart);
+    return occurrence ? answerItemOf(occurrence, store.timeZone) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A turn's actions as its answer shows them, in the order he did them. */
@@ -220,6 +263,7 @@ export function presentActions(store: Store, turnId: number): AnswerActionOut[] 
     return {
       action_id: row.id, kind: row.kind, item_kind: row.itemKind, item_id: row.itemId, line: row.line,
       command: presentCommand(command), undo: undoState(store, row, command), undo_command: undo ? presentCommand(undo) : null,
+      item: opened(store, row),
     };
   });
 }
@@ -242,9 +286,12 @@ export function undoAction(store: Store, actionId: number): AnswerActionOut {
     const state = undoState(store, row, getCommand(store, row.commandId));
     if (state === 'undone') throw conflict('not_undoable', 'That was already undone.');
     if (state === 'waiting') throw conflict('not_undoable', 'It isn’t done yet, so there’s nothing to undo.');
-    if (state === 'repeating') throw conflict('not_undoable', 'A repeating item’s change can’t be undone here.');
+    if (state === 'repeating') throw conflict('not_undoable', row.kind === 'complete' ? 'This repeating task reopens in Todoist, not here.' : 'A repeating item’s change can’t be undone here.');
+    if (state === 'none') throw conflict('not_undoable', 'A delete can’t be undone.');
     if (state === 'changed') throw conflict('not_undoable', 'It has changed since, so it can no longer be undone.');
-    const command = row.kind === 'create' ? deleteItem(store, row.itemId, {scope: 'all', occurrence_start: null}) : updateItem(store, row.itemId, {changes: row.inverse!, scope: 'this', occurrence_start: null});
+    const command = row.kind === 'create' ? deleteItem(store, row.itemId, {scope: 'all', occurrence_start: null})
+      : row.kind === 'complete' ? completeItem(store, row.itemId, false)
+        : updateItem(store, row.itemId, {changes: row.inverse!, scope: 'this', occurrence_start: null});
     store.db.update(t.alfredActions).set({undoCommandId: command.id}).where(eq(t.alfredActions.id, row.id)).run();
     noteLive(store, {type: 'alfred', conversations: [row.conversationId], check_ins: []});
   });

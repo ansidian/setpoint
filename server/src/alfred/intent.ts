@@ -40,6 +40,7 @@ export const INTENT_KINDS: Record<string, string> = {
   // An action, done directly under Always allow (ask.ts checks these itself, with how many).
   propose_item: 'new events added to the user\'s calendar, or new tasks added to their Todoist',
   propose_change: 'changes to events or tasks already on the user\'s calendar or in their Todoist (moving one to another time, renaming it, changing its details)',
+  complete_task: 'tasks in the user\'s Todoist marked done',
 };
 
 /** The tools whose making meets the check in a chat that has read mail, as ask.ts's tool loop runs them; an action's call meets it in its own path. */

@@ -5,6 +5,7 @@
 // section's header has the same menu: it sets every row in the section, and reads Mixed while they
 // differ.
 import type {AiOut, AlfredPermissionRowOut, AlfredPermissionsOut, AlfredPermissionState, Settings} from '@setpoint/shared';
+import {ALFRED_PERMISSION_STATES} from '@setpoint/shared';
 import {useResource} from '../../api/client.ts';
 import {SETTINGS_PATH} from '../../api/items.ts';
 import {AI_PATH, ALFRED_PERMISSIONS_PATH, patchSettings} from '../../api/settings.ts';
@@ -25,7 +26,15 @@ const STATES: Record<AlfredPermissionState, {label: string; icon: IconName}> = {
   deny: {label: 'Deny', icon: 'block'},
 };
 
-const stateOf = (settings: Settings, row: AlfredPermissionRowOut) => settings.alfred.permissions[row.id] ?? row.default;
+/**
+ * The state a row takes when `state` is asked for: itself when the row offers it, else the nearest
+ * it offers below it (Always allow on a row with no Always allow, such as Delete, is Ask), as the
+ * server reads a stored one.
+ */
+const offeredState = (row: AlfredPermissionRowOut, state: AlfredPermissionState): AlfredPermissionState =>
+  row.states.includes(state) ? state : state === 'allow' && row.states.includes('ask') ? 'ask' : 'deny';
+
+const stateOf = (settings: Settings, row: AlfredPermissionRowOut) => offeredState(row, settings.alfred.permissions[row.id] ?? row.default);
 
 /** A state's menu: the current one with its glyph (or Mixed), opening to the choices. */
 function PermissionMenu({value, states, label, onChange}: {value: AlfredPermissionState | null; states: AlfredPermissionState[]; label: string; onChange: (state: AlfredPermissionState) => void}) {
@@ -59,9 +68,11 @@ export function AlfredSettingsPage() {
   const permitting = useAttempt();
   const label = (id: string) => ai?.models.find(one => one.id === id)?.label ?? id;
   // Rows set as asked. The map keeps only what differs from a row's default.
-  const setRows = (current: Settings, rows: AlfredPermissionRowOut[], state: AlfredPermissionState) => {
+  // A section's header sets each row to the nearest state it offers.
+  const setRows = (current: Settings, rows: AlfredPermissionRowOut[], asked: AlfredPermissionState) => {
     const next = {...current.alfred.permissions};
     for (const row of rows) {
+      const state = offeredState(row, asked);
       if (state === row.default) delete next[row.id];
       else next[row.id] = state;
     }
@@ -88,12 +99,13 @@ export function AlfredSettingsPage() {
       </Section>
       <div className="set-part">
         <h3 className="set-part-t">Permissions</h3>
-        <p className="set-part-s">What Alfred may do in his chats. Set to Ask, he stops mid-answer until you allow or deny it. Denied, he doesn't read or write it and says so, and what he'd create or change he proposes for you to apply. Help me write isn't affected.</p>
+        <p className="set-part-s">What Alfred may do in his chats. Set to Ask, he stops mid-answer until you allow or deny it. Denied, he doesn't read or write it and says so, and what he'd create, change, complete or delete he proposes for you to apply. Help me write isn't affected.</p>
       </div>
       {!settings || !permissions ? <Section label="Mail"><SkeletonRows count={2} /></Section> : permissions.sections.map(section => {
-        const states = new Set(section.rows.map(row => stateOf(settings, row)));
-        const shared = states.size === 1 ? [...states][0]! : null;
-        const offered = section.rows[0]!.states.filter(state => section.rows.every(row => row.states.includes(state)));
+        // The header reads a state when every row is at it, or at its nearest (Delete at Ask under Always allow); else Mixed.
+        const shared = ALFRED_PERMISSION_STATES.find(state => section.rows.every(row => stateOf(settings, row) === offeredState(row, state))) ?? null;
+        // Every state a row of it offers: one a row doesn't (Always allow on Delete) leaves it at its nearest.
+        const offered = ALFRED_PERMISSION_STATES.filter(state => section.rows.some(row => row.states.includes(state)));
         return (
           <Section key={section.name} label={section.name} right={(
             <PermissionMenu value={shared} states={offered} label={`Every row in ${section.name}`} onChange={state => setRows(settings, section.rows, state)} />

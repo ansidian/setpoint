@@ -101,8 +101,11 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
   const [viewing, setViewing] = useState<ShownFix | null>(null);
   // The turns whose every source shows.
   const [allSources, setAllSources] = useState<ReadonlySet<number>>(new Set());
-  // The item whose card is open, by its turn and key.
-  const [openItem, setOpenItem] = useState<{turn: number; item: AnswerItemOut} | null>(null);
+  // The item whose card is open, by its turn and key, and whether a cited row or an action's line opened it.
+  const [openItem, setOpenItem] = useState<{turn: number; item: AnswerItemOut; from: 'src' | 'act'} | null>(null);
+  const isOpen = (turn: number, item: AnswerItemOut, from: 'src' | 'act') => openItem?.turn === turn && openItem.item.key === item.key && openItem.from === from;
+  const toggleItem = (turn: number, item: AnswerItemOut, from: 'src' | 'act') =>
+    (openOnAgenda ? openOnAgenda(item) : setOpenItem(open => (open?.turn === turn && open.item.key === item.key && open.from === from ? null : {turn, item, from})));
   const field = useRef<HTMLInputElement>(null);
   const card = useRef<HTMLDivElement>(null);
   // Closed (× or Esc), it folds away (app/fold.ts).
@@ -231,9 +234,9 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                 })} />
                 {turn.items.map(item => (
                   <button key={item.key} type="button" data-key={item.key} data-turn={turn.turn_id} aria-haspopup={openOnAgenda ? undefined : 'dialog'}
-                    className={openItem?.turn === turn.turn_id && openItem.item.key === item.key ? 'src item open' : 'src item'}
-                    aria-expanded={openOnAgenda ? undefined : openItem?.turn === turn.turn_id && openItem.item.key === item.key}
-                    onClick={() => (openOnAgenda ? openOnAgenda(item) : setOpenItem(open => (open?.turn === turn.turn_id && open.item.key === item.key ? null : {turn: turn.turn_id, item})))}>
+                    className={isOpen(turn.turn_id, item, 'src') ? 'src item open' : 'src item'}
+                    aria-expanded={openOnAgenda ? undefined : isOpen(turn.turn_id, item, 'src')}
+                    onClick={() => toggleItem(turn.turn_id, item, 'src')}>
                     <span className="line">
                       <Icon name={item.kind === 'task' ? 'task_alt' : 'event'} size={16} />
                       <span className="grow ell" data-find={mark}>{item.title}</span>
@@ -244,7 +247,10 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                 {turn.applications.map(application => <ApplicationRow key={application.application_id} application={application} opens={!phone} />)}
               </div>
             )}
-            {(turn.actions?.length ?? 0) > 0 && <div className="acts">{turn.actions!.map(action => <ActionLine key={action.action_id} action={action} />)}</div>}
+            {(turn.actions?.length ?? 0) > 0 && <div className="acts">{turn.actions!.map(action => (
+              <ActionLine key={action.action_id} action={action} turn={turn.turn_id}
+                open={Boolean(action.item) && isOpen(turn.turn_id, action.item!, 'act')} onOpen={item => toggleItem(turn.turn_id, item, 'act')} />
+            ))}</div>}
             {turn.proposals.map((proposal, at) => {
               const key = actedKey(turn.turn_id, at);
               // One set as a reminder instead shows the reminder in its place.
@@ -294,7 +300,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
           </>
         )}
         {loading && <ThreadSkeleton />}
-        {openItem && <AnswerItemCard key={`${openItem.turn}:${openItem.item.key}`} turn={openItem.turn} cited={openItem.item} timeZone={timeZone} onClose={() => setOpenItem(null)} />}
+        {openItem && <AnswerItemCard key={`${openItem.from}:${openItem.turn}:${openItem.item.key}`} turn={openItem.turn} cited={openItem.item} from={openItem.from} timeZone={timeZone} onClose={() => setOpenItem(null)} />}
         {failure && <div className="failed-line"><Icon name="error" size={16} /><span><SettingsLink text={failure} /></span></div>}
     </>
   );
@@ -339,7 +345,7 @@ export const answerItemRoute = (item: AnswerItemOut): Route => ({page: 'calendar
  * with the row, as a Today line's sits beside the sidebar (under the row where there's no room). It shows the item as the calendar has it now, read from its
  * day. A task completes here, and Edit and Open in Calendar go there (one with no date has no day to open on, so Edit alone). One that's gone says so.
  */
-function AnswerItemCard({turn, cited, timeZone, onClose}: {turn: number; cited: AnswerItemOut; timeZone: string; onClose: () => void}) {
+function AnswerItemCard({turn, cited, from, timeZone, onClose}: {turn: number; cited: AnswerItemOut; from: 'src' | 'act'; timeZone: string; onClose: () => void}) {
   // A task with no date is read by its id, as it has no day.
   const {data: day, error} = useResource<ItemsOut>(cited.date ? itemsPath(cited.date, addDays(cited.date, 1)) : null);
   const {data: undated, error: undatedError} = useResource<ItemOut>(cited.date ? null : itemPath(cited.id));
@@ -354,7 +360,7 @@ function AnswerItemCard({turn, cited, timeZone, onClose}: {turn: number; cited: 
   if (!item) return null;
   return (
     <ItemCard item={item} calendar={calendars?.find(calendar => calendar.id === item.calendar_id)} timeZone={timeZone}
-      line={`.answer .src.item[data-turn="${turn}"][data-key="${CSS.escape(cited.key)}"]`} lines=".answer .src.item"
+      line={`.answer ${from === 'src' ? '.src.item' : '.act-open'}[data-turn="${turn}"][data-key="${CSS.escape(cited.key)}"]`} lines=".answer .src.item, .answer .act-open"
       at={(line, host, size) => {
         // Beside the answer, its title level with the row: to its right, else (Alfred's window, at
         // the right end) to its left; where there's no room either side, under the row.

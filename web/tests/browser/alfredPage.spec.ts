@@ -12,7 +12,8 @@
 // a row set to Ask pausing him at his search for Allow or Deny, the chat kept and marked in Chats
 // from then, after a reload and on another screen, either one's Allow ending it on both; and with
 // Create events and tasks on Always allow, "add dentist Tuesday at 3" put on the calendar by him,
-// its line under his answer, and Undo taking it off.
+// its line under his answer, and Undo taking it off; and with Complete tasks on Always allow, "mark
+// pay rent done" completed by him, its line opening the task, and Undo reopening it.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -32,6 +33,9 @@ const PLUMBER = 'remind me to call the plumber Tuesday at 3';
 const DENTIST = 'when is my dentist appointment?';
 const PARKSIDE = 'what has Parkside written?';
 const ADD_DENTIST = 'add dentist Tuesday at 3';
+const RENT_DONE = 'mark pay rent done';
+// The seeded Pay rent's key, read by the check that completes it.
+let rentKey = '';
 const DENTIST_CHOICES = ['Dentist · Tue Oct 13, 3:00 PM', 'Dentist cleaning · Thu Oct 15, 10:00 AM'];
 
 /**
@@ -53,6 +57,10 @@ function pageAlfred({question, results}: AlfredTurn): Call {
   if (asked === ADD_DENTIST) {
     if (!results.some(result => 'done' in result)) return {name: 'propose_item', input: {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', end_time: '16:00'}};
     return {name: 'answer', input: {found: true, text: 'I added Dentist for Tue, Oct 13 at 3:00 PM.', source_ids: [], name: 'Dentist'}};
+  }
+  if (asked === RENT_DONE) {
+    if (!results.some(result => 'done' in result)) return {name: 'complete_task', input: {key: rentKey}};
+    return {name: 'answer', input: {found: true, text: 'I marked Pay rent done.', source_ids: [], name: 'Rent'}};
   }
   if (asked === DENTIST) return {name: 'answer', input: {found: true, text: 'You have two dentist visits coming up. Which one do you mean?', source_ids: [], choices: DENTIST_CHOICES, name: 'Dentist'}};
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
@@ -180,6 +188,38 @@ test('Alfred\'s page with Create events and tasks on Always allow: "add dentist 
     await done.getByRole('button', {name: 'Undo'}).click();
     await done.getByText('Undone').waitFor();
     await until('it left the calendar', dentists, count => count === before);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page with Complete tasks on Always allow: "mark pay rent done" completes it, its line opens the task, and Undo reopens it', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {complete_items: 'allow'}}});
+    const rent = async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-08')).items.find(item => item.title === 'Pay rent')!;
+    rentKey = (await rent()).key;
+    assert.equal((await rent()).done, false);
+    const page = await chatsPage(setpoint);
+    await page.getByRole('button', {name: 'New chat'}).click();
+    await page.getByLabel('Ask Alfred').fill(RENT_DONE);
+    await page.keyboard.press('Enter');
+    await pane(page).locator('.ans', {hasText: 'I marked Pay rent done.'}).waitFor();
+    const done = pane(page).getByRole('group', {name: 'Completed ‘Pay rent’'});
+    await done.getByRole('button', {name: 'Undo'}).waitFor();
+    assert.equal((await rent()).done, true, 'he completed it, with no Complete pressed');
+    assert.equal(await pane(page).getByRole('button', {name: 'Complete', exact: true}).count(), 0, 'no proposal beside it');
+
+    // Still there once done: its line opens the task's card.
+    await done.getByRole('button', {name: /Completed ‘Pay rent’/}).click();
+    await page.getByRole('dialog', {name: 'Pay rent'}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', {name: 'Pay rent'}).waitFor({state: 'detached'});
+
+    await done.getByRole('button', {name: 'Undo'}).click();
+    await done.getByText('Undone').waitFor();
+    await until('it was reopened', async () => (await rent()).done, isDone => !isDone);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

@@ -291,6 +291,8 @@ export type AskStep =
   | {tool: 'search_calendar'; query: string}
   | {tool: 'propose_item'; kind: 'event' | 'task'}
   | {tool: 'propose_change'}
+  | {tool: 'complete_task'}
+  | {tool: 'delete_item'}
   | {tool: 'draft_email'; kind: 'reply' | 'new'; to: string}
   | {tool: 'revise_draft'}
   | {tool: 'set_check_in'}
@@ -300,7 +302,7 @@ export type AskStep =
   | {tool: 'jobs_for_emails'}
   | {tool: 'propose_fix'}
   // Something he did himself: "Created ‘Dentist’ Tue at 3:00 PM", "Moved ‘Dentist’ to Thu at 3:00 PM".
-  | {tool: 'acted'; kind: 'create' | 'change'; item_kind: ItemKind; line: string};
+  | {tool: 'acted'; kind: ProposalAction; item_kind: ItemKind; line: string};
 
 /**
  * POST /api/alfred/ask, one server-sent event each: a step of the trail as Alfred takes it,
@@ -414,6 +416,25 @@ export interface ProposalChangeOut {
 }
 
 /**
+ * Alfred's proposal to complete a task or delete an event or task: the item (a recurring event's
+ * occurrence, a repeating task's open occurrence) as it was when he proposed it, and which of a
+ * recurring event's occurrences a delete takes. Nothing happens until the user presses Complete or
+ * Delete, which does it at once.
+ */
+export interface ProposalCloseOut {
+  kind: 'complete' | 'delete';
+  item: ItemOut;
+  scope: RecurringScope;
+}
+
+/** What a proposal does: create an item, change one, complete a task or delete an item. */
+export type ProposalAction = 'create' | 'change' | 'complete' | 'delete';
+
+/** What a proposal does, from its shape. */
+export const proposalAction = (proposal: Pick<ProposalOut, 'change' | 'close'>): ProposalAction =>
+  proposal.close?.kind ?? (proposal.change ? 'change' : 'create');
+
+/**
  * A pre-filled event or task the user reviews before anything is created (board 08). `conflict` is
  * "Free that evening" or "Overlaps Study group · 1h 30m" for an event with a date, null otherwise.
  * `message_id` is the email it came from, null for one Alfred made from the user's words. `source`
@@ -428,6 +449,8 @@ export interface ProposalOut {
   conflict: {free: boolean; label: string} | null;
   source?: ProposalSourceOut;
   change?: ProposalChangeOut;
+  // With `close`, it completes or deletes an existing item, and `item` is that item as it is.
+  close?: ProposalCloseOut;
   // In an Alfred answer: what he set beyond the title, day, times and place (a change says it in `change`).
   alfred?: AlfredField[];
   // In an Alfred answer: its Create or Save went through, so a later proposal leaves it be.
@@ -504,25 +527,30 @@ export interface AnswerOut {
  * Whether an action's Undo can work: `ready` (Undo shows), `changed` (the item has changed since, or
  * is gone, so it can no longer be undone), `repeating` (a repeating item's change: the calendar has no
  * Undo for it), `undone` (Undo was sent: `undo_command` says how it stands), or `waiting` while its
- * command is pending or failed (its own state shows instead).
+ * command is pending or failed (its own state shows instead), or `none` for a delete, which has no
+ * Undo: asking first was its confirmation.
  */
-export type ActionUndoState = 'ready' | 'changed' | 'repeating' | 'undone' | 'waiting';
+export type ActionUndoState = 'ready' | 'changed' | 'repeating' | 'undone' | 'waiting' | 'none';
 
 /**
- * Something Alfred did himself in an answer: created an event or task, or changed one. `line` says
+ * Something Alfred did himself in an answer: created an event or task, changed one, completed a
+ * task or deleted an event or task. `line` says
  * it in the past ("Created ‘Dentist’ Tue at 3:00 PM"). `command` is the change as the command layer
  * has it now: pending, confirmed, or failed with the provider's words, Try again and Move back.
  * `item_id` is the item it made or changed, to open on the calendar.
  */
 export interface AnswerActionOut {
   action_id: number;
-  kind: 'create' | 'change';
+  kind: ProposalAction;
   item_kind: ItemKind;
   item_id: number;
   line: string;
   command: CommandOut;
   undo: ActionUndoState;
   undo_command: CommandOut | null;
+  // The item as his line opens it, as a cited one opens: null once it's gone (a delete, an undone
+  // create) or can't be found.
+  item: AnswerItemOut | null;
 }
 
 /**

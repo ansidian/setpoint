@@ -369,6 +369,8 @@ export function alfredStepLine(step: AskStep | null, scoped = false): string {
   if (step.tool === 'list_items') return 'Checking your calendar…';
   if (step.tool === 'search_calendar') return `Searching your calendar for “${step.query}”…`;
   if (step.tool === 'propose_change') return 'Preparing a change…';
+  if (step.tool === 'complete_task') return 'Preparing to complete a task…';
+  if (step.tool === 'delete_item') return 'Preparing a delete…';
   if (step.tool === 'search_jobs') return step.query ? `Searching your applications for “${step.query}”…` : 'Looking through your applications…';
   if (step.tool === 'get_application') return `Reading ${step.company}’s application…`;
   if (step.tool === 'list_needs_you') return 'Reading Needs you…';
@@ -388,6 +390,8 @@ export function alfredStepDone(step: AskStep): {icon: IconName; text: string} {
   if (step.tool === 'list_items') return {icon: 'calendar_today', text: 'Checked your calendar'};
   if (step.tool === 'search_calendar') return {icon: 'calendar_today', text: `Searched your calendar for “${step.query}”`};
   if (step.tool === 'propose_change') return {icon: 'edit', text: 'Prepared a change'};
+  if (step.tool === 'complete_task') return {icon: 'task_alt', text: 'Prepared to complete a task'};
+  if (step.tool === 'delete_item') return {icon: 'delete', text: 'Prepared a delete'};
   if (step.tool === 'search_jobs') return {icon: 'work', text: step.query ? `Searched your applications for “${step.query}”` : 'Looked through your applications'};
   if (step.tool === 'get_application') return {icon: 'work', text: `Read ${step.company}’s application`};
   if (step.tool === 'list_needs_you') return {icon: 'work', text: 'Read Needs you'};
@@ -654,7 +658,7 @@ export function placeChoices(short: string | null, query: string, saved: readonl
  * Setpoint decides, not Alfred. The server refuses the rest in its own words.
  */
 export function offersReminder(proposal: ProposalOut): boolean {
-  return proposal.kind === 'task' && proposal.message_id === null && !proposal.change && proposal.item.due_date !== null
+  return proposal.kind === 'task' && proposal.message_id === null && !proposal.change && !proposal.close && proposal.item.due_date !== null
     && !proposal.item.repeat && !proposal.acted && !proposal.replaced;
 }
 

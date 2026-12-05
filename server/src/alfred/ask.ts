@@ -46,17 +46,19 @@
 // their last three typed messages, it drops to the same pause as Ask. A chat that hasn't read mail
 // meets no check, and a row on Ask just asks.
 //
-// Creating and changing events and tasks are action rows (permissions.ts): the model keeps its two
-// propose tools, and the row decides what a call does. Deny proposes it, as before the rows. Ask
+// Creating, changing, completing and deleting events and tasks are action rows (permissions.ts): the
+// model keeps its four tools (propose_item, propose_change, complete_task, delete_item), and the row
+// decides what a call does. Deny proposes it, as before the rows. Ask
 // pauses with what he'd do ("Create ‘Dentist’ Tue at 3:00 PM"); Allow does it, and a denial or the
 // deadline falls back to the proposal. Always allow does it, first meeting the intent check in a chat
 // that has read mail (anything but "asked" drops to Ask), and a change to a repeating event or task
-// always asks. Done, it goes through the command layer with its record in the same write (acting.ts),
+// always asks. A delete never goes above Ask, whatever is stored: it can't be brought back. Done, it goes through the command layer with its record in the same write (acting.ts),
 // and the result tells him what happened, so he says "created" only when it was. A question takes up
 // to 10 actions, proposals counted. A model call that resumes him after a pause isn't counted
 // against the step limit, so asking can't use it up. What he did stays done on a stopped or failed
 // answer: such a turn is kept for its actions, which nothing rolls back.
-import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskPauseOut, AskStep, EmphasisOut, ProposalOut} from '@setpoint/shared';
+import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskPauseOut, AskStep, EmphasisOut, ProposalAction, ProposalOut} from '@setpoint/shared';
+import {proposalAction} from '@setpoint/shared';
 import {asc, eq, inArray} from 'drizzle-orm';
 import {withBody} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
@@ -87,7 +89,8 @@ import {checkInDue} from '../domain/checkInTime.ts';
 import {sheetMoment} from '../domain/checkInSheet.ts';
 import {enabledRegistrations, offeredRegistrations} from './registered.ts';
 import type {AlfredRegistration} from './registered.ts';
-import {attachmentAsked, failedCall, proposalFor, proposedResult, runTool} from './tools.ts';
+import {attachmentAsked, failedCall, isActionTool, proposalFor, proposedResult, runTool} from './tools.ts';
+import type {ActionTool} from './tools.ts';
 import {act, actionLine, actionsKept, createInputOf, failedNote, MAX_ACTIONS, presentActions, undoneLines, undoneNoted} from './acting.ts';
 import {opensWithMail, readsMail} from '../domain/alfredTaint.ts';
 import {CHECKED_TOOLS, checkIntent} from './intent.ts';
@@ -171,6 +174,12 @@ function wholeInput(call: {id: string; name: string; partialJson: string}): Tool
 // As a tool's own failure says it.
 const stoppedResult = (call: {id: string}): ToolResult => ({id: call.id, output: JSON.stringify({error: STOPPED_RESULT}), error: true});
 
+/** What the user does to a proposal of each kind, and what's done once he does it himself. */
+const VERB: Record<ProposalAction, string> = {create: 'create', change: 'save', complete: 'complete', delete: 'delete'};
+const DONE_WORDS: Record<ProposalAction, string> = {
+  create: 'created on the user\'s calendar', change: 'changed on the user\'s calendar', complete: 'marked done in the user\'s Todoist', delete: 'deleted from the user\'s calendar',
+};
+
 /** A tool call as a step the card can say: what's searched, whose email is read. */
 function stepOf(store: Store, name: string, input: Record<string, unknown> | null, registered: AlfredRegistration[]): AskStep | null {
   const owner = registered.find(one => one.tools.some(tool => tool.name === name));
@@ -185,6 +194,8 @@ function stepOf(store: Store, name: string, input: Record<string, unknown> | nul
   if (name === 'search_calendar' && typeof input?.query === 'string') return {tool: 'search_calendar', query: input.query};
   if (name === 'propose_item' && (input?.kind === 'event' || input?.kind === 'task')) return {tool: 'propose_item', kind: input.kind};
   if (name === 'propose_change') return {tool: 'propose_change'};
+  if (name === 'complete_task') return {tool: 'complete_task'};
+  if (name === 'delete_item') return {tool: 'delete_item'};
   if (name === 'draft_email' && (input?.kind === 'reply' || input?.kind === 'new')) {
     if (input.kind === 'new') return typeof input.to === 'string' && input.to.trim() ? {tool: 'draft_email', kind: 'new', to: input.to.trim().slice(0, 80)} : null;
     // Named by whom the reply answers: the thread's newest email the user didn't send.
@@ -492,7 +503,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       // Set as a reminder instead: its words and time as set, which may have been edited.
       const set = proposal.reminder === undefined ? undefined : turn.checkIns[proposal.reminder];
       if (set) return `The user set a reminder instead of creating the proposed task ${JSON.stringify(proposal.item.title)}, so no task was created: ${JSON.stringify(set.what)}, ${toolWhen(set.due_at, store.timeZone)}${set.gone ? ', which they have since cancelled' : ''}.`;
-      return `The user ${proposal.change ? 'saved the proposed change to' : 'created the proposed'} ${proposal.kind} ${JSON.stringify(proposal.item.title)}.`;
+      const did = {create: 'created the proposed', change: 'saved the proposed change to', complete: 'completed the', delete: 'deleted the'}[proposalAction(proposal)];
+      return `The user ${did} ${proposal.kind} ${JSON.stringify(proposal.item.title)}${proposal.close ? ', as you proposed' : ''}.`;
     }),
     ...applied.map(({fix}) => `The user applied the proposed fix ${JSON.stringify(fix.line)}.`),
     ...undone.map(({fix}) => `The user undid the fix ${JSON.stringify(fix.line)}.`),
@@ -596,6 +608,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     // denial fell back to a proposal (so the same call again doesn't stack a second card).
     const actions: number[] = [];
     const actionLines: string[] = [];
+    // The keys of the items he acted on (changed, completed or deleted), left out of the answer's cited items.
+    const actedKeys = new Set<string>();
     const fellBack = new Set<string>();
     // A pause was raised in this model call's tools: the call that resumes him isn't a step.
     let raisedNow = false;
@@ -670,7 +684,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
               results.push({id: call.id, output: JSON.stringify({error: denied.has(call.name) ? `${call.name} is turned off in Settings › Alfred.` : `There's no tool called ${call.name}.`}), error: true});
               continue;
             }
-            if (call.name === 'propose_item' || call.name === 'propose_change') {
+            if (isActionTool(call.name)) {
               results.push(await actionCall(call, turn.toolCalls));
               continue;
             }
@@ -749,9 +763,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     // ones it read for this answer.
     const found = final.found && Boolean(final.text);
     let sourceIds = found ? onePerThread(store, [...new Set(final.sourceIds.filter(id => context.seen.has(id)))]) : [];
-    const itemSources: AnswerItemOut[] = found ? [...new Set(final.itemKeys)].flatMap(key => context.items!.get(key) ?? []) : [];
+    const cited: AnswerItemOut[] = found ? [...new Set(final.itemKeys)].flatMap(key => context.items!.get(key) ?? []) : [];
+    // An item he changed, completed or deleted shows once, as his action's line: its cited row would be out of date.
+    const itemSources = cited.filter(item => !actedKeys.has(item.key));
     const applicationSources: AnswerApplicationOut[] = found ? [...new Set(final.applicationIds)].flatMap(id => context.applications!.get(id) ?? []) : [];
-    if (found && !sourceIds.length && !itemSources.length && !applicationSources.length) sourceIds = scope !== null ? [scope] : onePerThread(store, context.read);
+    if (found && !sourceIds.length && !cited.length && !applicationSources.length) sourceIds = scope !== null ? [scope] : onePerThread(store, context.read);
     // What it searched. For a question about one email that it couldn't answer without searching, that email.
     const searched = found || context.searched.length || scope === null ? context.searched : sourcesOf(store, [scope]).map(source => source.subject);
     const proposals: ProposalOut[] = context.proposals;
@@ -809,12 +825,13 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     }
 
     /**
-     * A propose_item or propose_change call: built as a proposal, then proposed, asked for or done as
+     * An action tool's call (propose_item, propose_change, complete_task, delete_item): built as a
+     * proposal, then proposed, asked for or done as
      * its row in Settings › Alfred says (see the top of this file). `calls` are the model call's own,
      * for how many of this kind the intent check is asked about.
      */
     async function actionCall(call: ToolCall, calls: ToolCall[]): Promise<ToolResult> {
-      const name = call.name as 'propose_item' | 'propose_change';
+      const name = call.name as ActionTool;
       const refused = (reason: string): ToolResult => ({id: call.id, output: JSON.stringify({error: reason}), error: true});
       if (context.proposals.length + actions.length + (context.fixes?.length ?? 0) >= MAX_ACTIONS) {
         return refused(`That's ${MAX_ACTIONS} for this question, the most one question can do or propose, so this wasn't done: don't call it again. Say how many of what they asked for are left, and that they can ask again for those.`);
@@ -833,10 +850,14 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       const row = actionRow(permits, name);
       let mode = checkIn || !row ? 'propose' : actionMode(permits, name);
       if (mode === 'propose') return keep();
-      const create = built.change ? null : createInputOf(built, store.timeZone, savedPlaces(store), options.origin ?? null);
-      if (!built.change && !create) return keep({note: 'It needs a day (or a calendar) before it can be created, so it\'s proposed for the user to finish and create. Say so; never say it was created.'});
+      const action = proposalAction(built);
+      const create = action === 'create' ? createInputOf(built, store.timeZone, savedPlaces(store), options.origin ?? null) : null;
+      if (action === 'create' && !create) return keep({note: 'It needs a day (or a calendar) before it can be created, so it\'s proposed for the user to finish and create. Say so; never say it was created.'});
       // The calendar has no Undo for a repeating item's change, so it never goes above Ask.
       if (mode === 'act' && built.change?.item.recurring) mode = 'ask';
+      // A delete can't be brought back, so it never goes above Ask whatever the row holds; nor a
+      // repeating task's complete that only Todoist can reopen.
+      if (mode === 'act' && (action === 'delete' || (action === 'complete' && built.close!.item.recurring && !built.close!.item.due_string))) mode = 'ask';
       if (mode === 'act' && readMail) {
         // How many: those of this kind done in earlier model calls, and this call's own of it.
         const intent = await intended(name, (doneEarlier.get(name) ?? 0) + calls.filter(one => one.name === name).length);
@@ -850,7 +871,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         if (verdict !== 'allowed') {
           fellBack.add(key);
           const why = verdict === 'denied' ? 'The user denied doing it directly' : 'The user didn\'t answer in time';
-          return keep({note: `${why}, so it's proposed instead: a card in your answer they can ${built.change ? 'save' : 'create'} themselves. Say so in a few words; never say it was done.`});
+          return keep({note: `${why}, so it's proposed instead: a card in your answer they can ${VERB[action]} themselves. Say so in a few words; never say it was done.`});
         }
       }
       if (signal.aborted) return stoppedResult(call);
@@ -860,13 +881,18 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         done = act(store, built, create, line, {conversationId: thread?.id ?? begin(), askId: input.ask_id ?? null, question: input.question});
       } catch (error) {
         if (!(error instanceof SetpointError)) throw error;
+        // Completing or deleting fails the same way from a card, so it's refused rather than proposed.
+        if (built.close) return refused(`Setpoint couldn't ${VERB[action]} it: ${error.message} Say so; never say it was done.`);
         return keep({note: `Setpoint couldn't do it directly (${error.message}), so it's proposed instead for the user to look at. Say so; never say it was done.`});
       }
       actions.push(done.actionId);
       actionLines.push(line);
+      const acted = (built.close ?? built.change)?.item.key;
+      if (acted) actedKeys.add(acted);
       doneBy.set(name, (doneBy.get(name) ?? 0) + 1);
-      took({tool: 'acted', kind: built.change ? 'change' : 'create', item_kind: built.kind, line});
-      return {id: call.id, output: JSON.stringify({done: true, did: line, note: `It's done: ${built.change ? 'changed' : 'created'} on the user's calendar now, shown in your answer with Undo. Say so in a few words.`})};
+      took({tool: 'acted', kind: action, item_kind: built.kind, line});
+      const shown = action === 'delete' ? 'shown in your answer (a delete has no Undo)' : 'shown in your answer with Undo';
+      return {id: call.id, output: JSON.stringify({done: true, did: line, note: `It's done: ${DONE_WORDS[action]} now, ${shown}. Say so in a few words.`})};
     }
 
     /**

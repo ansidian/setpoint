@@ -175,14 +175,20 @@ function itemsTool(context: ToolContext, input: Record<string, unknown>): ToolOu
 
 const calendarNames = (store: Store) => new Map(store.db.select({id: t.calendars.id, name: t.calendars.name}).from(t.calendars).all().map(row => [row.id, row.name]));
 
+/** An item as an answer cites it (and his action's line opens it). */
+export function answerItemOf(item: ItemOut, timeZone: string): AnswerItemOut {
+  const date = item.starts_at ? localDay(item.starts_at, timeZone) : item.start_date ?? item.due_date;
+  return {
+    key: item.key, id: item.id, kind: item.kind, calendar_id: item.calendar_id, title: item.title, date,
+    start: item.all_day ? null : item.starts_at ?? item.due_at, all_day: item.all_day, occurrence_start: item.occurrence_start,
+  };
+}
+
 /** An item as the calendar tools give it to the model, kept by key for the answer to cite. */
 function citable(context: ToolContext, item: ItemOut, calendars: Map<number, string>) {
   const zone = context.store.timeZone;
-  const date = item.starts_at ? localDay(item.starts_at, zone) : item.start_date ?? item.due_date;
-  context.items?.set(item.key, {
-    key: item.key, id: item.id, kind: item.kind, calendar_id: item.calendar_id, title: item.title, date,
-    start: item.all_day ? null : item.starts_at ?? item.due_at, all_day: item.all_day, occurrence_start: item.occurrence_start,
-  });
+  const {date} = answerItemOf(item, zone);
+  context.items?.set(item.key, answerItemOf(item, zone));
   return {
     key: item.key, id: item.id, kind: item.kind, title: item.title, calendar: calendars.get(item.calendar_id) ?? null,
     date, start: item.starts_at ? localTime(item.starts_at, zone) : item.due_at ? localTime(item.due_at, zone) : null,
@@ -375,18 +381,70 @@ function proposeChangeTool(context: ToolContext, input: Record<string, unknown>)
   return proposal;
 }
 
+/** An existing item as a proposal's `item` shows it: as it is now. */
+function asProposed(item: ItemOut, timeZone: string): ProposalOut['item'] {
+  return {
+    kind: item.kind, calendar_id: item.calendar_id, title: item.title, all_day: item.all_day, starts_at: item.starts_at, ends_at: item.ends_at,
+    start_date: item.start_date, end_date: item.end_date, due_date: item.due_date, due_at: item.due_at, time_zone: item.time_zone ?? timeZone, place: item.place, project: item.project,
+  };
+}
+
+/**
+ * complete_task: a task, as it is, to mark done (a repeating one by its open occurrence, its due
+ * date). Refused for an event, a task already done or one Setpoint can only read, under any row:
+ * a proposal of it would fail the same way.
+ */
+function completeTool(context: ToolContext, input: Record<string, unknown>): ProposalOut | ToolOutcome {
+  const key = text(input.key);
+  const item = key ? itemByKey(context.store, key) : null;
+  if (!item) return fail('key must be a task\'s key from search_calendar or list_items.');
+  if (item.kind !== 'task') return fail(`${item.title} is an event; only Todoist tasks are completed. Say so.`);
+  if (item.done) return fail(`${item.title} is already done. Say so.`);
+  if (item.read_only) return fail(`${item.title} is read-only in Setpoint, so it can't be completed here. Say so.`);
+  if (item.recurring && !item.due_date) return fail(`${item.title} repeats but Todoist gave it no open day, so it's completed in Todoist. Say so.`);
+  return {kind: 'task', message_id: null, item: asProposed(item, context.store.timeZone), from_email: [], conflict: null, close: {kind: 'complete', item, scope: 'this'}};
+}
+
+/**
+ * delete_item: an event or task, as it is, to delete: a recurring event's occurrence alone (scope
+ * this) unless the call says following or all. Refused for one Setpoint can only read or a done task.
+ */
+function deleteTool(context: ToolContext, input: Record<string, unknown>): ProposalOut | ToolOutcome {
+  const key = text(input.key);
+  const item = key ? itemByKey(context.store, key) : null;
+  if (!item) return fail('key must be an event or task\'s key from search_calendar or list_items (a recurring event\'s occurrence by its own key from list_items).');
+  if (item.read_only) return fail(`${item.title} is on a calendar Setpoint can only read (or is one of Google's own kinds of event), so it can't be deleted here. Say so.`);
+  if (item.kind === 'task' && item.done) return fail(`${item.title} is already done; a done task isn't deleted here. Say so.`);
+  const scope = input.scope === undefined ? 'this' : input.scope;
+  if (!(RECURRING_SCOPES as readonly unknown[]).includes(scope)) return fail('scope must be this, following or all.');
+  const series = item.kind === 'event' && item.recurring;
+  if (series && scope !== 'all' && !item.occurrence_start) return fail(`To delete one of ${item.title}'s events, or it and those after, use that occurrence's own key from list_items; or give scope all for the whole series.`);
+  return {kind: item.kind, message_id: null, item: asProposed(item, context.store.timeZone), from_email: [], conflict: null, close: {kind: 'delete', item, scope: series ? scope as RecurringScope : 'all'}};
+}
+
 /** Whether a propose call failed: its reason, for the model. */
 export const failedCall = (value: ProposalOut | ToolOutcome): value is ToolOutcome => 'output' in value;
 
-/** What a propose_item or propose_change call would make, or why it can't. Nothing is kept. */
-export function proposalFor(context: ToolContext, name: 'propose_item' | 'propose_change', input: Record<string, unknown> | null): ProposalOut | ToolOutcome {
+/** The tools whose call is an action: proposed, asked for or done as its row in Settings › Alfred says. */
+export const ACTION_TOOLS = ['propose_item', 'propose_change', 'complete_task', 'delete_item'] as const;
+export type ActionTool = (typeof ACTION_TOOLS)[number];
+export const isActionTool = (name: string): name is ActionTool => (ACTION_TOOLS as readonly string[]).includes(name);
+
+/** What an action tool's call would do, as a proposal, or why it can't. Nothing is kept. */
+export function proposalFor(context: ToolContext, name: ActionTool, input: Record<string, unknown> | null): ProposalOut | ToolOutcome {
   if (!input) return fail('The arguments weren\'t a JSON object.');
-  return name === 'propose_item' ? proposeTool(context, input) : proposeChangeTool(context, input);
+  switch (name) {
+    case 'propose_item': return proposeTool(context, input);
+    case 'propose_change': return proposeChangeTool(context, input);
+    case 'complete_task': return completeTool(context, input);
+    case 'delete_item': return deleteTool(context, input);
+  }
 }
 
 /** The result a proposal kept for the user's Create or Save gives the model. */
 export function proposedResult(proposal: ProposalOut, extra: Record<string, unknown> = {}): ToolOutcome {
-  const {change} = proposal;
+  const {change, close} = proposal;
+  if (close) return ok({ready: true, title: close.item.title, [close.kind]: true, ...(close.kind === 'delete' && close.item.kind === 'event' && close.item.recurring ? {scope: close.scope} : {}), ...extra});
   return ok(change
     ? {ready: true, title: change.item.title, changes: Object.keys(change.changes), scope: change.scope, conflict: proposal.conflict?.label ?? null, ...extra}
     : {ready: true, title: proposal.item.title, conflict: proposal.conflict?.label ?? null, ...extra});
@@ -440,6 +498,8 @@ export function runTool(context: ToolContext, name: string, input: Record<string
     case 'search_calendar': return searchCalendarTool(context, input);
     case 'propose_item': return propose(context, proposeTool(context, input));
     case 'propose_change': return propose(context, proposeChangeTool(context, input));
+    case 'complete_task': return propose(context, completeTool(context, input));
+    case 'delete_item': return propose(context, deleteTool(context, input));
     default: {
       const owner = context.registered?.find(one => one.tools.some(tool => tool.name === name));
       if (!owner) return fail(`There's no tool called ${name}.`);

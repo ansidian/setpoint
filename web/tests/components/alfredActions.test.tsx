@@ -3,9 +3,10 @@
 // Undo, which sends the undo and then says Undone; refused shows the provider's words with Try again
 // and Move back, and moved back says so. Once the item has changed since, the line says it can no
 // longer be undone, and a repeating item's change says it can't be undone here. A failed answer
-// keeps its lines and says it didn't finish. The server is faked at fetch: the action as it stands,
+// keeps its lines and says it didn't finish. A delete's line has no Undo and opens nothing; a line
+// whose item is still there (a completed task) opens its card. The server is faked at fetch: the action as it stands,
 // its undo and the command's retry and move back.
-import type {AnswerActionOut, AnswerOut, CommandOut, ProposalOut} from '@setpoint/shared';
+import type {AnswerActionOut, AnswerOut, CommandOut, ItemOut, ProposalOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
@@ -22,12 +23,20 @@ const command = (fields: Partial<CommandOut>): CommandOut => ({
 
 const action = (fields: Partial<AnswerActionOut>): AnswerActionOut => ({
   action_id: 1, kind: 'create', item_kind: 'event', item_id: 47, line: 'Created ‘Dentist’ Tue at 3:00 PM',
-  command: command({}), undo: 'ready', undo_command: null, ...fields,
+  command: command({}), undo: 'ready', undo_command: null, item: null, ...fields,
 });
 
 const LUNCH: ProposalOut = {
   kind: 'event', message_id: null, from_email: [], conflict: null,
   item: {kind: 'event', calendar_id: 2, title: 'Lunch with Kim', all_day: false, starts_at: '2026-10-09T19:00:00.000Z', ends_at: '2026-10-09T20:00:00.000Z', start_date: null, end_date: null, due_date: null, due_at: null, time_zone: SEED_TIME_ZONE, place: null, project: null},
+};
+
+// A task he completed, still on its day.
+const BANK: ItemOut = {
+  key: '48', id: 48, calendar_id: 3, kind: 'task', title: 'Call the bank', time_zone: SEED_TIME_ZONE, recurring: false, recurrence: null, occurrence_start: null,
+  place: null, address: null, attendees: [], reminders: [], leave_reminder: false, leave_buffer: null, project: 'Home', done: true, done_at: SEED_NOW, can_reopen: true, command: null,
+  all_day: true, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: '2026-10-08', due_at: null,
+  read_only: false, birthday: false, due_string: null, time_to_leave: null, push: null, colour: null, labels: [], repeat: null, link: null, transparency: null, description: null, subtasks: [], parent_id: null,
 };
 
 const turn = (fields: Partial<AnswerOut>): AnswerOut => ({
@@ -69,7 +78,7 @@ beforeEach(() => {
       stored.set(found.action_id, {...found, command: {...found.command, state, provider_message: null}, undo: state === 'confirmed' ? 'ready' : 'waiting'});
       return json(stored.get(found.action_id)!.command);
     }
-    if (path === '/items') return json({from: url.searchParams.get('from'), to: url.searchParams.get('to'), items: []});
+    if (path === '/items') return json({from: url.searchParams.get('from'), to: url.searchParams.get('to'), items: url.searchParams.get('from') === BANK.due_date ? [BANK] : []});
     if (path.endsWith('/calendars') || path.endsWith('/todoist/projects')) return json([]);
     return json({keys: {anthropic: true}});
   });
@@ -153,4 +162,22 @@ test('the lines sit after his words and before a proposal', async () => {
   const proposal = page.getByText('Lunch with Kim').element();
   expect(words.compareDocumentPosition(acted) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(acted.compareDocumentPosition(proposal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('a delete\'s line has no Undo and opens nothing; a completed task\'s line opens its card', async () => {
+  await card([
+    action({kind: 'delete', item_id: 41, line: 'Deleted ‘Dinner with Sam’ Fri at 7:00 PM', undo: 'none', command: command({id: 65, kind: 'item_delete', target_id: 41})}),
+    action({action_id: 2, kind: 'complete', item_kind: 'task', item_id: 48, line: 'Completed ‘Call the bank’', command: command({id: 66, kind: 'item_complete', target_id: 48}),
+      item: {key: '48', id: 48, kind: 'task', calendar_id: 3, title: 'Call the bank', date: '2026-10-08', start: null, all_day: true, occurrence_start: null}}),
+  ]);
+  const deleted = line('Deleted ‘Dinner with Sam’ Fri at 7:00 PM');
+  await expect.element(deleted).toBeVisible();
+  expect(deleted.getByRole('button').query()).toBeNull();
+
+  const completed = line('Completed ‘Call the bank’');
+  await expect.element(completed.getByRole('button', {name: 'Undo'})).toBeVisible();
+  await userEvent.click(completed.getByRole('button', {name: /Completed ‘Call the bank’/}));
+  await expect.element(page.getByRole('dialog', {name: 'Call the bank'})).toBeVisible();
+  await expect.element(completed.getByRole('button', {name: /Completed ‘Call the bank’/})).toHaveAttribute('aria-expanded', 'true');
+  expect(sent).toEqual([]);
 });

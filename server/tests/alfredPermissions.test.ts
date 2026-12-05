@@ -22,7 +22,7 @@ const denying = (...ids: string[]): Settings => ({...DEFAULT_SETTINGS, alfred: {
 const toolsOf = (request: FakeRequest) => names(request.body.tools as {name: string}[]);
 
 /** Today's tools, in order: his reads, the proposals, drafts, the check-in, then answer. */
-const TODAYS_TOOLS = ['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'draft_email', 'revise_draft', 'write_body', 'set_check_in', 'answer'];
+const TODAYS_TOOLS = ['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'complete_task', 'delete_item', 'draft_email', 'revise_draft', 'write_body', 'set_check_in', 'answer'];
 
 describe('the default settings', () => {
   test('give exactly today\'s tools and prompt, with no line naming anything off', () => {
@@ -58,7 +58,7 @@ describe('a row denied', () => {
 
   test('every row denied leaves only the proposals and answer, and names each as off', () => {
     const permits = permitsOf(denying(...ALFRED_PERMISSIONS.map(row => row.id)));
-    expect(names(alfredTools([], false, permits))).toEqual(['propose_item', 'propose_change', 'answer']);
+    expect(names(alfredTools([], false, permits))).toEqual(['propose_item', 'propose_change', 'complete_task', 'delete_item', 'answer']);
     expect(alfredSystem(TODAY, ZONE, [], [], null, permits)).toContain('Turned off in Settings › Alfred now: searching and reading their mail, reading PDF attachments, reading their calendar and tasks, writing drafts and setting check-ins.');
   });
 
@@ -86,7 +86,7 @@ describe('a row denied', () => {
     fake.answer(() => answer({text: 'I can’t check: mail is turned off.'}));
     await runDue(w, worker);
     expect(fake.requests).toHaveLength(1);
-    expect(toolsOf(fake.requests[0]!)).toEqual(['read_attachment', 'propose_item', 'propose_change', 'answer']);
+    expect(toolsOf(fake.requests[0]!)).toEqual(['read_attachment', 'propose_item', 'propose_change', 'complete_task', 'delete_item', 'answer']);
   });
 });
 
@@ -108,12 +108,14 @@ test('GET /api/alfred/permissions: his own rows in Mail, Calendar and tasks, and
   const out = (await c.send('GET', '/api/alfred/permissions')).body;
   expect(out.sections.map((section: {name: string; rows: {name: string}[]}) => [section.name, section.rows.map(row => row.name)])).toEqual([
     ['Mail', ['Search and read mail', 'Read PDF attachments']],
-    ['Calendar and tasks', ['Read the calendar and tasks', 'Create events and tasks', 'Change events and tasks']],
+    ['Calendar and tasks', ['Read the calendar and tasks', 'Create events and tasks', 'Change events and tasks', 'Complete tasks', 'Delete events and tasks']],
     ['Alfred', ['Write drafts', 'Set check-ins']],
   ]);
   expect(out.sections[0].rows[0]).toEqual({id: 'read_mail', name: 'Search and read mail', description: expect.stringContaining('Without it he can answer very little'), default: 'allow', states: ['allow', 'ask', 'deny']});
   expect(out.sections[1].rows.slice(1).map((row: {id: string; default: string; states: string[]}) => [row.id, row.default, row.states])).toEqual([
     ['create_items', 'deny', ['allow', 'ask', 'deny']], ['change_items', 'deny', ['allow', 'ask', 'deny']],
+    // A delete can't be brought back: its row offers Ask and Deny only.
+    ['complete_items', 'deny', ['allow', 'ask', 'deny']], ['delete_items', 'deny', ['ask', 'deny']],
   ]);
 });
 

@@ -22,7 +22,7 @@ import {presentCheckIns} from './settingCheckIns.ts';
 
 /** Whether a proposal offers being set as a reminder: a new task from the user's words, with a day and no repeat, still standing. */
 export function offersReminder(proposal: ProposalOut): boolean {
-  return proposal.kind === 'task' && proposal.message_id === null && !proposal.change && proposal.item.due_date !== null
+  return proposal.kind === 'task' && proposal.message_id === null && !proposal.change && !proposal.close && proposal.item.due_date !== null
     && !proposal.item.repeat && !proposal.acted && !proposal.replaced;
 }
 

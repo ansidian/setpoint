@@ -1,12 +1,16 @@
-// Something Alfred did himself in an answer (Settings › Alfred let him create or change an event or
-// task), as one line under it: what he did, in the past ("Created ‘Dentist’ Tue at 3:00 PM"), with
+// Something Alfred did himself in an answer (Settings › Alfred let him create, change, complete or
+// delete an event or task), as one line under it: what he did, in the past ("Created ‘Dentist’ Tue at
+// 3:00 PM"), with
 // its change's state as the calendar shows one. Pending, the spinner; confirmed, Undo; refused, the
 // provider's words with Try again and Move back. Undo works for as long as it can: a create is
-// deleted, a change changed back. Once the item has changed since, the line says it can no longer
+// deleted, a change changed back, a completed task reopened. A delete has none and says nothing of
+// it: he asked first. Once the item has changed since, the line says it can no longer
 // be undone, and a repeating item's change says it can't be undone here. Undone, it says so, its own
 // change pending or refused as any is. A refused change moved back says so. The line reads itself
-// again as its command settles (an `items` live event naming commands refreshes it).
-import type {AnswerActionOut} from '@setpoint/shared';
+// again as its command settles (an `items` live event naming commands refreshes it). While its item
+// is still there (a completed task is, a deleted one isn't), its glyph and words open it, as a cited
+// item's row does (`onOpen`).
+import type {AnswerActionOut, AnswerItemOut} from '@setpoint/shared';
 import {useState} from 'react';
 import {refresh, setCached, useResource} from '../../api/client.ts';
 import {moveBack, retryChange} from '../../api/items.ts';
@@ -17,7 +21,7 @@ import {Icon} from '../../ui/Icon.tsx';
 export const CAN_NO_LONGER_UNDO = 'Can no longer be undone';
 export const CANT_UNDO_REPEATING = 'Can’t be undone here';
 
-export function ActionLine({action: given}: {action: AnswerActionOut}) {
+export function ActionLine({action: given, turn, open = false, onOpen}: {action: AnswerActionOut; turn: number; open?: boolean; onOpen?: (item: AnswerItemOut) => void}) {
   const path = actionPath(given.action_id);
   const {data} = useResource<AnswerActionOut>(path);
   const action = data ?? given;
@@ -46,8 +50,17 @@ export function ActionLine({action: given}: {action: AnswerActionOut}) {
   return (
     <div className={['act', pending && 'pending', action.undo === 'undone' && 'undone'].filter(Boolean).join(' ')} role="group" aria-label={action.line} data-action={action.action_id}>
       <div className="act-row">
-        <Icon name={action.item_kind === 'task' ? 'task_alt' : 'event'} size={16} className="act-g" />
-        <span className="act-t grow">{action.line}</span>
+        {action.item && onOpen ? (
+          <button type="button" className={open ? 'act-open open' : 'act-open'} data-turn={turn} data-key={action.item.key} aria-expanded={open} onClick={() => onOpen(action.item!)}>
+            <Icon name={action.item_kind === 'task' ? 'task_alt' : 'event'} size={16} className="act-g" />
+            <span className="act-t grow">{action.line}</span>
+          </button>
+        ) : (
+          <>
+            <Icon name={action.item_kind === 'task' ? 'task_alt' : 'event'} size={16} className="act-g" />
+            <span className="act-t grow">{action.line}</span>
+          </>
+        )}
         {pending && <span className="spin" aria-label="Saving"><Icon name="progress_activity" size={16} /></span>}
         {note && <span className="act-s">{note}</span>}
         {action.undo === 'ready' && !busy && <button type="button" className="btn quiet sm" onClick={() => void attempt(() => undoAlfredAction(action.action_id))}>Undo</button>}

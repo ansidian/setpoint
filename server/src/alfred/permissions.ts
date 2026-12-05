@@ -32,7 +32,7 @@ export interface AlfredPermission {
   off: string;
   // An action row: Deny proposes rather than turning its tools off.
   action?: boolean;
-  // The states its menu offers, when not all three (a later slice's delete: Ask and Deny).
+  // The states its menu offers, when not all three (delete: Ask and Deny).
   states?: AlfredPermissionState[];
 }
 
@@ -62,6 +62,17 @@ export const ALFRED_PERMISSIONS: AlfredPermission[] = [
     id: 'change_items', section: 'Calendar and tasks', name: 'Change events and tasks', default: 'deny', action: true,
     description: 'Move, rename or otherwise change an event or task when you ask. A repeating one always asks first',
     tools: ['propose_change'], off: 'changing events and tasks himself',
+  },
+  {
+    id: 'complete_items', section: 'Calendar and tasks', name: 'Complete tasks', default: 'deny', action: true,
+    description: 'Mark a Todoist task done when you ask. Undo reopens it',
+    tools: ['complete_task'], off: 'completing tasks himself',
+  },
+  {
+    // A delete can't be brought back once the provider has it, so it never goes above Ask.
+    id: 'delete_items', section: 'Calendar and tasks', name: 'Delete events and tasks', default: 'deny', action: true, states: ['ask', 'deny'],
+    description: 'Delete an event or task when you ask. Always asks first, since a delete can\'t be undone',
+    tools: ['delete_item'], off: 'deleting events and tasks himself',
   },
   {
     id: 'write_drafts', section: 'Alfred', name: 'Write drafts', default: 'allow',
@@ -116,8 +127,10 @@ export function stateBy(settings: Settings, registered: AlfredRegistration[] = [
   return id => {
     const row = rows.get(id);
     const state = stored[id] ?? row?.default ?? 'allow';
-    // A state its row doesn't offer counts as its default; an action row's, as Deny.
-    return !row?.states || row.states.includes(state) ? state : row.action ? 'deny' : row.default;
+    // A state its row doesn't offer counts as its default; an action row's as the nearest it
+    // offers below it (a stored Always allow on delete asks), else Deny.
+    if (!row?.states || row.states.includes(state)) return state;
+    return row.action ? (state === 'allow' && row.states.includes('ask') ? 'ask' : 'deny') : row.default;
   };
 }
 

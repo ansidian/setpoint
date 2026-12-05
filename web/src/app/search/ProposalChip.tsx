@@ -10,6 +10,10 @@
 // Create or Save that goes through, here or after Edit, is recorded (`onActed`), and a chip acted on
 // elsewhere (the phone's sheet) is gone (`done`).
 //
+// A proposal to complete a task or delete an event or task (`close`) says what and when, with
+// Complete or Delete and no Edit: pressing it does it at once, without the calendar's held Undo,
+// since the press is the confirmation. A recurring event's delete says which of its events.
+//
 // A new task from the user's words with a day (offersReminder) also has Remind me instead
 // (`onRemind`), here, on its card and on the phone's sheet: it sets the reminder at the proposal's
 // day and time with its title, as they stand, and creates no task. The answer then shows the
@@ -20,7 +24,7 @@ import type {CalendarOut, CommandOut, ProposalOut, ProposalReminderInput, Recurr
 import {useRef, useState} from 'react';
 import type {CSSProperties} from 'react';
 import {useResource} from '../../api/client.ts';
-import {CALENDARS_PATH, createSettled, SETTINGS_PATH, TODOIST_PROJECTS_PATH, updateSettled} from '../../api/items.ts';
+import {CALENDARS_PATH, closeSettled, createSettled, SETTINGS_PATH, TODOIST_PROJECTS_PATH, updateSettled} from '../../api/items.ts';
 import {detailWhen} from '../../logic/detail.ts';
 import {createInput, emptyDraft, fromProposal} from '../../logic/editorDraft.ts';
 import {localDate} from '../../logic/format.ts';
@@ -44,7 +48,7 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
   onRemind?: (input: ProposalReminderInput) => Promise<void>;
 }) {
   const task = proposal.kind === 'task';
-  const {change} = proposal;
+  const {change, close} = proposal;
   const {data: calendars} = useResource<CalendarOut[]>(CALENDARS_PATH);
   const {data: settings} = useResource<Settings>(task ? SETTINGS_PATH : null);
   const {data: projects} = useResource<TodoistProjectOut[]>(task ? TODOIST_PROJECTS_PATH : null);
@@ -64,8 +68,8 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
   const dot = {'--c': projectColour ? TODOIST_COLOURS[projectColour] : calendarColourVar(home?.colour)} as CSSProperties;
   // What Create sends: the card's own draft of the proposal, untouched. An event with no day yet has none, so it's Edit only.
   const todoist = calendars?.find(one => one.provider === 'todoist')?.id ?? null;
-  const input = change ? null : createInput(fromProposal(emptyDraft(proposal.kind, today), {proposal, reminders: null, newProject: false}, timeZone), timeZone, todoist);
-  const canApprove = Boolean(change) || (input !== null && (!task || todoist !== null));
+  const input = change || close ? null : createInput(fromProposal(emptyDraft(proposal.kind, today), {proposal, reminders: null, newProject: false}, timeZone), timeZone, todoist);
+  const canApprove = Boolean(change) || Boolean(close) || (input !== null && (!task || todoist !== null));
 
   async function approve() {
     if (pending || !canApprove) return;
@@ -73,9 +77,11 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
     setFailed(null);
     let settled: CommandOut | null = null;
     try {
-      settled = change
-        ? await updateSettled(change.item.id, {changes: change.changes, scope: change.scope, occurrence_start: change.item.occurrence_start})
-        : await createSettled(input!);
+      settled = close
+        ? await closeSettled(close.item.id, {kind: close.kind, scope: close.scope, occurrence_start: close.item.occurrence_start, due_date: close.item.due_date, recurring: close.item.recurring})
+        : change
+          ? await updateSettled(change.item.id, {changes: change.changes, scope: change.scope, occurrence_start: change.item.occurrence_start})
+          : await createSettled(input!);
     } catch (error) {
       setFailed((error as Error).message);
     }
@@ -115,8 +121,8 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
   const summary = proposalSummary(proposal, timeZone);
   // A change of calendar says where it was, struck.
   const wasHome = change && change.changes.calendar_id !== undefined ? proposalHome(change.item, calendars, null)?.name ?? null : null;
-  const label = change ? `Proposal: change ${task ? 'task' : 'event'}` : task ? 'Proposal: add as task' : 'Proposal: add to calendar';
-  const action = change ? 'Save' : task ? 'Create task' : 'Create event';
+  const label = close ? `Proposal: ${close.kind} ${task ? 'task' : 'event'}` : change ? `Proposal: change ${task ? 'task' : 'event'}` : task ? 'Proposal: add as task' : 'Proposal: add to calendar';
+  const action = close ? (close.kind === 'complete' ? 'Complete' : 'Delete') : change ? 'Save' : task ? 'Create task' : 'Create event';
   return (
     <section ref={host} className={`prop in-answer chip-prop${phone ? ' ph-prop' : ''}${pending ? ' pending' : ''}`} aria-label={label}>
       <div className="card-h">
@@ -124,6 +130,7 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
         <span className="card-title">Proposal</span>
         {proposal.from_email.length > 0 && <span className="card-sub">· from this email</span>}
         {change && <span className="card-sub">· a change</span>}
+        {close && <span className="card-sub">· {close.kind === 'complete' ? 'complete' : 'delete'}</span>}
       </div>
       <div className="card-b">
         {/* What it becomes leads; what it was sits under each changed line, quieter and struck. */}
@@ -133,6 +140,7 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
         {wasWhen && <div className="chip-was num">{wasWhen}</div>}
         <div className="chip-meta">
           {change && change.item.kind === 'event' && change.item.recurring && <div>{SCOPE_WORDS[change.scope]}</div>}
+          {close?.kind === 'delete' && close.item.recurring && <div>{close.item.kind === 'event' ? SCOPE_WORDS[close.scope] : 'The task and all its repeats'}</div>}
           {(home || proposal.item.place) && (
             <div className="chip-home">
               {home && <><span className={task ? 'dot todoist' : 'dot'} style={dot} /><span>{home.name}</span></>}
@@ -160,7 +168,7 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
               {REMIND_INSTEAD}
             </button>
           )}
-          <button type="button" className={canApprove ? 'btn quiet' : 'btn'} disabled={pending} onClick={edit}>Edit</button>
+          {!close && <button type="button" className={canApprove ? 'btn quiet' : 'btn'} disabled={pending} onClick={edit}>Edit</button>}
         </div>
       </div>
     </section>

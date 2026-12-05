@@ -6,7 +6,7 @@
 // its record in one write, shows in his answer with its command's state and Undo, and stays done
 // on a stopped or failed answer. A question takes up to 10, proposals counted, and the call that
 // resumes him after a pause isn't counted against the step limit.
-import type {AnswerOut, AskPauseOut, ProposalOut} from '@setpoint/shared';
+import type {AnswerOut, AskPauseOut, ItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {act, actionLine, createInputOf, keepCutOff, MAX_ACTIONS} from '../src/alfred/acting.ts';
@@ -125,6 +125,7 @@ describe('a create', () => {
     expect(out.actions).toEqual([{
       action_id: expect.any(Number), kind: 'create', item_kind: 'event', item_id: row!.id, line: 'Created ‘Dentist’ Tue at 3:00 PM',
       command: expect.objectContaining({kind: 'item_create', state: 'pending'}), undo: 'waiting', undo_command: null,
+      item: {key: String(row!.id), id: row!.id, kind: 'event', calendar_id: row!.calendarId, title: 'Dentist', date: '2026-10-13', start: '2026-10-13T22:00:00.000Z', all_day: false, occurrence_start: null},
     }]);
     expect(out.trail).toEqual([{tool: 'acted', kind: 'create', item_kind: 'event', line: 'Created ‘Dentist’ Tue at 3:00 PM'}]);
     expect(results(world.fake.requests[1]!)).toEqual([{done: true, did: 'Created ‘Dentist’ Tue at 3:00 PM', note: expect.stringContaining('It\'s done')}]);
@@ -222,6 +223,21 @@ describe('a change', () => {
     expect(out.actions).toHaveLength(1);
     confirmCommand(world.w.store, out.actions![0]!.command.id);
     expect((await world.c.send('GET', `/api/alfred/conversations/${out.conversation_id}`)).body.turns.at(-1).actions[0].undo).toBe('repeating');
+  });
+
+  test('a repeating event\'s occurrence he changed: his line opens that occurrence', async () => {
+    const world = await pageWorld();
+    const gym = world.w.store.db.select().from(t.items).where(eq(t.items.title, 'Gym')).get()!;
+    const {answered, paused, reply} = asking(world, {change_items: 'ask'}, calling({name: 'propose_change', input: {key: `${gym.id}@2026-10-09T14:00:00.000Z`, title: 'Gym (legs)'}}), {question: 'rename friday\'s gym'});
+    await paused();
+    await reply(true);
+    const out = await answered;
+    // Changed alone, the occurrence is an item of its own: the line opens it, as the calendar lists it that day.
+    const opened = out.actions![0]!.item!;
+    expect(opened).toMatchObject({title: 'Gym (legs)', date: '2026-10-09'});
+    expect(opened.id).not.toBe(gym.id);
+    const listed = (await world.c.send('GET', '/api/items?from=2026-10-09&to=2026-10-10')).body.items.map((item: {key: string}) => item.key);
+    expect(listed).toContain(opened.key);
   });
 });
 
@@ -354,6 +370,8 @@ describe('Undo', () => {
     expect((await read(world, out)).undo).toBe('ready');
     const undone = await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`);
     expect(undone.body).toMatchObject({undo: 'undone', undo_command: {kind: 'item_delete', state: 'pending'}});
+    // Undone, it's gone: the line opens nothing.
+    expect(undone.body.item).toBeNull();
     expect((await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`)).status).toBe(409);
     world.fake.answer(() => answer({text: 'OK.'}));
     await askAlfred(world.w.store, {question: 'thanks', conversation_id: out.conversation_id}, {endpoints: world.fake.endpoints, timeoutMs: 2000});
@@ -412,5 +430,260 @@ describe('its line', () => {
     ['a task with no day', {kind: 'task', title: 'Pay rent'}, true, 'Created ‘Pay rent’'],
   ])('%s', (_, item, done, line) => {
     expect(actionLine(create(item), 'America/Los_Angeles', '2026-10-07', done)).toBe(line);
+  });
+
+  const close = (kind: 'complete' | 'delete', item: Partial<ProposalOut['item']> & {recurring?: boolean}, scope: RecurringScope = 'all'): ProposalOut => {
+    const proposal = create(item);
+    return {...proposal, close: {kind, item: {...proposal.item, id: 1, recurring: false, ...item} as unknown as ItemOut, scope}};
+  };
+  test.each<[string, ProposalOut, boolean, string]>([
+    ['a task completed', close('complete', {kind: 'task', title: 'Car wash', due_date: '2026-10-08'}), true, 'Completed ‘Car wash’'],
+    ['a task to complete, asked', close('complete', {kind: 'task', title: 'Car wash'}), false, 'Complete ‘Car wash’'],
+    ['a repeating task, by its open occurrence', close('complete', {kind: 'task', title: 'Water plants', due_date: '2026-10-08', recurring: true}), true, 'Completed ‘Water plants’ for Thu'],
+    ['an event to delete', close('delete', {starts_at: '2026-10-13T22:00:00.000Z', ends_at: '2026-10-13T23:00:00.000Z'}), false, 'Delete ‘Dentist’ Tue at 3:00 PM'],
+    ['a repeating event\'s occurrence, deleted', close('delete', {starts_at: '2026-10-13T22:00:00.000Z', recurring: true}, 'this'), true, 'Deleted ‘Dentist’ Tue at 3:00 PM, this event only'],
+    ['a repeating task, deleted', close('delete', {kind: 'task', title: 'Water plants', due_date: '2026-10-08', recurring: true}), true, 'Deleted ‘Water plants’ Thu, and all its repeats'],
+  ])('%s', (_, proposal, done, line) => {
+    expect(actionLine(proposal, 'America/Los_Angeles', '2026-10-07', done)).toBe(line);
+  });
+});
+
+describe('complete and delete', () => {
+  const rent = (world: PageWorld) => world.w.store.db.select().from(t.items).where(eq(t.items.title, 'Pay rent')).get()!;
+  const completeRent = (world: PageWorld) => ({name: 'complete_task', input: {key: String(rent(world).id)}});
+  const deleteDinner = (world: PageWorld) => ({name: 'delete_item', input: {key: String(dinner(world).id)}});
+  const gym = (world: PageWorld) => world.w.store.db.select().from(t.items).where(eq(t.items.title, 'Gym')).get()!;
+  const repeating = (world: PageWorld) => world.w.store.db.update(t.items).set({dueRecurring: true, dueString: 'every month'}).where(eq(t.items.id, rent(world).id)).run();
+  const read = async (world: PageWorld, out: AnswerOut) => (await world.c.send('GET', `/api/alfred/conversations/${out.conversation_id}`)).body.turns.at(-1).actions[0];
+
+  test.each<[Record<string, 'allow' | 'ask' | 'deny'>, string, string]>([
+    [{}, 'propose', 'propose'],
+    [{complete_items: 'allow', delete_items: 'ask'}, 'act', 'ask'],
+    [{complete_items: 'ask', delete_items: 'deny'}, 'ask', 'propose'],
+    // Delete never goes above Ask, whatever is stored.
+    [{delete_items: 'allow'}, 'propose', 'ask'],
+  ])('%o: a complete %s, a delete %s', (rows, complete, remove) => {
+    const permits = permitsOf(withRows(rows));
+    expect(permits.acting.get('complete_task')?.mode).toBe(complete);
+    expect(permits.acting.get('delete_item')?.mode).toBe(remove);
+    expect(alfredTools([], false, permits).map(tool => tool.name)).toEqual(expect.arrayContaining(['complete_task', 'delete_item']));
+  });
+
+  test('the prompt no longer leaves complete and delete to the item\'s card: Deny proposes them', () => {
+    const before = alfredSystem('2026-10-07', 'America/Los_Angeles', [], [], null, permitsOf(withRows({})));
+    expect(before).not.toContain('You never complete or delete anything');
+    expect(before).toContain('complete_task and delete_item only propose');
+    // Complete allowed, create and change denied: he isn't told he can't change anything.
+    const completing = alfredSystem('2026-10-07', 'America/Los_Angeles', [], [], null, permitsOf(withRows({complete_items: 'allow'})));
+    expect(completing).not.toContain('You can\'t change anything');
+    expect(completing).toContain('Say it was completed or deleted only when the result says done.');
+  });
+
+  test('a complete under Deny (the default): a Complete proposal, nothing done', async () => {
+    const world = await pageWorld();
+    const before = rent(world);
+    const out = await asking(world, {}, calling(completeRent(world)), {question: 'mark pay rent done'}).answered;
+    expect(out.proposals).toMatchObject([{kind: 'task', item: {title: 'Pay rent'}, close: {kind: 'complete', item: {id: before.id}}}]);
+    expect(out.trail).toEqual([{tool: 'complete_task'}]);
+    expect(results(world.fake.requests[1]!)).toEqual([{ready: true, title: 'Pay rent', complete: true}]);
+    expect(commands(world)).toEqual([]);
+    expect(rent(world)).toEqual(before);
+  });
+
+  test('a complete under Always allow: done at once with its line; confirmed, Undo reopens it', async () => {
+    const world = await pageWorld();
+    const out = await asking(world, {complete_items: 'allow'}, calling(completeRent(world)), {question: 'mark pay rent done'}).answered;
+    expect(out.proposals).toEqual([]);
+    expect(out.actions).toMatchObject([{kind: 'complete', item_kind: 'task', item_id: rent(world).id, line: 'Completed ‘Pay rent’', command: {kind: 'item_complete', state: 'pending'}, undo: 'waiting'}]);
+    expect(out.trail).toEqual([{tool: 'acted', kind: 'complete', item_kind: 'task', line: 'Completed ‘Pay rent’'}]);
+    expect(rent(world).doneAt).not.toBeNull();
+    expect(world.fake.intents).toEqual([]);
+    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    // A completed task is still there: the line opens it.
+    expect(await read(world, out)).toMatchObject({undo: 'ready', item: {id: rent(world).id, kind: 'task', title: 'Pay rent'}});
+    const undone = await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`);
+    expect(undone.body).toMatchObject({undo: 'undone', undo_command: {kind: 'item_reopen'}});
+    expect(rent(world).doneAt).toBeNull();
+  });
+
+  test('a complete under Ask: the pause says it; Deny proposes it instead', async () => {
+    const world = await pageWorld();
+    const {answered, paused, reply} = asking(world, {complete_items: 'ask'}, calling(completeRent(world)), {question: 'mark pay rent done'});
+    expect((await paused()).line).toBe('Complete ‘Pay rent’');
+    await reply(false);
+    const out = await answered;
+    expect(out.actions).toEqual([]);
+    expect(out.proposals).toMatchObject([{close: {kind: 'complete'}}]);
+    expect(results(world.fake.requests[1]!)[0]).toMatchObject({ready: true, note: expect.stringContaining('they can complete themselves')});
+  });
+
+  test('a repeating task completes its open occurrence, which Undo reopens', async () => {
+    const world = await pageWorld();
+    repeating(world);
+    const task = rent(world);
+    const out = await asking(world, {complete_items: 'allow'}, calling(completeRent(world)), {question: 'mark pay rent done'}).answered;
+    expect(out.actions).toMatchObject([{kind: 'complete', line: 'Completed ‘Pay rent’ for Wed'}]);
+    const occurrence = world.w.store.db.select().from(t.items).where(eq(t.items.recurringItemId, task.id)).get()!;
+    expect(occurrence).toMatchObject({originalStart: task.dueDate, doneAt: expect.any(String)});
+    expect(out.actions![0]!.item_id).toBe(occurrence.id);
+    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    expect((await read(world, out)).undo).toBe('ready');
+    expect((await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`)).body).toMatchObject({undo: 'undone', undo_command: {kind: 'item_reopen'}});
+  });
+
+  test('a repeating task Todoist didn\'t say how it repeats can only reopen in Todoist, so it asks first', async () => {
+    const world = await pageWorld();
+    world.w.store.db.update(t.items).set({dueRecurring: true, dueString: null}).where(eq(t.items.id, rent(world).id)).run();
+    const {answered, paused, reply} = asking(world, {complete_items: 'allow'}, calling(completeRent(world)), {question: 'mark pay rent done'});
+    await paused();
+    await reply(true);
+    const out = await answered;
+    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    expect((await read(world, out)).undo).toBe('repeating');
+  });
+
+  test.each<[string, (world: PageWorld) => {name: string; input: unknown}, string]>([
+    ['a done task', world => {
+      world.w.store.db.update(t.items).set({doneAt: '2026-10-06T17:00:00.000Z'}).where(eq(t.items.id, rent(world).id)).run();
+      return completeRent(world);
+    }, 'is already done'],
+    ['a read-only task', world => {
+      world.w.store.db.update(t.items).set({readOnly: true}).where(eq(t.items.id, rent(world).id)).run();
+      return completeRent(world);
+    }, 'is read-only in Setpoint'],
+    ['an event', world => ({name: 'complete_task', input: {key: String(dinner(world).id)}}), 'only Todoist tasks are completed'],
+  ])('a complete of %s is refused, under any row, in words he can pass on', async (_, call, words) => {
+    for (const rows of [{}, {complete_items: 'allow'}] as Record<string, 'allow' | 'ask' | 'deny'>[]) {
+      const world = await pageWorld();
+      const out = await asking(world, rows, calling(call(world)), {question: 'mark it done'}).answered;
+      expect(results(world.fake.requests[1]!)).toEqual([{error: expect.stringContaining(words)}]);
+      expect(out.proposals).toEqual([]);
+      expect(commands(world)).toEqual([]);
+    }
+  });
+
+  test('a complete under Always allow in a chat that has read mail meets the intent check first', async () => {
+    const world = await pageWorld();
+    world.fake.intent(() => ({tool: {verdict: 'not_asked'}}));
+    const messageId = world.w.store.db.select().from(t.messages).get()!.id;
+    const {answered, paused, reply} = asking(world, {complete_items: 'allow'}, calling(completeRent(world)), {question: 'mark pay rent done', message_id: messageId});
+    expect((await paused()).line).toBe('Complete ‘Pay rent’');
+    expect(JSON.stringify(world.fake.intents[0]!.body.messages)).toContain('tasks in the user\'s Todoist marked done');
+    await reply(true);
+    expect((await answered).actions).toHaveLength(1);
+  });
+
+  test('a delete under Deny (the default): a Delete proposal, nothing deleted', async () => {
+    const world = await pageWorld();
+    const before = dinner(world);
+    const out = await asking(world, {}, calling(deleteDinner(world)), {question: 'delete dinner with Sam'}).answered;
+    expect(out.proposals).toMatchObject([{kind: 'event', close: {kind: 'delete', item: {id: before.id}, scope: 'all'}}]);
+    expect(results(world.fake.requests[1]!)).toEqual([{ready: true, title: 'Dinner with Sam', delete: true}]);
+    expect(dinner(world)).toEqual(before);
+    expect(commands(world)).toEqual([]);
+  });
+
+  test.each<[string, 'ask' | 'allow']>([['Ask', 'ask'], ['a stored Always allow', 'allow']])('a delete under %s pauses; Allow deletes it, and its line has no Undo', async (_, state) => {
+    const world = await pageWorld();
+    const id = dinner(world).id;
+    const {answered, paused, reply} = asking(world, {delete_items: state}, calling(deleteDinner(world)), {question: 'delete dinner with Sam'});
+    const line = (await paused()).line;
+    expect(line).toMatch(/^Delete ‘Dinner with Sam’ /);
+    expect(commands(world)).toEqual([]);
+    await reply(true);
+    const out = await answered;
+    expect(out.actions).toMatchObject([{kind: 'delete', item_id: id, line: line.replace('Delete', 'Deleted'), command: {kind: 'item_delete'}, undo: 'none'}]);
+    expect(results(world.fake.requests[1]!)[0]).toMatchObject({done: true, note: expect.stringContaining('a delete has no Undo')});
+    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    // Gone: no Undo, and the line opens nothing.
+    expect(await read(world, out)).toMatchObject({undo: 'none', item: null});
+    expect((await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`)).body.error).toEqual({code: 'not_undoable', message: 'A delete can’t be undone.'});
+  });
+
+  test('a repeating event\'s delete takes this one by default, and the ask says which', async () => {
+    const world = await pageWorld();
+    const key = `${gym(world).id}@2026-10-09T14:00:00.000Z`;
+    const {answered, paused, reply} = asking(world, {delete_items: 'ask'}, calling({name: 'delete_item', input: {key}}), {question: 'delete Friday\'s gym'});
+    expect((await paused()).line).toBe('Delete ‘Gym’ Fri at 7:00 AM, this event only');
+    await reply(true);
+    const out = await answered;
+    expect(commands(world)).toMatchObject([{kind: 'item_delete', payload: {scope: 'this', occurrence_start: '2026-10-09T14:00:00.000Z'}}]);
+    expect(out.actions).toMatchObject([{line: 'Deleted ‘Gym’ Fri at 7:00 AM, this event only'}]);
+  });
+
+  test.each<[string, 'all' | 'following', string]>([
+    ['the whole series', 'all', 'all events in the series'],
+    ['from then on', 'following', 'this and following events'],
+  ])('a repeating event\'s delete of %s says so, and sends what the calendar\'s own Delete sends', async (_, scope, words) => {
+    const world = await pageWorld();
+    const id = gym(world).id;
+    const {answered, paused, reply} = asking(world, {delete_items: 'ask'}, calling({name: 'delete_item', input: {key: `${id}@2026-10-09T14:00:00.000Z`, scope}}), {question: 'delete the gym'});
+    expect((await paused()).line).toBe(`Delete ‘Gym’ Fri at 7:00 AM, ${words}`);
+    await reply(true);
+    await answered;
+    expect(commands(world)).toMatchObject([{kind: 'item_delete', targetId: id, payload: {item_id: id, scope, occurrence_start: '2026-10-09T14:00:00.000Z'}}]);
+  });
+
+  test.each<[string, boolean]>([['Deny', true], ['the deadline', false]])('a delete under Ask, then %s: it falls back to the Delete proposal, nothing deleted', async (_, denied) => {
+    const world = await pageWorld();
+    const before = dinner(world);
+    const {answered, paused, reply} = asking(world, {delete_items: 'ask'}, calling(deleteDinner(world)), {question: 'delete dinner with Sam'});
+    await paused();
+    if (denied) await reply(false);
+    else {
+      world.w.advance(PAUSE_WINDOW_MS);
+      expirePauses(world.w.store);
+    }
+    const out = await answered;
+    expect(out.actions).toEqual([]);
+    expect(out.proposals).toMatchObject([{close: {kind: 'delete', item: {id: before.id}}}]);
+    expect(results(world.fake.requests[1]!)[0]).toMatchObject({ready: true, delete: true, note: expect.stringContaining('they can delete themselves')});
+    expect(commands(world)).toEqual([]);
+    expect(dinner(world)).toEqual(before);
+  });
+
+  test.each<[string, (world: PageWorld) => {name: string; input: unknown}, string]>([
+    ['an event on a calendar Setpoint can only read', world => {
+      const holidays = world.w.store.db.select().from(t.calendars).where(eq(t.calendars.accessRole, 'reader')).get()!;
+      const holiday = world.w.store.db.select().from(t.items).where(eq(t.items.calendarId, holidays.id)).get()!;
+      return {name: 'delete_item', input: {key: String(holiday.id)}};
+    }, 'can only read'],
+    ['a done task', world => {
+      world.w.store.db.update(t.items).set({doneAt: '2026-10-06T17:00:00.000Z'}).where(eq(t.items.id, rent(world).id)).run();
+      return {name: 'delete_item', input: {key: String(rent(world).id)}};
+    }, 'is already done'],
+    ['a recurring event named by its series, for one of its events', world => ({name: 'delete_item', input: {key: String(gym(world).id)}}), 'use that occurrence\'s own key'],
+  ])('a delete of %s is refused, under any row', async (_, call, words) => {
+    for (const rows of [{}, {delete_items: 'ask'}] as Record<string, 'allow' | 'ask' | 'deny'>[]) {
+      const world = await pageWorld();
+      const out = await asking(world, rows, calling(call(world)), {question: 'delete it'}).answered;
+      expect(results(world.fake.requests[1]!)).toEqual([{error: expect.stringContaining(words)}]);
+      expect(out.proposals).toEqual([]);
+      expect(commands(world)).toEqual([]);
+    }
+  });
+
+  test('an item he acted on shows once, as his line: it drops out of the answer\'s cited items, which keep the rest', async () => {
+    const world = await pageWorld();
+    const [task, other] = [rent(world), dinner(world)];
+    let step = 0;
+    const out = await asking(world, {complete_items: 'allow', delete_items: 'deny'}, () => {
+      step += 1;
+      if (step === 1) return {calls: [{name: 'list_items', input: {from: '2026-10-01', to: '2026-10-31'}}]};
+      if (step === 2) return {calls: [completeRent(world)]};
+      return answer({text: 'Done, and dinner is still on.', item_keys: [String(task.id), String(other.id)]});
+    }, {question: 'mark pay rent done; is dinner still on?'}).answered;
+    expect(out.actions).toMatchObject([{kind: 'complete', item_id: task.id}]);
+    expect(out.items.map(item => item.title)).toEqual(['Dinner with Sam']);
+    expect((await world.c.send('GET', `/api/alfred/conversations/${out.conversation_id}`)).body.turns.at(-1).items.map((item: {title: string}) => item.title)).toEqual(['Dinner with Sam']);
+  });
+
+  test('a complete or delete the user pressed is said before the next question', async () => {
+    const world = await pageWorld();
+    const out = await asking(world, {}, calling(completeRent(world)), {question: 'mark pay rent done'}).answered;
+    await world.c.send('POST', '/api/alfred/acted', {body: {turn_id: out.turn_id, index: 0}});
+    world.fake.answer(() => answer({text: 'OK.'}));
+    await askAlfred(world.w.store, {question: 'thanks', conversation_id: out.conversation_id}, {endpoints: world.fake.endpoints, timeoutMs: 2000});
+    expect(JSON.stringify(world.fake.requests.at(-1)!.body.messages.at(-1))).toContain('The user completed the task \\"Pay rent\\", as you proposed.');
   });
 });

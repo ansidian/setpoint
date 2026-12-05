@@ -8,7 +8,9 @@
 // times and place shows on one line (a change's was-line struck), and in the full card marked as
 // his. A new task with a day has Remind me instead, on the chip and its card: it sends only the
 // reminder, with the title and time as they stand, and the reminder takes the chip's place; refused,
-// the chip says why and stays. The server is faked at fetch: the calendars, the days' items, the
+// the chip says why and stays. A proposal to complete a task or delete an event or task has no Edit:
+// Complete or Delete sends it at once (a recurring event's delete with its scope and occurrence) and
+// the chip goes. The server is faked at fetch: the calendars, the days' items, the
 // commands and the reminder.
 import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {AnswerCheckInOut, AnswerOut, CalendarOut, ItemOut, ProposalOut} from '@setpoint/shared';
@@ -85,7 +87,10 @@ beforeEach(() => {
         reminded = reminderCard(url.pathname, JSON.parse(String(init!.body)));
         return json(reminded);
       }
-      return url.pathname.endsWith('/alfred/acted') ? new Response(null, {status: 204}) : json(confirmed);
+      if (url.pathname.endsWith('/alfred/acted')) return new Response(null, {status: 204});
+      // A complete or delete is answered for the item it names.
+      const named = /\/items\/(\d+)\/(complete|delete)$/.exec(url.pathname);
+      return json(named ? {...confirmed, target_id: Number(named[1]), kind: named[2] === 'complete' ? 'item_complete' : 'item_delete'} : confirmed);
     }
     if (url.pathname.includes('/check-ins/') && reminded) return json(reminded);
     if (url.pathname.endsWith('/calendars')) return json(CALENDARS);
@@ -237,6 +242,34 @@ test('no Remind me instead on an event, a change, a task from an email or one wi
     const {unmount} = await show(proposal);
     await expect.element(page.getByRole('region', {name: /^Proposal/}).getByRole('button', {name: 'Edit'})).toBeVisible();
     expect(page.getByRole('button', {name: 'Remind me instead'}).elements()).toHaveLength(0);
-    unmount();
+    await unmount();
   }
+});
+
+const TASK: ItemOut = {...gym, key: '48', id: 48, kind: 'task', calendar_id: 4, title: 'Call the bank', recurring: false, recurrence: null, occurrence_start: null,
+  all_day: true, starts_at: null, ends_at: null, due_date: '2026-10-08', due_at: null};
+const COMPLETE: ProposalOut = {kind: 'task', message_id: null, from_email: [], conflict: null,
+  item: {kind: 'task', calendar_id: 4, title: 'Call the bank', all_day: true, starts_at: null, ends_at: null, start_date: null, end_date: null, due_date: '2026-10-08', due_at: null, time_zone: SEED_TIME_ZONE, place: null, project: null},
+  close: {kind: 'complete', item: TASK, scope: 'all'}};
+const DELETE: ProposalOut = {...CHANGE, change: undefined, item: {...CHANGE.item, starts_at: GYM_START, ends_at: gym.ends_at}, close: {kind: 'delete', item: gym, scope: 'this'}};
+
+test('a proposal to complete a task has Complete and no Edit; Complete sends it and the chip goes', async () => {
+  await show(COMPLETE);
+  const chip = page.getByRole('region', {name: 'Proposal: complete task'});
+  await expect.element(chip.getByText('Call the bank')).toBeVisible();
+  expect(chip.getByRole('button', {name: 'Edit'}).query()).toBeNull();
+  expect(sent).toEqual([]);
+  await chip.getByRole('button', {name: 'Complete'}).click();
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/items/48/complete', body: {done: true, occurrence_date: null}}, acted()]);
+  await expect.element(page.getByRole('region', {name: 'Proposal: complete task'})).not.toBeInTheDocument();
+});
+
+test('a proposal to delete one event of a repeating series says which, and Delete sends its scope and occurrence', async () => {
+  await show(DELETE);
+  const chip = page.getByRole('region', {name: 'Proposal: delete event'});
+  await expect.element(chip.getByText('This event only')).toBeVisible();
+  expect(chip.getByRole('button', {name: 'Edit'}).query()).toBeNull();
+  await chip.getByRole('button', {name: 'Delete'}).click();
+  await expect.poll(() => sent).toEqual([{method: 'POST', path: '/items/7/delete', body: {scope: 'this', occurrence_start: GYM_START}}, acted()]);
+  await expect.element(page.getByRole('region', {name: 'Proposal: delete event'})).not.toBeInTheDocument();
 });
