@@ -52,7 +52,8 @@ import {chooseAlfredModel} from './models.ts';
 import {alfredSystem, alfredTools, ANSWER_NUDGE, fenced, MAX_OUTPUT_TOKENS} from './prompt.ts';
 import {attachmentFile} from '../queries/mailBody.ts';
 import {inviteOf} from './proposals.ts';
-import {enabledRegistrations} from './registered.ts';
+import {deniedTools, permitsOf} from './permissions.ts';
+import {enabledRegistrations, offeredRegistrations} from './registered.ts';
 import type {AlfredRegistration} from './registered.ts';
 import {attachmentAsked, runTool} from './tools.ts';
 import type {ToolContext} from './tools.ts';
@@ -390,8 +391,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
 
   const earlier = thread ? store.db.select().from(t.alfredTurns).where(eq(t.alfredTurns.conversationId, thread.id)).orderBy(asc(t.alfredTurns.id)).all() : [];
   let items = [...(thread?.transcript.items ?? [])];
-  // The registered tools on for this question (Jobs', while it's on).
-  const registered = enabledRegistrations(store, options.registered);
+  // Settings › Alfred's rows, read for each question (a run's too): a denied row's tools are left out.
+  // The registered tools on for this question (Jobs', while it's on and its reading is allowed).
+  const permits = permitsOf(getSettings(store), enabledRegistrations(store, options.registered));
+  const denied = deniedTools(permits);
+  const registered = offeredRegistrations(enabledRegistrations(store, options.registered), denied);
   // A thread's first question carries the email it's about, or what was on screen.
   // Proposals the user created or saved since Alfred last heard: said before the follow-up, each once,
   // so a change to one goes to the item now on the calendar.
@@ -439,12 +443,14 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     seen: new Set([...(thread?.transcript.seen ?? []), ...(scope !== null ? [scope] : []), ...(checkIn?.seen ?? [])]),
     questions: own.map(one => one.question),
   };
-  const system = alfredSystem(localDay(now, store.timeZone), store.timeZone, registered, savedPlaces(store), checkIn ? RUN_GUIDE : null);
-  const tools = alfredTools(registered, checkIn !== null);
+  const system = alfredSystem(localDay(now, store.timeZone), store.timeZone, registered, savedPlaces(store), checkIn ? RUN_GUIDE : null, permits);
+  const tools = alfredTools(registered, checkIn !== null, permits);
+  // A call to a tool this question doesn't offer (one a chat's earlier answers used, since turned off).
+  const offered = new Set(tools.map(tool => tool.name));
   // The drafts Alfred writes: none in a check-in's run, which has no user's message to ask for one.
-  const drafting: DraftingContext | null = checkIn ? null : {store, questions: context.questions, seen: context.seen, drafts: [], earlier: earlierDrafts(earlier)};
+  const drafting: DraftingContext | null = checkIn || !offered.has('draft_email') ? null : {store, questions: context.questions, seen: context.seen, drafts: [], earlier: earlierDrafts(earlier)};
   // The check-in Alfred sets up: none in a run, which can never set up another.
-  const settingUp: CheckInContext | null = checkIn ? null : {
+  const settingUp: CheckInContext | null = checkIn || !offered.has(CHECK_IN_TOOL_NAME) ? null : {
     store, now, asked: own, seen: context.seen, items: context.items!, checkIns: [],
   };
 
@@ -525,6 +531,10 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
             if (call.name === 'answer' && !final) {
               final = finalOf(call.input);
               results.push({id: call.id, output: JSON.stringify({shown: true})});
+              continue;
+            }
+            if (!offered.has(call.name)) {
+              results.push({id: call.id, output: JSON.stringify({error: denied.has(call.name) ? `${call.name} is turned off in Settings › Alfred.` : `There's no tool called ${call.name}.`}), error: true});
               continue;
             }
             took(stepOf(store, call.name, call.input, registered));

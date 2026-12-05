@@ -17,6 +17,8 @@ import {setProposalReminder} from '../alfred/proposalReminder.ts';
 import {setCheckInFromSheet} from '../alfred/sheetCheckIn.ts';
 import {archiveChat, askAgain, changeCheckIn, closeCheckIn, markCheckInDone, undoMarkDone, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
+import {permissionsOut} from '../alfred/permissions.ts';
+import {enabledRegistrations} from '../alfred/registered.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
 import type {PrefillOptions} from '../alfred/prefill.ts';
 import {inviteOf, proposeFromMessage} from '../alfred/proposals.ts';
@@ -116,6 +118,8 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     return c.body(null, 204);
   });
   api.get('/alfred/check-ins', c => c.json(listCheckIns(store)));
+  // Settings › Alfred › Permissions: its rows, a module's while it's on. Their states are settings.
+  api.get('/alfred/permissions', c => c.json(permissionsOut(enabledRegistrations(store, alfred.registered))));
   api.post('/alfred/check-ins', async c => c.json(setCheckInFromSheet(store, parse(checkInSheetInput, await body(c))), 201));
   api.patch('/alfred/check-ins/:id', async c => c.json(changeCheckIn(store, id(c.req.param('id')), parse(checkInPatchInput, await body(c)))));
   api.post('/alfred/check-ins/:id/done', c => {

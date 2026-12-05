@@ -63,10 +63,19 @@
 .settings .set-label .r > .btn.quiet:last-child { margin-right: -10px; }
 /* An outlined button (Send test) is as tall as the label: room below it, so it doesn't sit on the card. */
 .settings .set-label:has(> .r > .btn:not(.quiet)) { margin-bottom: 8px; }
+/* So is a section's permission menu in Settings › Alfred. */
+.settings .set-label:has(.select.perm) { margin-bottom: 8px; }
 /* AI's month total takes the costs' look under it, `ink` 13 px at 500. */
 .settings .set-label .r .total { color: var(--ink); font-size: 13px; font-weight: 500; }
 .settings .set-sec { flex: none; }
 .settings .set-sec + .set-sec { margin-top: 14px; }
+.settings .set-part { margin: 26px 4px 10px; flex: none; }
+.settings .set-part-t { margin: 0; font-size: 14px; font-weight: 500; color: var(--ink); }
+.settings .set-part-s { margin: 3px 0 0; font-size: 12.5px; color: var(--ink3); }
+/* Settings › Alfred › Permissions: a state's glyph, Always allow in good and Deny in ink3. Mixed has none. */
+.settings :is(.select, .menu-i).perm .perm-g { color: var(--ink3); }
+.settings :is(.select, .menu-i).perm.allow .perm-g { color: var(--good); }
+.settings .select.perm.mixed > span { color: var(--ink2); }
 /* The group doesn't clip, so a row's menu shows whole over what follows. Its first and
    last rows take its corners instead. */
 .settings .set-group { border-radius: var(--settingsGroupRadius); background: var(--sub); }

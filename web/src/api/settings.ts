@@ -18,6 +18,8 @@ export const NOTIFY_STATUS_PATH = '/notifications/status';
 export const AI_PATH = '/ai';
 export const SECRETS_PATH = '/secrets';
 export const SECURITY_PATH = '/security';
+// Settings › Alfred › Permissions' rows. Their states are settings (`alfred.permissions`).
+export const ALFRED_PERMISSIONS_PATH = '/alfred/permissions';
 
 /** Changes some settings, shown at once. The answer is every setting (a refusal loads them again). */
 export async function patchSettings(patch: SettingsPatch): Promise<Settings> {

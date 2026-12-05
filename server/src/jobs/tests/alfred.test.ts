@@ -3,12 +3,14 @@
 // posting and filtering by status, get_application's timeline emails citable, and an answer's
 // applications as its sources. Alfred registers them the way server.ts does. Fixes: proposed only
 // when the user's own message is quoted, five at most, each carrying Jobs' own line, route and Undo,
-// applied only through that route; list_needs_you and jobs_for_emails read; nothing with Jobs off.
+// applied only through that route; list_needs_you and jobs_for_emails read; nothing with Jobs off. Its
+// row in Settings › Alfred: listed while Jobs is on, and denied, Jobs left out of the question.
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {runTool} from '../../alfred/tools.ts';
 import type {ToolContext} from '../../alfred/tools.ts';
 import {setSecret} from '../../secrets/store.ts';
+import {updateSettings} from '../../settings.ts';
 import {FAKE_KEYS, fakeModels} from '../../../tests/fakeModels.ts';
 import type {FakeRequest} from '../../../tests/fakeModels.ts';
 import {ask, signedIn, world} from '../../../tests/helpers.ts';
@@ -125,6 +127,40 @@ describe('Alfred with Jobs off', () => {
     expect(toolsOf(opening).at(-1)!.input_schema.properties).not.toHaveProperty('application_ids');
     expect(opening.body.system[0].text).not.toMatch(/job applications|search_jobs|jobs don/i);
     expect(JSON.stringify(opening.body.messages[0])).not.toContain('get_application');
+  });
+});
+
+describe('Jobs\' row in Settings › Alfred', () => {
+  const sections = async (c: Awaited<ReturnType<typeof jobsWorld>>['c']) => ((await c.send('GET', '/api/alfred/permissions')).body.sections as {name: string; rows: {id: string}[]}[])
+    .map(section => [section.name, section.rows.map(row => row.id)]);
+
+  test('Read applications is a section of its own between Calendar and tasks and Alfred\'s while Jobs is on, and goes with Jobs', async () => {
+    const {w, c} = await jobsWorld();
+    expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments']], ['Calendar and tasks', ['read_calendar']], ['Jobs', ['read_jobs']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
+    turnOff(w);
+    expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments']], ['Calendar and tasks', ['read_calendar']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
+  });
+
+  test('allowed (the default), the question\'s tools and prompt are today\'s', async () => {
+    const {c, fake} = await jobsWorld();
+    fake.answer(() => ({calls: [{name: 'answer', input: {found: false, text: '', source_ids: []}}]}));
+    await ask(c, {question: KUBERNETES});
+    const opening = fake.requests[0]!;
+    expect(toolsOf(opening).map(tool => tool.name)).toEqual(expect.arrayContaining(['search_jobs', 'get_application', 'list_needs_you', 'jobs_for_emails', 'propose_fix']));
+    expect(opening.body.system[0].text).not.toContain('Turned off');
+  });
+
+  test('denied, Jobs is left out of the question, its fixes too, and the prompt names it as off', async () => {
+    const {w, c, fake} = await jobsWorld();
+    updateSettings(w.store, {alfred: {permissions: {read_jobs: 'deny'}}});
+    fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Reading your job applications is turned off in Settings › Alfred.', source_ids: []}}]}));
+    await ask(c, {question: KUBERNETES});
+    const opening = fake.requests[0]!;
+    const tools = toolsOf(opening).map(tool => tool.name);
+    for (const name of ['search_jobs', 'get_application', 'list_needs_you', 'jobs_for_emails', 'propose_fix']) expect(tools).not.toContain(name);
+    expect(toolsOf(opening).at(-1)!.input_schema.properties).not.toHaveProperty('application_ids');
+    expect(opening.body.system[0].text).not.toContain('search_jobs');
+    expect(opening.body.system[0].text).toContain('Turned off in Settings › Alfred now: reading their job applications.');
   });
 });
 

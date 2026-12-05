@@ -378,6 +378,11 @@ export const jobsAlfred: AlfredRegistration = {
     },
   ],
   proposing: ['propose_fix'],
+  permissions: [{
+    id: 'read_jobs', section: 'Jobs', name: 'Read applications', default: 'allow',
+    description: 'Search and read your job applications and what Needs you waits on',
+    tools: ['search_jobs', 'get_application', 'list_needs_you', 'jobs_for_emails'], off: 'reading their job applications',
+  }],
   run: (context, name, input) => {
     if (name === 'search_jobs') return searchTool(context, input);
     if (name === 'list_needs_you') return listNeedsYouTool(context, input);

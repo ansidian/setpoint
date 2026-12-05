@@ -19,6 +19,7 @@
 //   POST   /api/alfred/check-ins/:id/mark-done                       CommandOut (its one open task completed, and it closes as Done)
 //   POST   /api/alfred/check-ins/:id/mark-done/undo  MarkDoneUndoInput CommandOut (the task reopened, and its finding back to read)
 //   DELETE /api/alfred/check-ins/:id                                 204
+//   GET    /api/alfred/permissions                AlfredPermissionsOut (Settings › Alfred's rows, in sections)
 //
 // The chat itself is GET /api/alfred/conversations/:id (api/search.ts), and a follow-up POST
 // /api/alfred/ask with its id. Changes ride on the `alfred` live event.
@@ -27,6 +28,24 @@ import {CHECK_IN_SHEET_CHOICES} from '../enums.ts';
 import type {CheckInClosing, CheckInSheetSource, CheckInStatus} from '../enums.ts';
 import {instant} from './common.ts';
 import type {AnswerItemOut, AnswerSourceOut} from './search.ts';
+import type {AlfredPermissionState} from '../settings.ts';
+
+/**
+ * A row of Settings › Alfred › Permissions: one thing he can do. Its state is the setting's
+ * `alfred.permissions[id]`, or `default` while that names none. `states` are what it may be set to.
+ */
+export interface AlfredPermissionRowOut {
+  id: string;
+  name: string;
+  description: string;
+  default: AlfredPermissionState;
+  states: AlfredPermissionState[];
+}
+
+/** Settings › Alfred › Permissions: its sections in order, a module's only while it's on. */
+export interface AlfredPermissionsOut {
+  sections: {name: string; rows: AlfredPermissionRowOut[]}[];
+}
 
 /** Where a run of words matched in a chat search: UTF-16 offsets into `text`, end exclusive. */
 export interface ChatMatchOut {

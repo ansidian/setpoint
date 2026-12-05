@@ -13,6 +13,13 @@ export const CODE_EXPIRY_PRESETS = [5, 10, 15, 30, 60] as const;
 /** Settings › Alfred › Archive chats after: a chat untouched this many days archives itself. Null is Never. */
 export const ARCHIVE_AFTER_CHOICES = [1, 7, 30, null] as const;
 
+/**
+ * Settings › Alfred › Permissions: what a row may be set to. Always allow, or Deny (off: he hasn't
+ * the tool and says so). Ask comes later.
+ */
+export const ALFRED_PERMISSION_STATES = ['allow', 'deny'] as const;
+export type AlfredPermissionState = (typeof ALFRED_PERMISSION_STATES)[number];
+
 /** The longest Settings › Tasks › Overdue allows: how many days back, and the banner's pause in minutes. */
 export const OVERDUE_MAX_DAYS = 30;
 export const OVERDUE_MAX_COOLDOWN = 120;
@@ -79,8 +86,12 @@ export const settingsSchema = z.strictObject({
   }),
   // Settings › Alfred: how long a chat stays in Chats untouched before it archives itself (days), or
   // null for never. Alfred's model is `ai.alfred_model`, chosen on the same page.
+  // `permissions` maps a capability's id (his own, or one a module registers, such as Jobs') to its
+  // state. A row it doesn't name has its own default, so the map holds only what the user changed,
+  // and a module's ids stay while the module is off.
   alfred: z.strictObject({
     archive_after_days: z.union([z.literal(1), z.literal(7), z.literal(30), z.null()]),
+    permissions: z.record(z.string().regex(/^[a-z][a-z_]*$/).max(40), z.enum(ALFRED_PERMISSION_STATES)),
   }),
   // News's monthly cap in US dollars (shown in Settings › AI's News group): past it, story
   // summaries use Claude Haiku 5.5 for the rest of the month.
@@ -108,7 +119,7 @@ export const DEFAULT_SETTINGS: Settings = {
   todoist: {default_project: null},
   overdue: {days: 3, cooldown_minutes: 5},
   ai: {triage_model: null, triage_strong_model: null, alfred_model: null, history_model: null},
-  alfred: {archive_after_days: 30},
+  alfred: {archive_after_days: 30, permissions: {}},
   news: {monthly_cap_usd: 40},
 };
 

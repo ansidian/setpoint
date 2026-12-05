@@ -1123,6 +1123,35 @@ test('Settings › Alfred: his model and how long chats stay before they archive
   }
 });
 
+test('Settings › Alfred › Permissions: his rows in sections, Jobs\' among them, each Always allow until changed; a row\'s Deny is kept, and its section reads Mixed', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/settings/alfred`);
+    const settings = page.locator('.settings');
+    await settings.getByRole('button', {name: 'Every row in Mail', exact: true}).waitFor();
+    const labels = await settings.locator('.set-label').evaluateAll(all => all.map(label => label.firstChild!.textContent));
+    assert.deepEqual(labels, ['Model', 'Chats', 'Mail', 'Calendar and tasks', 'Jobs', 'Alfred']);
+    const rows = ['Search and read mail', 'Read PDF attachments', 'Read the calendar and tasks', 'Read applications', 'Write drafts', 'Set check-ins'];
+    for (const name of rows) assert.equal(await settings.getByRole('button', {name, exact: true}).textContent(), 'Always allow', name);
+
+    await choose(page, 'Read PDF attachments', 'Deny');
+    await until('PDFs denied', () => setpoint.api<Settings>('GET', '/settings'), value => value.alfred.permissions.read_attachments === 'deny');
+    await settings.getByRole('button', {name: 'Every row in Mail', exact: true}).filter({hasText: 'Mixed'}).waitFor();
+    assert.equal(await settings.getByRole('button', {name: 'Read PDF attachments', exact: true}).textContent(), 'Deny');
+
+    // Kept: it reads the same on Settings › Alfred opened afresh (Settings opens over the Inbox, so
+    // a reload would close it).
+    await page.goto(`${setpoint.base}/settings/alfred`);
+    await settings.getByRole('button', {name: 'Read PDF attachments', exact: true}).filter({hasText: 'Deny'}).waitFor();
+    await choose(page, 'Every row in Mail', 'Always allow');
+    await until('Mail allowed again', () => setpoint.api<Settings>('GET', '/settings'), value => Object.keys(value.alfred.permissions).length === 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
 test('Security: with the password given in the last 10 minutes (the claim), new recovery codes are shown once', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
