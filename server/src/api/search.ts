@@ -1,7 +1,7 @@
 // Search's routes, Alfred's and the proposals from an email, and Places' suggestions. Mounted under
 // /api behind the session (app.ts).
 import {
-  alfredActedInput, chatPatchInput, markDoneUndoInput, draftRestoredInput, checkInAgainInput, checkInPatchInput, checkInSheetInput, tabInput, placeInput, placesInput, askInput, proposalInput, proposalReminderInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
+  alfredActedInput, askPauseAnswerInput, chatPatchInput, markDoneUndoInput, draftRestoredInput, checkInAgainInput, checkInPatchInput, checkInSheetInput, tabInput, placeInput, placesInput, askInput, proposalInput, proposalReminderInput, searchChipRemovedInput, searchInput, searchOpenedInput, searchSuggestionInput, searchSuggestionLogInput,
 } from '@setpoint/shared';
 import type {AskEvent} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
@@ -18,6 +18,7 @@ import {setCheckInFromSheet} from '../alfred/sheetCheckIn.ts';
 import {archiveChat, askAgain, changeCheckIn, closeCheckIn, markCheckInDone, undoMarkDone, closeTab, conversation, deleteChat, deleteCheckIn, listChats, listCheckIns, listTabs, openTab, readChat, renameChat} from '../alfred/chats.ts';
 import type {AlfredOptions} from '../alfred/ask.ts';
 import {permissionsOut} from '../alfred/permissions.ts';
+import {answerPause} from '../alfred/pauses.ts';
 import {enabledRegistrations} from '../alfred/registered.ts';
 import {prefillFromMessage} from '../alfred/prefill.ts';
 import type {PrefillOptions} from '../alfred/prefill.ts';
@@ -140,8 +141,25 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     const ask = beginAsk(store, parse(askInput, await body(c)), {...alfred, engine});
     return streamSSE(c, async stream => {
       const send = (event: AskEvent) => stream.writeSSE({data: JSON.stringify(event)}).catch(() => {});
+      // While he waits at a pause nothing else is sent, so a comment every 20 seconds keeps the stream alive past proxies' idle limits.
+      let beat: ReturnType<typeof setInterval> | null = null;
+      const quiet = () => {
+        if (beat) clearInterval(beat);
+        beat = null;
+      };
       try {
-        const answer = await ask({step: step => void send({type: 'step', step}), words: text => void send({type: 'words', text})});
+        const answer = await ask({
+          step: step => void send({type: 'step', step}), words: text => void send({type: 'words', text}),
+          paused: pause => {
+            void send({type: 'paused', pause});
+            quiet();
+            beat = setInterval(() => void stream.write(': waiting\n\n').catch(() => {}), 20_000);
+          },
+          resumed: pauseId => {
+            quiet();
+            void send({type: 'resumed', pause_id: pauseId});
+          },
+        }).finally(quiet);
         await send({type: 'answer', answer});
       } catch (error) {
         const known = error instanceof SetpointError;
@@ -152,6 +170,12 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
   });
   api.post('/alfred/asks/:askId/stop', c => {
     stopAlfred(store, c.req.param('askId'));
+    return c.body(null, 204);
+  });
+  // Allow or Deny for the pause a question waits at, by its id: one no longer waiting is left be.
+  api.post('/alfred/asks/:askId/pause', async c => {
+    const {pause_id, allow} = parse(askPauseAnswerInput, await body(c));
+    answerPause(store, c.req.param('askId'), pause_id, allow);
     return c.body(null, 204);
   });
   api.post('/alfred/acted', async c => {

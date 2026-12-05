@@ -8,7 +8,8 @@
 // reminder from his task proposal, in its place in the chat and under Upcoming, with no task; one asked "only if it's not done" naming its task, on hold once it's ticked and
 // skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
 // open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
-// row cursor's keys; and the phone's Alfred tab, a chat row there swiping for Archive and Delete.
+// row cursor's keys; the phone's Alfred tab, a chat row there swiping for Archive and Delete; and
+// a row set to Ask pausing him at his search for Allow or Deny.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -26,10 +27,11 @@ after(cleanUp);
 
 const PLUMBER = 'remind me to call the plumber Tuesday at 3';
 const DENTIST = 'when is my dentist appointment?';
+const PARKSIDE = 'what has Parkside written?';
 const DENTIST_CHOICES = ['Dentist · Tue Oct 13, 3:00 PM', 'Dentist cleaning · Thu Oct 15, 10:00 AM'];
 
 /**
- * Any question: an answer naming it; "remind me to…": a task proposal; the dentist: which of two
+ * Parkside: a search of the mail, then what it found, or that the search was denied. Any question: an answer naming it; "remind me to…": a task proposal; the dentist: which of two
  * events, as choices; a check-in's run: what it found.
  */
 function pageAlfred({question, results}: AlfredTurn): Call {
@@ -38,6 +40,11 @@ function pageAlfred({question, results}: AlfredTurn): Call {
   if (asked === PLUMBER) {
     if (!results.some(result => 'ready' in result)) return {name: 'propose_item', input: {owner_instruction: PLUMBER, kind: 'task', title: 'Call the plumber', date: '2026-10-13', start_time: '15:00'}};
     return {name: 'answer', input: {found: true, text: 'I\'ve set up a task for you to review: Call the plumber, Tue Oct 13 at 3:00 PM.', source_ids: [], name: 'Plumber'}};
+  }
+  if (asked === PARKSIDE) {
+    if (results.some(result => typeof result.error === 'string' && result.error.includes('denied'))) return {name: 'answer', input: {found: true, text: 'I didn’t search your mail, because you denied it.', source_ids: [], name: 'Parkside'}};
+    if (results.some(result => 'searched' in result)) return {name: 'answer', input: {found: true, text: 'Parkside wrote about the lease renewal.', source_ids: [], name: 'Parkside'}};
+    return {name: 'search_mail', input: {query: 'parkside'}};
   }
   if (asked === DENTIST) return {name: 'answer', input: {found: true, text: 'You have two dentist visits coming up. Which one do you mean?', source_ids: [], choices: DENTIST_CHOICES, name: 'Dentist'}};
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
@@ -109,6 +116,36 @@ test('Alfred\'s page: the sidebar\'s Alfred with Chats and Check-ins, every chat
     await pane(page).locator('.ans', {hasText: 'Noted: Where is dinner on Friday?'}).waitFor();
     await until('open by its id', () => Promise.resolve(new URL(page.url()).pathname), pathname => /^\/alfred\/\d+$/.test(pathname));
     await row(page, 'A new chat').waitFor();
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page with mail set to Ask: he pauses at his search with its line, Allow and Deny, and Stop still there; Allow runs it and he answers from it, Deny gives him the denial', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {read_mail: 'ask'}}});
+    const page = await chatsPage(setpoint);
+    const asks = pane(page).getByRole('group', {name: 'Alfred asks'});
+    const askIt = async () => {
+      await page.getByRole('button', {name: 'New chat'}).click();
+      await page.getByLabel('Ask Alfred').fill(PARKSIDE);
+      await page.keyboard.press('Enter');
+      // Held at the ask: the clock is frozen, so its deadline never comes.
+      await asks.getByText('Search your mail for “parkside”').waitFor();
+      await pane(page).getByRole('button', {name: 'Stop'}).waitFor();
+    };
+
+    await askIt();
+    await asks.getByRole('button', {name: 'Allow'}).click();
+    await pane(page).locator('.ans', {hasText: 'Parkside wrote about the lease renewal.'}).waitFor();
+    assert.equal(await asks.count(), 0);
+
+    await askIt();
+    await asks.getByRole('button', {name: 'Deny'}).click();
+    await pane(page).locator('.ans', {hasText: 'I didn’t search your mail, because you denied it.'}).waitFor();
+    assert.equal(await asks.count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

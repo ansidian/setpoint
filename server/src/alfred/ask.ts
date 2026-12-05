@@ -24,12 +24,18 @@
 // is a question of its own in a new chat, from its saved context alone. A check-in Alfred sets up when
 // the user asks (settingCheckIns.ts) goes in with the answer that set it up, as a draft does.
 //
+// A tool whose row in Settings › Alfred is Ask pauses the turn before it runs (pauses.ts): whoever
+// asked hears what he wants to do and its deadline, and the tool runs only on Allow. Denied, or
+// unanswered by the deadline, its result says so and he carries on without it; Stop ends the turn as
+// Stop does. Several in one response are asked one at a time, in order, and the trail takes a step
+// only once it's allowed. A check-in's run has nobody to ask, so there Ask counts as allowed.
+//
 // An answer that asks which of a few things the user means keeps the choices it offers (2 to 4, its
 // `answer`'s `choices`), none in a check-in's run. A follow-up the page says was pressed counts as
 // pressed only when its words are among the choices this chat's answers offered. A pressed choice's
 // words are Alfred's, perhaps written after reading mail, so they are never among the messages a
 // tool that creates something may quote as the user's own (`owner_instruction`), then or later.
-import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskStep, EmphasisOut, ProposalOut} from '@setpoint/shared';
+import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskPauseOut, AskStep, EmphasisOut, ProposalOut} from '@setpoint/shared';
 import {asc, eq, inArray} from 'drizzle-orm';
 import {withBody} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
@@ -52,7 +58,11 @@ import {chooseAlfredModel} from './models.ts';
 import {alfredSystem, alfredTools, ANSWER_NUDGE, fenced, MAX_OUTPUT_TOKENS} from './prompt.ts';
 import {attachmentFile} from '../queries/mailBody.ts';
 import {inviteOf} from './proposals.ts';
-import {deniedTools, permitsOf} from './permissions.ts';
+import {askedTools, deniedTools, permitsOf} from './permissions.ts';
+import type {AlfredPermission} from './permissions.ts';
+import {PAUSE_WINDOW_MS, pausesOfChat, raisePause} from './pauses.ts';
+import {checkInDue} from '../domain/checkInTime.ts';
+import {sheetMoment} from '../domain/checkInSheet.ts';
 import {enabledRegistrations, offeredRegistrations} from './registered.ts';
 import type {AlfredRegistration} from './registered.ts';
 import {attachmentAsked, runTool} from './tools.ts';
@@ -97,7 +107,17 @@ export interface AskListener {
   step?: (step: AskStep) => void;
   // The answer's words so far, as `answer`'s input is written.
   words?: (text: string) => void;
+  // A pause for the user's Allow or Deny, and its end, however it ended.
+  paused?: (pause: AskPauseOut) => void;
+  resumed?: (pauseId: number) => void;
 }
+
+// Said after a denied call: never "couldn't find", since he didn't look.
+const withoutIt = (why: string) => `Don't ask for it again in this answer: go on without it. If you can't answer without it, answer with found true and say in one line that you didn't because ${why}.`;
+/** The result a call under Ask gets when the user denied it. */
+export const REFUSED_RESULT = `The user denied this. ${withoutIt('they denied it')}`;
+/** The result a call under Ask gets when the user didn't answer by its deadline. */
+export const EXPIRED_RESULT = `The user didn't answer in time, so this counts as denied. ${withoutIt('they didn\'t answer in time')}`;
 
 /** The result a tool call gets when the user stopped the answer before it ran. */
 export const STOPPED_RESULT = 'Stopped by the user.';
@@ -146,6 +166,37 @@ function stepOf(store: Store, name: string, input: Record<string, unknown> | nul
   if (name === 'revise_draft') return {tool: 'revise_draft'};
   if (name === CHECK_IN_TOOL_NAME) return {tool: 'set_check_in'};
   return null;
+}
+
+/**
+ * What a pause says he wants to do, as the user reads it: "Search your mail for “lease renewal”",
+ * "Write a reply to Jordan", "Set a check-in for Fri, Oct 9, 9:00 AM". From the call's step, else
+ * its row's name.
+ */
+function pauseLine(context: ToolContext, call: ToolCall, row: AlfredPermission): string {
+  const {store} = context;
+  if (call.name === 'read_attachment') {
+    const pdf = attachmentAsked(context, call.input);
+    return 'filename' in pdf ? `Read the PDF “${pdf.filename}”` : row.name;
+  }
+  if (call.name === CHECK_IN_TOOL_NAME) {
+    const due = checkInDue(call.input?.date, call.input?.time, store.timeZone, isoNow(store));
+    const kind = call.input?.reminder === true ? 'reminder' : 'check-in';
+    return 'due_at' in due ? `Set a ${kind} for ${sheetMoment(due.due_at, store.timeZone)}` : `Set a ${kind}`;
+  }
+  const step = stepOf(store, call.name, call.input, context.registered ?? []);
+  if (!step) return row.name;
+  if (step.tool === 'search_mail') return `Search your mail for “${step.query}”`;
+  if (step.tool === 'get_email') return `Read ${step.from}’s email`;
+  if (step.tool === 'list_items') return 'Look at your calendar and tasks';
+  if (step.tool === 'search_calendar') return `Search your calendar for “${step.query}”`;
+  if (step.tool === 'draft_email') return step.kind === 'reply' ? `Write a reply to ${step.to}` : `Write an email to ${step.to}`;
+  if (step.tool === 'revise_draft') return 'Rewrite the draft';
+  if (step.tool === 'search_jobs') return step.query ? `Search your applications for “${step.query}”` : 'Look through your applications';
+  if (step.tool === 'get_application') return `Read ${step.company}’s application`;
+  if (step.tool === 'list_needs_you') return 'Read Jobs’ Needs you';
+  if (step.tool === 'jobs_for_emails') return 'Match the emails he read to your applications';
+  return row.name;
 }
 
 type Conversation = typeof t.alfredConversations.$inferSelect;
@@ -447,6 +498,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
   const tools = alfredTools(registered, checkIn !== null, permits);
   // A call to a tool this question doesn't offer (one a chat's earlier answers used, since turned off).
   const offered = new Set(tools.map(tool => tool.name));
+  // The tools that pause for the user, each with its row: none in a check-in's run.
+  const asked = checkIn ? new Map<string, AlfredPermission>() : askedTools(permits);
   // The drafts Alfred writes: none in a check-in's run, which has no user's message to ask for one.
   const drafting: DraftingContext | null = checkIn || !offered.has('draft_email') ? null : {store, questions: context.questions, seen: context.seen, drafts: [], earlier: earlierDrafts(earlier)};
   // The check-in Alfred sets up: none in a run, which can never set up another.
@@ -477,6 +530,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       trail.push(step);
       listener.step?.(step);
     };
+    // The pauses raised, a new chat's given its id once kept, and the calls denied (asked again, denied unasked).
+    const raised: number[] = [];
+    const denials = new Map<string, string>();
+    // When the model call that led to a pause started: its deadline counts from there.
+    let callStarted = isoNow(store);
     let said = '';
     const heard = (text: string) => {
       if (text === said) return;
@@ -489,6 +547,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
           stopped = {words: null};
           break;
         }
+        callStarted = isoNow(store);
         const turn: StreamedTurn = await client.converseStream({
           model, system, tools, transcript: items, maxOutputTokens: MAX_OUTPUT_TOKENS, signal,
         }, call => {
@@ -536,6 +595,18 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
             if (!offered.has(call.name)) {
               results.push({id: call.id, output: JSON.stringify({error: denied.has(call.name) ? `${call.name} is turned off in Settings › Alfred.` : `There's no tool called ${call.name}.`}), error: true});
               continue;
+            }
+            const row = asked.get(call.name);
+            if (row) {
+              const verdict = await pause(call, row);
+              if (verdict === 'stopped') {
+                results.push(stoppedResult(call));
+                continue;
+              }
+              if (verdict !== 'allowed') {
+                results.push({id: call.id, output: JSON.stringify({error: verdict === 'denied' ? REFUSED_RESULT : EXPIRED_RESULT}), error: true});
+                continue;
+              }
             }
             took(stepOf(store, call.name, call.input, registered));
             if ((DRAFT_TOOL_NAMES as readonly string[]).includes(call.name) || call.name === WRITE_BODY_TOOL_NAME) {
@@ -599,6 +670,24 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     }, null, final.name, quiet, drafting?.drafts ?? [], settingUp?.checkIns ?? []);
 
     /**
+     * Pauses for the user's Allow or Deny: its deadline one cache window from the start of the
+     * model call that led to it. The same call denied before in this question is denied again unasked.
+     */
+    async function pause(call: ToolCall, row: AlfredPermission) {
+      const key = `${call.name} ${JSON.stringify(call.input)}`;
+      const before = denials.get(key);
+      if (before) return before;
+      const deadline = new Date(Date.parse(callStarted) + PAUSE_WINDOW_MS).toISOString();
+      const raisedPause = raisePause(store, {askId: input.ask_id ?? null, conversationId: thread?.id ?? null, tool: call.name, line: pauseLine(context, call, row), deadline}, signal);
+      raised.push(raisedPause.pause.pause_id);
+      listener.paused?.(raisedPause.pause);
+      const verdict = await raisedPause.outcome;
+      listener.resumed?.(raisedPause.pause.pause_id);
+      if (verdict === 'denied' || verdict === 'expired') denials.set(key, verdict);
+      return verdict;
+    }
+
+    /**
      * Readies what a tool call needs that the tools can't wait for: a proposal takes what the email's
      * invite says, and a PDF's bytes come through the email's account (errors leave none). True when
      * the user stopped the answer meanwhile, so the call isn't run.
@@ -644,6 +733,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
           conversationId = store.db.insert(t.alfredConversations).values({
             messageId: scope, provider, model, transcript, createdAt: now, touchedAt: now, name: checkIn ? checkIn.name : name,
           }).returning({id: t.alfredConversations.id}).get().id;
+          pausesOfChat(store, raised, conversationId);
           // Asked from Alfred's window: it opens as a tab on every device with its first answer.
           if (input.tab && !checkIn) store.db.insert(t.alfredTabs).values({conversationId, openedAt: now}).onConflictDoNothing().run();
         }

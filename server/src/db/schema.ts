@@ -1157,6 +1157,28 @@ export const alfredTurns = sqliteTable('alfred_turns', {
 }, table => [index('alfred_turns_conversation').on(table.conversationId)]);
 
 /**
+ * A pause in Alfred's answer for a tool whose row in Settings › Alfred is Ask, stored as it's raised:
+ * the page's ask id, his chat (null for a new chat's first question, which has none yet), the tool
+ * and the line the user is shown, and when it counts as denied. `outcome` is null while it waits,
+ * then `allowed`, `denied` (by the user), `expired` (at the deadline, or found past it when Setpoint
+ * starts) or `stopped`.
+ */
+export const alfredPauses = sqliteTable('alfred_pauses', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  askId: text('ask_id'),
+  conversationId: integer('conversation_id').references(() => alfredConversations.id, {onDelete: 'cascade'}),
+  tool: text('tool').notNull(),
+  line: text('line').notNull(),
+  createdAt: text('created_at').notNull(),
+  deadline: text('deadline').notNull(),
+  outcome: text('outcome', {enum: ['allowed', 'denied', 'expired', 'stopped']}),
+  answeredAt: text('answered_at'),
+}, table => [
+  index('alfred_pauses_waiting').on(table.outcome, table.deadline),
+  check('alfred_pauses_outcome', sql`${table.outcome} is null or ${table.outcome} in ('allowed', 'denied', 'expired', 'stopped')`),
+]);
+
+/**
  * A chat open as a tab in Alfred's window, the same on every device. Closing a tab keeps the chat;
  * archiving or deleting the chat closes it. The tabs go in the order they were opened (`id`). Each
  * device keeps its own selected tab.

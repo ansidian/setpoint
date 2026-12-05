@@ -6,7 +6,7 @@
 // word is finished (a space, Enter) so a word isn't chipped while it's still being typed ("mar" →
 // "march"). A pause chips the finished words before the last one too, though no pause came after
 // their spaces. Results show at once either way.
-import type {AnswerOut, AskStep, CalendarSearchChip, CalendarSearchOut, CalendarSearchResultOut, StoryRowOut} from '@setpoint/shared';
+import type {AnswerOut, AskPauseOut, AskStep, CalendarSearchChip, CalendarSearchOut, CalendarSearchResultOut, StoryRowOut} from '@setpoint/shared';
 import {useEffect, useRef, useState} from 'react';
 import {searchNews} from '../../api/news.ts';
 import {searchCalendar} from '../../api/search.ts';
@@ -228,6 +228,11 @@ export interface Alfred {
   // His answer's words so far, as he writes them (null before the first), and whether Stop was pressed.
   words?: string | null;
   stopping?: boolean;
+  // He waits mid-answer for Allow or Deny (a row in Settings › Alfred set to Ask), and whether
+  // one was pressed and is on its way; `answerPause` sends it.
+  pause?: AskPauseOut | null;
+  pauseAnswering?: boolean;
+  answerPause?: (allow: boolean) => void;
   // Archived: the follow-up field is disabled.
   readOnly?: boolean;
   // The server's words for the last question that failed, and that question, for the field again.

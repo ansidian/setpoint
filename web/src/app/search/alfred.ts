@@ -35,10 +35,10 @@
 // same). A tab's turns come from the server once, a skeleton holding their place, and again when the
 // server's list says it has more (a follow-up asked on another device). An archived chat is
 // read-only: its field is disabled, and a follow-up the server refuses as archived says so.
-import type {AnswerOut, AskContext, AskStep, ConversationOut, TabsOut} from '@setpoint/shared';
+import type {AnswerOut, AskContext, AskPauseOut, AskStep, ConversationOut, TabsOut} from '@setpoint/shared';
 import {useEffect, useLayoutEffect, useSyncExternalStore} from 'react';
 import {ApiFailure, getCached, useResource} from '../../api/client.ts';
-import {alfredConversation, askAlfred as sendQuestion, closeTab as sendClose, conversationPath, openTab as sendOpen, stopAlfred as sendStop, TABS_PATH} from '../../api/search.ts';
+import {alfredConversation, answerAlfredPause as sendPauseAnswer, askAlfred as sendQuestion, closeTab as sendClose, conversationPath, openTab as sendOpen, stopAlfred as sendStop, TABS_PATH} from '../../api/search.ts';
 import type {ShownFix} from '../../api/search.ts';
 import {followServer, selectedAfterChange, selectedAfterClose, tabFor} from '../../logic/alfredTabs.ts';
 import type {TabAsk, TabRef} from '../../logic/alfredTabs.ts';
@@ -68,6 +68,9 @@ export interface AlfredThread {
   trail: AskStep[];
   // His answer's words so far, as he writes them; null before the first.
   words: string | null;
+  // He waits for Allow or Deny (a row set to Ask), and whether one was pressed and is on its way.
+  pause: AskPauseOut | null;
+  pauseAnswering: boolean;
   // Stop was pressed: the question's answer comes back stopped.
   stopping: boolean;
   // The server's words for the last question that failed, and that question, for the field again.
@@ -163,7 +166,7 @@ const claimed = () => {
   return pageShown > 0 || (key !== null && (claims.get(key) ?? 0) > 0);
 };
 const fresh = (key: string, origin: AlfredOrigin): AlfredThread => ({
-  key, origin, turns: [], waiting: null, asking: null, step: null, trail: [], words: null, stopping: false, error: null, failed: null,
+  key, origin, turns: [], waiting: null, asking: null, step: null, trail: [], words: null, pause: null, pauseAnswering: false, stopping: false, error: null, failed: null,
   conversation: null, name: null, restoring: false, archived: false, unseen: false,
 });
 const newKey = () => `chat-${nextKey++}`;
@@ -580,7 +583,7 @@ function send(key: string, question: string, fix: ShownFix | null = null, choice
   const {origin, conversation} = thread;
   // A new chat asked in a tab opens as a tab on the server with its first answer.
   const asTab = conversation === null && order.includes(key);
-  put(key, {...thread, waiting: asked, asking: askId, step: null, trail: [], words: null, stopping: false, error: null, failed: null});
+  put(key, {...thread, waiting: asked, asking: askId, step: null, trail: [], words: null, pause: null, pauseAnswering: false, stopping: false, error: null, failed: null});
   // What's heard while it streams belongs to this question only, while its chat is still here.
   const current = () => {
     const open = threads.get(key);
@@ -597,6 +600,14 @@ function send(key: string, question: string, fix: ShownFix | null = null, choice
       const open = current();
       if (open) put(key, {...open, words: text});
     },
+    paused: pause => {
+      const open = current();
+      if (open) put(key, {...open, pause, pauseAnswering: false});
+    },
+    resumed: pauseId => {
+      const open = current();
+      if (open?.pause?.pause_id === pauseId) put(key, {...open, pause: null, pauseAnswering: false});
+    },
   }).then(answer => {
     const open = current();
     const isTab = order.includes(key);
@@ -609,17 +620,17 @@ function send(key: string, question: string, fix: ShownFix | null = null, choice
     }
     if (!open) return;
     const unseen = isTab && selected !== key && pageKey !== key;
-    put(key, {...open, conversation: answer.conversation_id, turns: [...open.turns, answer], waiting: null, asking: null, step: null, words: null, stopping: false, unseen});
+    put(key, {...open, conversation: answer.conversation_id, turns: [...open.turns, answer], waiting: null, asking: null, step: null, words: null, pause: null, pauseAnswering: false, stopping: false, unseen});
     if (selected === key) remember();
   }, (failure: Error) => {
     const open = current();
     if (!open) return;
     if (failure instanceof ApiFailure && failure.code === 'conversation_archived') {
-      put(key, {...open, archived: true, waiting: null, asking: null, step: null, words: null, stopping: false});
+      put(key, {...open, archived: true, waiting: null, asking: null, step: null, words: null, pause: null, pauseAnswering: false, stopping: false});
       showToast('This chat is archived; unarchive it to ask more');
       return;
     }
-    put(key, {...open, error: failure.message, failed: asked, waiting: null, asking: null, step: null, words: null, stopping: false});
+    put(key, {...open, error: failure.message, failed: asked, waiting: null, asking: null, step: null, words: null, pause: null, pauseAnswering: false, stopping: false});
   });
 }
 
@@ -637,6 +648,24 @@ export function stopAlfred(key: string | null = selected) {
   });
 }
 
+/**
+ * Allow or Deny for the pause that chat's question waits at. The line goes when the server says
+ * he resumed; a failure to send puts the buttons back.
+ */
+export function answerPause(key: string, allow: boolean) {
+  const thread = threads.get(key);
+  if (!thread?.asking || !thread.pause || thread.pauseAnswering || thread.stopping) return;
+  const askId = thread.asking;
+  const pauseId = thread.pause.pause_id;
+  put(key, {...thread, pauseAnswering: true});
+  sendPauseAnswer(askId, pauseId, allow).catch((failure: Error) => {
+    const open = threads.get(key);
+    if (open?.pause?.pause_id !== pauseId) return;
+    put(key, {...open, pauseAnswering: false});
+    showToast(`Failed to ${allow ? 'allow' : 'deny'} it, ${failure.message}`);
+  });
+}
+
 /** A follow-up in the selected tab (or the chat named), with the fix on screen when one is. */
 export const askAlfred = (question: string, fix: ShownFix | null = null, key: string | null = selected) => {
   if (key !== null) send(key, question, fix);
@@ -651,6 +680,8 @@ export function alfredOf(open: AlfredThread | null): Alfred {
   return {
     open: open !== null, loading: open?.restoring ?? false, turns: open?.turns ?? [], waiting: open?.waiting ?? null, step: open?.step ?? null, trail: open?.trail ?? [],
     words: open?.words ?? null, stopping: open?.stopping ?? false, readOnly: open?.archived ?? false,
+    pause: open?.pause ?? null, pauseAnswering: open?.pauseAnswering ?? false,
+    answerPause: allow => (open ? answerPause(open.key, allow) : undefined),
     error: open?.error ?? null, failed: open?.failed ?? null,
     start: question => (open ? send(open.key, question ?? '') : startAlfred({kind: 'search'}, question)),
     ask: (question, fix, choice) => (open ? send(open.key, question, fix ?? null, choice ?? false) : undefined),

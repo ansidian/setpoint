@@ -262,6 +262,10 @@ div.src.app:hover { background: var(--sub); }
 /* His words as he writes them, and the answer that takes their place as it is. */
 .answer .card-b > .ans.steady { animation: none; }
 /* A stopped turn's mark, under the words written: Stop's square and "Stopped", in ink3. */
+.answer .pause { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 6px 6px 6px 10px; border-radius: var(--r-row); background: var(--sub); font-size: 13px; }
+.answer .pause .pause-g { color: var(--caution); flex: none; }
+.answer .pause .pause-line { color: var(--ink); min-width: 0; }
+.answer .pause .pause-acts { display: flex; gap: 6px; flex: none; }
 .answer .stopped { display: flex; align-items: center; gap: 8px; color: var(--ink3); font-size: 12.5px; }
 
 /* The proposal (board 08): at the top of the reading pane, or under the answer that proposed it. */

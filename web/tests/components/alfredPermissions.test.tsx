@@ -1,6 +1,6 @@
 // Settings › Alfred › Permissions: a row's menu changes its setting, keeping only what differs from
 // the row's default; a section's menu sets every row in it at once and reads Mixed while they differ.
-// The server is faked at fetch, its settings changed by each PATCH.
+// Each offers Always allow, Ask and Deny. The server is faked at fetch, its settings changed by each PATCH.
 import type {AlfredPermissionsOut, Settings, SettingsPatch} from '@setpoint/shared';
 import {DEFAULT_SETTINGS} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
@@ -11,7 +11,7 @@ import {AlfredSettingsPage} from '../../src/app/settings/Alfred.tsx';
 import '../../src/app/settings/settings.css';
 
 const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200, headers: {'content-type': 'application/json'}});
-const row = (id: string, name: string) => ({id, name, description: `${name}, described`, default: 'allow' as const, states: ['allow' as const, 'deny' as const]});
+const row = (id: string, name: string) => ({id, name, description: `${name}, described`, default: 'allow' as const, states: ['allow' as const, 'ask' as const, 'deny' as const]});
 const ROWS: AlfredPermissionsOut = {sections: [
   {name: 'Mail', rows: [row('read_mail', 'Search and read mail'), row('read_attachments', 'Read PDF attachments')]},
   {name: 'Alfred', rows: [row('write_drafts', 'Write drafts')]},
@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 const menu = (name: string) => page.getByRole('button', {name, exact: true});
-async function pick(name: string, state: 'Always allow' | 'Deny') {
+async function pick(name: string, state: 'Always allow' | 'Ask' | 'Deny') {
   await menu(name).click();
   await page.getByRole('menuitemradio', {name: state}).click();
 }
@@ -79,4 +79,15 @@ test('a section\'s menu reads Mixed while its rows differ, and sets every row in
   await pick('Every row in Mail', 'Always allow');
   await expect.element(menu('Read PDF attachments')).toHaveTextContent('Always allow');
   expect(patches.at(-1)).toEqual({alfred: {permissions: {}}});
+});
+
+test('a row and a section can be set to Ask', async () => {
+  await render(<div className="settings"><AlfredSettingsPage /></div>);
+  await expect.element(menu('Every row in Mail')).toHaveTextContent('Always allow');
+  await pick('Read PDF attachments', 'Ask');
+  await expect.element(menu('Read PDF attachments')).toHaveTextContent('Ask');
+  expect(patches.at(-1)).toEqual({alfred: {permissions: {read_attachments: 'ask'}}});
+  await pick('Every row in Mail', 'Ask');
+  await expect.element(menu('Every row in Mail')).toHaveTextContent('Ask');
+  expect(patches.at(-1)).toEqual({alfred: {permissions: {read_mail: 'ask', read_attachments: 'ask'}}});
 });

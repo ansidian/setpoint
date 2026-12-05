@@ -31,6 +31,7 @@ import {RuleTrashScheduler} from './triage/ruleTrash.ts';
 import {SnoozeScheduler} from './triage/snooze.ts';
 import {loadKeyring} from './secrets/crypto.ts';
 import {storeClock} from './store.ts';
+import {armPauses} from './alfred/pauses.ts';
 import type {Store} from './store.ts';
 import {sweepEmptyDrafts} from './sending/drafts.ts';
 import {draftFilesDir, sweepDraftFiles} from './sending/files.ts';
@@ -100,6 +101,8 @@ const mailpiecesWorker = new MailpiecesWorker({store, fetchSource: (sourceId, me
 // files from the data directory's draft-files/ (what no draft will take is swept at start).
 const draftFiles = draftFilesDir(config.dataDir);
 sweepDraftFiles(store, draftFiles, {disk: true});
+// Alfred's pauses a restart left waiting: denied at their deadlines (src/alfred/pauses.ts).
+armPauses(store);
 // Empty drafts a closed tab or a crash left behind, untouched for a day: at start, then hourly.
 sweepEmptyDrafts(store);
 const emptyDrafts = setInterval(() => {

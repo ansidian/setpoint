@@ -7,8 +7,10 @@
 // server's words and puts the question back in the field. With no key, the card says so as it opens,
 // and "Settings › AI" in any of its lines opens Settings there. While a question waits the card
 // shows Alfred's trail as he takes it. Each step done (the search it ran, the email it read) sits
-// above what it's doing now, which shimmers. Two bars hold the answer's place until his words come,
-// which then show as he writes them. The follow-up field is dimmed until the answer is in, and Stop
+// above what it's doing now, which shimmers. A tool whose row in Settings › Alfred is Ask pauses
+// him: in place of what he's doing, a line says what he wants to do, with Allow and Deny. Two bars
+// hold the answer's place until his words come (not while he's paused), which then show as he
+// writes them. The follow-up field is dimmed until the answer is in, and Stop
 // takes the place of its ↵: the answer stops where it is. Then the trail folds away and the answer
 // fades up. A stopped turn keeps its trail and the words written, and says Stopped.
 // A long list of sources shows its first five and Show all. Proposals in an answer show as the
@@ -266,14 +268,24 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
           <>
             {turns.length > 0 && <div className="turn-sep" />}
             {showsQuestion(turns.length, every) && <div className="q" data-find={mark}>{waiting}</div>}
-            {/* Once his words come, every step is done: what he's doing now is writing them. */}
-            {alfred.words ? <Trail steps={alfred.trail} /> : (
+            {/* Once his words come, every step is done: what he's doing now is writing them. Paused, every step is done and he waits. */}
+            {alfred.words || alfred.pause ? <Trail steps={alfred.trail} /> : (
               <Trail steps={finished(alfred.trail, alfred.step)}>
                 <div className="waiting"><span className="spin"><Icon name="progress_activity" size={16} /></span><span className="now">{alfredStepLine(alfred.step, scoped)}</span></div>
               </Trail>
             )}
-            {/* The answer's place, held until his words come. */}
-            {alfred.words ? <p className="ans writing" data-find={mark}>{alfred.words}</p> : <Sk kind="answer" className="sk-answer on-sub"><Bar w="72%" h={10} /><Bar w="46%" h={10} /></Sk>}
+            {alfred.pause && (
+              <div className="pause" role="group" aria-label="Alfred asks">
+                <Icon name="back_hand" size={16} className="pause-g" />
+                <span className="pause-line grow" data-find={mark}>{alfred.pause.line}</span>
+                <span className="pause-acts">
+                  <button type="button" className="btn sm" disabled={alfred.pauseAnswering || alfred.stopping} onClick={() => alfred.answerPause?.(true)}>Allow</button>
+                  <button type="button" className="btn quiet sm" disabled={alfred.pauseAnswering || alfred.stopping} onClick={() => alfred.answerPause?.(false)}>Deny</button>
+                </span>
+              </div>
+            )}
+            {/* The answer's place, held until his words come (not while he waits at a pause). */}
+            {alfred.words ? <p className="ans writing" data-find={mark}>{alfred.words}</p> : !alfred.pause && <Sk kind="answer" className="sk-answer on-sub"><Bar w="72%" h={10} /><Bar w="46%" h={10} /></Sk>}
           </>
         )}
         {loading && <ThreadSkeleton />}

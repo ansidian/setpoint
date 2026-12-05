@@ -1,8 +1,9 @@
 // Settings › Alfred: his model (the row Settings › AI's Mail group once held), how long a chat
 // stays in Chats untouched before it archives itself: 1 day, 7 days, 30 days (the default) or Never,
 // and Permissions: what he may do, a row per capability in sections (a module's, such as Jobs', only
-// while it's on), each with a menu showing its state with its glyph. A section's header has the same
-// menu: it sets every row in the section, and reads Mixed while they differ.
+// while it's on), each with a menu showing its state with its glyph: Always allow, Ask or Deny. A
+// section's header has the same menu: it sets every row in the section, and reads Mixed while they
+// differ.
 import type {AiOut, AlfredPermissionRowOut, AlfredPermissionsOut, AlfredPermissionState, Settings} from '@setpoint/shared';
 import {useResource} from '../../api/client.ts';
 import {SETTINGS_PATH} from '../../api/items.ts';
@@ -20,6 +21,7 @@ const ARCHIVE_CHOICES = [{value: 1, label: '1 day'}, {value: 7, label: '7 days'}
 /** Each state's words and glyph. */
 const STATES: Record<AlfredPermissionState, {label: string; icon: IconName}> = {
   allow: {label: 'Always allow', icon: 'check_circle'},
+  ask: {label: 'Ask', icon: 'back_hand'},
   deny: {label: 'Deny', icon: 'block'},
 };
 
@@ -29,14 +31,14 @@ const stateOf = (settings: Settings, row: AlfredPermissionRowOut) => settings.al
 function PermissionMenu({value, states, label, onChange}: {value: AlfredPermissionState | null; states: AlfredPermissionState[]; label: string; onChange: (state: AlfredPermissionState) => void}) {
   return (
     <Menu label={label} button={(
-      <button className={`select perm${value ? ` ${value}` : ' mixed'}`} type="button" aria-label={label}>
+      <button className={`select perm perm-${value ?? 'mixed'}`} type="button" aria-label={label}>
         {value && <Icon name={STATES[value].icon} size={16} className="perm-g" />}
         <span>{value ? STATES[value].label : 'Mixed'}</span>
         <Icon name="expand_more" size={16} />
       </button>
     )}>
       {close => states.map(state => (
-        <button key={state} className={`menu-i perm ${state}`} type="button" role="menuitemradio" aria-checked={state === value} onClick={() => {
+        <button key={state} className={`menu-i perm perm-${state}`} type="button" role="menuitemradio" aria-checked={state === value} onClick={() => {
           close();
           if (state !== value) onChange(state);
         }}><Icon name={STATES[state].icon} size={16} className="perm-g" /><span>{STATES[state].label}</span>{state === value && <Icon name="check" size={16} />}</button>
@@ -86,7 +88,7 @@ export function AlfredSettingsPage() {
       </Section>
       <div className="set-part">
         <h3 className="set-part-t">Permissions</h3>
-        <p className="set-part-s">What Alfred may do in his chats. Denied, he doesn't have it and says so. Help me write isn't affected.</p>
+        <p className="set-part-s">What Alfred may do in his chats. Set to Ask, he stops mid-answer until you allow or deny it. Denied, he doesn't have it and says so. Help me write isn't affected.</p>
       </div>
       {!settings || !permissions ? <Section label="Mail"><SkeletonRows count={2} /></Section> : permissions.sections.map(section => {
         const states = new Set(section.rows.map(row => stateOf(settings, row)));

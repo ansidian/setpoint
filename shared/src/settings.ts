@@ -14,10 +14,10 @@ export const CODE_EXPIRY_PRESETS = [5, 10, 15, 30, 60] as const;
 export const ARCHIVE_AFTER_CHOICES = [1, 7, 30, null] as const;
 
 /**
- * Settings › Alfred › Permissions: what a row may be set to. Always allow, or Deny (off: he hasn't
- * the tool and says so). Ask comes later.
+ * Settings › Alfred › Permissions: what a row may be set to. Always allow; Ask (he pauses mid-answer
+ * until the user allows or denies); or Deny (off: he hasn't the tool and says so).
  */
-export const ALFRED_PERMISSION_STATES = ['allow', 'deny'] as const;
+export const ALFRED_PERMISSION_STATES = ['allow', 'ask', 'deny'] as const;
 export type AlfredPermissionState = (typeof ALFRED_PERMISSION_STATES)[number];
 
 /** The longest Settings › Tasks › Overdue allows: how many days back, and the banner's pause in minutes. */

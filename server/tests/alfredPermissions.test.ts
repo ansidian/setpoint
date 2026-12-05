@@ -103,7 +103,7 @@ test('Help me write\'s tools are the same whatever the rows say', async () => {
   expect(fake.requests[0]!.system).not.toContain('Turned off');
 });
 
-test('GET /api/alfred/permissions: his own rows in Mail, Calendar and tasks, and Alfred, each Always allow by default with Always allow and Deny', async () => {
+test('GET /api/alfred/permissions: his own rows in Mail, Calendar and tasks, and Alfred, each Always allow by default with Always allow, Ask and Deny', async () => {
   const {c} = await pageWorld();
   const out = (await c.send('GET', '/api/alfred/permissions')).body;
   expect(out.sections.map((section: {name: string; rows: {name: string}[]}) => [section.name, section.rows.map(row => row.name)])).toEqual([
@@ -111,11 +111,11 @@ test('GET /api/alfred/permissions: his own rows in Mail, Calendar and tasks, and
     ['Calendar and tasks', ['Read the calendar and tasks']],
     ['Alfred', ['Write drafts', 'Set check-ins']],
   ]);
-  expect(out.sections[0].rows[0]).toEqual({id: 'read_mail', name: 'Search and read mail', description: expect.stringContaining('Without it he can answer very little'), default: 'allow', states: ['allow', 'deny']});
+  expect(out.sections[0].rows[0]).toEqual({id: 'read_mail', name: 'Search and read mail', description: expect.stringContaining('Without it he can answer very little'), default: 'allow', states: ['allow', 'ask', 'deny']});
 });
 
-test('the setting refuses a state that isn\'t built', async () => {
+test('the setting takes Always allow, Ask and Deny, and refuses any other state', async () => {
   const {c} = await pageWorld();
-  expect((await c.send('PATCH', '/api/settings', {body: {alfred: {permissions: {read_mail: 'ask'}}}})).status).toBe(400);
-  expect((await c.send('PATCH', '/api/settings', {body: {alfred: {permissions: {read_mail: 'deny'}}}})).body.alfred).toEqual({archive_after_days: 30, permissions: {read_mail: 'deny'}});
+  expect((await c.send('PATCH', '/api/settings', {body: {alfred: {permissions: {read_mail: 'sometimes'}}}})).status).toBe(400);
+  expect((await c.send('PATCH', '/api/settings', {body: {alfred: {permissions: {read_mail: 'ask', read_calendar: 'deny'}}}})).body.alfred).toEqual({archive_after_days: 30, permissions: {read_mail: 'ask', read_calendar: 'deny'}});
 });

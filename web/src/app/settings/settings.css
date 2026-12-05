@@ -74,8 +74,9 @@
 .settings .set-part-s { margin: 3px 0 0; font-size: 12.5px; color: var(--ink3); }
 /* Settings › Alfred › Permissions: a state's glyph, Always allow in good and Deny in ink3. Mixed has none. */
 .settings :is(.select, .menu-i).perm .perm-g { color: var(--ink3); }
-.settings :is(.select, .menu-i).perm.allow .perm-g { color: var(--good); }
-.settings .select.perm.mixed > span { color: var(--ink2); }
+.settings :is(.select, .menu-i).perm-allow .perm-g { color: var(--good); }
+.settings :is(.select, .menu-i).perm-ask .perm-g { color: var(--caution); }
+.settings .select.perm-mixed > span { color: var(--ink2); }
 /* The group doesn't clip, so a row's menu shows whole over what follows. Its first and
    last rows take its corners instead. */
 .settings .set-group { border-radius: var(--settingsGroupRadius); background: var(--sub); }

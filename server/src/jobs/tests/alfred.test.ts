@@ -4,9 +4,12 @@
 // applications as its sources. Alfred registers them the way server.ts does. Fixes: proposed only
 // when the user's own message is quoted, five at most, each carrying Jobs' own line, route and Undo,
 // applied only through that route; list_needs_you and jobs_for_emails read; nothing with Jobs off. Its
-// row in Settings › Alfred: listed while Jobs is on, and denied, Jobs left out of the question.
+// row in Settings › Alfred: listed while Jobs is on; denied, Jobs left out of the question; set to
+// Ask, its reading pausing for Allow.
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
+import type {AskPauseOut} from '@setpoint/shared';
+import {askAlfred} from '../../alfred/ask.ts';
 import {runTool} from '../../alfred/tools.ts';
 import type {ToolContext} from '../../alfred/tools.ts';
 import {setSecret} from '../../secrets/store.ts';
@@ -162,6 +165,23 @@ describe('Jobs\' row in Settings › Alfred', () => {
     expect(opening.body.system[0].text).not.toContain('search_jobs');
     expect(opening.body.system[0].text).toContain('Turned off in Settings › Alfred now: reading their job applications.');
   });
+});
+
+test('set to Ask, his reading of Jobs pauses with its line until allowed, and the search then runs', async () => {
+  const {w, c, fake} = await jobsWorld();
+  updateSettings(w.store, {alfred: {permissions: {read_jobs: 'ask'}}});
+  fake.answer(request => (request.body.messages.length === 1
+    ? {calls: [{name: 'search_jobs', input: {query: 'kubernetes'}}]}
+    : {calls: [{name: 'answer', input: {found: true, text: 'Two of them.', source_ids: []}}]}));
+  let heard: (pause: AskPauseOut) => void = () => {};
+  const paused = new Promise<AskPauseOut>(resolve => (heard = resolve));
+  const answered = askAlfred(w.store, {question: KUBERNETES, ask_id: 'ask-jobs-00001'}, {endpoints: fake.endpoints, timeoutMs: 2000, registered: [jobsAlfred]}, {paused: pause => heard(pause)});
+  const pause = await paused;
+  expect(pause.line).toBe('Search your applications for “kubernetes”');
+  expect(fake.requests).toHaveLength(1);
+  await c.send('POST', '/api/alfred/asks/ask-jobs-00001/pause', {body: {pause_id: pause.pause_id, allow: true}});
+  expect((await answered).trail).toEqual([{tool: 'search_jobs', query: 'kubernetes'}]);
+  expect(resultsOf(fake.requests[1]!).at(-1)).toHaveProperty('results');
 });
 
 describe('search_jobs on its own', () => {

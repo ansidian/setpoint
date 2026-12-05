@@ -4,7 +4,8 @@
 // Calendar goes there (a task with no date has none, only Edit). An item no longer on its day says so. A job application's row opens it on Jobs
 // (on the phone it shows but doesn't open). An answer that found nothing says it
 // looked in the mail and the calendar. While Alfred works his words show as he writes them, and Stop
-// takes the field's ↵; a stopped turn keeps its trail and words and says Stopped. The server is
+// takes the field's ↵; a stopped turn keeps its trail and words and says Stopped. Paused at a row set
+// to Ask, a line says what he wants to do, with Allow and Deny. The server is
 // faked at fetch: Settings › AI's keys, the calendars and the item's day.
 import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {AccountOut, AnswerOut, CalendarOut, ItemOut} from '@setpoint/shared';
@@ -164,6 +165,28 @@ test('his words show as he writes them, in the answer\'s place, every step of th
   expect(document.querySelector('.answer .sk-answer')).toBeNull();
   expect([...document.querySelectorAll('.answer .done-step')].map(step => step.textContent)).toEqual(['Searched “dinner”', 'Read Sam Lee’s email']);
   expect(document.querySelector('.answer .waiting')).toBeNull();
+});
+
+test('paused at a row set to Ask: the line says what he wants to do, with Allow and Deny, every step done and Stop still there', async () => {
+  const answerPause = vi.fn();
+  await card([], vi.fn(), {waiting: 'When is dinner?', step: SEARCHED, trail: [SEARCHED], stop: vi.fn(), answerPause,
+    pause: {pause_id: 4, line: 'Read Sam Lee’s email', deadline: '2026-10-07T17:04:30.000Z'}});
+  const asks = page.getByRole('group', {name: 'Alfred asks'});
+  await expect.element(asks.getByText('Read Sam Lee’s email')).toBeVisible();
+  expect([...document.querySelectorAll('.answer .done-step')].map(step => step.textContent)).toEqual(['Searched “dinner”']);
+  expect(document.querySelector('.answer .waiting')).toBeNull();
+  expect(document.querySelector('.answer .sk-answer')).toBeNull();
+  await expect.element(page.getByRole('button', {name: 'Stop'})).toBeEnabled();
+  await userEvent.click(asks.getByRole('button', {name: 'Allow'}));
+  await userEvent.click(asks.getByRole('button', {name: 'Deny'}));
+  expect(answerPause.mock.calls).toEqual([[true], [false]]);
+});
+
+test('an Allow or Deny on its way, or Stop pressed, leaves neither to press again', async () => {
+  const pause = {pause_id: 4, line: 'Search your mail for “dinner”', deadline: '2026-10-07T17:04:30.000Z'};
+  await card([], vi.fn(), {waiting: 'When is dinner?', step: null, trail: [], stop: vi.fn(), answerPause: vi.fn(), pause, pauseAnswering: true});
+  await expect.element(page.getByRole('button', {name: 'Allow'})).toBeDisabled();
+  await expect.element(page.getByRole('button', {name: 'Deny'})).toBeDisabled();
 });
 
 test('with nothing on its way the field has its ↵ and no Stop', async () => {

@@ -8,6 +8,7 @@
 //   GET  /api/alfred/conversations/:id                         ConversationOut (the chat so far; its page's routes are in api/alfred.ts)
 //   POST /api/alfred/ask                    AskInput           text/event-stream of AskEvent: the question answered as it's written
 //   POST /api/alfred/asks/:ask_id/stop                         204 (stops that question where it is)
+//   POST /api/alfred/asks/:ask_id/pause     AskPauseAnswerInput 204 (Allow or Deny for the pause he waits at)
 //   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, or a fix applied or undone)
 //   POST /api/alfred/turns/:id/proposals/:index/reminder ProposalReminderInput AnswerCheckInOut (a new task's proposal set as a reminder instead)
 //   POST /api/proposals/from-message        ProposalInput      ProposalOut (Add to calendar / Add as task)
@@ -247,6 +248,23 @@ export const askInput = z.strictObject({
   choice: z.boolean().optional(),
 });
 
+/** Allow or Deny, for the pause by its id; one no longer waiting is left be. */
+export const askPauseAnswerInput = z.strictObject({
+  pause_id: z.int().positive(),
+  allow: z.boolean(),
+});
+export type AskPauseAnswerInput = z.infer<typeof askPauseAnswerInput>;
+
+/**
+ * Alfred waiting mid-answer for a tool whose row in Settings › Alfred is Ask: what he wants to do
+ * ("Search your mail for “lease renewal”"), and when it counts as denied.
+ */
+export interface AskPauseOut {
+  pause_id: number;
+  line: string;
+  deadline: string;
+}
+
 /** What Alfred is doing for a question: the tool it last ran, or nothing before its first. */
 export type AskStep =
   | {tool: 'search_mail'; query: string}
@@ -266,11 +284,14 @@ export type AskStep =
 
 /**
  * POST /api/alfred/ask, one server-sent event each: a step of the trail as Alfred takes it,
- * the answer's words so far as he writes them, then the answer (a stopped one too, marked `stopped`)
- * or the failure, with the status and code its JSON would have had.
+ * the answer's words so far as he writes them, a pause for the user's Allow or Deny and its end
+ * (`resumed`, however it ended: answered, at its deadline or stopped), then the answer (a stopped one
+ * too, marked `stopped`) or the failure, with the status and code its JSON would have had.
  */
 export type AskEvent =
   | {type: 'step'; step: AskStep}
+  | {type: 'paused'; pause: AskPauseOut}
+  | {type: 'resumed'; pause_id: number}
   | {type: 'words'; text: string}
   | {type: 'answer'; answer: AnswerOut}
   | {type: 'error'; status: number; error: ApiError['error']};
