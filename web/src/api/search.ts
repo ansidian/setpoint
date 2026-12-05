@@ -2,7 +2,7 @@
 // because a search, an answer and a proposal belong to the screen that asked for them. Create is
 // the one change here. It is a command: pending until its provider confirms it, failed with the
 // provider's words.
-import type {AnswerOut, AskContext, AskEvent, AskPauseOut, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, CheckInSheetInput, CommandOut, MarkDoneUndoInput, AnswerDraftOut, DraftRestoredInput, AnswerCheckInOut, ProposalReminderInput} from '@setpoint/shared';
+import type {AnswerActionOut, AnswerOut, AskContext, AskEvent, AskPauseOut, AskStep, CalendarSearchChip, ConversationOut, CalendarSearchOut, ItemKind, ProposalOut, ProposalPrefillOut, SearchChip, SearchOut, SearchRead, SearchSent, SearchSuggestOut, FixProposalOut, CheckInOut, CheckInPatchInput, CheckInSheetInput, CommandOut, MarkDoneUndoInput, AnswerDraftOut, DraftRestoredInput, AnswerCheckInOut, ProposalReminderInput} from '@setpoint/shared';
 import {afterPending, ApiFailure, getJson, sendJson, sendNow, setCached, streamJson} from './client.ts';
 import {refreshItems} from './items.ts';
 
@@ -141,6 +141,9 @@ export const TABS_PATH = '/alfred/tabs';
 export const openTab = (conversationId: number) => sendJson<void>('POST', TABS_PATH, {conversation_id: conversationId});
 export const closeTab = (conversationId: number) => sendJson<void>('DELETE', `${TABS_PATH}/${conversationId}`);
 export const conversationPath = (id: number) => `/alfred/conversations/${id}`;
+/** Something Alfred did himself, as its line shows it: refreshed as its command settles. */
+export const actionPath = (id: number) => `/alfred/actions/${id}`;
+export const undoAlfredAction = (id: number) => sendJson<AnswerActionOut>('POST', `/alfred/actions/${id}/undo`);
 /** A draft Alfred wrote, as his answer's card shows it now: refreshed whenever a draft changes (logic/live.ts). */
 export const answerDraftPath = (turnId: number, index: number) => `/alfred/turns/${turnId}/drafts/${index}`;
 /** A check-in Alfred set up, as his answer's card shows it now: refreshed on the `alfred` live event (logic/live.ts). */

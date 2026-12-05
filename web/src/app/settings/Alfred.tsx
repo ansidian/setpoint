@@ -88,7 +88,7 @@ export function AlfredSettingsPage() {
       </Section>
       <div className="set-part">
         <h3 className="set-part-t">Permissions</h3>
-        <p className="set-part-s">What Alfred may do in his chats. Set to Ask, he stops mid-answer until you allow or deny it. Denied, he doesn't have it and says so. Help me write isn't affected.</p>
+        <p className="set-part-s">What Alfred may do in his chats. Set to Ask, he stops mid-answer until you allow or deny it. Denied, he doesn't read or write it and says so, and what he'd create or change he proposes for you to apply. Help me write isn't affected.</p>
       </div>
       {!settings || !permissions ? <Section label="Mail"><SkeletonRows count={2} /></Section> : permissions.sections.map(section => {
         const states = new Set(section.rows.map(row => stateOf(settings, row)));

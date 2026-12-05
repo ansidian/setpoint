@@ -13,9 +13,10 @@
 //
 // Each tool has one result shape as JSON. A failure is a short reason the model can act on (without
 // provider bodies). Date ranges are checked and capped (92 days, 366 with a query). Email text is
-// fenced as untrusted. A proposal (a new item or a change) is one per question. It needs no guard,
-// since it changes nothing until the user applies it: the prompt alone tells him to propose only
-// what the user asked for.
+// fenced as untrusted. A proposal (a new item or a change) needs no guard, since it changes nothing
+// until the user applies it: the prompt alone tells him to propose only what the user asked for.
+// Whether a propose call is proposed, asked for or done (Settings › Alfred), and how many a question
+// may take, is ask.ts's: `proposalFor` builds what the call would make, and runTool proposes it.
 import type {AnswerApplicationOut, AnswerItemOut, ItemKind, ItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
 import {calendarSearchInput, LEAVE_BUFFER_MAX, RECURRING_SCOPES, REMINDER_LIMIT_MINUTES, searchInput} from '@setpoint/shared';
 import {and, asc, eq} from 'drizzle-orm';
@@ -278,14 +279,7 @@ function extrasOf(context: ToolContext, input: Record<string, unknown>, kind: It
 
 const failed = (value: Extras | ToolOutcome): value is ToolOutcome => 'output' in value && 'error' in value;
 
-/** Why a proposal can't be made for this question, or null: one a question. */
-function proposalRefused(context: ToolContext): ToolOutcome | null {
-  return context.proposals.length ? fail('Only one proposal per question.') : null;
-}
-
-function proposeTool(context: ToolContext, input: Record<string, unknown>): ToolOutcome {
-  const refused = proposalRefused(context);
-  if (refused) return refused;
+function proposeTool(context: ToolContext, input: Record<string, unknown>): ProposalOut | ToolOutcome {
   // With no email, the proposal is the user's words alone.
   const messageId = input.message_id === undefined || input.message_id === null ? null : integer(input.message_id);
   if (messageId !== null && (!messageId || !context.seen.has(messageId))) return fail('message_id must be an email from this conversation\'s searches or reads; leave it out for a proposal from the user\'s words.');
@@ -321,8 +315,7 @@ function proposeTool(context: ToolContext, input: Record<string, unknown>): Tool
       ...(start ? {start, end: end || null} : {}),
       ...(place ? {place: place} : {}),
     }, context.invites?.get(messageId) ?? null, extras);
-  context.proposals.push(proposal);
-  return ok({ready: true, title: proposal.item.title, conflict: proposal.conflict?.label ?? null});
+  return proposal;
 }
 
 /**
@@ -345,9 +338,7 @@ function itemByKey(store: Store, key: string): ItemOut | null {
   return itemsInRange(store, addDays(day, -1), addDays(day, 2)).items.find(item => item.key === key) ?? null;
 }
 
-function proposeChangeTool(context: ToolContext, input: Record<string, unknown>): ToolOutcome {
-  const refused = proposalRefused(context);
-  if (refused) return refused;
+function proposeChangeTool(context: ToolContext, input: Record<string, unknown>): ProposalOut | ToolOutcome {
   const key = text(input.key);
   const item = key ? itemByKey(context.store, key) : null;
   if (!item) return fail('key must be an event or task\'s key from search_calendar or list_items (a recurring event\'s occurrence by its own key from list_items).');
@@ -381,8 +372,31 @@ function proposeChangeTool(context: ToolContext, input: Record<string, unknown>)
     return fail((error as Error).message);
   }
   if (!proposal) return fail(`That's how ${item.title} already is; nothing would change.`);
-  context.proposals.push(proposal);
-  return ok({ready: true, title: item.title, changes: Object.keys(proposal.change!.changes), scope: proposal.change!.scope, conflict: proposal.conflict?.label ?? null});
+  return proposal;
+}
+
+/** Whether a propose call failed: its reason, for the model. */
+export const failedCall = (value: ProposalOut | ToolOutcome): value is ToolOutcome => 'output' in value;
+
+/** What a propose_item or propose_change call would make, or why it can't. Nothing is kept. */
+export function proposalFor(context: ToolContext, name: 'propose_item' | 'propose_change', input: Record<string, unknown> | null): ProposalOut | ToolOutcome {
+  if (!input) return fail('The arguments weren\'t a JSON object.');
+  return name === 'propose_item' ? proposeTool(context, input) : proposeChangeTool(context, input);
+}
+
+/** The result a proposal kept for the user's Create or Save gives the model. */
+export function proposedResult(proposal: ProposalOut, extra: Record<string, unknown> = {}): ToolOutcome {
+  const {change} = proposal;
+  return ok(change
+    ? {ready: true, title: change.item.title, changes: Object.keys(change.changes), scope: change.scope, conflict: proposal.conflict?.label ?? null, ...extra}
+    : {ready: true, title: proposal.item.title, conflict: proposal.conflict?.label ?? null, ...extra});
+}
+
+/** Proposes it: a card in his answer for the user's Create or Save. */
+function propose(context: ToolContext, built: ProposalOut | ToolOutcome): ToolOutcome {
+  if (failedCall(built)) return built;
+  context.proposals.push(built);
+  return proposedResult(built);
 }
 
 const isPdf = (file: {filename: string; mimeType: string}) => file.mimeType.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(file.filename);
@@ -424,8 +438,8 @@ export function runTool(context: ToolContext, name: string, input: Record<string
     case 'read_attachment': return readAttachmentTool(context, input);
     case 'list_items': return itemsTool(context, input);
     case 'search_calendar': return searchCalendarTool(context, input);
-    case 'propose_item': return proposeTool(context, input);
-    case 'propose_change': return proposeChangeTool(context, input);
+    case 'propose_item': return propose(context, proposeTool(context, input));
+    case 'propose_change': return propose(context, proposeChangeTool(context, input));
     default: {
       const owner = context.registered?.find(one => one.tools.some(tool => tool.name === name));
       if (!owner) return fail(`There's no tool called ${name}.`);

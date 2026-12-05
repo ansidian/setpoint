@@ -1,5 +1,5 @@
 // The intent check: in a chat that has read mail (domain/alfredTaint.ts), before Alfred makes
-// something under Always allow, a small model call judges whether the user asked for it. Mail he has
+// something or acts on the calendar under Always allow, a small model call judges whether the user asked for it. Mail he has
 // read could steer him to make what nobody asked for; the check can't be steered by it, since it sees
 // none of it. Its request holds the user's last three typed messages in this chat (never a pressed
 // choice, never a check-in run's question, which are Alfred's words), the kind of thing he wants to
@@ -37,10 +37,13 @@ export const INTENT_KINDS: Record<string, string> = {
   draft_email: 'an email draft (a reply or a new email) written for the user, waiting in their Drafts for them to send',
   revise_draft: 'a rewrite of an email draft written earlier in this chat',
   [CHECK_IN_TOOL_NAME]: 'a check-in or reminder: at a later time the assistant looks into something again, or reminds the user of something',
+  // An action, done directly under Always allow (ask.ts checks these itself, with how many).
+  propose_item: 'new events added to the user\'s calendar, or new tasks added to their Todoist',
+  propose_change: 'changes to events or tasks already on the user\'s calendar or in their Todoist (moving one to another time, renaming it, changing its details)',
 };
 
-/** The tools that meet the check in a chat that has read mail. */
-export const CHECKED_TOOLS = new Set(Object.keys(INTENT_KINDS));
+/** The tools whose making meets the check in a chat that has read mail, as ask.ts's tool loop runs them; an action's call meets it in its own path. */
+export const CHECKED_TOOLS = new Set(['draft_email', 'revise_draft', CHECK_IN_TOOL_NAME]);
 
 export type IntentVerdict = 'asked' | 'not_asked' | 'unclear' | 'failed' | 'stopped';
 

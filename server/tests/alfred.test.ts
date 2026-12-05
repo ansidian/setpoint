@@ -569,7 +569,7 @@ describe('Alfred and the calendar', () => {
     expect(w.store.db.select().from(t.items).where(eq(t.items.id, before.id)).get()).toEqual(before);
   });
 
-  test('propose_change refuses what it can\'t change: no such key, nothing different, a second proposal', () => {
+  test('propose_change refuses what it can\'t change: no such key, nothing different', () => {
     const w = world({seed: true});
     const question = 'rename dinner';
     const context = toolContext(w, [question]);
@@ -579,7 +579,6 @@ describe('Alfred and the calendar', () => {
     expect(reason({key: String(dinner.id)})).toMatch(/^Say what changes/);
     expect(reason({key: String(dinner.id), title: 'Dinner with Sam'})).toBe('That\'s how Dinner with Sam already is; nothing would change.');
     expect(JSON.parse(runTool(context, 'propose_change', {key: String(dinner.id), title: 'Supper with Sam'}).output)).toMatchObject({changes: ['title']});
-    expect(reason({key: String(dinner.id), title: 'Supper'})).toBe('Only one proposal per question.');
   });
 
   test('an answer carries Alfred\'s change, and the step says he\'s preparing it', async () => {

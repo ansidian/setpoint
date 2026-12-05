@@ -10,6 +10,7 @@ import {streamSSE} from 'hono/streaming';
 import type {Context} from 'hono';
 import {z} from 'zod';
 import {beginAsk, fixActed, proposalActed, stopAlfred} from '../alfred/ask.ts';
+import {presentAction, undoAction} from '../alfred/acting.ts';
 import {answerDraft, draftRestored} from '../alfred/drafting.ts';
 import {commandPresenter} from '../commands/index.ts';
 import {answerCheckIn} from '../alfred/settingCheckIns.ts';
@@ -55,9 +56,11 @@ export interface SearchApiOptions {
   reading: Omit<SearchReaderOptions, 'store'>;
   providers: NonNullable<AppOptions['providers']>;
   production: boolean;
+  // Setpoint's own origin for a request: an item Alfred creates from an email links to it.
+  origin: (c: Context) => string;
 }
 
-export function searchApi(store: Store, {engine, alfred, prefill, reading, providers, production}: SearchApiOptions) {
+export function searchApi(store: Store, {engine, alfred, prefill, reading, providers, production, origin}: SearchApiOptions) {
   const api = new Hono();
   const searchReader = new SearchReader({store, ...reading});
   const presentCommand = commandPresenter(store);
@@ -138,7 +141,7 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
   // question refused before anything is asked (no key, a thread ended) is refused as JSON. One whose
   // page goes away is still answered and kept; only Stop stops it.
   api.post('/alfred/ask', async c => {
-    const ask = beginAsk(store, parse(askInput, await body(c)), {...alfred, engine});
+    const ask = beginAsk(store, parse(askInput, await body(c)), {...alfred, engine, origin: origin(c)});
     return streamSSE(c, async stream => {
       const send = (event: AskEvent) => stream.writeSSE({data: JSON.stringify(event)}).catch(() => {});
       // While he waits at a pause nothing else is sent, so a comment every 20 seconds keeps the stream alive past proxies' idle limits.
@@ -184,6 +187,9 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     else proposalActed(store, turn_id, index);
     return c.body(null, 204);
   });
+  // Undo on something he did himself: a create deleted, a change changed back.
+  api.get('/alfred/actions/:id', c => c.json(presentAction(store, id(c.req.param('id')))));
+  api.post('/alfred/actions/:id/undo', c => c.json(undoAction(store, id(c.req.param('id')))));
   // A new task's proposal set as a reminder instead, shown in its place as his check-ins are.
   api.post('/alfred/turns/:id/proposals/:index/reminder', async c => {
     const input = parse(proposalReminderInput, await body(c));

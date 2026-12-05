@@ -433,7 +433,7 @@ export function createApp({store, webDir = null, publicUrl = null, production = 
 
   // ---- Search, Alfred and proposals, and Places (src/api/search.ts) ----
 
-  app.route('/api', searchApi(store, {engine, alfred, prefill, reading, providers, production}));
+  app.route('/api', searchApi(store, {engine, alfred, prefill, reading, providers, production, origin}));
 
   // ---- Todoist and Calendar (src/api/calendar.ts) ----
 

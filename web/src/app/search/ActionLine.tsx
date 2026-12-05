@@ -1,0 +1,67 @@
+// Something Alfred did himself in an answer (Settings › Alfred let him create or change an event or
+// task), as one line under it: what he did, in the past ("Created ‘Dentist’ Tue at 3:00 PM"), with
+// its change's state as the calendar shows one. Pending, the spinner; confirmed, Undo; refused, the
+// provider's words with Try again and Move back. Undo works for as long as it can: a create is
+// deleted, a change changed back. Once the item has changed since, the line says it can no longer
+// be undone, and a repeating item's change says it can't be undone here. Undone, it says so, its own
+// change pending or refused as any is. A refused change moved back says so. The line reads itself
+// again as its command settles (an `items` live event naming commands refreshes it).
+import type {AnswerActionOut} from '@setpoint/shared';
+import {useState} from 'react';
+import {refresh, setCached, useResource} from '../../api/client.ts';
+import {moveBack, retryChange} from '../../api/items.ts';
+import {actionPath, undoAlfredAction} from '../../api/search.ts';
+import {refusalWords} from '../../logic/providerWords.ts';
+import {Icon} from '../../ui/Icon.tsx';
+
+export const CAN_NO_LONGER_UNDO = 'Can no longer be undone';
+export const CANT_UNDO_REPEATING = 'Can’t be undone here';
+
+export function ActionLine({action: given}: {action: AnswerActionOut}) {
+  const path = actionPath(given.action_id);
+  const {data} = useResource<AnswerActionOut>(path);
+  const action = data ?? given;
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const {command, undo_command: undoCommand} = action;
+  const attempt = async (run: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      const out = await run();
+      if (out && typeof out === 'object' && 'action_id' in out) setCached(path, out);
+      else await refresh(path);
+    } catch (error) {
+      setFailed((error as Error).message);
+    }
+    setBusy(false);
+  };
+  // The change on screen now: Undo's own once sent, else his.
+  const shown = undoCommand ?? command;
+  const pending = shown.state === 'pending' || busy;
+  const refused = shown.state === 'failed' ? refusalWords(shown.provider, shown.provider_message, undoCommand ? 'It wasn’t undone.' : 'It wasn’t done.') : null;
+  const note = shown.state === 'reverted' ? 'Moved back' : action.undo === 'changed' ? CAN_NO_LONGER_UNDO : action.undo === 'repeating' ? CANT_UNDO_REPEATING
+    : action.undo === 'undone' && shown.state === 'confirmed' ? 'Undone' : null;
+  return (
+    <div className={['act', pending && 'pending', action.undo === 'undone' && 'undone'].filter(Boolean).join(' ')} role="group" aria-label={action.line} data-action={action.action_id}>
+      <div className="act-row">
+        <Icon name={action.item_kind === 'task' ? 'task_alt' : 'event'} size={16} className="act-g" />
+        <span className="act-t grow">{action.line}</span>
+        {pending && <span className="spin" aria-label="Saving"><Icon name="progress_activity" size={16} /></span>}
+        {note && <span className="act-s">{note}</span>}
+        {action.undo === 'ready' && !busy && <button type="button" className="btn quiet sm" onClick={() => void attempt(() => undoAlfredAction(action.action_id))}>Undo</button>}
+      </div>
+      {refused && (
+        <div className="act-fail">
+          <span className="failed-line" role="alert"><Icon name="error" size={16} />{refused}</span>
+          <span className="act-acts">
+            <button type="button" className="btn sm" disabled={busy} onClick={() => void attempt(() => retryChange(shown.id))}><Icon name="refresh" size={16} />Try again</button>
+            <button type="button" className="btn out sm" disabled={busy} onClick={() => void attempt(() => moveBack(shown.id))}><Icon name="undo" size={16} />Move back</button>
+          </span>
+        </div>
+      )}
+      {failed && <span className="failed-line" role="alert"><Icon name="error" size={16} />{failed}</span>}
+    </div>
+  );
+}

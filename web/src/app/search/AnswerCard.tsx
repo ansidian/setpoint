@@ -53,6 +53,7 @@ import {CheckInCard} from './CheckInCard.tsx';
 import {DraftCard} from './DraftCard.tsx';
 import {FixSteps} from './FixSteps.tsx';
 import {ProposalChip} from './ProposalChip.tsx';
+import {ActionLine} from './ActionLine.tsx';
 import {FindsChat, registerFold, useFind, useFindMark} from './find.ts';
 import {countFinds} from '../../logic/find.ts';
 import {Account} from './Search.tsx';
@@ -208,6 +209,9 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                 {turn.answer && <p className={steady === turn.turn_id ? 'ans steady' : 'ans'} data-find={mark}>{turn.answer}</p>}
                 <div className="stopped"><Icon name="stop-fill" size={14} />Stopped</div>
               </>
+            ) : turn.failed ? (
+              // Kept for what he did before it failed: that shows below.
+              <div className="stopped"><Icon name="error" size={14} />Didn’t finish</div>
             ) : turn.answer ? <p className={['ans', replaced[index] && 'replaced', steady === turn.turn_id && 'steady'].filter(Boolean).join(' ')} data-find={mark}><Bold text={turn} /></p> : (
               <div className="ans-none">
                 <p className="ans" data-find={mark}>Couldn’t find that in your mail or calendar</p>
@@ -240,6 +244,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
                 {turn.applications.map(application => <ApplicationRow key={application.application_id} application={application} opens={!phone} />)}
               </div>
             )}
+            {(turn.actions?.length ?? 0) > 0 && <div className="acts">{turn.actions!.map(action => <ActionLine key={action.action_id} action={action} />)}</div>}
             {turn.proposals.map((proposal, at) => {
               const key = actedKey(turn.turn_id, at);
               // One set as a reminder instead shows the reminder in its place.

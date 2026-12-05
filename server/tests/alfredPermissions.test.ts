@@ -103,15 +103,18 @@ test('Help me write\'s tools are the same whatever the rows say', async () => {
   expect(fake.requests[0]!.system).not.toContain('Turned off');
 });
 
-test('GET /api/alfred/permissions: his own rows in Mail, Calendar and tasks, and Alfred, each Always allow by default with Always allow, Ask and Deny', async () => {
+test('GET /api/alfred/permissions: his own rows in Mail, Calendar and tasks, and Alfred, reading Always allow and acting Deny by default, with Always allow, Ask and Deny', async () => {
   const {c} = await pageWorld();
   const out = (await c.send('GET', '/api/alfred/permissions')).body;
   expect(out.sections.map((section: {name: string; rows: {name: string}[]}) => [section.name, section.rows.map(row => row.name)])).toEqual([
     ['Mail', ['Search and read mail', 'Read PDF attachments']],
-    ['Calendar and tasks', ['Read the calendar and tasks']],
+    ['Calendar and tasks', ['Read the calendar and tasks', 'Create events and tasks', 'Change events and tasks']],
     ['Alfred', ['Write drafts', 'Set check-ins']],
   ]);
   expect(out.sections[0].rows[0]).toEqual({id: 'read_mail', name: 'Search and read mail', description: expect.stringContaining('Without it he can answer very little'), default: 'allow', states: ['allow', 'ask', 'deny']});
+  expect(out.sections[1].rows.slice(1).map((row: {id: string; default: string; states: string[]}) => [row.id, row.default, row.states])).toEqual([
+    ['create_items', 'deny', ['allow', 'ask', 'deny']], ['change_items', 'deny', ['allow', 'ask', 'deny']],
+  ]);
 });
 
 test('the setting takes Always allow, Ask and Deny, and refuses any other state', async () => {

@@ -268,6 +268,16 @@ div.src.app:hover { background: var(--sub); }
 .answer .pause .pause-line { color: var(--ink); min-width: 0; }
 .answer .pause .pause-acts { display: flex; gap: 6px; flex: none; }
 .answer .stopped { display: flex; align-items: center; gap: 8px; color: var(--ink3); font-size: 12.5px; }
+/* What Alfred did himself: a line each, its change's state at the end, a refusal's words and buttons under it. */
+.answer .acts { display: flex; flex-direction: column; gap: 4px; }
+.answer .act { display: flex; flex-direction: column; gap: 6px; padding: 5px 6px 5px 10px; border-radius: var(--r-row); background: var(--sub); font-size: 13px; }
+.answer .act-row { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.answer .act-g { color: var(--ink3); flex: none; }
+.answer .act-t { color: var(--ink); min-width: 0; }
+.answer .act.pending .act-t, .answer .act.undone .act-t { color: var(--ink3); }
+.answer .act-s { color: var(--ink3); font-size: 12.5px; flex: none; }
+.answer .act-fail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-left: 24px; }
+.answer .act-acts { display: flex; gap: 6px; }
 
 /* The proposal (board 08): at the top of the reading pane, or under the answer that proposed it. */
 .prop { margin: 16px 20px 0; }

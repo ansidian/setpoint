@@ -7,6 +7,12 @@
 // set to Ask keeps its tools and prompt: a call to one pauses his answer until the user allows or
 // denies it (ask.ts). A check-in's run has nobody to ask, so there Ask counts as allowed. Help me
 // write and the prefill aren't Alfred's chats and never read these.
+//
+// An action row (`action`: creating or changing events and tasks, and later slices' actions) is
+// another kind: its tools are always his, and its state says what a call does. Always allow, he does
+// it himself; Ask, he pauses first and a denial falls back to a proposal; Deny, the default, he
+// proposes it for the user to apply, as before these rows. A state not stored or not known is Deny:
+// an action fails closed. A check-in's run never acts, whatever the row.
 import {getSettings} from '../settings.ts';
 import type {AlfredPermissionRowOut, AlfredPermissionsOut, AlfredPermissionState, Settings} from '@setpoint/shared';
 import {ALFRED_PERMISSION_STATES} from '@setpoint/shared';
@@ -21,8 +27,13 @@ export interface AlfredPermission {
   default: AlfredPermissionState;
   // The tools it covers.
   tools: string[];
-  // The prompt's words for it when it's off: "searching and reading their mail".
+  // The prompt's words for it when it's off: "searching and reading their mail". An action row is
+  // never off: Deny proposes.
   off: string;
+  // An action row: Deny proposes rather than turning its tools off.
+  action?: boolean;
+  // The states its menu offers, when not all three (a later slice's delete: Ask and Deny).
+  states?: AlfredPermissionState[];
 }
 
 /** Alfred's own rows. Their order is the page's; Mail and Calendar and tasks come before a module's, Alfred's after. */
@@ -43,6 +54,16 @@ export const ALFRED_PERMISSIONS: AlfredPermission[] = [
     tools: ['list_items', 'search_calendar'], off: 'reading their calendar and tasks',
   },
   {
+    id: 'create_items', section: 'Calendar and tasks', name: 'Create events and tasks', default: 'deny', action: true,
+    description: 'Add an event to your calendar or a task to Todoist when you ask',
+    tools: ['propose_item'], off: 'creating events and tasks himself',
+  },
+  {
+    id: 'change_items', section: 'Calendar and tasks', name: 'Change events and tasks', default: 'deny', action: true,
+    description: 'Move, rename or otherwise change an event or task when you ask. A repeating one always asks first',
+    tools: ['propose_change'], off: 'changing events and tasks himself',
+  },
+  {
     id: 'write_drafts', section: 'Alfred', name: 'Write drafts', default: 'allow',
     description: 'Write a reply or a new email that waits in Drafts for you to send',
     tools: ['draft_email', 'revise_draft', 'write_body'], off: 'writing drafts',
@@ -57,15 +78,30 @@ export const ALFRED_PERMISSIONS: AlfredPermission[] = [
 /** Whether a row is on (Always allow or Ask): its stored state, else its default. */
 export type Allowed = (id: string) => boolean;
 
-/** What a question's prompt and tools follow: each row's test, the rows that are off, and those set to Ask. */
+/** What a call to an action row's tool does: propose it, ask first, or do it. */
+export type ActionMode = 'propose' | 'ask' | 'act';
+
+/**
+ * What a question's prompt and tools follow: each row's test, the rows that are off, those set to
+ * Ask, and what each action row's call does (by tool), propose unless its row says otherwise.
+ */
 export interface Permits {
   allowed: Allowed;
   off: AlfredPermission[];
   asking: AlfredPermission[];
+  acting: Map<string, {mode: ActionMode; row: AlfredPermission}>;
 }
 
-/** Every row allowed: today's Alfred. */
-export const ALL_ALLOWED: Permits = {allowed: () => true, off: [], asking: []};
+/** Every reading row allowed and every action proposed: Alfred as before the rows. */
+export const ALL_ALLOWED: Permits = {allowed: () => true, off: [], asking: [], acting: new Map()};
+
+/** What a call to `tool` does: an action row's mode, else propose (an action fails closed). */
+export const actionMode = (permits: Permits, tool: string): ActionMode => permits.acting.get(tool)?.mode ?? 'propose';
+
+/** The action row a tool belongs to, or null for a tool no action row covers. */
+export const actionRow = (permits: Permits, tool: string): AlfredPermission | null => permits.acting.get(tool)?.row ?? null;
+
+const MODES: Record<AlfredPermissionState, ActionMode> = {allow: 'act', ask: 'ask', deny: 'propose'};
 
 /** Every row a question has: his own, then the modules' on for it, in the page's order. */
 export function permissionRows(registered: AlfredRegistration[] = []): AlfredPermission[] {
@@ -76,21 +112,26 @@ export function permissionRows(registered: AlfredRegistration[] = []): AlfredPer
 /** Each row's state: its stored one, else its default. */
 export function stateBy(settings: Settings, registered: AlfredRegistration[] = []): (id: string) => AlfredPermissionState {
   const stored = settings.alfred.permissions;
-  const defaults = new Map(permissionRows(registered).map(row => [row.id, row.default]));
-  return id => stored[id] ?? defaults.get(id) ?? 'allow';
-}
-
-/** The settings' states as a test of each row: on unless denied. */
-export function allowedBy(settings: Settings, registered: AlfredRegistration[] = []): Allowed {
-  const state = stateBy(settings, registered);
-  return id => state(id) !== 'deny';
+  const rows = new Map(permissionRows(registered).map(row => [row.id, row]));
+  return id => {
+    const row = rows.get(id);
+    const state = stored[id] ?? row?.default ?? 'allow';
+    // A state its row doesn't offer counts as its default; an action row's, as Deny.
+    return !row?.states || row.states.includes(state) ? state : row.action ? 'deny' : row.default;
+  };
 }
 
 /** A question's permits, from the settings and the registrations on for it. */
 export function permitsOf(settings: Settings, registered: AlfredRegistration[] = []): Permits {
   const state = stateBy(settings, registered);
   const rows = permissionRows(registered);
-  return {allowed: id => state(id) !== 'deny', off: rows.filter(row => state(row.id) === 'deny'), asking: rows.filter(row => state(row.id) === 'ask')};
+  const reading = rows.filter(row => !row.action);
+  const acting = new Map(rows.filter(row => row.action).flatMap(row => row.tools.map(tool => [tool, {mode: MODES[state(row.id)], row}] as const)));
+  return {
+    // An action row is never off: its tools stay, and Deny proposes.
+    allowed: id => rows.find(row => row.id === id)?.action === true || state(id) !== 'deny',
+    off: reading.filter(row => state(row.id) === 'deny'), asking: reading.filter(row => state(row.id) === 'ask'), acting,
+  };
 }
 
 export const permitsNow = (store: Store, registered: AlfredRegistration[] = []) => permitsOf(getSettings(store), registered);
@@ -110,7 +151,7 @@ const UNASKED = new Set(['write_body']);
 export function permissionsOut(registered: AlfredRegistration[] = []): AlfredPermissionsOut {
   const sections: AlfredPermissionsOut['sections'] = [];
   for (const row of permissionRows(registered)) {
-    const out: AlfredPermissionRowOut = {id: row.id, name: row.name, description: row.description, default: row.default, states: [...ALFRED_PERMISSION_STATES]};
+    const out: AlfredPermissionRowOut = {id: row.id, name: row.name, description: row.description, default: row.default, states: [...(row.states ?? ALFRED_PERMISSION_STATES)]};
     const section = sections.at(-1)?.name === row.section ? sections.at(-1)! : sections[sections.push({name: row.section, rows: []}) - 1]!;
     section.rows.push(out);
   }

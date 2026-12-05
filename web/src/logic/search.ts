@@ -377,6 +377,7 @@ export function alfredStepLine(step: AskStep | null, scoped = false): string {
   if (step.tool === 'draft_email') return step.kind === 'reply' ? `Writing a reply to ${step.to}…` : `Writing an email to ${step.to}…`;
   if (step.tool === 'revise_draft') return 'Rewriting the draft…';
   if (step.tool === 'set_check_in') return 'Setting up a check-in…';
+  if (step.tool === 'acted') return `${step.line}…`;
   return `Preparing the ${step.kind}…`;
 }
 
@@ -396,6 +397,8 @@ export function alfredStepDone(step: AskStep): {icon: IconName; text: string} {
   if (step.tool === 'draft_email') return {icon: 'edit', text: step.kind === 'reply' ? `Reply to ${step.to}` : `Email to ${step.to}`};
   if (step.tool === 'revise_draft') return {icon: 'edit', text: 'Rewrote the draft'};
   if (step.tool === 'set_check_in') return {icon: 'schedule', text: 'Set up a check-in'};
+  // Something he did himself, as its line in the answer says it.
+  if (step.tool === 'acted') return {icon: step.item_kind === 'task' ? 'task_alt' : 'event', text: step.line};
   return {icon: 'event', text: `Prepared the ${step.kind}`};
 }
 

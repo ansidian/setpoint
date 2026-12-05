@@ -10,18 +10,21 @@
 //   POST /api/alfred/asks/:ask_id/stop                         204 (stops that question where it is)
 //   POST /api/alfred/asks/:ask_id/pause     AskPauseAnswerInput 204 (Allow or Deny for the pause he waits at; 409 pause_answered once it isn't waiting)
 //   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, or a fix applied or undone)
+//   GET  /api/alfred/actions/:id                               AnswerActionOut (something he did himself, as its line shows it now)
+//   POST /api/alfred/actions/:id/undo                          AnswerActionOut (Undo on what he did: a create deleted, a change changed back; 409 not_undoable once it can't)
 //   POST /api/alfred/turns/:id/proposals/:index/reminder ProposalReminderInput AnswerCheckInOut (a new task's proposal set as a reminder instead)
 //   POST /api/proposals/from-message        ProposalInput      ProposalOut (Add to calendar / Add as task)
 //   POST /api/proposals/prefill             ProposalInput      ProposalPrefillOut (the same, filled by a model)
 //   POST /api/calendar/search               CalendarSearchInput CalendarSearchOut
 //
-// Nothing here creates anything: a proposal's `item` is what POST /api/items takes, and only Create
-// sends it.
+// A proposal's `item` is what POST /api/items takes, and only Create sends it. What Alfred did
+// himself (Settings › Alfred lets him) went through the same command layer and shows as an answer's
+// `actions`.
 import {z} from 'zod';
 import {ITEM_KINDS, KINDS, MESSAGE_TYPES, SEARCH_READS} from '../enums.ts';
 import type {CalendarColour, CalendarMatchField, ItemKind, MatchField, RecurringScope, SearchChipKind} from '../enums.ts';
 import {id, instant, localDate} from './common.ts';
-import type {ApiError} from './common.ts';
+import type {ApiError, CommandOut} from './common.ts';
 import type {ItemChanges, ItemOut} from './items.ts';
 import type {Recipient} from '../message.ts';
 import type {MessageRowOut} from './mail.ts';
@@ -295,7 +298,9 @@ export type AskStep =
   | {tool: 'get_application'; company: string}
   | {tool: 'list_needs_you'}
   | {tool: 'jobs_for_emails'}
-  | {tool: 'propose_fix'};
+  | {tool: 'propose_fix'}
+  // Something he did himself: "Created ‘Dentist’ Tue at 3:00 PM", "Moved ‘Dentist’ to Thu at 3:00 PM".
+  | {tool: 'acted'; kind: 'create' | 'change'; item_kind: ItemKind; line: string};
 
 /**
  * POST /api/alfred/ask, one server-sent event each: a step of the trail as Alfred takes it,
@@ -476,6 +481,9 @@ export interface AnswerOut {
   drafts?: AnswerDraftOut[];
   // The check-ins he set up in it, after the drafts. Missing from a turn saved before he could.
   check_ins?: AnswerCheckInOut[];
+  // What he did himself in it (Settings › Alfred lets him), in order, after the fixes: each a line
+  // with its command's state and Undo. Missing from a turn saved before he could.
+  actions?: AnswerActionOut[];
   // The steps Alfred took for it, in turn: the trail the card showed while he worked.
   trail: AskStep[];
   // The user stopped it part way. `answer` is then the words he had written, or null for none, and
@@ -488,6 +496,33 @@ export interface AnswerOut {
   // Its question was one of the answer before it's choices, pressed: shown as the user's message, but
   // Alfred's words, so nothing he creates can rest on it.
   pressed?: boolean;
+  // It failed part way after he had done something, so it's kept for what he did: `answer` is null.
+  failed?: boolean;
+}
+
+/**
+ * Whether an action's Undo can work: `ready` (Undo shows), `changed` (the item has changed since, or
+ * is gone, so it can no longer be undone), `repeating` (a repeating item's change: the calendar has no
+ * Undo for it), `undone` (Undo was sent: `undo_command` says how it stands), or `waiting` while its
+ * command is pending or failed (its own state shows instead).
+ */
+export type ActionUndoState = 'ready' | 'changed' | 'repeating' | 'undone' | 'waiting';
+
+/**
+ * Something Alfred did himself in an answer: created an event or task, or changed one. `line` says
+ * it in the past ("Created ‘Dentist’ Tue at 3:00 PM"). `command` is the change as the command layer
+ * has it now: pending, confirmed, or failed with the provider's words, Try again and Move back.
+ * `item_id` is the item it made or changed, to open on the calendar.
+ */
+export interface AnswerActionOut {
+  action_id: number;
+  kind: 'create' | 'change';
+  item_kind: ItemKind;
+  item_id: number;
+  line: string;
+  command: CommandOut;
+  undo: ActionUndoState;
+  undo_command: CommandOut | null;
 }
 
 /**

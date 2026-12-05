@@ -54,7 +54,9 @@ export function pathsForEvent(event: LiveEvent, mounted: readonly string[]): str
     // check-ins, his chats' rows and his answers' check-in cards read it again.
     case 'items':
       return mounted.filter(path => under('/items')(path) || (event.calendars.length > 0 && (under('/calendars')(path) || under('/todoist/projects')(path)))
-        || path === '/alfred/check-ins' || (under('/alfred/chats')(path) && !path.startsWith('/alfred/chats/')) || /^\/alfred\/turns\/\d+\/check-ins\/\d+$/.test(path));
+        || path === '/alfred/check-ins' || (under('/alfred/chats')(path) && !path.startsWith('/alfred/chats/')) || /^\/alfred\/turns\/\d+\/check-ins\/\d+$/.test(path)
+        // What Alfred did himself, its command and Undo as they settle.
+        || (event.commands.length > 0 && /^\/alfred\/actions\/\d+$/.test(path)));
     case 'health':
       return mounted.filter(path => under('/accounts')(path) || under('/sources')(path));
     case 'news': {

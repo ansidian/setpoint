@@ -14,7 +14,7 @@ import {
   ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, CHECK_IN_CLOSINGS, CHECK_IN_SHEET_SOURCES, CHECK_IN_STATUSES, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
   COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
-  DRAFT_KINDS, GOOGLE_COLOUR_NAMES, SEND_STATES, type AnswerApplicationOut, type CalendarColour, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
+  DRAFT_KINDS, GOOGLE_COLOUR_NAMES, SEND_STATES, type AnswerApplicationOut, type CalendarColour, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type ItemChanges, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
 } from '@setpoint/shared';
 import type {Block} from '@setpoint/shared/richText';
 import type {ConditionTask} from '../domain/checkInCondition.ts';
@@ -1159,7 +1159,41 @@ export const alfredTurns = sqliteTable('alfred_turns', {
   pressed: integer('pressed', {mode: 'boolean'}).notNull().default(false),
   // A check-in's run asked it: its question is the check-in's line, Alfred's words, never one the user typed.
   run: integer('run', {mode: 'boolean'}).notNull().default(false),
+  // It failed part way after he had done something (alfred_actions), so it's kept for that.
+  failed: integer('failed', {mode: 'boolean'}).notNull().default(false),
 }, table => [index('alfred_turns_conversation').on(table.conversationId)]);
+
+/**
+ * Something Alfred did himself in an answer (Settings › Alfred let him): created an event or task, or
+ * changed one, through the command layer. Written in the same transaction as its command, before
+ * the answer's turn exists, so `turn_id` is null until the turn is kept (a stopped or failed one too).
+ * `line` says it in the past. `after` holds the fields as he left them, what Undo checks the item
+ * against; `inverse` is the change that puts a change back (null for a create, whose Undo deletes it,
+ * and for a repeating item's change, which has none). `undo_command_id` is Undo's command once sent.
+ * `noted`: the next question has told him it was undone.
+ */
+export const alfredActions = sqliteTable('alfred_actions', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  conversationId: integer('conversation_id').notNull().references(() => alfredConversations.id, {onDelete: 'cascade'}),
+  turnId: integer('turn_id').references(() => alfredTurns.id, {onDelete: 'cascade'}),
+  askId: text('ask_id'),
+  // The question it was done for, for a turn a restart cut off (keepCutOff).
+  question: text('question').notNull(),
+  kind: text('kind', {enum: ['create', 'change']}).notNull(),
+  itemKind: text('item_kind', {enum: ITEM_KINDS}).notNull(),
+  itemId: integer('item_id').notNull(),
+  commandId: integer('command_id').notNull().references(() => commands.id),
+  line: text('line').notNull(),
+  after: text('after', {mode: 'json'}).$type<Record<string, unknown>>().notNull(),
+  inverse: text('inverse', {mode: 'json'}).$type<ItemChanges | null>(),
+  undoCommandId: integer('undo_command_id').references(() => commands.id),
+  noted: integer('noted', {mode: 'boolean'}).notNull().default(false),
+  createdAt: text('created_at').notNull(),
+}, table => [
+  index('alfred_actions_turn').on(table.turnId),
+  index('alfred_actions_conversation').on(table.conversationId),
+  check('alfred_actions_kind', sql`${table.kind} in ('create', 'change')`),
+]);
 
 /**
  * A pause in Alfred's answer for a tool whose row in Settings › Alfred is Ask, stored as it's raised:

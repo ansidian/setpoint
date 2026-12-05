@@ -10,7 +10,9 @@
 // open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
 // row cursor's keys; the phone's Alfred tab, a chat row there swiping for Archive and Delete; and
 // a row set to Ask pausing him at his search for Allow or Deny, the chat kept and marked in Chats
-// from then, after a reload and on another screen, either one's Allow ending it on both.
+// from then, after a reload and on another screen, either one's Allow ending it on both; and with
+// Create events and tasks on Always allow, "add dentist Tuesday at 3" put on the calendar by him,
+// its line under his answer, and Undo taking it off.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -29,6 +31,7 @@ after(cleanUp);
 const PLUMBER = 'remind me to call the plumber Tuesday at 3';
 const DENTIST = 'when is my dentist appointment?';
 const PARKSIDE = 'what has Parkside written?';
+const ADD_DENTIST = 'add dentist Tuesday at 3';
 const DENTIST_CHOICES = ['Dentist · Tue Oct 13, 3:00 PM', 'Dentist cleaning · Thu Oct 15, 10:00 AM'];
 
 /**
@@ -46,6 +49,10 @@ function pageAlfred({question, results}: AlfredTurn): Call {
     if (results.some(result => typeof result.error === 'string' && result.error.includes('denied'))) return {name: 'answer', input: {found: true, text: 'I didn’t search your mail, because you denied it.', source_ids: [], name: 'Parkside'}};
     if (results.some(result => 'searched' in result)) return {name: 'answer', input: {found: true, text: 'Parkside wrote about the lease renewal.', source_ids: [], name: 'Parkside'}};
     return {name: 'search_mail', input: {query: 'parkside'}};
+  }
+  if (asked === ADD_DENTIST) {
+    if (!results.some(result => 'done' in result)) return {name: 'propose_item', input: {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', end_time: '16:00'}};
+    return {name: 'answer', input: {found: true, text: 'I added Dentist for Tue, Oct 13 at 3:00 PM.', source_ids: [], name: 'Dentist'}};
   }
   if (asked === DENTIST) return {name: 'answer', input: {found: true, text: 'You have two dentist visits coming up. Which one do you mean?', source_ids: [], choices: DENTIST_CHOICES, name: 'Dentist'}};
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
@@ -147,6 +154,32 @@ test('Alfred\'s page with mail set to Ask: he pauses at his search with its line
     await asks.getByRole('button', {name: 'Deny'}).click();
     await pane(page).locator('.ans', {hasText: 'I didn’t search your mail, because you denied it.'}).waitFor();
     assert.equal(await asks.count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page with Create events and tasks on Always allow: "add dentist Tuesday at 3" puts it on the calendar, its line under his answer, and Undo takes it off', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {create_items: 'allow'}}});
+    const dentists = async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-13&to=2026-10-14')).items
+      .filter(item => item.title === 'Dentist' && item.starts_at === '2026-10-13T22:00:00.000Z').length;
+    const before = await dentists();
+    const page = await chatsPage(setpoint);
+    await page.getByRole('button', {name: 'New chat'}).click();
+    await page.getByLabel('Ask Alfred').fill(ADD_DENTIST);
+    await page.keyboard.press('Enter');
+    await pane(page).locator('.ans', {hasText: 'I added Dentist for Tue, Oct 13 at 3:00 PM.'}).waitFor();
+    const done = pane(page).getByRole('group', {name: 'Created ‘Dentist’ Tue at 3:00 PM'});
+    await done.getByRole('button', {name: 'Undo'}).waitFor();
+    assert.equal(await dentists(), before + 1, 'he put it on the calendar, with no Create pressed');
+    assert.equal(await pane(page).getByRole('button', {name: 'Create event'}).count(), 0, 'no proposal beside it');
+
+    await done.getByRole('button', {name: 'Undo'}).click();
+    await done.getByText('Undone').waitFor();
+    await until('it left the calendar', dentists, count => count === before);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

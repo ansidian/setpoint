@@ -603,6 +603,13 @@
       "when": 1796496968824,
       "tag": "0085_alfred_read_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "6",
+      "when": 1796499240736,
+      "tag": "0086_alfred_actions",
+      "breakpoints": true
     }
   ]
 }
