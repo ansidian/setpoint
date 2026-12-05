@@ -249,7 +249,7 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
             )}
             {(turn.actions?.length ?? 0) > 0 && <div className="acts">{turn.actions!.map(action => (
               <ActionLine key={action.action_id} action={action} turn={turn.turn_id}
-                open={Boolean(action.item) && isOpen(turn.turn_id, action.item!, 'act')} onOpen={item => toggleItem(turn.turn_id, item, 'act')} />
+                open={action.kind !== 'fix' && Boolean(action.item) && isOpen(turn.turn_id, action.item!, 'act')} onOpen={item => toggleItem(turn.turn_id, item, 'act')} />
             ))}</div>}
             {turn.proposals.map((proposal, at) => {
               const key = actedKey(turn.turn_id, at);

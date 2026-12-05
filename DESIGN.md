@@ -304,7 +304,8 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   reads the state every row is at or nearest to (a row that offers no Always allow sits at Ask under
   it), and Mixed in `ink2` with no glyph only when they differ beyond that,
   Alfred's own action (a line under his answer saying what he did, in the past, with Undo while it
-  can work) leading with the item's glyph, `event` or `task_alt`, and the trail's step for a proposal
+  can work) leading with the item's glyph, `event` or `task_alt`, or Jobs' `work` for a fix he
+  applied, and the trail's step for a proposal
   to complete `task_alt` and to delete `delete`,
   a push Setpoint will send (a reminder or Time to Leave, a 16 px bell right after the detail's
   date and time, its tip saying what will come) `notifications` in `sunGlyph` with a faint glow, a Settings page its

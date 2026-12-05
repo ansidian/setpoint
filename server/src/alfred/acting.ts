@@ -11,10 +11,14 @@
 // it's gone), the line says it can no longer be undone. A repeating item's change has no Undo, as the
 // calendar has none. An undo is said to him before the next question, once.
 //
+// A registered module's fix (a Jobs merge) he applies through the module's own code (registered.ts's
+// `fixing`), in the same write as its record, and its Undo is the module's: it works while the
+// module says nothing has changed what it would put back.
+//
 // The record is kept with its chat from the moment it's written, before the answer's turn exists
 // (`turn_id` null until then): a stopped or failed answer keeps its actions in a turn of its own, and
 // one a restart cut off is kept at start (keepCutOff) with what it did.
-import type {ActionUndoState, AnswerActionOut, AnswerItemOut, ItemChanges, ItemCreateInput, ItemOut, ProposalItemOut, ProposalOut, RecurringScope, SavedPlace} from '@setpoint/shared';
+import type {ActionUndoState, AnswerActionOut, AnswerFixActionOut, AnswerItemActionOut, AnswerItemOut, ItemChanges, ItemCreateInput, ItemOut, ProposalItemOut, ProposalOut, RecurringScope, SavedPlace} from '@setpoint/shared';
 import {itemCreateInput, proposalAction, savedPlaceFor} from '@setpoint/shared';
 import {formatOf, readDescription, sourceLine, writeDescription} from '@setpoint/shared/richText';
 import {and, asc, eq, gt, inArray, isNull} from 'drizzle-orm';
@@ -28,6 +32,8 @@ import {itemDetail, itemsInRange} from '../queries/items.ts';
 import {answerItemOf} from './tools.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
+import type {StoredFix} from '../db/schema.ts';
+import type {AlfredRegistration, Fixing} from './registered.ts';
 
 /** Actions a question may take, proposals counted: past it the tool refuses. */
 export const MAX_ACTIONS = 10;
@@ -204,7 +210,31 @@ export function act(store: Store, proposal: ProposalOut, create: ItemCreateInput
   });
 }
 
+/**
+ * Applies a module's fix and records it in the same write. Throws what the module refuses, recording
+ * nothing. Returns its record and the applications it touched.
+ */
+export function actFix(store: Store, fixing: Fixing, fix: StoredFix, line: string, done: ActionFor): {actionId: number; cited: number[]} {
+  return transaction(store, () => {
+    const kept = fixing.apply(store, fix);
+    const actionId = store.db.insert(t.alfredActions).values({
+      conversationId: done.conversationId, askId: done.askId, question: done.question, kind: 'fix', itemKind: null, itemId: null,
+      commandId: null, line, after: kept, inverse: null, createdAt: isoNow(store),
+    }).returning({id: t.alfredActions.id}).get().id;
+    return {actionId, cited: kept.cited};
+  });
+}
+
 type ActionRow = typeof t.alfredActions.$inferSelect;
+
+/** The fixing a fix's record was made by: the registration that has one (Jobs'). */
+const fixer = (registered: AlfredRegistration[]) => registered.find(one => one.fixing)?.fixing ?? null;
+
+/** A fix as its line shows it: undone, or as the module says its Undo stands (none without it). */
+function presentFix(store: Store, row: ActionRow, registered: AlfredRegistration[]): AnswerFixActionOut {
+  const fixing = fixer(registered);
+  return {action_id: row.id, kind: 'fix', line: row.line, undo: row.undoneAt ? 'undone' : fixing ? fixing.undoable(store, row.after) : 'changed'};
+}
 
 /** Whether an action's Undo can work now, as its line shows it. */
 function undoState(store: Store, row: ActionRow, command: CommandRow): ActionUndoState {
@@ -215,11 +245,11 @@ function undoState(store: Store, row: ActionRow, command: CommandRow): ActionUnd
   if (row.kind === 'change' && row.inverse === null) return 'repeating';
   // A later change to the item, here or by a later answer, wins.
   const later = store.db.select({id: t.commands.id}).from(t.commands)
-    .where(and(eq(t.commands.target, 'item'), eq(t.commands.targetId, row.itemId), gt(t.commands.id, command.id))).get();
+    .where(and(eq(t.commands.target, 'item'), eq(t.commands.targetId, row.itemId!), gt(t.commands.id, command.id))).get();
   if (later) return 'changed';
   let item: ItemOut;
   try {
-    item = itemDetail(store, row.itemId);
+    item = itemDetail(store, row.itemId!);
   } catch {
     return 'changed';
   }
@@ -241,7 +271,7 @@ function opened(store: Store, row: ActionRow): AnswerItemOut | null {
   if (row.kind === 'delete' || (row.kind === 'create' && row.undoCommandId !== null)) return null;
   try {
     // An item of its own (an occurrence changed alone is one), else the series' occurrence by its start.
-    const item = itemDetail(store, row.itemId);
+    const item = itemDetail(store, row.itemId!);
     if (!row.occurrenceStart || !item.recurrence) return answerItemOf(item, store.timeZone);
     const day = localDay(row.occurrenceStart, store.timeZone);
     const occurrence = itemsInRange(store, addDays(day, -1), addDays(day, 2)).items.find(one => one.id === row.itemId && one.occurrence_start === row.occurrenceStart);
@@ -251,58 +281,75 @@ function opened(store: Store, row: ActionRow): AnswerItemOut | null {
   }
 }
 
-/** A turn's actions as its answer shows them, in the order he did them. */
-export function presentActions(store: Store, turnId: number): AnswerActionOut[] {
+/**
+ * A turn's actions as its answer shows them, in the order he did them. `registered` are the modules
+ * registered with Alfred, whose fixes' Undo they say.
+ */
+export function presentActions(store: Store, turnId: number, registered: AlfredRegistration[] = []): AnswerActionOut[] {
   const rows = store.db.select().from(t.alfredActions).where(eq(t.alfredActions.turnId, turnId)).orderBy(asc(t.alfredActions.id)).all();
   if (!rows.length) return [];
   const presentCommand = commandPresenter(store);
-  const commands = new Map(store.db.select().from(t.commands).where(inArray(t.commands.id, rows.flatMap(row => [row.commandId, ...(row.undoCommandId ? [row.undoCommandId] : [])]))).all().map(row => [row.id, row]));
-  return rows.map(row => {
-    const command = commands.get(row.commandId)!;
+  const commands = new Map(store.db.select().from(t.commands)
+    .where(inArray(t.commands.id, rows.flatMap(row => [...(row.commandId ? [row.commandId] : []), ...(row.undoCommandId ? [row.undoCommandId] : [])]))).all().map(row => [row.id, row]));
+  return rows.map((row): AnswerActionOut => {
+    if (row.kind === 'fix') return presentFix(store, row, registered);
+    const command = commands.get(row.commandId!)!;
     const undo = row.undoCommandId ? commands.get(row.undoCommandId) ?? null : null;
     return {
-      action_id: row.id, kind: row.kind, item_kind: row.itemKind, item_id: row.itemId, line: row.line,
+      action_id: row.id, kind: row.kind, item_kind: row.itemKind!, item_id: row.itemId!, line: row.line,
       command: presentCommand(command), undo: undoState(store, row, command), undo_command: undo ? presentCommand(undo) : null,
       item: opened(store, row),
-    };
+    } satisfies AnswerItemActionOut;
   });
 }
 
 /** One action as its answer shows it. */
-export function presentAction(store: Store, actionId: number): AnswerActionOut {
+export function presentAction(store: Store, actionId: number, registered: AlfredRegistration[] = []): AnswerActionOut {
   const row = store.db.select().from(t.alfredActions).where(eq(t.alfredActions.id, actionId)).get();
   if (!row?.turnId) throw notFound('No such action.');
-  return presentActions(store, row.turnId).find(one => one.action_id === actionId)!;
+  return presentActions(store, row.turnId, registered).find(one => one.action_id === actionId)!;
 }
 
 /**
- * POST /api/alfred/actions/:id/undo: a create deleted, a change changed back, as its own command,
- * recorded with the action in the same write. Refused (409 not_undoable) once it can't work.
+ * POST /api/alfred/actions/:id/undo: a create deleted, a change changed back, as its own command, or
+ * a fix put back by its module, recorded with the action in the same write. Refused (409
+ * not_undoable) once it can't work.
  */
-export function undoAction(store: Store, actionId: number): AnswerActionOut {
+export function undoAction(store: Store, actionId: number, registered: AlfredRegistration[] = []): AnswerActionOut {
   transaction(store, () => {
     const row = store.db.select().from(t.alfredActions).where(eq(t.alfredActions.id, actionId)).get();
     if (!row?.turnId) throw notFound('No such action.');
-    const state = undoState(store, row, getCommand(store, row.commandId));
+    if (row.kind === 'fix') {
+      const fixing = fixer(registered);
+      const state = presentFix(store, row, registered).undo;
+      if (state === 'undone') throw conflict('not_undoable', 'That was already undone.');
+      if (state === 'changed' || !fixing) throw conflict('not_undoable', 'It has changed since, so it can no longer be undone.');
+      fixing.undo(store, row.after);
+      store.db.update(t.alfredActions).set({undoneAt: isoNow(store)}).where(eq(t.alfredActions.id, row.id)).run();
+      noteLive(store, {type: 'alfred', conversations: [row.conversationId], check_ins: []});
+      return;
+    }
+    const state = undoState(store, row, getCommand(store, row.commandId!));
     if (state === 'undone') throw conflict('not_undoable', 'That was already undone.');
     if (state === 'waiting') throw conflict('not_undoable', 'It isn’t done yet, so there’s nothing to undo.');
     if (state === 'repeating') throw conflict('not_undoable', row.kind === 'complete' ? 'This repeating task reopens in Todoist, not here.' : 'A repeating item’s change can’t be undone here.');
     if (state === 'none') throw conflict('not_undoable', 'A delete can’t be undone.');
     if (state === 'changed') throw conflict('not_undoable', 'It has changed since, so it can no longer be undone.');
-    const command = row.kind === 'create' ? deleteItem(store, row.itemId, {scope: 'all', occurrence_start: null})
-      : row.kind === 'complete' ? completeItem(store, row.itemId, false)
-        : updateItem(store, row.itemId, {changes: row.inverse!, scope: 'this', occurrence_start: null});
+    const itemId = row.itemId!;
+    const command = row.kind === 'create' ? deleteItem(store, itemId, {scope: 'all', occurrence_start: null})
+      : row.kind === 'complete' ? completeItem(store, itemId, false)
+        : updateItem(store, itemId, {changes: row.inverse!, scope: 'this', occurrence_start: null});
     store.db.update(t.alfredActions).set({undoCommandId: command.id}).where(eq(t.alfredActions.id, row.id)).run();
     noteLive(store, {type: 'alfred', conversations: [row.conversationId], check_ins: []});
   });
-  return presentAction(store, actionId);
+  return presentAction(store, actionId, registered);
 }
 
 /** What the next question says first: what the user undid since he last heard, each once (and marks it said). */
 export function undoneLines(store: Store, conversationId: number): {line: string; ids: number[]} {
   const rows = store.db.select().from(t.alfredActions)
     .where(and(eq(t.alfredActions.conversationId, conversationId), eq(t.alfredActions.noted, false))).all()
-    .filter(row => row.undoCommandId !== null);
+    .filter(row => row.undoCommandId !== null || row.undoneAt !== null);
   if (!rows.length) return {line: '', ids: []};
   const what = rows.map(row => `${row.line.charAt(0).toLowerCase()}${row.line.slice(1)}`);
   return {line: `The user pressed Undo on what you did: ${what.join('; ')}. ${rows.length === 1 ? 'It was' : 'Those were'} put back as before.`, ids: rows.map(row => row.id)};

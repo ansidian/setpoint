@@ -29,6 +29,7 @@ import {getSettings} from '../settings.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import {answerSources, ended, present} from './ask.ts';
+import type {AlfredRegistration} from './registered.ts';
 import {answeringOf} from './answering.ts';
 
 type CheckInRow = typeof t.alfredCheckIns.$inferSelect;
@@ -140,7 +141,7 @@ export function checkInsOut(store: Store, rows: CheckInRow[]): CheckInOut[] {
 }
 
 /** GET /api/alfred/conversations/:id: the chat so far, its name and archive, and its check-ins' links. */
-export function conversation(store: Store, conversationId: number): ConversationOut {
+export function conversation(store: Store, conversationId: number, registered: AlfredRegistration[] = []): ConversationOut {
   const row = store.db.select().from(t.alfredConversations).where(eq(t.alfredConversations.id, conversationId)).get();
   if (!row) throw notFound('No such conversation.');
   const turns = store.db.select().from(t.alfredTurns).where(eq(t.alfredTurns.conversationId, row.id)).orderBy(asc(t.alfredTurns.id)).all();
@@ -159,7 +160,7 @@ export function conversation(store: Store, conversationId: number): Conversation
   return {
     conversation_id: row.id, name: chatName(row.name, turns[0]?.question ?? answering?.question ?? null), message_id: row.messageId,
     created_at: row.createdAt, touched_at: row.touchedAt, archived_at: row.archivedAt, ended: ended(row),
-    turns: turns.map(turn => present(store, row.id, turn)),
+    turns: turns.map(turn => present(store, row.id, turn, registered)),
     check_in: runOf ? checkInsOut(store, [runOf])[0]! : null,
     ran,
     answering,

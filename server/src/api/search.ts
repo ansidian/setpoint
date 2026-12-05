@@ -89,7 +89,7 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     const input = parse(proposalInput, await body(c));
     return c.json(await prefillFromMessage(store, engine, input.message_id, input.kind, prefill));
   });
-  api.get('/alfred/conversations/:id', c => c.json(conversation(store, id(c.req.param('id')))));
+  api.get('/alfred/conversations/:id', c => c.json(conversation(store, id(c.req.param('id')), alfred.registered)));
   // Alfred's page: his chats and check-ins (shared/src/api/alfred.ts).
   api.get('/alfred/chats', c => c.json(listChats(store, {archived: c.req.query('archived') === '1', q: c.req.query('q') ?? ''})));
   api.patch('/alfred/conversations/:id', async c => {
@@ -187,9 +187,9 @@ export function searchApi(store: Store, {engine, alfred, prefill, reading, provi
     else proposalActed(store, turn_id, index);
     return c.body(null, 204);
   });
-  // Undo on something he did himself: a create deleted, a change changed back.
-  api.get('/alfred/actions/:id', c => c.json(presentAction(store, id(c.req.param('id')))));
-  api.post('/alfred/actions/:id/undo', c => c.json(undoAction(store, id(c.req.param('id')))));
+  // Undo on something he did himself: a create deleted, a change changed back, a fix put back.
+  api.get('/alfred/actions/:id', c => c.json(presentAction(store, id(c.req.param('id')), alfred.registered)));
+  api.post('/alfred/actions/:id/undo', c => c.json(undoAction(store, id(c.req.param('id')), alfred.registered)));
   // A new task's proposal set as a reminder instead, shown in its place as his check-ins are.
   api.post('/alfred/turns/:id/proposals/:index/reminder', async c => {
     const input = parse(proposalReminderInput, await body(c));

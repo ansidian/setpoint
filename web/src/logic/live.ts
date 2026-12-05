@@ -67,7 +67,8 @@ export function pathsForEvent(event: LiveEvent, mounted: readonly string[]): str
     }
     // Jobs: its page and detail.
     case 'jobs':
-      return mounted.filter(under('/jobs'));
+      // And a Jobs fix Alfred applied, whose Undo a later change ends.
+      return mounted.filter(path => under('/jobs')(path) || /^\/alfred\/actions\/\d+$/.test(path));
     // Alfred: his page's lists and the chats open.
     case 'alfred':
       return mounted.filter(under('/alfred'));

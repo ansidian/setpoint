@@ -1164,13 +1164,16 @@ export const alfredTurns = sqliteTable('alfred_turns', {
 }, table => [index('alfred_turns_conversation').on(table.conversationId)]);
 
 /**
- * Something Alfred did himself in an answer (Settings › Alfred let him): created an event or task, or
- * changed one, through the command layer. Written in the same transaction as its command, before
+ * Something Alfred did himself in an answer (Settings › Alfred let him): created, changed, completed
+ * or deleted an event or task through the command layer, or applied a registered module's fix (a
+ * Jobs merge) through the module. Written in the same transaction as its command or fix, before
  * the answer's turn exists, so `turn_id` is null until the turn is kept (a stopped or failed one too).
  * `line` says it in the past. `after` holds the fields as he left them, what Undo checks the item
- * against; `inverse` is the change that puts a change back (null for a create, whose Undo deletes it,
- * and for a repeating item's change, which has none). `undo_command_id` is Undo's command once sent.
- * `noted`: the next question has told him it was undone.
+ * against; for a fix, what the module keeps to undo it and to tell whether it still can. `inverse` is
+ * the change that puts a change back (null for a create, whose Undo deletes it, and for a repeating
+ * item's change, which has none). `undo_command_id` is Undo's command once sent; a fix has no
+ * command, so `item_kind`, `item_id` and `command_id` are null, and `undone_at` says when its Undo
+ * went through. `noted`: the next question has told him it was undone.
  */
 export const alfredActions = sqliteTable('alfred_actions', {
   id: integer('id').primaryKey({autoIncrement: true}),
@@ -1179,22 +1182,23 @@ export const alfredActions = sqliteTable('alfred_actions', {
   askId: text('ask_id'),
   // The question it was done for, for a turn a restart cut off (keepCutOff).
   question: text('question').notNull(),
-  kind: text('kind', {enum: ['create', 'change', 'complete', 'delete']}).notNull(),
-  itemKind: text('item_kind', {enum: ITEM_KINDS}).notNull(),
-  itemId: integer('item_id').notNull(),
+  kind: text('kind', {enum: ['create', 'change', 'complete', 'delete', 'fix']}).notNull(),
+  itemKind: text('item_kind', {enum: ITEM_KINDS}),
+  itemId: integer('item_id'),
   // A recurring event's occurrence he changed, by its start, so his line opens that one.
   occurrenceStart: text('occurrence_start'),
-  commandId: integer('command_id').notNull().references(() => commands.id),
+  commandId: integer('command_id').references(() => commands.id),
   line: text('line').notNull(),
   after: text('after', {mode: 'json'}).$type<Record<string, unknown>>().notNull(),
   inverse: text('inverse', {mode: 'json'}).$type<ItemChanges | null>(),
   undoCommandId: integer('undo_command_id').references(() => commands.id),
+  undoneAt: text('undone_at'),
   noted: integer('noted', {mode: 'boolean'}).notNull().default(false),
   createdAt: text('created_at').notNull(),
 }, table => [
   index('alfred_actions_turn').on(table.turnId),
   index('alfred_actions_conversation').on(table.conversationId),
-  check('alfred_actions_kind', sql`${table.kind} in ('create', 'change', 'complete', 'delete')`),
+  check('alfred_actions_kind', sql`${table.kind} in ('create', 'change', 'complete', 'delete', 'fix')`),
 ]);
 
 /**

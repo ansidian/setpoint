@@ -16,7 +16,8 @@ import {jobsDb} from './db.ts';
 import {pastedKey} from './lookup.ts';
 import * as j from './schema.ts';
 
-const KEEP_MS = 24 * 60 * 60_000;
+/** How long a snapshot is kept: its Undo's life. */
+export const KEEP_MS = 24 * 60 * 60_000;
 
 /** What a correction may touch: applications (with everything of theirs), Needs you items, and emails by message id. */
 export interface UndoScope {
@@ -25,7 +26,7 @@ export interface UndoScope {
   messages?: number[];
 }
 
-interface Snapshot {
+export interface Snapshot {
   applications: number[];
   needsYou: number[];
   messages: number[];

@@ -6,7 +6,7 @@
 // its record in one write, shows in his answer with its command's state and Undo, and stays done
 // on a stopped or failed answer. A question takes up to 10, proposals counted, and the call that
 // resumes him after a pause isn't counted against the step limit.
-import type {AnswerOut, AskPauseOut, ItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
+import type {AnswerItemActionOut, AnswerOut, AskPauseOut, ItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {act, actionLine, createInputOf, keepCutOff, MAX_ACTIONS} from '../src/alfred/acting.ts';
@@ -221,7 +221,7 @@ describe('a change', () => {
     await reply(true);
     const out = await answered;
     expect(out.actions).toHaveLength(1);
-    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    confirmCommand(world.w.store, (out.actions![0] as AnswerItemActionOut).command.id);
     expect((await world.c.send('GET', `/api/alfred/conversations/${out.conversation_id}`)).body.turns.at(-1).actions[0].undo).toBe('repeating');
   });
 
@@ -233,7 +233,7 @@ describe('a change', () => {
     await reply(true);
     const out = await answered;
     // Changed alone, the occurrence is an item of its own: the line opens it, as the calendar lists it that day.
-    const opened = out.actions![0]!.item!;
+    const opened = (out.actions![0] as AnswerItemActionOut).item!;
     expect(opened).toMatchObject({title: 'Gym (legs)', date: '2026-10-09'});
     expect(opened.id).not.toBe(gym.id);
     const listed = (await world.c.send('GET', '/api/items?from=2026-10-09&to=2026-10-10')).body.items.map((item: {key: string}) => item.key);
@@ -359,7 +359,7 @@ function proposed(world: PageWorld): ProposalOut {
 describe('Undo', () => {
   const done = async (world: PageWorld, rows: Record<string, 'allow'>, call: {name: string; input: unknown}, question = ADD_DENTIST) => {
     const out = await asking(world, rows, calling(call), {question}).answered;
-    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    confirmCommand(world.w.store, (out.actions![0] as AnswerItemActionOut).command.id);
     return out;
   };
   const read = async (world: PageWorld, out: AnswerOut) => (await world.c.send('GET', `/api/alfred/conversations/${out.conversation_id}`)).body.turns.at(-1).actions[0];
@@ -393,7 +393,7 @@ describe('Undo', () => {
   test('a provider\'s confirm and the next sync leave Undo ready; a later change takes it away, and Undo is refused', async () => {
     const world = await pageWorld();
     const out = await done(world, {create_items: 'allow'}, DENTIST);
-    const id = out.actions![0]!.item_id;
+    const id = (out.actions![0] as AnswerItemActionOut).item_id;
     // The provider's id and its own form of the description and place, as a sync brings them.
     world.w.store.db.update(t.items).set({providerId: 'google-abc', description: '<p></p>'}).where(eq(t.items.id, id)).run();
     expect((await read(world, out)).undo).toBe('ready');
@@ -405,14 +405,14 @@ describe('Undo', () => {
   test('a change made at the provider since, or the item gone, can no longer be undone', async () => {
     const world = await pageWorld();
     const out = await done(world, {create_items: 'allow'}, DENTIST);
-    world.w.store.db.update(t.items).set({startsAt: '2026-10-13T23:00:00.000Z'}).where(eq(t.items.id, out.actions![0]!.item_id)).run();
+    world.w.store.db.update(t.items).set({startsAt: '2026-10-13T23:00:00.000Z'}).where(eq(t.items.id, (out.actions![0] as AnswerItemActionOut).item_id)).run();
     expect((await read(world, out)).undo).toBe('changed');
   });
 
   test('a failed command shows failed, with no Undo until it settles', async () => {
     const world = await pageWorld();
     const out = await asking(world, {create_items: 'allow'}, calling(DENTIST)).answered;
-    failCommand(world.w.store, out.actions![0]!.command.id, 'Insufficient permissions (403 Forbidden)');
+    failCommand(world.w.store, (out.actions![0] as AnswerItemActionOut).command.id, 'Insufficient permissions (403 Forbidden)');
     expect(await read(world, out)).toMatchObject({command: {state: 'failed', provider_message: 'Insufficient permissions (403 Forbidden)', can_retry: true, can_move_back: true}, undo: 'waiting'});
   });
 });
@@ -498,7 +498,7 @@ describe('complete and delete', () => {
     expect(out.trail).toEqual([{tool: 'acted', kind: 'complete', item_kind: 'task', line: 'Completed ‘Pay rent’'}]);
     expect(rent(world).doneAt).not.toBeNull();
     expect(world.fake.intents).toEqual([]);
-    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    confirmCommand(world.w.store, (out.actions![0] as AnswerItemActionOut).command.id);
     // A completed task is still there: the line opens it.
     expect(await read(world, out)).toMatchObject({undo: 'ready', item: {id: rent(world).id, kind: 'task', title: 'Pay rent'}});
     const undone = await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`);
@@ -525,8 +525,8 @@ describe('complete and delete', () => {
     expect(out.actions).toMatchObject([{kind: 'complete', line: 'Completed ‘Pay rent’ for Wed'}]);
     const occurrence = world.w.store.db.select().from(t.items).where(eq(t.items.recurringItemId, task.id)).get()!;
     expect(occurrence).toMatchObject({originalStart: task.dueDate, doneAt: expect.any(String)});
-    expect(out.actions![0]!.item_id).toBe(occurrence.id);
-    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    expect((out.actions![0] as AnswerItemActionOut).item_id).toBe(occurrence.id);
+    confirmCommand(world.w.store, (out.actions![0] as AnswerItemActionOut).command.id);
     expect((await read(world, out)).undo).toBe('ready');
     expect((await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`)).body).toMatchObject({undo: 'undone', undo_command: {kind: 'item_reopen'}});
   });
@@ -538,7 +538,7 @@ describe('complete and delete', () => {
     await paused();
     await reply(true);
     const out = await answered;
-    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    confirmCommand(world.w.store, (out.actions![0] as AnswerItemActionOut).command.id);
     expect((await read(world, out)).undo).toBe('repeating');
   });
 
@@ -594,7 +594,7 @@ describe('complete and delete', () => {
     const out = await answered;
     expect(out.actions).toMatchObject([{kind: 'delete', item_id: id, line: line.replace('Delete', 'Deleted'), command: {kind: 'item_delete'}, undo: 'none'}]);
     expect(results(world.fake.requests[1]!)[0]).toMatchObject({done: true, note: expect.stringContaining('a delete has no Undo')});
-    confirmCommand(world.w.store, out.actions![0]!.command.id);
+    confirmCommand(world.w.store, (out.actions![0] as AnswerItemActionOut).command.id);
     // Gone: no Undo, and the line opens nothing.
     expect(await read(world, out)).toMatchObject({undo: 'none', item: null});
     expect((await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`)).body.error).toEqual({code: 'not_undoable', message: 'A delete can’t be undone.'});

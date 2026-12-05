@@ -3,12 +3,14 @@
 // tools are as if it weren't there. Its tools read, and an answer cites what they gave as the
 // module's source kind (job applications, the one kind there is). The tools it names in `proposing`
 // propose fixes to its records: each is a chip in the answer that the user applies through the
-// module's own route. Alfred never applies one. A proposing call is refused past MAX_FIXES a
-// question; it needs no other guard, since a fix changes nothing until the user applies it. Its `permissions` are its
+// module's own route. A proposing call is refused past MAX_FIXES a question, applied and proposed
+// counted. Its `fixing`, when it has one, lets Alfred apply a fix himself as its action row in
+// Settings › Alfred says (ask.ts): through the module's own code, as its route would, with the
+// module's Undo for as long as nothing has changed what that would put back. Its `permissions` are its
 // rows in Settings › Alfred, in a section of their own while it's on: a question leaves out a denied
 // row's tools, and the whole registration once none of its reading tools is left, since its proposing
 // tools rest on what those read.
-import type {AnswerApplicationOut, AskStep} from '@setpoint/shared';
+import type {AnswerApplicationOut, AnswerFixActionOut, AskStep} from '@setpoint/shared';
 import type {StoredFix} from '../db/schema.ts';
 import type {ToolSpec} from '../providers/ai/index.ts';
 import type {Store} from '../store.ts';
@@ -44,11 +46,38 @@ export interface AlfredRegistration {
   proposing?: string[];
   // Its rows in Settings › Alfred › Permissions, each naming the tools it covers.
   permissions?: AlfredPermission[];
+  // A fix applied by Alfred himself, while its action row lets him.
+  fixing?: Fixing;
   // Runs one of its tools.
   run: (context: RegisteredToolContext, name: string, input: Record<string, unknown>) => ToolOutcome;
   // A tool call as the card's step.
   step: (store: Store, name: string, input: Record<string, unknown> | null) => AskStep | null;
 }
+
+/**
+ * How Alfred applies a module's fix himself. `apply` and `undo` throw what the module's routes
+ * refuse with, inside the transaction that records it. What `apply` returns is kept with his action,
+ * and is what `undoable` and `undo` are given.
+ */
+export interface Fixing {
+  // The proposing tool whose fixes these are (its action row in `permissions` covers it).
+  tool: string;
+  // What the intent check is told he wants to make: the module's words, never the fix's.
+  intent: string;
+  // The guide and the tool's description while the row lets him apply fixes himself (after asking
+  // or not), in place of the proposing ones.
+  guide: string;
+  description: string;
+  // The fix's line in the past: "Merged …".
+  done: (fix: StoredFix) => string;
+  // Applies it; what it returns is kept. `cited` are the applications it touched, left out of the answer's own.
+  apply: (store: Store, fix: StoredFix) => Record<string, unknown> & {cited: number[]};
+  undoable: (store: Store, kept: Record<string, unknown>) => Exclude<AnswerFixActionOut['undo'], 'undone'>;
+  undo: (store: Store, kept: Record<string, unknown>) => void;
+}
+
+/** The registration whose fixes a tool makes, when it has a `fixing`. */
+export const fixingOf = (registered: AlfredRegistration[], tool: string) => registered.find(one => one.fixing?.tool === tool) ?? null;
 
 /** The registrations on for this question. */
 export const enabledRegistrations = (store: Store, registered: AlfredRegistration[] = []) => registered.filter(one => one.enabled(store));

@@ -169,7 +169,7 @@ describe('Jobs\' row in Settings › Alfred', () => {
 
   test('Read applications is a section of its own between Calendar and tasks and Alfred\'s while Jobs is on, and goes with Jobs', async () => {
     const {w, c} = await jobsWorld();
-    expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments']], ['Calendar and tasks', ['read_calendar', 'create_items', 'change_items', 'complete_items', 'delete_items']], ['Jobs', ['read_jobs']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
+    expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments']], ['Calendar and tasks', ['read_calendar', 'create_items', 'change_items', 'complete_items', 'delete_items']], ['Jobs', ['read_jobs', 'fix_jobs']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
     turnOff(w);
     expect(await sections(c)).toEqual([['Mail', ['read_mail', 'read_attachments']], ['Calendar and tasks', ['read_calendar', 'create_items', 'change_items', 'complete_items', 'delete_items']], ['Alfred', ['write_drafts', 'set_check_ins']]]);
   });

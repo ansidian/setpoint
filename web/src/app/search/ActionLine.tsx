@@ -10,7 +10,11 @@
 // again as its command settles (an `items` live event naming commands refreshes it). While its item
 // is still there (a completed task is, a deleted one isn't), its glyph and words open it, as a cited
 // item's row does (`onOpen`).
-import type {AnswerActionOut, AnswerItemOut} from '@setpoint/shared';
+//
+// A Jobs fix he applied leads with Jobs' glyph and has no change to settle: it's done once written.
+// Its Undo is Jobs' own, offered while nothing has changed what it would put back; then the line
+// says it can no longer be undone. A `jobs` live event refreshes it, as a later change ends it.
+import type {AnswerActionOut, AnswerFixActionOut, AnswerItemActionOut, AnswerItemOut} from '@setpoint/shared';
 import {useState} from 'react';
 import {refresh, setCached, useResource} from '../../api/client.ts';
 import {moveBack, retryChange} from '../../api/items.ts';
@@ -21,10 +25,50 @@ import {Icon} from '../../ui/Icon.tsx';
 export const CAN_NO_LONGER_UNDO = 'Can no longer be undone';
 export const CANT_UNDO_REPEATING = 'Can’t be undone here';
 
-export function ActionLine({action: given, turn, open = false, onOpen}: {action: AnswerActionOut; turn: number; open?: boolean; onOpen?: (item: AnswerItemOut) => void}) {
+export function ActionLine({action, turn, open = false, onOpen}: {action: AnswerActionOut; turn: number; open?: boolean; onOpen?: (item: AnswerItemOut) => void}) {
+  return action.kind === 'fix' ? <FixLine action={action} /> : <ItemLine action={action} turn={turn} open={open} onOpen={onOpen} />;
+}
+
+/** A fix he applied: its line with Jobs' glyph, and Undo while it can work. */
+function FixLine({action: given}: {action: AnswerFixActionOut}) {
   const path = actionPath(given.action_id);
   const {data} = useResource<AnswerActionOut>(path);
-  const action = data ?? given;
+  const action = data?.kind === 'fix' ? data : given;
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const undo = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      setCached(path, await undoAlfredAction(action.action_id));
+    } catch (error) {
+      // Refused once it can no longer work: the line reads itself again to say so.
+      setFailed((error as Error).message);
+      await refresh(path);
+    }
+    setBusy(false);
+  };
+  const note = action.undo === 'changed' ? CAN_NO_LONGER_UNDO : action.undo === 'undone' ? 'Undone' : null;
+  return (
+    <div className={['act', busy && 'pending', action.undo === 'undone' && 'undone'].filter(Boolean).join(' ')} role="group" aria-label={action.line} data-action={action.action_id}>
+      <div className="act-row">
+        <Icon name="work" size={16} className="act-g" />
+        <span className="act-t grow">{action.line}</span>
+        {busy && <span className="spin" aria-label="Saving"><Icon name="progress_activity" size={16} /></span>}
+        {note && <span className="act-s">{note}</span>}
+        {action.undo === 'ready' && !busy && <button type="button" className="btn quiet sm" onClick={() => void undo()}>Undo</button>}
+      </div>
+      {failed && <span className="failed-line" role="alert"><Icon name="error" size={16} />{failed}</span>}
+    </div>
+  );
+}
+
+/** An event or task he created, changed, completed or deleted. */
+function ItemLine({action: given, turn, open, onOpen}: {action: AnswerItemActionOut; turn: number; open: boolean; onOpen?: (item: AnswerItemOut) => void}) {
+  const path = actionPath(given.action_id);
+  const {data} = useResource<AnswerActionOut>(path);
+  const action = data && data.kind !== 'fix' ? data : given;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const {command, undo_command: undoCommand} = action;
@@ -34,7 +78,7 @@ export function ActionLine({action: given, turn, open = false, onOpen}: {action:
     setFailed(null);
     try {
       const out = await run();
-      if (out && typeof out === 'object' && 'action_id' in out) setCached(path, out);
+      if (out && typeof out === 'object' && 'action_id' in out) setCached(path, out as AnswerActionOut);
       else await refresh(path);
     } catch (error) {
       setFailed((error as Error).message);

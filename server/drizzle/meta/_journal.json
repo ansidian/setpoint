@@ -617,6 +617,13 @@
       "when": 1796502304478,
       "tag": "0087_alfred_action_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "6",
+      "when": 1796507487525,
+      "tag": "0088_alfred_action_fixes",
+      "breakpoints": true
     }
   ]
 }

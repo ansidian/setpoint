@@ -3,8 +3,9 @@
 // about this email" scopes a thread to one email. When the mail doesn't say, the answer is null and
 // `searched` says what Alfred searched ("Couldn't find that in your mail or calendar"). The events
 // and tasks an answer rests on are sources too, and the job applications while Jobs registers its
-// tools. Anything Alfred would create is a proposal, and a fix a registered module offers (Jobs'
-// merge, assign, status…) is one too, applied only by the user through that module's route.
+// tools. Anything Alfred would create is a proposal, unless Settings › Alfred lets him do it himself
+// (below), and so is a fix a registered module offers (Jobs' merge, assign, status…), applied by the
+// user through that module's route.
 //
 // Every model call goes in the AI usage ledger (purpose `alfred`, the intent check's `alfred_intent`),
 // a stopped one too. A failed call saves nothing: the thread stays as it was before the question, so
@@ -54,7 +55,15 @@
 // that has read mail (anything but "asked" drops to Ask), and a change to a repeating event or task
 // always asks. A delete never goes above Ask, whatever is stored: it can't be brought back. Done, it goes through the command layer with its record in the same write (acting.ts),
 // and the result tells him what happened, so he says "created" only when it was. A question takes up
-// to 10 actions, proposals counted. A model call that resumes him after a pause isn't counted
+// to 10 actions, proposals counted.
+//
+// A registered module's fix (Jobs' propose_fix) has an action row of the module's too (Fix
+// applications). Deny proposes it, as before; Ask pauses with the fix's own line; Always allow
+// applies it, always first meeting the intent check, since reading the module counts as reading mail.
+// Allowed, the module applies it as its route would, in the same write as its record (acting.ts),
+// with the module's Undo. Up to five fixes a question, applied and proposed, inside the 10.
+//
+// A model call that resumes him after a pause isn't counted
 // against the step limit, so asking can't use it up. What he did stays done on a stopped or failed
 // answer: such a turn is kept for its actions, which nothing rolls back.
 import type {AnswerApplicationOut, AnswerItemOut, AnswerOut, FixProposalOut, AnswerSourceOut, AskContext, AskPage, AskPauseOut, AskStep, EmphasisOut, ProposalAction, ProposalOut} from '@setpoint/shared';
@@ -62,6 +71,7 @@ import {proposalAction} from '@setpoint/shared';
 import {asc, eq, inArray} from 'drizzle-orm';
 import {withBody} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
+import type {StoredFix} from '../db/schema.ts';
 import {costMicros} from '../domain/aiCost.ts';
 import {localDay, localTime} from '../domain/time.ts';
 import {toolWhen} from '../domain/checkInTime.ts';
@@ -87,11 +97,11 @@ import {PAUSE_WINDOW_MS, pausesOfChat, raisePause} from './pauses.ts';
 import {answeringEnded, dropIfUnanswered, pauseEnded, pauseShown, trailTaken} from './answering.ts';
 import {checkInDue} from '../domain/checkInTime.ts';
 import {sheetMoment} from '../domain/checkInSheet.ts';
-import {enabledRegistrations, offeredRegistrations} from './registered.ts';
-import type {AlfredRegistration} from './registered.ts';
+import {enabledRegistrations, fixingOf, MAX_FIXES, offeredRegistrations} from './registered.ts';
+import type {AlfredRegistration, Fixing} from './registered.ts';
 import {attachmentAsked, failedCall, isActionTool, proposalFor, proposedResult, runTool} from './tools.ts';
 import type {ActionTool} from './tools.ts';
-import {act, actionLine, actionsKept, createInputOf, failedNote, MAX_ACTIONS, presentActions, undoneLines, undoneNoted} from './acting.ts';
+import {act, actFix, actionLine, actionsKept, createInputOf, failedNote, MAX_ACTIONS, presentActions, undoneLines, undoneNoted} from './acting.ts';
 import {opensWithMail, readsMail} from '../domain/alfredTaint.ts';
 import {CHECKED_TOOLS, checkIntent} from './intent.ts';
 import type {IntentVerdict} from './intent.ts';
@@ -326,13 +336,13 @@ function onePerThread(store: Store, ids: number[]): number[] {
 }
 
 /** A turn as the Answer card shows it. */
-export function present(store: Store, conversationId: number, turn: Turn): AnswerOut {
+export function present(store: Store, conversationId: number, turn: Turn, registered: AlfredRegistration[] = []): AnswerOut {
   const fixes: FixProposalOut[] = turn.fixes.map(({evidence_ids: evidence, ...fix}) => ({...fix, evidence: sourcesOf(store, evidence)}));
   return {
     conversation_id: conversationId, turn_id: turn.id, at: turn.at, question: turn.question, answer: turn.answer, emphasis: turn.emphasis,
     sources: sourcesOf(store, turn.sourceIds), items: turn.itemSources, applications: turn.applicationSources, searched: turn.searched, proposals: turn.proposals, fixes,
     trail: turn.trail, stopped: turn.stopped, choices: turn.choices, pressed: turn.pressed, drafts: presentDrafts(store, turn.id, turn.drafts), check_ins: presentCheckIns(store, turn.id, turn.checkIns),
-    actions: presentActions(store, turn.id), ...(turn.failed ? {failed: true} : {}),
+    actions: presentActions(store, turn.id, registered), ...(turn.failed ? {failed: true} : {}),
   };
 }
 
@@ -611,6 +621,10 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     // The keys of the items he acted on (changed, completed or deleted), left out of the answer's cited items.
     const actedKeys = new Set<string>();
     const fellBack = new Set<string>();
+    // The fixes he applied himself this question, counted with those proposed against MAX_FIXES, and
+    // the applications they touched, left out of the answer's cited ones.
+    let fixesDone = 0;
+    const fixedApplications = new Set<number>();
     // A pause was raised in this model call's tools: the call that resumes him isn't a step.
     let raisedNow = false;
     // How many of each action tool he did, all told and before this model call.
@@ -686,6 +700,12 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
             }
             if (isActionTool(call.name)) {
               results.push(await actionCall(call, turn.toolCalls));
+              continue;
+            }
+            const fixing = fixingOf(registered, call.name)?.fixing;
+            if (fixing) {
+              if (readsMail(call.name, registeredTools)) readMail = true;
+              results.push(await fixCall(call, turn.toolCalls, fixing));
               continue;
             }
             let row = asked.get(call.name);
@@ -766,8 +786,10 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     const cited: AnswerItemOut[] = found ? [...new Set(final.itemKeys)].flatMap(key => context.items!.get(key) ?? []) : [];
     // An item he changed, completed or deleted shows once, as his action's line: its cited row would be out of date.
     const itemSources = cited.filter(item => !actedKeys.has(item.key));
-    const applicationSources: AnswerApplicationOut[] = found ? [...new Set(final.applicationIds)].flatMap(id => context.applications!.get(id) ?? []) : [];
-    if (found && !sourceIds.length && !cited.length && !applicationSources.length) sourceIds = scope !== null ? [scope] : onePerThread(store, context.read);
+    // An application a fix he applied touched shows as his action's line: its cited row would be out of date.
+    const named: AnswerApplicationOut[] = found ? [...new Set(final.applicationIds)].flatMap(id => context.applications!.get(id) ?? []) : [];
+    const applicationSources = named.filter(application => !fixedApplications.has(application.application_id));
+    if (found && !sourceIds.length && !cited.length && !named.length) sourceIds = scope !== null ? [scope] : onePerThread(store, context.read);
     // What it searched. For a question about one email that it couldn't answer without searching, that email.
     const searched = found || context.searched.length || scope === null ? context.searched : sourcesOf(store, [scope]).map(source => source.subject);
     const proposals: ProposalOut[] = context.proposals;
@@ -813,12 +835,15 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       return name === CHECK_IN_TOOL_NAME ? settingUp !== null : drafting !== null;
     }
 
-    /** The intent check for `count` of what `name` makes, once a question for each kind and count: the user's typed messages, its kind and how many. */
-    function intended(name: string, count = 1): Promise<IntentVerdict> {
+    /**
+     * The intent check for `count` of what `name` makes, once a question for each kind and count: the
+     * user's typed messages, its kind (a module's own words for its tool's, `kind`) and how many.
+     */
+    function intended(name: string, count = 1, kind?: string): Promise<IntentVerdict> {
       const key = `${name} ${count}`;
       let verdict = intents.get(key);
       if (!verdict) {
-        verdict = checkIntent(store, own.map(one => one.question), name, count, {endpoints, timeoutMs: options.timeoutMs, signal});
+        verdict = checkIntent(store, own.map(one => one.question), name, count, {kind, endpoints, timeoutMs: options.timeoutMs, signal});
         intents.set(key, verdict);
       }
       return verdict;
@@ -893,6 +918,68 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       took({tool: 'acted', kind: action, item_kind: built.kind, line});
       const shown = action === 'delete' ? 'shown in your answer (a delete has no Undo)' : 'shown in your answer with Undo';
       return {id: call.id, output: JSON.stringify({done: true, did: line, note: `It's done: ${DONE_WORDS[action]} now, ${shown}. Say so in a few words.`})};
+    }
+
+    /**
+     * A registered module's proposing call (Jobs' propose_fix): built as a fix, then proposed, asked
+     * for or applied as its row in Settings › Alfred says, as an action is. Applied, it always meets
+     * the intent check first: a module's reads count as mail read. Up to MAX_FIXES a question,
+     * applied and proposed, inside the MAX_ACTIONS.
+     */
+    async function fixCall(call: ToolCall, calls: ToolCall[], fixing: Fixing): Promise<ToolResult> {
+      const refused = (reason: string): ToolResult => ({id: call.id, output: JSON.stringify({error: reason}), error: true});
+      const fixes = context.fixes ?? (context.fixes = []);
+      if (context.proposals.length + actions.length + fixes.length >= MAX_ACTIONS) {
+        return refused(`That's ${MAX_ACTIONS} for this question, the most one question can do or propose, so this wasn't done: don't call it again. Say how many of what they asked for are left, and that they can ask again for those.`);
+      }
+      if (fixes.length + fixesDone >= MAX_FIXES) return refused(`Only ${MAX_FIXES} fixes per answer; propose the rest when the user asks again.`);
+      const key = `${call.name} ${JSON.stringify(call.input)}`;
+      if (fellBack.has(key)) return refused('That is already proposed in your answer; don\'t propose it again.');
+      const row = actionRow(permits, call.name);
+      let mode = checkIn || !row ? 'propose' : actionMode(permits, call.name);
+      // Proposed, as before the rows: the step as he prepares it, then the chip.
+      if (mode === 'propose') took(stepOf(store, call.name, call.input, registered));
+      const built: StoredFix[] = [];
+      const outcome = runTool({...context, fixes: built}, call.name, call.input);
+      const fix = built[0];
+      if (outcome.error || !fix) return {id: call.id, output: outcome.output, error: true};
+      const keep = (extra: Record<string, unknown> = {}): ToolResult => {
+        if (mode !== 'propose') took(stepOf(store, call.name, call.input, registered));
+        fixes.push(fix);
+        return {id: call.id, output: Object.keys(extra).length ? JSON.stringify({...JSON.parse(outcome.output) as object, ...extra}) : outcome.output};
+      };
+      if (mode === 'propose') return keep();
+      if (mode === 'act') {
+        // How many: those applied in earlier model calls, and this call's own.
+        const intent = await intended(call.name, (doneEarlier.get(call.name) ?? 0) + calls.filter(one => one.name === call.name).length, fixing.intent);
+        if (intent === 'stopped') return stoppedResult(call);
+        if (intent !== 'asked') mode = 'ask';
+      }
+      if (mode === 'ask') {
+        const verdict = await pause(call, row!, fix.line);
+        if (verdict === 'stopped') return stoppedResult(call);
+        if (verdict !== 'allowed') {
+          fellBack.add(key);
+          const why = verdict === 'denied' ? 'The user denied applying it directly' : 'The user didn\'t answer in time';
+          return keep({note: `${why}, so it's proposed instead: a fix in your answer they can apply themselves. Say so in a few words; never say it was done.`});
+        }
+      }
+      if (signal.aborted) return stoppedResult(call);
+      const line = fixing.done(fix);
+      let applied: ReturnType<typeof actFix>;
+      try {
+        applied = actFix(store, fixing, fix, line, {conversationId: thread?.id ?? begin(), askId: input.ask_id ?? null, question: input.question});
+      } catch (error) {
+        if (!(error instanceof SetpointError)) throw error;
+        return refused(`Setpoint couldn't apply it: ${error.message} Say so; never say it was done.`);
+      }
+      actions.push(applied.actionId);
+      for (const id of applied.cited) fixedApplications.add(id);
+      actionLines.push(line);
+      fixesDone += 1;
+      doneBy.set(call.name, (doneBy.get(call.name) ?? 0) + 1);
+      took({tool: 'acted', kind: 'fix', line});
+      return {id: call.id, output: JSON.stringify({done: true, did: line, note: 'It\'s done: applied now, shown in your answer with Undo. Say so in a few words.'})};
     }
 
     /**
@@ -978,7 +1065,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         if (answered.proposals?.length) replaceEarlier(store, conversationId, turn.id);
         checkIn?.settle(conversationId, turn.id, {text: answered.answer ?? null, quiet});
         noteLive(store, {type: 'alfred', conversations: [conversationId], check_ins: checkIns.map(one => one.check_in_id)});
-        return present(store, conversationId, turn);
+        return present(store, conversationId, turn, options.registered);
       });
     }
   }

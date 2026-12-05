@@ -11,7 +11,7 @@
 //   POST /api/alfred/asks/:ask_id/pause     AskPauseAnswerInput 204 (Allow or Deny for the pause he waits at; 409 pause_answered once it isn't waiting)
 //   POST /api/alfred/acted                  AlfredActedInput   204 (a proposal's Create or Save went through, or a fix applied or undone)
 //   GET  /api/alfred/actions/:id                               AnswerActionOut (something he did himself, as its line shows it now)
-//   POST /api/alfred/actions/:id/undo                          AnswerActionOut (Undo on what he did: a create deleted, a change changed back; 409 not_undoable once it can't)
+//   POST /api/alfred/actions/:id/undo                          AnswerActionOut (Undo on what he did: a create deleted, a change changed back, a fix put back; 409 not_undoable once it can't)
 //   POST /api/alfred/turns/:id/proposals/:index/reminder ProposalReminderInput AnswerCheckInOut (a new task's proposal set as a reminder instead)
 //   POST /api/proposals/from-message        ProposalInput      ProposalOut (Add to calendar / Add as task)
 //   POST /api/proposals/prefill             ProposalInput      ProposalPrefillOut (the same, filled by a model)
@@ -301,8 +301,10 @@ export type AskStep =
   | {tool: 'list_needs_you'}
   | {tool: 'jobs_for_emails'}
   | {tool: 'propose_fix'}
-  // Something he did himself: "Created ‘Dentist’ Tue at 3:00 PM", "Moved ‘Dentist’ to Thu at 3:00 PM".
-  | {tool: 'acted'; kind: ProposalAction; item_kind: ItemKind; line: string};
+  // Something he did himself: "Created ‘Dentist’ Tue at 3:00 PM", "Moved ‘Dentist’ to Thu at 3:00 PM",
+  // or a registered module's fix he applied ("Merged Woodgrove Bank · Developer into …").
+  | {tool: 'acted'; kind: ProposalAction; item_kind: ItemKind; line: string}
+  | {tool: 'acted'; kind: 'fix'; line: string};
 
 /**
  * POST /api/alfred/ask, one server-sent event each: a step of the trail as Alfred takes it,
@@ -534,12 +536,18 @@ export type ActionUndoState = 'ready' | 'changed' | 'repeating' | 'undone' | 'wa
 
 /**
  * Something Alfred did himself in an answer: created an event or task, changed one, completed a
- * task or deleted an event or task. `line` says
+ * task or deleted an event or task (AnswerItemActionOut), or applied a registered module's fix
+ * (AnswerFixActionOut).
+ */
+export type AnswerActionOut = AnswerItemActionOut | AnswerFixActionOut;
+
+/**
+ * An event or task he created, changed, completed or deleted. `line` says
  * it in the past ("Created ‘Dentist’ Tue at 3:00 PM"). `command` is the change as the command layer
  * has it now: pending, confirmed, or failed with the provider's words, Try again and Move back.
  * `item_id` is the item it made or changed, to open on the calendar.
  */
-export interface AnswerActionOut {
+export interface AnswerItemActionOut {
   action_id: number;
   kind: ProposalAction;
   item_kind: ItemKind;
@@ -554,10 +562,24 @@ export interface AnswerActionOut {
 }
 
 /**
+ * A registered module's fix he applied himself (a Jobs merge), through the module's own code, done
+ * once it's written: `line` says it in the past ("Merged Woodgrove Bank · Developer into Woodgrove
+ * Bank · App Developer"). Its Undo, the module's, works while nothing has changed what it would put
+ * back (`ready`), then can no longer (`changed`); `undone` once it went through.
+ */
+export interface AnswerFixActionOut {
+  action_id: number;
+  kind: 'fix';
+  line: string;
+  undo: Extract<ActionUndoState, 'ready' | 'changed' | 'undone'>;
+}
+
+/**
  * A fix to a registered module's records that Alfred proposes (a Jobs merge, a Needs you item
  * assigned): its one line, the emails it rests on, and the module's own route that Apply posts, with
  * the toast's words and Undo. The answer of `apply` carries `undo`, which fills `{undo}` in `undo`.
- * Nothing changes until the user presses Apply. Alfred never applies one himself.
+ * Nothing changes until the user presses Apply. When Settings › Alfred lets him apply it himself, it's
+ * an action (AnswerFixActionOut) instead.
  */
 export interface FixProposalOut {
   // "Merge Woodgrove Bank · Developer into Woodgrove Bank · Application Developer".

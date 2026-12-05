@@ -402,7 +402,7 @@ export function alfredStepDone(step: AskStep): {icon: IconName; text: string} {
   if (step.tool === 'revise_draft') return {icon: 'edit', text: 'Rewrote the draft'};
   if (step.tool === 'set_check_in') return {icon: 'schedule', text: 'Set up a check-in'};
   // Something he did himself, as its line in the answer says it.
-  if (step.tool === 'acted') return {icon: step.item_kind === 'task' ? 'task_alt' : 'event', text: step.line};
+  if (step.tool === 'acted') return {icon: step.kind === 'fix' ? 'work' : step.item_kind === 'task' ? 'task_alt' : 'event', text: step.line};
   return {icon: 'event', text: `Prepared the ${step.kind}`};
 }
 

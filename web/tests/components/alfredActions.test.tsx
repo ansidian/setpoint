@@ -6,7 +6,7 @@
 // keeps its lines and says it didn't finish. A delete's line has no Undo and opens nothing; a line
 // whose item is still there (a completed task) opens its card. The server is faked at fetch: the action as it stands,
 // its undo and the command's retry and move back.
-import type {AnswerActionOut, AnswerOut, CommandOut, ItemOut, ProposalOut} from '@setpoint/shared';
+import type {AnswerItemActionOut, AnswerOut, CommandOut, ItemOut, ProposalOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
@@ -21,7 +21,7 @@ const command = (fields: Partial<CommandOut>): CommandOut => ({
   can_retry: false, can_move_back: false, previous: null, created_at: SEED_NOW, settled_at: SEED_NOW, ...fields,
 } as CommandOut);
 
-const action = (fields: Partial<AnswerActionOut>): AnswerActionOut => ({
+const action = (fields: Partial<AnswerItemActionOut>): AnswerItemActionOut => ({
   action_id: 1, kind: 'create', item_kind: 'event', item_id: 47, line: 'Created ‘Dentist’ Tue at 3:00 PM',
   command: command({}), undo: 'ready', undo_command: null, item: null, ...fields,
 });
@@ -51,7 +51,7 @@ const alfredWith = (turns: AnswerOut[]): Alfred => ({
 const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200, headers: {'content-type': 'application/json'}});
 
 // The actions as the server has them now, by id; a POST changes them as the server would.
-let stored = new Map<number, AnswerActionOut>();
+let stored = new Map<number, AnswerItemActionOut>();
 let sent: {method: string; path: string}[] = [];
 beforeEach(() => {
   stored = new Map();
@@ -85,7 +85,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-async function card(actions: AnswerActionOut[], fields: Partial<AnswerOut> = {}) {
+async function card(actions: AnswerItemActionOut[], fields: Partial<AnswerOut> = {}) {
   for (const one of actions) stored.set(one.action_id, one);
   await render(
     <div className="app" style={{position: 'relative', width: 900, height: 700}}>

@@ -1,5 +1,5 @@
 // The intent check: in a chat that has read mail (domain/alfredTaint.ts), before Alfred makes
-// something or acts on the calendar under Always allow, a small model call judges whether the user asked for it. Mail he has
+// something or acts on the calendar or a module's records (a Jobs fix) under Always allow, a small model call judges whether the user asked for it. Mail he has
 // read could steer him to make what nobody asked for; the check can't be steered by it, since it sees
 // none of it. Its request holds the user's last three typed messages in this chat (never a pressed
 // choice, never a check-in run's question, which are Alfred's words), the kind of thing he wants to
@@ -79,6 +79,8 @@ export function intentInput(messages: readonly string[], kind: string, count: nu
 }
 
 export interface IntentOptions {
+  // A registered module's words for what its tool makes (a Jobs fix), as INTENT_KINDS has Alfred's own.
+  kind?: string;
   endpoints?: AiEndpoints;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -94,7 +96,7 @@ function recordUsage(store: Store, answer: ModelAnswer) {
 
 /** Whether the user's last typed messages ask for `count` of what `tool` makes. Never throws. */
 export async function checkIntent(store: Store, typed: readonly string[], tool: string, count: number, options: IntentOptions = {}): Promise<IntentVerdict> {
-  const kind = INTENT_KINDS[tool];
+  const kind = options.kind ?? INTENT_KINDS[tool];
   const messages = typed.slice(-INTENT_MESSAGES);
   if (!kind || !messages.length) return 'unclear';
   const choice = chooseTriageModels(getSettings(store).ai, aiKeys(store)).cheap;
