@@ -14,7 +14,9 @@
 // Create events and tasks on Always allow, "add dentist Tuesday at 3" put on the calendar by him,
 // its line under his answer, and Undo taking it off; and with Complete tasks on Always allow, "mark
 // pay rent done" completed by him, its line opening the task, and Undo reopening it; and with Mark
-// done on Always allow, "mark the Northwind email done" taking it out of the Inbox, and Undo bringing it back.
+// done on Always allow, "mark the Northwind email done" taking it out of the Inbox, and Undo bringing it back;
+// and with Trash on Ask, "move the Northwind email to Trash" pausing him with its line, Allow moving it
+// to Trash at its provider, and Undo bringing it back out.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -36,6 +38,7 @@ const PARKSIDE = 'what has Parkside written?';
 const ADD_DENTIST = 'add dentist Tuesday at 3';
 const RENT_DONE = 'mark pay rent done';
 const NORTHWIND_DONE = 'mark the Northwind email done';
+const NORTHWIND_TRASH = 'move the Northwind email to Trash';
 const NORTHWIND = 'Interview availability for Software Engineer I';
 // The seeded Pay rent's key, read by the check that completes it.
 let rentKey = '';
@@ -71,6 +74,13 @@ function pageAlfred({question, results}: AlfredTurn): Call {
     if (!searched) return {name: 'search_mail', input: {query: 'northwind'}};
     const found = searched.results.find(one => one.email.includes(`Subject: ${NORTHWIND}`))!;
     return {name: 'mark_conversation', input: {message_id: found.message_id, action: 'done'}};
+  }
+  if (asked === NORTHWIND_TRASH) {
+    if (results.some(result => 'done' in result)) return {name: 'answer', input: {found: true, text: 'I moved the Northwind email to Trash.', source_ids: [], name: 'Northwind'}};
+    const searched = results.find(result => 'searched' in result) as {results: {message_id: number; email: string}[]} | undefined;
+    if (!searched) return {name: 'search_mail', input: {query: 'northwind'}};
+    const found = searched.results.find(one => one.email.includes(`Subject: ${NORTHWIND}`))!;
+    return {name: 'mark_conversation', input: {message_id: found.message_id, action: 'trash'}};
   }
   if (asked === DENTIST) return {name: 'answer', input: {found: true, text: 'You have two dentist visits coming up. Which one do you mean?', source_ids: [], choices: DENTIST_CHOICES, name: 'Dentist'}};
   return {name: 'answer', input: {found: true, text: `Noted: ${asked}`, source_ids: [], name: 'A new chat'}};
@@ -254,6 +264,38 @@ test('Alfred\'s page with Mark done on Always allow: "mark the Northwind email d
 
     await done.getByRole('button', {name: 'Undo'}).click();
     await done.getByText('Undone').waitFor();
+    await until('it is back in the Inbox', attention, count => count === before);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page with Trash on Ask: "move the Northwind email to Trash" pauses him with its line; Allow moves it to Trash, its line under his answer, and Undo brings it back', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {trash: 'ask'}}});
+    const attention = async () => (await setpoint.api<MailCountsOut>('GET', '/mail/counts')).attention;
+    const before = await attention();
+    const page = await chatsPage(setpoint);
+    await page.getByRole('button', {name: 'New chat'}).click();
+    await page.getByLabel('Ask Alfred').fill(NORTHWIND_TRASH);
+    await page.keyboard.press('Enter');
+    // Held at the ask: the clock is frozen, so its deadline never comes.
+    const asks = pane(page).getByRole('group', {name: 'Alfred asks'});
+    await asks.getByText(new RegExp(`^Move ‘${NORTHWIND}’ from .+ to Trash$`)).waitFor();
+    assert.equal(await attention(), before, 'nothing moved while he asks');
+
+    await asks.getByRole('button', {name: 'Allow'}).click();
+    await pane(page).locator('.ans', {hasText: 'I moved the Northwind email to Trash.'}).waitFor();
+    const trashed = pane(page).getByRole('group', {name: new RegExp(`^Moved ‘${NORTHWIND}’ from .+ to Trash$`)});
+    // Undo once its provider has the Trash.
+    await trashed.getByRole('button', {name: 'Undo'}).waitFor();
+    assert.equal(await attention(), before - 1, 'it left the Inbox for Trash');
+    assert.equal(await pane(page).getByRole('region', {name: /^Proposal: /}).count(), 0, 'no proposal beside it');
+
+    await trashed.getByRole('button', {name: 'Undo'}).click();
+    await trashed.getByText('Undone').waitFor();
     await until('it is back in the Inbox', attention, count => count === before);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {

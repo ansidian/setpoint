@@ -1146,7 +1146,7 @@ test('Settings › Alfred › Permissions: his rows in sections, Jobs\' among th
     await settings.getByRole('button', {name: 'Read PDF attachments', exact: true}).filter({hasText: 'Deny'}).waitFor();
     await choose(page, 'Every row in Mail', 'Always allow');
     // The section's Always allow reaches its rows that start at Deny too, kept as allowed.
-    await until('Mail allowed again', () => setpoint.api<Settings>('GET', '/settings'), value => JSON.stringify(value.alfred.permissions) === JSON.stringify({mark_done: 'allow', mark_read: 'allow', pin: 'allow'}));
+    await until('Mail allowed again', () => setpoint.api<Settings>('GET', '/settings'), value => JSON.stringify(value.alfred.permissions) === JSON.stringify({mark_done: 'allow', mark_read: 'allow', pin: 'allow', snooze: 'allow', trash: 'allow'}));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

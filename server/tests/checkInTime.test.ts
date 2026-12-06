@@ -1,8 +1,9 @@
 // When a check-in Alfred sets up runs (domain/checkInTime.ts), as a table: the day he gives at the
 // time the user named, or 9:00 AM, in their zone across a daylight-saving change; a moment already
 // past refused in words he can say back; the one-year limit; and a day or time that doesn't parse.
+// A snooze he makes is worked out alike, its time with none named the Inbox's own snooze time.
 import {describe, expect, test} from 'vitest';
-import {checkInDue, countedFrom, toolWhen} from '../src/domain/checkInTime.ts';
+import {checkInDue, countedFrom, snoozeEnd, toolWhen} from '../src/domain/checkInTime.ts';
 
 // Wed Oct 7 2026, 9:12 AM in Los Angeles.
 const NOW = '2026-10-07T16:12:00.000Z';
@@ -58,5 +59,27 @@ describe('the item a check-in\'s time counts from', () => {
     ['a task with no date', {kind: 'task', title: 'Learn piano', date: null, start: null}, '"Learn piano" has no date to count from. Tell the user, and ask when to check instead.'],
   ])('refused: %s', (_, item, words) => {
     expect(countedFrom('41', item, ZONE)).toEqual({refused: expect.stringContaining(words)});
+  });
+});
+
+describe('when a snooze he makes ends', () => {
+  test.each([
+    ['a day alone: the task time', '2026-10-12', undefined, '08:30', '2026-10-12T15:30:00.000Z'],
+    ['a day alone with no task time: 9:00 AM', '2026-10-12', undefined, null, '2026-10-12T16:00:00.000Z'],
+    ['a time named wins over the task time', '2026-10-08', '18:00', '08:30', '2026-10-09T01:00:00.000Z'],
+    ['later today', '2026-10-07', '17:30', null, '2026-10-08T00:30:00.000Z'],
+    ['after the clocks go back on Nov 1: PST', '2026-11-02', undefined, null, '2026-11-02T17:00:00.000Z'],
+    ['more than a year ahead: no limit, as the Inbox\'s Pick has none', '2028-01-03', undefined, null, '2028-01-03T17:00:00.000Z'],
+  ])('%s', (_, date, time, taskTime, until) => {
+    expect(snoozeEnd(date, time, taskTime, ZONE, NOW)).toEqual({until});
+  });
+
+  test.each([
+    ['earlier today', '2026-10-07', '08:00', null, 'Wed 2026-10-07 08:00 has already passed: it\'s Wed 2026-10-07 09:12 now. Tell the user, and ask until when instead.'],
+    ['today with no time, the task time gone by', '2026-10-07', undefined, '08:30', 'Wed 2026-10-07 08:30 has already passed'],
+    ['a day that isn\'t one', '2026-02-30', undefined, null, 'date must be a day, YYYY-MM-DD.'],
+    ['a 12-hour time', '2026-10-09', '4pm', '08:30', 'time must be a 24-hour HH:MM, or left out for 8:30 AM.'],
+  ])('refused: %s', (_, date, time, taskTime, words) => {
+    expect(snoozeEnd(date, time, taskTime, ZONE, NOW)).toEqual({refused: expect.stringContaining(words)});
   });
 });

@@ -1,5 +1,5 @@
 // Alfred changing a mail conversation (mark_conversation): Done or back to the Inbox, read or unread,
-// pinned or unpinned, as Settings › Alfred's three Mail rows say, over the seed with the model faked
+// pinned or unpinned, snoozed or trashed, as Settings › Alfred's five Mail rows say, over the seed with the model faked
 // at the HTTP boundary and the clock held. Deny (the default) proposes a chip; Ask pauses with the
 // chip's words and a denial falls back to it; Always allow does it after the intent check, which sees
 // the row's kind and never the conversation's subject or sender. Done, it changes the conversation as
@@ -14,7 +14,7 @@ import {askAlfred} from '../src/alfred/ask.ts';
 import {intentInput, INTENT_KINDS} from '../src/alfred/intent.ts';
 import {mailTool, permitsOf} from '../src/alfred/permissions.ts';
 import {alfredSystem, alfredTools} from '../src/alfred/prompt.ts';
-import {confirmCommand} from '../src/commands/index.ts';
+import {confirmCommand, failCommand} from '../src/commands/index.ts';
 import * as t from '../src/db/schema.ts';
 import {updateSettings} from '../src/settings.ts';
 import type {FakeAnswer, FakeRequest} from './fakeModels.ts';
@@ -87,6 +87,7 @@ describe('the rows', () => {
     const out = (await c.send('GET', '/api/alfred/permissions')).body;
     expect(out.sections[0].rows.slice(2).map((row: {id: string; name: string; default: string; states: string[]}) => [row.id, row.name, row.default, row.states])).toEqual([
       ['mark_done', 'Mark done', 'deny', ['allow', 'ask', 'deny']], ['mark_read', 'Mark read or unread', 'deny', ['allow', 'ask', 'deny']], ['pin', 'Pin', 'deny', ['allow', 'ask', 'deny']],
+      ['snooze', 'Snooze', 'deny', ['allow', 'ask', 'deny']], ['trash', 'Trash', 'deny', ['allow', 'ask', 'deny']],
     ]);
     const permits = permitsOf({...DEFAULT_SETTINGS, alfred: {...DEFAULT_SETTINGS.alfred, permissions: {mark_done: 'allow', mark_read: 'ask'}}});
     expect(['done', 'inbox', 'read', 'unread', 'pin', 'unpin'].map(action => permits.acting.get(mailTool(action as MailAction))?.mode)).toEqual(['act', 'act', 'ask', 'ask', 'propose', 'propose']);
@@ -139,7 +140,7 @@ describe.each(ACTIONS)('%s', (action, rowId, from, left, asked, done) => {
     const line = out.actions![0] as AnswerMailActionOut;
     // A read or unread waits for its provider before Undo shows.
     const reading = action === 'read' || action === 'unread';
-    expect(line).toEqual({action_id: expect.any(Number), kind: 'mail', action, message_id: id, line: done, undo: reading ? 'waiting' : 'ready'});
+    expect(line).toEqual({action_id: expect.any(Number), kind: 'mail', action, message_id: id, line: done, undo: reading ? 'waiting' : 'ready', commands: []});
     expect(out.trail).toEqual([{tool: 'acted', kind: 'mail', action, line: done}]);
     expect(results(world.fake.requests[1]!)).toEqual([{done: true, did: done, note: expect.stringContaining('It\'s done')}]);
     if (reading) {
@@ -273,4 +274,187 @@ test(`mail proposals count in the ${MAX_ACTIONS} a question: past them a call is
   const out = await asking(world, {}, calling(...calls)).answered;
   expect(out.mail).toHaveLength(MAX_ACTIONS);
   expect(results(world.fake.requests[1]!).at(-1)).toEqual({error: expect.stringContaining(`That's ${MAX_ACTIONS} for this question`)});
+});
+
+// Snooze and Trash, a row each. The seed's clock is Wed Oct 7 2026, 9:12 AM in Los Angeles, and its
+// task time 9:00 AM, which a snooze with no time named takes.
+const snoozing = (messageId: number, date: string, time?: string) => ({name: 'mark_conversation', input: {message_id: messageId, action: 'snooze', date, ...(time ? {time} : {})}});
+const MONDAY = '2026-10-12T16:00:00.000Z';
+const SNOOZE = 'Snooze ‘Lease renewal terms’ from Parkside Apartments until Mon at 9:00 AM';
+const SNOOZED = 'Snoozed ‘Lease renewal terms’ from Parkside Apartments until Mon at 9:00 AM';
+const TRASH = 'Move ‘Lease renewal terms’ from Parkside Apartments to Trash';
+const TRASHED = 'Moved ‘Lease renewal terms’ from Parkside Apartments to Trash';
+/** Every email of the lease's conversation, the user's own included. */
+const thread = (world: PageWorld, id: number) => {
+  const row = email(world, id);
+  return world.w.store.db.select().from(t.messages).where(eq(t.messages.threadId, row.threadId)).all().filter(one => one.accountId === row.accountId);
+};
+const commandsOf = (world: PageWorld) => world.w.store.db.select().from(t.commands).all();
+
+describe('snooze', () => {
+  test('Deny: a chip saying until when, at the task time when no time is named; nothing changes', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const out = await asking(world, {}, calling(snoozing(id, '2026-10-12')), {question: 'snooze this till monday'}).answered;
+    expect(out.mail).toEqual([{action: 'snooze', message_id: id, subject: 'Lease renewal terms', from: 'Parkside Apartments', until: MONDAY, line: SNOOZE}]);
+    expect(email(world, id).snoozedUntil).toBeNull();
+    expect(actionRows(world)).toEqual([]);
+  });
+
+  test('a time named is kept, and the line says it', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const out = await asking(world, {}, calling(snoozing(id, '2026-10-08', '18:00'))).answered;
+    expect(out.mail).toMatchObject([{until: '2026-10-09T01:00:00.000Z', line: 'Snooze ‘Lease renewal terms’ from Parkside Apartments until Thu at 6:00 PM'}]);
+  });
+
+  test('Always allow: the intent check with the row\'s kind alone (no time, subject or sender), then snoozed as the Inbox does, with Undo that ends it', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const out = await asking(world, {snooze: 'allow'}, calling(snoozing(id, '2026-10-12'))).answered;
+    const checked = JSON.stringify(world.fake.intents[0]!.body.messages);
+    expect(checked).toContain(INTENT_KINDS['mark_conversation.snooze']!);
+    for (const word of ['Lease renewal', 'Parkside', 'Mon', '2026-10-12']) expect(checked).not.toContain(word);
+    expect(email(world, id).snoozedUntil).toBe(MONDAY);
+    expect(out.actions).toEqual([{action_id: expect.any(Number), kind: 'mail', action: 'snooze', message_id: id, line: SNOOZED, undo: 'ready', commands: []}]);
+    expect(out.trail).toEqual([{tool: 'acted', kind: 'mail', action: 'snooze', line: SNOOZED}]);
+    const undone = await world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`);
+    expect(undone.body.undo).toBe('undone');
+    expect(email(world, id).snoozedUntil).toBeNull();
+  });
+
+  test('Ask: he pauses with the chip\'s words; Allow snoozes it, Deny falls back to the chip', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const allowing = asking(world, {snooze: 'ask'}, calling(snoozing(id, '2026-10-12')));
+    expect((await allowing.paused()).line).toBe(SNOOZE);
+    await allowing.reply(true);
+    expect((await allowing.answered).actions).toMatchObject([{action: 'snooze', line: SNOOZED}]);
+    expect(email(world, id).snoozedUntil).toBe(MONDAY);
+
+    const other = await pageWorld();
+    const again = lease(other);
+    const denying = asking(other, {snooze: 'ask'}, calling(snoozing(again, '2026-10-12')));
+    await denying.reply(false);
+    expect((await denying.answered).mail).toMatchObject([{action: 'snooze', until: MONDAY, line: SNOOZE}]);
+    expect(email(other, again).snoozedUntil).toBeNull();
+  });
+
+  test('a time already past is refused, proposed or done', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const out = await asking(world, {snooze: 'allow'}, calling(snoozing(id, '2026-10-07', '08:00'))).answered;
+    expect(results(world.fake.requests[1]!)).toEqual([{error: expect.stringContaining('has already passed')}]);
+    expect(out.mail).toEqual([]);
+    expect(out.actions).toEqual([]);
+    expect(email(world, id).snoozedUntil).toBeNull();
+  });
+
+  test('a pause that outlasts the time: allowed after it, it isn\'t done', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    // Asked at 9:12 AM to snooze until 9:14 AM; allowed at 9:15, inside the pause's wait.
+    const allowing = asking(world, {snooze: 'ask'}, calling(snoozing(id, '2026-10-07', '09:14')));
+    await allowing.paused();
+    world.w.at('2026-10-07T16:15:00.000Z');
+    await allowing.reply(true);
+    const out = await allowing.answered;
+    expect(results(world.fake.requests[1]!)).toEqual([{error: expect.stringContaining('That time has passed')}]);
+    expect(out.actions).toEqual([]);
+    expect(email(world, id).snoozedUntil).toBeNull();
+  });
+
+  test('already snoozed until then: nothing to change. Snoozed until another time, it moves', async () => {
+    const world = await pageWorld();
+    const id = lease(world, {snoozedUntil: MONDAY});
+    await asking(world, {}, calling(snoozing(id, '2026-10-12'))).answered;
+    expect(results(world.fake.requests[1]!)).toEqual([{error: expect.stringContaining('already snoozed until then')}]);
+    const out = await asking(world, {}, calling(snoozing(id, '2026-10-13'))).answered;
+    expect(out.mail).toMatchObject([{until: '2026-10-13T16:00:00.000Z'}]);
+  });
+
+  test('Undo puts back a snooze it moved, and can no longer once it came back', async () => {
+    const world = await pageWorld();
+    const id = lease(world, {snoozedUntil: MONDAY});
+    const out = await asking(world, {snooze: 'allow'}, calling(snoozing(id, '2026-10-09'))).answered;
+    const actionId = out.actions![0]!.action_id;
+    expect((await world.c.send('POST', `/api/alfred/actions/${actionId}/undo`)).status).toBe(200);
+    expect(email(world, id).snoozedUntil).toBe(MONDAY);
+
+    const second = await asking(world, {snooze: 'allow'}, calling(snoozing(id, '2026-10-09'))).answered;
+    await world.c.send('POST', `/api/mail/conversations/${id}/unsnooze`);
+    const later = second.actions![0]!.action_id;
+    expect((await world.c.send('GET', `/api/alfred/actions/${later}`)).body.undo).toBe('changed');
+    expect((await world.c.send('POST', `/api/alfred/actions/${later}/undo`)).status).toBe(409);
+  });
+});
+
+describe('trash', () => {
+  test('Deny: a chip, and nothing is trashed', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const out = await asking(world, {}, calling(mark(id, 'trash')), {question: 'trash this'}).answered;
+    expect(out.mail).toEqual([{action: 'trash', message_id: id, subject: 'Lease renewal terms', from: 'Parkside Apartments', line: TRASH}]);
+    expect(thread(world, id).every(one => one.trashedAt === null)).toBe(true);
+    expect(commandsOf(world)).toEqual([]);
+  });
+
+  test('Always allow: the intent check, then every email of the conversation to Trash at its provider; the line shows the commands pending, then Undo once confirmed, which brings them back', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const emails = thread(world, id).length;
+    const out = await asking(world, {trash: 'allow'}, calling(mark(id, 'trash'))).answered;
+    const checked = JSON.stringify(world.fake.intents[0]!.body.messages);
+    expect(checked).toContain(INTENT_KINDS['mark_conversation.trash']!);
+    expect(checked).not.toContain('Lease renewal');
+    expect(thread(world, id).every(one => one.trashedAt !== null)).toBe(true);
+    const line = out.actions![0] as AnswerMailActionOut;
+    expect(line).toMatchObject({kind: 'mail', action: 'trash', line: TRASHED, undo: 'waiting'});
+    expect(line.commands.map(command => [command.kind, command.state])).toEqual(Array.from({length: emails}, () => ['trash', 'pending']));
+    expect((await world.c.send('POST', `/api/alfred/actions/${line.action_id}/undo`)).status).toBe(409);
+    for (const command of commandsOf(world)) confirmCommand(world.w.store, command.id);
+    expect((await world.c.send('GET', `/api/alfred/actions/${line.action_id}`)).body).toMatchObject({undo: 'ready', commands: Array.from({length: emails}, () => ({state: 'confirmed'}))});
+
+    const undone = (await world.c.send('POST', `/api/alfred/actions/${line.action_id}/undo`)).body as AnswerMailActionOut;
+    expect(undone.undo).toBe('undone');
+    // Its own commands now, out of Trash.
+    expect(undone.commands.map(command => [command.kind, command.state])).toEqual(Array.from({length: emails}, () => ['untrash', 'pending']));
+    expect(thread(world, id).every(one => one.trashedAt === null)).toBe(true);
+  });
+
+  test('refused by the provider: the line shows its words and has no Undo; Move back brings the conversation back and the line says so', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const out = await asking(world, {trash: 'allow'}, calling(mark(id, 'trash'))).answered;
+    const actionId = out.actions![0]!.action_id;
+    const [first, ...rest] = commandsOf(world);
+    failCommand(world.w.store, first!.id, 'Requested entity was not found. (404 Not Found)');
+    for (const command of rest) confirmCommand(world.w.store, command.id);
+    const line = (await world.c.send('GET', `/api/alfred/actions/${actionId}`)).body as AnswerMailActionOut;
+    expect(line.undo).toBe('waiting');
+    expect(line.commands.find(command => command.state === 'failed')).toMatchObject({provider_message: 'Requested entity was not found. (404 Not Found)', can_retry: true, can_move_back: true});
+    expect((await world.c.send('POST', `/api/alfred/actions/${actionId}/undo`)).status).toBe(409);
+    expect((await world.c.send('POST', `/api/commands/${first!.id}/move-back`)).status).toBe(200);
+    const moved = (await world.c.send('GET', `/api/alfred/actions/${actionId}`)).body as AnswerMailActionOut;
+    expect(moved.commands.some(command => command.state === 'reverted')).toBe(true);
+    expect(moved.undo).toBe('changed');
+  });
+
+  test('Ask: he pauses with the chip\'s words; Allow trashes it, Deny falls back to the chip', async () => {
+    const world = await pageWorld();
+    const id = lease(world);
+    const allowing = asking(world, {trash: 'ask'}, calling(mark(id, 'trash')));
+    expect((await allowing.paused()).line).toBe(TRASH);
+    expect(email(world, id).trashedAt).toBeNull();
+    await allowing.reply(true);
+    expect((await allowing.answered).actions).toMatchObject([{action: 'trash', line: TRASHED}]);
+    expect(email(world, id).trashedAt).not.toBeNull();
+
+    const other = await pageWorld();
+    const again = lease(other);
+    const denying = asking(other, {trash: 'ask'}, calling(mark(again, 'trash')));
+    await denying.reply(false);
+    expect((await denying.answered).mail).toMatchObject([{action: 'trash', line: TRASH}]);
+    expect(email(other, again).trashedAt).toBeNull();
+  });
 });

@@ -9,7 +9,7 @@
 // write and the prefill aren't Alfred's chats and never read these.
 //
 // An action row (`action`: creating or changing events and tasks, a mail conversation's Done, read
-// state or pin, and later slices' actions) is
+// state, pin, snooze or trash, and later slices' actions) is
 // another kind: its tools are always his, and its state says what a call does. Always allow, he does
 // it himself; Ask, he pauses first and a denial falls back to a proposal; Deny, the default, he
 // proposes it for the user to apply, as before these rows. A state not stored or not known is Deny:
@@ -20,11 +20,16 @@ import {ALFRED_PERMISSION_STATES} from '@setpoint/shared';
 import type {Store} from '../store.ts';
 import type {AlfredRegistration} from './registered.ts';
 
-/** The tool that changes a mail conversation; its actions split over three rows. */
+/** The tool that changes a mail conversation; its actions split over five rows. */
 export const MAIL_TOOL = 'mark_conversation';
 
-/** Each mail action's row, by the pair it's one of: done and back to the Inbox, read and unread, pin and unpin. */
-const MAIL_ROWS: Record<MailAction, 'done' | 'read' | 'pin'> = {done: 'done', inbox: 'done', read: 'read', unread: 'read', pin: 'pin', unpin: 'pin'};
+/**
+ * Each mail action's row, by the pair it's one of: done and back to the Inbox, read and unread, pin
+ * and unpin; snooze and trash are a row each.
+ */
+const MAIL_ROWS: Record<MailAction, 'done' | 'read' | 'pin' | 'snooze' | 'trash'> = {
+  done: 'done', inbox: 'done', read: 'read', unread: 'read', pin: 'pin', unpin: 'pin', snooze: 'snooze', trash: 'trash',
+};
 
 /**
  * The name a mail action goes by in the rows, the intent check and the counts: mark_conversation's,
@@ -39,7 +44,7 @@ export interface AlfredPermission {
   description: string;
   default: AlfredPermissionState;
   // The tools it covers. A mail row covers mark_conversation's actions of its own (mailTool): the
-  // one tool has three rows.
+  // one tool has five rows.
   tools: string[];
   // The prompt's words for it when it's off: "searching and reading their mail". An action row is
   // never off: Deny proposes.
@@ -76,6 +81,16 @@ export const ALFRED_PERMISSIONS: AlfredPermission[] = [
     id: 'pin', section: 'Mail', name: 'Pin', default: 'deny', action: true,
     description: 'Pin a conversation, or unpin it, when you ask. Undo puts it back',
     tools: [mailTool('pin')], off: 'pinning conversations himself',
+  },
+  {
+    id: 'snooze', section: 'Mail', name: 'Snooze', default: 'deny', action: true,
+    description: 'Snooze a conversation until the day and time you say. Undo brings it back',
+    tools: [mailTool('snooze')], off: 'snoozing conversations himself',
+  },
+  {
+    id: 'trash', section: 'Mail', name: 'Trash', default: 'deny', action: true,
+    description: 'Move a conversation to Trash when you ask. Undo brings it back from Trash',
+    tools: [mailTool('trash')], off: 'moving conversations to Trash himself',
   },
   {
     id: 'read_calendar', section: 'Calendar and tasks', name: 'Read the calendar and tasks', default: 'allow',

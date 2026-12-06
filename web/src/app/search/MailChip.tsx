@@ -6,10 +6,16 @@
 // the conversation back and the chip with it. A refusal stays in the chip with its words. Applied and
 // undone are recorded (`onActed`), so the next question says so, and wherever the chat shows, an
 // applied one is gone and an undone one back (`done`). Nothing happens until the user presses Apply.
+// A snooze's chip says until when, and its toast does as the Inbox's ("Snoozed until Mon 9:00 AM");
+// once that time has passed, Apply is refused in the chip. A trash's toast is the Inbox's "Moved to
+// Trash", its Undo bringing the conversation back out of Trash.
 import type {MailProposalOut} from '@setpoint/shared';
 import {useRef, useState} from 'react';
-import {markRead, markUnread, setDone, setPinned, undoChange, undoPin, undoRead} from '../../api/mail.ts';
+import {serverNow, timeZone} from '../../api/auth.ts';
+import {markRead, markUnread, setDone, setPinned, snooze, trashMessage, undoChange, undoPin, undoRead} from '../../api/mail.ts';
+import {failureText} from '../../logic/providerWords.ts';
 import {MAIL_GLYPHS, MAIL_TOAST_WORDS} from '../../logic/search.ts';
+import {snoozedLine} from '../../logic/snooze.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {foldAway} from '../fold.ts';
 import {dismissToast, failureLine, showToast, toastFailure} from '../toast.ts';
@@ -33,6 +39,14 @@ async function apply(proposal: MailProposalOut): Promise<() => Promise<unknown>>
     case 'pin': case 'unpin': {
       const pinned = await setPinned(id, proposal.action === 'pin');
       return () => undoPin(id, pinned);
+    }
+    case 'snooze': {
+      const changed = await snooze(id, Date.parse(proposal.until!));
+      return () => undoChange(id, changed.undo);
+    }
+    case 'trash': {
+      const changed = await trashMessage(id);
+      return () => undoChange(id, changed.undo);
     }
   }
 }
@@ -58,8 +72,13 @@ export function MailChip({proposal, phone = false, done = false, onActed}: {
 
   async function press() {
     if (pending) return;
-    setPending(true);
     setFailed(null);
+    // A snooze whose time has passed isn't sent: it would come straight back.
+    if (proposal.until && Date.parse(proposal.until) <= serverNow()) {
+      setFailed(failureText(words.failed, 'That time has passed'));
+      return;
+    }
+    setPending(true);
     let back: (() => Promise<unknown>) | null = null;
     try {
       back = await apply(proposal);
@@ -72,7 +91,7 @@ export function MailChip({proposal, phone = false, done = false, onActed}: {
     foldAway(host.current);
     setApplied(true);
     onActed?.(true);
-    const toast = showToast(words.done, {label: 'Undo', run: () => {
+    const toast = showToast(proposal.until ? snoozedLine(proposal.until, serverNow(), timeZone()) : words.done, {label: 'Undo', run: () => {
       dismissToast(toast);
       void undo().then(() => {
         setApplied(false);

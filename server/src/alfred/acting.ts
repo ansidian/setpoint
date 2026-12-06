@@ -24,13 +24,14 @@ import {itemCreateInput, proposalAction, savedPlaceFor} from '@setpoint/shared';
 import {formatOf, readDescription, sourceLine, writeDescription} from '@setpoint/shared/richText';
 import {and, asc, eq, gt, inArray, isNull} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
-import {addDays, daysBetween, localDay, localTime} from '../domain/time.ts';
+import {addDays, localDay} from '../domain/time.ts';
 import {conflict, notFound, SetpointError} from '../errors.ts';
 import {commandPresenter, getCommand} from '../commands/index.ts';
 import type {CommandRow} from '../commands/index.ts';
 import {completeItem, createItem, deleteItem, updateItem} from '../commands/items.ts';
 import {itemDetail, itemsInRange} from '../queries/items.ts';
 import {answerItemOf} from './tools.ts';
+import {clock, dayWords} from './lineWords.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import type {StoredFix} from '../db/schema.ts';
@@ -39,21 +40,6 @@ import {presentMail, undoMail} from './mailActions.ts';
 
 /** Actions a question may take, proposals counted: past it the tool refuses. */
 export const MAX_ACTIONS = 10;
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** A day as a line says it: its weekday within the coming week, else "Tue, Dec 15". */
-function dayWords(day: string, today: string): string {
-  const date = new Date(`${day}T12:00:00Z`);
-  const ahead = daysBetween(today, day);
-  return ahead >= 0 && ahead < 7 ? WEEKDAYS[date.getUTCDay()]! : `${WEEKDAYS[date.getUTCDay()]}, ${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
-}
-
-function clock(instant: string, timeZone: string): string {
-  const [hours, minutes] = localTime(instant, timeZone).split(':').map(Number) as [number, number];
-  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
-}
 
 type When = Pick<ProposalItemOut, 'kind' | 'all_day' | 'starts_at' | 'start_date' | 'due_date' | 'due_at'>;
 

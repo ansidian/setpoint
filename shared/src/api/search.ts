@@ -312,9 +312,11 @@ export type AskStep =
 
 /**
  * What Alfred does to a mail conversation, as the Inbox's own actions do: Done or back to the Inbox,
- * read or unread, pinned or unpinned. Each pair is one row of Settings › Alfred.
+ * read or unread, pinned or unpinned, snoozed until a moment, or moved to Trash. Each pair is one row
+ * of Settings › Alfred, and Snooze and Trash a row each: he can't unsnooze or bring one back from
+ * Trash, except as Undo of his own.
  */
-export const MAIL_ACTIONS = ['done', 'inbox', 'read', 'unread', 'pin', 'unpin'] as const;
+export const MAIL_ACTIONS = ['done', 'inbox', 'read', 'unread', 'pin', 'unpin', 'snooze', 'trash'] as const;
 export type MailAction = (typeof MAIL_ACTIONS)[number];
 
 /**
@@ -329,6 +331,8 @@ export interface MailProposalOut {
   subject: string;
   from: string;
   line: string;
+  // A snooze's end, the instant the conversation comes back.
+  until?: string;
   // Applied (and not undone since), so the next question says so.
   acted?: boolean;
 }
@@ -607,8 +611,8 @@ export interface AnswerFixActionOut {
  * A change to a mail conversation he made himself, as the Inbox's own action makes it: `line` says it
  * in the past ("Marked ‘Lease renewal’ from Jordan done"), and its email opens the conversation. Its
  * Undo puts back what he changed, and only that, while the conversation is still as he left it
- * (`ready`); `waiting` while a read or unread he sent still waits for its provider; `changed` once
- * anything has changed it since; `undone` once Undo went through.
+ * (`ready`); `waiting` while a read, unread or trash he sent still waits for its provider (or a
+ * trash failed there); `changed` once anything has changed it since; `undone` once Undo went through.
  */
 export interface AnswerMailActionOut {
   action_id: number;
@@ -617,6 +621,10 @@ export interface AnswerMailActionOut {
   message_id: number;
   line: string;
   undo: Extract<ActionUndoState, 'ready' | 'changed' | 'undone' | 'waiting'>;
+  // A trash's commands, one per email, as the command layer has them now: pending, confirmed, or
+  // failed with the provider's words, Try again and Move back; once Undo went through, its own
+  // commands that bring them back. Empty for the other actions, which settle in the Inbox.
+  commands: CommandOut[];
 }
 
 /**

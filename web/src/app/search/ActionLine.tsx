@@ -15,7 +15,11 @@
 // and its words open the conversation, as a cited email's row does (`onOpenEmail`). It's done once
 // written; a read or unread waits for its provider (the spinner) before Undo shows. Undo puts back
 // what he changed while the conversation is as he left it; then the line says it can no longer be
-// undone. A `mail` live event refreshes it, as a later change ends it.
+// undone. A `mail` live event refreshes it, as a later change ends it. A trash shows its commands as
+// a calendar change does: the spinner while pending, the provider's words with Try again and Move back
+// once refused (for every email it refused), Moved back once moved back; Undo, once they're all in
+// Trash, brings them back by commands of its own, which the line then shows the same way. While the
+// conversation is in Trash its words don't open it.
 //
 // A Jobs fix he applied leads with Jobs' glyph and has no change to settle: it's done once written.
 // Its Undo is Jobs' own, offered while nothing has changed what it would put back; then the line
@@ -64,8 +68,28 @@ function MailLine({action: given, onOpenEmail}: {action: AnswerMailActionOut; on
     }
     setBusy(false);
   };
-  const pending = busy || action.undo === 'waiting';
-  const note = action.undo === 'changed' ? CAN_NO_LONGER_UNDO : action.undo === 'undone' ? 'Undone' : null;
+  // A trash's commands (its Undo's once sent): any refused shows its provider's words.
+  const commands = action.commands ?? [];
+  const refusedOnes = commands.filter(command => command.state === 'failed');
+  const reverted = commands.some(command => command.state === 'reverted');
+  const settling = commands.some(command => command.state === 'pending');
+  const pending = busy || settling || (action.undo === 'waiting' && !refusedOnes.length);
+  const refused = refusedOnes.length ? refusalWords(refusedOnes[0]!.provider, refusedOnes[0]!.provider_message, action.undo === 'undone' ? 'It wasn’t undone.' : 'It wasn’t done.') : null;
+  const note = reverted ? 'Moved back' : action.undo === 'changed' ? CAN_NO_LONGER_UNDO : action.undo === 'undone' && !settling && !refusedOnes.length ? 'Undone' : null;
+  const each = async (run: (id: number) => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      for (const command of refusedOnes) await run(command.id);
+    } catch (error) {
+      setFailed((error as Error).message);
+    }
+    await refresh(path);
+    setBusy(false);
+  };
+  // In Trash, there's nothing to open.
+  const opens = onOpenEmail && (action.action !== 'trash' || action.undo === 'undone' || reverted);
   const words = (
     <>
       <Icon name={MAIL_GLYPHS[action.action]} size={16} className="act-g" />
@@ -75,11 +99,20 @@ function MailLine({action: given, onOpenEmail}: {action: AnswerMailActionOut; on
   return (
     <div className={['act', pending && 'pending', action.undo === 'undone' && 'undone'].filter(Boolean).join(' ')} role="group" aria-label={action.line} data-action={action.action_id}>
       <div className="act-row">
-        {onOpenEmail ? <button type="button" className="act-open" onClick={() => onOpenEmail(action.message_id)}>{words}</button> : words}
+        {opens ? <button type="button" className="act-open" onClick={() => onOpenEmail(action.message_id)}>{words}</button> : words}
         {pending && <span className="spin" aria-label="Saving"><Icon name="progress_activity" size={16} /></span>}
         {note && <span className="act-s">{note}</span>}
         {action.undo === 'ready' && !busy && <button type="button" className="btn quiet sm" onClick={() => void undo()}>Undo</button>}
       </div>
+      {refused && (
+        <div className="act-fail">
+          <span className="failed-line" role="alert"><Icon name="error" size={16} />{refused}</span>
+          <span className="act-acts">
+            <button type="button" className="btn sm" disabled={busy} onClick={() => void each(retryChange)}><Icon name="refresh" size={16} />Try again</button>
+            <button type="button" className="btn out sm" disabled={busy} onClick={() => void each(moveBack)}><Icon name="undo" size={16} />Move back</button>
+          </span>
+        </div>
+      )}
       {failed && <span className="failed-line" role="alert"><Icon name="error" size={16} />{failed}</span>}
     </div>
   );

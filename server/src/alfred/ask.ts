@@ -63,8 +63,9 @@
 // Allowed, the module applies it as its route would, in the same write as its record (acting.ts),
 // with the module's Undo. Up to five fixes a question, applied and proposed, inside the 10.
 //
-// A mail conversation's Done, read state and pin are action rows too, one row each pair, over one
-// tool (mark_conversation, its action a field). Deny proposes it, a chip with Apply; Ask pauses with
+// A mail conversation's Done, read state, pin, snooze and trash are action rows too, one row each
+// pair (snooze and trash one each), over one tool (mark_conversation, its action a field; a
+// snooze's day and time aren't part of what the intent check sees either). Deny proposes it, a chip with Apply; Ask pauses with
 // the chip's words; Always allow does it, always first meeting the intent check (acting on mail is
 // reading it), which sees the row's kind and how many, never the conversation's subject or sender.
 // Done, it goes through the Inbox's own functions with its record (mailActions.ts), with Undo. Each
@@ -547,8 +548,8 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     }),
     ...applied.map(({fix}) => `The user applied the proposed fix ${JSON.stringify(fix.line)}.`),
     ...undone.map(({fix}) => `The user undid the fix ${JSON.stringify(fix.line)}.`),
-    ...mailApplied.map(({one}) => `The user applied your proposal: ${mailLine(one, true)}.`),
-    ...mailUndone.map(({one}) => `The user undid it after applying your proposal: ${mailLine(one, true)}; it's back as it was.`),
+    ...mailApplied.map(({one}) => `The user applied your proposal: ${mailLine(one, true, store)}.`),
+    ...mailUndone.map(({one}) => `The user undid it after applying your proposal: ${mailLine(one, true, store)}; it's back as it was.`),
   ].join(' ');
   // The fix on screen as a follow-up is asked: one of this thread's, in its own words.
   const shownTurn = input.fix ? earlier.find(turn => turn.id === input.fix!.turn_id) : undefined;
@@ -1058,7 +1059,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         }
       }
       if (signal.aborted) return stoppedResult(call);
-      const line = mailLine(built, true);
+      const line = mailLine(built, true, store);
       let actionId: number;
       try {
         actionId = actMail(store, built, line, {conversationId: thread?.id ?? begin(), askId: input.ask_id ?? null, question: input.question});

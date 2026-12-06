@@ -45,6 +45,8 @@ export const INTENT_KINDS: Record<string, string> = {
   'mark_conversation.done': 'conversations in the user\'s mail marked done (out of their Inbox), or moved back to their Inbox',
   'mark_conversation.read': 'conversations in the user\'s mail marked read or unread',
   'mark_conversation.pin': 'conversations in the user\'s mail pinned, or unpinned',
+  'mark_conversation.snooze': 'conversations in the user\'s mail snoozed (out of their Inbox until a time)',
+  'mark_conversation.trash': 'conversations in the user\'s mail moved to Trash',
 };
 
 /** The tools whose making meets the check in a chat that has read mail, as ask.ts's tool loop runs them; an action's call meets it in its own path. */

@@ -4,8 +4,11 @@
 // not. Refused, the chip stays and says why. What he did himself is its line in the past: its words
 // open the conversation, Undo sends his undo and then says Undone, a read change still on its way
 // waits with no Undo, and one changed since says it can no longer be undone. A stopped answer's
-// trail names what he did as its line does. The server is faked at fetch.
-import type {AnswerMailActionOut, AnswerOut, ConversationUndo, MailProposalOut} from '@setpoint/shared';
+// trail names what he did as its line does. A snooze's chip says until when and its toast says so as
+// the Inbox's does, refused in the chip once that time has passed; a trash's chip moves it to Trash.
+// His trash line waits while its commands do, its words opening nothing while it's in Trash, and a
+// refused one shows the provider's words with Try again and Move back. The server is faked at fetch.
+import type {AnswerMailActionOut, AnswerOut, CommandOut, ConversationUndo, MailProposalOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
@@ -20,7 +23,7 @@ const MARKED = 'Marked ‘Lease renewal terms’ from Parkside done';
 const UNDO: ConversationUndo = {emails: [{id: 4, done_at: '2026-10-06T12:00:00.000Z', opened_before_done: true, pinned_at: null, snoozed_until: null, returned_at: null, trash_due_at: null}], read: [], trashed: []};
 
 const proposal = (fields: Partial<MailProposalOut> = {}): MailProposalOut => ({action: 'inbox', message_id: 4, subject: 'Lease renewal terms', from: 'Parkside', line: BACK, ...fields});
-const mailAction = (fields: Partial<AnswerMailActionOut> = {}): AnswerMailActionOut => ({action_id: 1, kind: 'mail', action: 'done', message_id: 4, line: MARKED, undo: 'ready', ...fields});
+const mailAction = (fields: Partial<AnswerMailActionOut> = {}): AnswerMailActionOut => ({action_id: 1, kind: 'mail', action: 'done', message_id: 4, line: MARKED, undo: 'ready', commands: [], ...fields});
 
 let turns = 300;
 const turn = (fields: Partial<AnswerOut>): AnswerOut => ({
@@ -44,12 +47,17 @@ beforeEach(() => {
     const path = url.pathname.replace(/^\/api/, '');
     const method = init?.method ?? 'GET';
     if (method !== 'GET') sent.push({path, body: init?.body ? JSON.parse(String(init.body)) : null});
-    if (/^\/mail\/conversations\/\d+\/(done|read|pin)$/.test(path)) {
+    if (/^\/mail\/conversations\/\d+\/(done|read|pin|snooze|trash)$/.test(path)) {
       if (refuseChange) return json({error: {code: 'provider', message: 'Gmail refused it.'}}, 502);
       return json({commands: [], undo: UNDO});
     }
     if (path === '/mail/conversations/undo') return json({commands: [], undo: UNDO});
     if (path === '/alfred/acted') return new Response(null, {status: 204});
+    const moved = /^\/commands\/(\d+)\/move-back$/.exec(path);
+    if (moved) {
+      for (const [key, one] of stored) stored.set(key, {...one, commands: one.commands.map(command => (command.id === Number(moved[1]) ? {...command, state: 'reverted' as const} : command))});
+      return json(command({id: Number(moved[1]), state: 'reverted'}));
+    }
     const id = /^\/alfred\/actions\/(\d+)/.exec(path);
     if (id) {
       const now = stored.get(Number(id[1]))!;
@@ -68,6 +76,7 @@ beforeEach(() => {
 afterEach(() => {
   dismissToast();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 async function card(fields: Partial<AnswerOut>, onOpen = vi.fn()) {
@@ -156,4 +165,82 @@ test('a stopped answer\'s trail names what he did to the conversation as its lin
   await card({actions: [mailAction()], stopped: true, answer: null, trail: [{tool: 'acted', kind: 'mail', action: 'done', line: MARKED}]});
   await expect.element(line(MARKED)).toBeVisible();
   expect([...document.querySelectorAll('.trail .done-step')].map(step => step.textContent)).toEqual([MARKED]);
+});
+
+const command = (fields: Partial<CommandOut> = {}): CommandOut => ({
+  id: 70, target: 'message', target_id: 4, kind: 'trash', state: 'confirmed', provider: 'gmail', provider_message: null,
+  retry: null, can_retry: false, can_move_back: false, previous: null, created_at: SEED_NOW, settled_at: null, ...fields,
+});
+// Mon Oct 12 at 9:00 AM, by the seed's zone.
+const MONDAY = '2026-10-12T16:00:00.000Z';
+const SNOOZE = 'Snooze ‘Lease renewal terms’ from Parkside until Mon at 9:00 AM';
+const TRASH = 'Move ‘Lease renewal terms’ from Parkside to Trash';
+const TRASHED = 'Moved ‘Lease renewal terms’ from Parkside to Trash';
+const snoozeChip = () => page.getByRole('region', {name: 'Proposal: snooze'});
+const trashChip = () => page.getByRole('region', {name: 'Proposal: move to Trash'});
+
+test('a snooze\'s chip says until when; Apply snoozes it until then as the Inbox does, the toast saying until when, and Undo puts it back', async () => {
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  vi.setSystemTime(SEED_NOW);
+  const {turnId} = await card({mail: [proposal({action: 'snooze', until: MONDAY, line: SNOOZE})]});
+  await expect.element(snoozeChip().getByText(SNOOZE)).toBeVisible();
+  await userEvent.click(snoozeChip().getByRole('button', {name: 'Apply'}));
+  await expect.element(page.getByText('Snoozed until Mon 9:00 AM')).toBeVisible();
+  await expect.poll(() => snoozeChip().query()).toBeNull();
+  await expect.poll(() => sent).toEqual([
+    {path: '/mail/conversations/4/snooze', body: {until: MONDAY}},
+    {path: '/alfred/acted', body: {turn_id: turnId, index: 0, mail: true, acted: true}},
+  ]);
+  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
+  await expect.element(snoozeChip()).toBeVisible();
+  await expect.poll(() => sent.slice(2).map(one => one.path)).toEqual(['/mail/conversations/undo', '/alfred/acted']);
+});
+
+test('a snooze\'s chip once its time has passed: Apply is refused in the chip, and nothing is sent', async () => {
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  vi.setSystemTime(Date.parse(MONDAY) + 60_000);
+  await card({mail: [proposal({action: 'snooze', until: MONDAY, line: SNOOZE})]});
+  await userEvent.click(snoozeChip().getByRole('button', {name: 'Apply'}));
+  await expect.element(snoozeChip().getByText('Failed to snooze, that time has passed')).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
+test('a trash\'s chip: Apply moves it to Trash as the Inbox does, the toast says so, and Undo brings it back', async () => {
+  await card({mail: [proposal({action: 'trash', line: TRASH})]});
+  await expect.element(trashChip().getByText(TRASH)).toBeVisible();
+  await userEvent.click(trashChip().getByRole('button', {name: 'Apply'}));
+  await expect.element(page.getByText('Moved to Trash')).toBeVisible();
+  await expect.poll(() => sent.map(one => one.path)).toEqual(['/mail/conversations/4/trash', '/alfred/acted']);
+  await userEvent.click(page.getByRole('button', {name: 'Undo'}));
+  await expect.element(trashChip()).toBeVisible();
+});
+
+test('his snooze is its line in the past, opening the conversation, with Undo', async () => {
+  const SNOOZED = 'Snoozed ‘Lease renewal terms’ from Parkside until Mon at 9:00 AM';
+  const {onOpen} = await card({actions: [mailAction({action: 'snooze', line: SNOOZED})]});
+  await userEvent.click(line(SNOOZED).getByRole('button', {name: SNOOZED}));
+  expect(onOpen).toHaveBeenCalledWith(4);
+  await expect.element(line(SNOOZED).getByRole('button', {name: 'Undo'})).toBeVisible();
+});
+
+test('his trash waits with no Undo while its commands do; confirmed, it has Undo, and its words open nothing while it\'s in Trash', async () => {
+  await card({actions: [
+    mailAction({action: 'trash', line: TRASHED, undo: 'waiting', commands: [command({state: 'pending'})]}),
+    mailAction({action_id: 2, action: 'trash', line: 'Moved ‘Rent receipt’ from Parkside to Trash', commands: [command({id: 71})]}),
+  ]});
+  await expect.element(line(TRASHED).getByLabelText('Saving')).toBeVisible();
+  expect(line(TRASHED).getByRole('button', {name: 'Undo'}).query()).toBeNull();
+  const confirmed = line('Moved ‘Rent receipt’ from Parkside to Trash');
+  await expect.element(confirmed.getByRole('button', {name: 'Undo'})).toBeVisible();
+  expect(confirmed.getByRole('button', {name: 'Moved ‘Rent receipt’ from Parkside to Trash'}).query()).toBeNull();
+});
+
+test('his trash refused by its provider shows its words with Try again and Move back; Move back says Moved back', async () => {
+  await card({actions: [mailAction({action: 'trash', line: TRASHED, undo: 'waiting', commands: [command({state: 'failed', provider_message: 'Mailbox is locked', can_retry: true, can_move_back: true})]})]});
+  await expect.element(line(TRASHED).getByRole('alert')).toHaveTextContent('Mailbox is locked.');
+  await expect.element(line(TRASHED).getByRole('button', {name: 'Try again'})).toBeVisible();
+  expect(line(TRASHED).getByRole('button', {name: 'Undo'}).query()).toBeNull();
+  await userEvent.click(line(TRASHED).getByRole('button', {name: 'Move back'}));
+  await expect.element(line(TRASHED).getByText('Moved back')).toBeVisible();
+  expect(sent.map(one => one.path)).toEqual(['/commands/70/move-back']);
 });

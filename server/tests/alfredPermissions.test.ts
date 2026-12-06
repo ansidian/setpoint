@@ -107,7 +107,7 @@ test('GET /api/alfred/permissions: his own rows in Mail, Calendar and tasks, and
   const {c} = await pageWorld();
   const out = (await c.send('GET', '/api/alfred/permissions')).body;
   expect(out.sections.map((section: {name: string; rows: {name: string}[]}) => [section.name, section.rows.map(row => row.name)])).toEqual([
-    ['Mail', ['Search and read mail', 'Read PDF attachments', 'Mark done', 'Mark read or unread', 'Pin']],
+    ['Mail', ['Search and read mail', 'Read PDF attachments', 'Mark done', 'Mark read or unread', 'Pin', 'Snooze', 'Trash']],
     ['Calendar and tasks', ['Read the calendar and tasks', 'Create events and tasks', 'Change events and tasks', 'Complete tasks', 'Delete events and tasks']],
     ['Alfred', ['Write drafts', 'Set check-ins']],
   ]);

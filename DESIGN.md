@@ -307,7 +307,7 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   can work) leading with the item's glyph, `event` or `task_alt`, Jobs' `work` for a fix he
   applied, or for a change to a mail conversation the Inbox's own glyph for it (Done `check`, back
   to the Inbox `inbox`, read `mark_email_read`, unread `mark_email_unread`, pin `keep`, unpin
-  `keep_off`), which also leads his mail proposal's chip and its trail step, and the trail's step
+  `keep_off`, snooze `snooze`, trash `delete`), which also leads his mail proposal's chip and its trail step, and the trail's step
   for a proposal to complete `task_alt` and to delete `delete`,
   a push Setpoint will send (a reminder or Time to Leave, a 16 px bell right after the detail's
   date and time, its tip saying what will come) `notifications` in `sunGlyph` with a faint glow, a Settings page its

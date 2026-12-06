@@ -358,23 +358,27 @@ export function searchedLine(searched: readonly string[]): string | null {
   return `Searched ${quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}` : quoted[0]}`;
 }
 
-/** Each mail action's glyph, the Inbox's own for it: Done's check, the Inbox, read and unread, pin and unpin. */
-export const MAIL_GLYPHS: Record<MailAction, IconName> = {done: 'check', inbox: 'inbox', read: 'mark_email_read', unread: 'mark_email_unread', pin: 'keep', unpin: 'keep_off'};
+/** Each mail action's glyph, the Inbox's own for it: Done's check, the Inbox, read and unread, pin and unpin, Snooze and Trash. */
+export const MAIL_GLYPHS: Record<MailAction, IconName> = {
+  done: 'check', inbox: 'inbox', read: 'mark_email_read', unread: 'mark_email_unread', pin: 'keep', unpin: 'keep_off', snooze: 'snooze', trash: 'delete',
+};
 
 /** A mail action as the trail says he prepared it, never naming the conversation: "mark a conversation done". */
 const MAIL_STEP_WORDS: Record<MailAction, string> = {
   done: 'mark a conversation done', inbox: 'move a conversation back to the Inbox', read: 'mark a conversation read', unread: 'mark a conversation unread',
-  pin: 'pin a conversation', unpin: 'unpin a conversation',
+  pin: 'pin a conversation', unpin: 'unpin a conversation', snooze: 'snooze a conversation', trash: 'move a conversation to Trash',
 };
 
 /**
  * What the toast says once the user applied his mail proposal, as the Inbox's own actions say it
- * (Mark unread has no toast of its own there, so its words are new), and its chip's name.
+ * (Mark unread has no toast of its own there, so its words are new), and its chip's name. A snooze's
+ * toast says until when, as the Inbox's does (snoozedLine): its `done` here stands in.
  */
 export const MAIL_TOAST_WORDS: Record<MailAction, {done: string; failed: string; chip: string}> = {
   done: {done: 'Marked Done', failed: 'Failed to mark Done', chip: 'mark done'}, inbox: {done: 'Back in the Inbox', failed: 'Failed to move back to the Inbox', chip: 'back to the Inbox'},
   read: {done: 'Marked as read', failed: 'Failed to mark read', chip: 'mark read'}, unread: {done: 'Marked as unread', failed: 'Failed to mark unread', chip: 'mark unread'},
   pin: {done: 'Pinned', failed: 'Failed to pin', chip: 'pin'}, unpin: {done: 'Unpinned', failed: 'Failed to unpin', chip: 'unpin'},
+  snooze: {done: 'Snoozed', failed: 'Failed to snooze', chip: 'snooze'}, trash: {done: 'Moved to Trash', failed: 'Failed to move to Trash', chip: 'move to Trash'},
 };
 
 /**
