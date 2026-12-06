@@ -904,9 +904,12 @@ export function ComposerWindows() {
   }, [any]);
   // Alfred's window, when it's up, keeps the row's right end: its bar's width when folded.
   const alfredMinimized = useAlfredMinimized();
-  const reserve = useAlfredWindowed() ? alfredWindowWidth(room, true, alfredMinimized) + WINDOW_GAP : 0;
+  const alfred = useAlfredWindowed();
+  const reserve = alfred ? alfredWindowWidth(room, true, alfredMinimized) + WINDOW_GAP : 0;
   const left = Math.max(0, room - reserve);
-  const {fold, hidden} = left ? arrangeWindows(windows, left) : {fold: [], hidden: []};
+  // Beside Alfred's window, even the folded draft touched last goes into "+N" when its bar doesn't
+  // fit: on Calendar the row ends at the right pane's edge while every window is folded.
+  const {fold, hidden} = room ? arrangeWindows(windows, left, alfred) : {fold: [], hidden: []};
   // Folded in the store, so a window stays folded until the user brings it back.
   useLayoutEffect(() => foldWindows(fold));
   if (!any) return null;

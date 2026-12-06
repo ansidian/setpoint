@@ -173,9 +173,11 @@ export interface WindowSlot {
 /**
  * Fits the windows into `room` px: the ones touched longest ago fold to their title bars first,
  * and once even the bars don't fit the oldest go into the "+N" chip. The window touched last
- * always stays as it is. Answers which to fold and which to hide, oldest first.
+ * always stays as it is, unless Alfred's window holds the row's right end (`beside`) and it's
+ * folded too: then it goes into the chip last, so the row shows something even when no bar fits.
+ * Answers which to fold and which to hide, oldest first.
  */
-export function arrangeWindows(windows: WindowSlot[], room: number): {fold: number[]; hidden: number[]} {
+export function arrangeWindows(windows: WindowSlot[], room: number, beside = false): {fold: number[]; hidden: number[]} {
   const byAge = [...windows].sort((a, b) => a.touched - b.touched);
   const newest = byAge.at(-1)?.key;
   const folded = new Set(windows.filter(one => one.minimized).map(one => one.key));
@@ -194,7 +196,7 @@ export function arrangeWindows(windows: WindowSlot[], room: number): {fold: numb
   }
   for (const one of byAge) {
     if (width() <= room) break;
-    if (one.key !== newest) hidden.add(one.key);
+    if (one.key !== newest || (beside && folded.has(one.key))) hidden.add(one.key);
   }
   return {fold, hidden: [...hidden]};
 }

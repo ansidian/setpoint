@@ -45,7 +45,8 @@
 // (place.ts) that the pane and its window take in turn, so what's typed, the fold, Cc and Bcc and
 // the caret carry across. A window's title (the subject, or "New message") folds it to its title
 // bar and back; when the windows don't all fit, the one touched longest ago folds first, and once
-// even the bars don't fit the oldest go into a "+N" chip (logic/composer.ts › arrangeWindows). A
+// even the bars don't fit the oldest go into a "+N" chip (logic/composer.ts › arrangeWindows),
+// beside Alfred's window even the folded one touched last. A
 // window's × closes it as Esc does, except on a reply or forward whose own email the reader shows
 // (not a selection's stack, which shows no one email): there it docks, the composer under that
 // email, and the pane's composer, if another, gives way. A new message's × always closes it. Esc

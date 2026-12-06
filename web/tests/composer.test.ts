@@ -146,7 +146,7 @@ describe('a forward\'s header lines, as the server writes them', () => {
 describe('the composer\'s windows, when they don\'t all fit', () => {
   // Keys 1, 2, 3… popped out in that order; `touched` says which was touched longest ago.
   const windows = (touched: number[], minimized: number[] = []) => touched.map((at, index) => ({key: index + 1, touched: at, minimized: minimized.includes(index + 1)}));
-  test.each<[string, ReturnType<typeof windows>, number, {fold: number[]; hidden: number[]}]>([
+  test.each<[string, ReturnType<typeof windows>, number, {fold: number[]; hidden: number[]}, boolean?]>([
     ['two fit side by side', windows([1, 2]), 1200, {fold: [], hidden: []}],
     // 560 × 3 + 2 gaps is 1704; folding the oldest makes 1464, the next 1224.
     ['the one touched longest ago folds first, then the next', windows([1, 2, 3]), 1300, {fold: [1, 2], hidden: []}],
@@ -156,8 +156,14 @@ describe('the composer\'s windows, when they don\'t all fit', () => {
     ['once even the bars don\'t fit, the oldest go into the chip', windows([1, 2, 3, 4]), 1300, {fold: [1, 2, 3], hidden: [1]}],
     ['the window touched last always stays as it is', windows([1, 2]), 400, {fold: [1], hidden: [1]}],
     ['one window wider than the room only narrows', windows([1]), 400, {fold: [], hidden: []}],
-  ])('%s', (_, slots, room, expected) => {
-    expect(arrangeWindows(slots, room)).toEqual(expected);
+    // Beside Alfred's window: a folded window touched last goes into the chip, the oldest first.
+    ['beside Alfred, a folded one touched last that doesn\'t fit goes into the chip', windows([1], [1]), 196, {fold: [], hidden: [1]}, true],
+    ['beside Alfred, two folded that don\'t fit go in oldest first', windows([2, 1], [1, 2]), 196, {fold: [], hidden: [2, 1]}, true],
+    ['beside Alfred, a folded one that fits stays', windows([1], [1]), 320, {fold: [], hidden: []}, true],
+    ['beside Alfred, an open one touched last still stays as it is', windows([1]), 196, {fold: [], hidden: []}, true],
+    ['away from Alfred, a folded one touched last stays', windows([1], [1]), 196, {fold: [], hidden: []}],
+  ])('%s', (_, slots, room, expected, beside = false) => {
+    expect(arrangeWindows(slots, room, beside)).toEqual(expected);
   });
 
   test('they line up leftward in the order they popped out, a hidden one taking no room, the chip after the last shown', () => {

@@ -16,7 +16,8 @@
 // pay rent done" completed by him, its line opening the task, and Undo reopening it; and with Mark
 // done on Always allow, "mark the Northwind email done" taking it out of the Inbox, and Undo bringing it back;
 // and with Trash on Ask, "move the Northwind email to Trash" pausing him with its line, Allow moving it
-// to Trash at its provider, and Undo bringing it back out.
+// to Trash at its provider, and Undo bringing it back out. And his window and a new message's,
+// folded, ending left of Calendar's right pane so its editor's Create can be pressed.
 // Settings › Alfred is settings.spec.ts's.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -27,7 +28,7 @@ import {SEED_NOW} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {ERRANDS, ERRANDS_QUESTION, errandsAlfred, FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
-import {cleanUp, drawn, holdToast, noResultWaiting, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, drawn, holdToast, noResultWaiting, rested, startSetpoint, test, until} from './harness.ts';
 import {swipe} from './phoneHelpers.ts';
 
 after(cleanUp);
@@ -829,5 +830,48 @@ test('on the phone a chat row swipes left for Archive and Delete; all the way ar
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
+  }
+});
+
+test('folded window bars on Calendar end left of its right pane, so the editor\'s Create and Cancel can be pressed; on Inbox the row still ends 16 px from the right edge', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    const page = await chatsPage(setpoint, 1440);
+    await page.getByRole('button', {name: 'New chat'}).first().click();
+    await page.getByLabel('Ask Alfred').fill('what is on today?');
+    await page.keyboard.press('Enter');
+    await pane(page).locator('.ans', {hasText: 'Noted: what is on today?'}).waitFor();
+    // On Inbox: Alfred's window, folded to its bar, and a new message's window folded beside it.
+    await page.locator('aside.sb .nav', {hasText: 'Inbox'}).click();
+    await page.locator('.list .row').first().waitFor();
+    await alfredWindow(page).getByRole('button', {name: 'Minimize the window'}).click();
+    await alfredWindow(page).getByRole('button', {name: 'Open the window'}).waitFor();
+    await page.keyboard.press('c');
+    await page.locator('.cmp-window .composer').waitFor();
+    await page.locator('.cmp-window').getByRole('button', {name: 'Minimize the window'}).click();
+    await page.locator('.cmp-window.min').waitFor();
+    // In CSS px: the root's zoom scales the screen's.
+    const fromRight = () => page.evaluate(() => (document.querySelector('.main')!.getBoundingClientRect().right - document.querySelector('.alf-window')!.getBoundingClientRect().right) / Number(getComputedStyle(document.documentElement).zoom || 1));
+    await until('on Inbox the bars end 16 px from the right edge', fromRight, gap => Math.round(gap) === 16);
+
+    // Calendar's editor, a new event: its Create and Cancel are what's under the pointer, the bars left of the pane.
+    await page.locator('aside.sb .nav', {hasText: 'Calendar'}).click();
+    await page.keyboard.press('c');
+    const form = page.getByRole('form', {name: 'New event'});
+    await form.waitFor();
+    const pressable = (name: string) => form.getByRole('button', {name}).evaluate(button => {
+      const box = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    });
+    const edges = () => page.evaluate(() => {
+      const right = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().right;
+      return {alfred: right('.alf-window'), draft: right('.cmp-window'), pane: document.querySelector('.cal-content > .rpane')!.getBoundingClientRect().left};
+    });
+    await until('the bars end left of the pane', edges, at => at.alfred < at.pane && at.draft < at.pane);
+    assert.ok(await rested(() => pressable('Create event')), 'Create can be pressed');
+    assert.ok(await rested(() => pressable('Cancel')), 'Cancel can be pressed');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
   }
 });
