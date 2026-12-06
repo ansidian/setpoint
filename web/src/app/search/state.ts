@@ -232,7 +232,7 @@ export interface Alfred {
   // one was pressed and is on its way; `answerPause` sends it.
   pause?: AskPauseOut | null;
   pauseAnswering?: boolean;
-  answerPause?: (allow: boolean) => void;
+  answerPause?: (allow: boolean, ticked?: number[]) => void;
   // Archived: the follow-up field is disabled.
   readOnly?: boolean;
   // The server's words for the last question that failed, and that question, for the field again.

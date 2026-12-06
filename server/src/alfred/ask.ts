@@ -29,7 +29,7 @@
 // A tool whose row in Settings › Alfred is Ask pauses the turn before it runs (pauses.ts): whoever
 // asked hears what he wants to do and its deadline, and the tool runs only on Allow. Denied, or
 // unanswered by the deadline, its result says so and he carries on without it; Stop ends the turn as
-// Stop does. Several in one response are asked one at a time, in order, and the trail takes a step
+// Stop does. Several reads in one response are asked one at a time, in order, and the trail takes a step
 // only once it's allowed. A check-in's run has nobody to ask, so there Ask counts as allowed.
 // From its first pause until its turn ends, the question shows in its chat wherever the chat is
 // read (answering.ts): a new chat is kept from then, so a reload or another screen finds it.
@@ -71,6 +71,11 @@
 // Done, it goes through the Inbox's own functions with its record (mailActions.ts), with Undo. Each
 // counts in the 10.
 //
+// The actions of one row a model call asks about (Ask, or dropped to it) pause once, with a list:
+// they're asked about together once the loop reaches a call that isn't an action, or the call's end,
+// a pause for each row in the order its first came. The user can untick any before Allow: the ticked
+// are done, and the rest fall back to proposals, as a denial does. One alone pauses as before.
+//
 // A model call that resumes him after a pause isn't counted
 // against the step limit, so asking can't use it up. What he did stays done on a stopped or failed
 // answer: such a turn is kept for its actions, which nothing rolls back.
@@ -103,6 +108,7 @@ import {actionMode, actionRow, askedTools, deniedTools, MAIL_TOOL, mailTool, per
 import {actMail, failedMail, mailLine, mailProposalFor} from './mailActions.ts';
 import type {AlfredPermission} from './permissions.ts';
 import {PAUSE_WINDOW_MS, pausesOfChat, raisePause} from './pauses.ts';
+import type {PauseOutcome} from './pauses.ts';
 import {answeringEnded, dropIfUnanswered, pauseEnded, pauseShown, trailTaken} from './answering.ts';
 import {checkInDue} from '../domain/checkInTime.ts';
 import {sheetMoment} from '../domain/checkInSheet.ts';
@@ -197,6 +203,26 @@ function wholeInput(call: {id: string; name: string; partialJson: string}): Tool
 const stoppedResult = (call: {id: string}): ToolResult => ({id: call.id, output: JSON.stringify({error: STOPPED_RESULT}), error: true});
 
 /** What the user does to a proposal of each kind, and what's done once he does it himself. */
+/**
+ * An action asked about, waiting for its row's pause (the actions of one row in a model call are
+ * asked together): its line in the pause, and what its answer does.
+ */
+interface Asking {
+  call: ToolCall;
+  row: AlfredPermission;
+  line: string;
+  // A Jobs fix, counted against MAX_FIXES while it waits.
+  fix?: boolean;
+  finish: (verdict: PauseOutcome | 'unticked') => ToolResult | Promise<ToolResult>;
+}
+
+/** Why an action asked about falls back to a proposal. */
+const WHY: Record<'denied' | 'expired' | 'unticked', string> = {
+  denied: 'The user denied doing it directly',
+  expired: 'The user didn\'t answer in time',
+  unticked: 'The user left it out when they allowed the others',
+};
+
 const VERB: Record<ProposalAction, string> = {create: 'create', change: 'save', complete: 'complete', delete: 'delete'};
 const DONE_WORDS: Record<ProposalAction, string> = {
   create: 'created on the user\'s calendar', change: 'changed on the user\'s calendar', complete: 'marked done in the user\'s Todoist', delete: 'deleted from the user\'s calendar',
@@ -643,7 +669,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     };
     // The pauses raised in no chat yet (no ask id), given the new chat's id once kept, and the calls denied (asked again, denied unasked).
     const raised: number[] = [];
-    const denials = new Map<string, string>();
+    const denials = new Map<string, PauseOutcome>();
     // The intent check's verdict for each kind (and, for an action, how many) this question, asked once: its request is the same each time.
     const intents = new Map<string, Promise<IntentVerdict>>();
     // What he did himself this question (alfred_actions' ids), with their lines, and the calls whose
@@ -660,7 +686,10 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
     // His proposals to change a mail conversation this question, for the user's Apply.
     const mails: MailProposalOut[] = [];
     // What a question has taken of its MAX_ACTIONS: done, proposed, fixes and mail proposals.
-    const taken = () => context.proposals.length + actions.length + (context.fixes?.length ?? 0) + mails.length;
+    const taken = () => context.proposals.length + actions.length + (context.fixes?.length ?? 0) + mails.length + waitingCount();
+    // The actions this model call asks about, waiting to be asked together, by their row (see `held`).
+    const waiting = new Map<string, {row: AlfredPermission; members: {slot: number; ask: Asking}[]}>();
+    const waitingCount = (fixes = false) => [...waiting.values()].reduce((sum, group) => sum + group.members.filter(one => !fixes || one.ask.fix).length, 0);
     // A pause was raised in this model call's tools: the call that resumes him isn't a step.
     let raisedNow = false;
     // How many of each action tool he did, all told and before this model call.
@@ -735,21 +764,23 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
               continue;
             }
             if (isActionTool(call.name)) {
-              results.push(await actionCall(call, turn.toolCalls));
+              held(results, await actionCall(call, turn.toolCalls));
               continue;
             }
             if (call.name === MAIL_TOOL) {
               // Its result names the conversation, by its subject and sender.
               readMail = true;
-              results.push(await mailCall(call, turn.toolCalls));
+              held(results, await mailCall(call, turn.toolCalls));
               continue;
             }
             const fixing = fixingOf(registered, call.name)?.fixing;
             if (fixing) {
               if (readsMail(call.name, registeredTools)) readMail = true;
-              results.push(await fixCall(call, turn.toolCalls, fixing));
+              held(results, await fixCall(call, turn.toolCalls, fixing));
               continue;
             }
+            // Any other call waits for the actions before it to be asked about.
+            await askWaiting(results);
             let row = asked.get(call.name);
             if (!row && readMail && makes(call.name)) {
               // A chat that has read mail: unless the check confirms the user asked, it drops to Ask.
@@ -792,6 +823,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
             const outcome = runTool(context, call.name, call.input);
             results.push({id: call.id, output: outcome.output, ...(outcome.error ? {error: true} : {}), ...(outcome.document ? {document: outcome.document} : {})});
           }
+          await askWaiting(results);
           resuming = raisedNow;
           raisedNow = false;
           doneEarlier = new Map(doneBy);
@@ -854,10 +886,64 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       const before = denials.get(key);
       if (before) return before;
       raisedNow = true;
+      const verdict = (await raise(call.name, line)).outcome;
+      if (verdict === 'denied' || verdict === 'expired') denials.set(key, verdict);
+      return verdict;
+    }
+
+    /**
+     * An action call's result, or its place kept while it waits to be asked about: the actions of
+     * one row in one model call are asked about together, once the loop reaches a call that isn't
+     * an action, or the model call's end.
+     */
+    function held(results: ToolResult[], prepared: ToolResult | Asking) {
+      if (!('finish' in prepared)) {
+        results.push(prepared);
+        return;
+      }
+      const slot = results.push(stoppedResult(prepared.call)) - 1;
+      const group = waiting.get(prepared.row.id) ?? {row: prepared.row, members: []};
+      group.members.push({slot, ask: prepared});
+      waiting.set(prepared.row.id, group);
+    }
+
+    /**
+     * Asks about the actions waiting, a pause for each row in the order its first came, and puts
+     * each one's result in its place. One alone pauses as any call does; several pause once, with
+     * a list the user can untick. A call denied before in this question is denied again unasked.
+     */
+    async function askWaiting(results: ToolResult[]) {
+      while (waiting.size) {
+        const [id, group] = waiting.entries().next().value!;
+        const keyOf = (ask: Asking) => `${ask.call.name} ${JSON.stringify(ask.call.input)}`;
+        const fresh = group.members.filter(one => !denials.has(keyOf(one.ask)));
+        let outcomes: (PauseOutcome | 'unticked')[] = [];
+        if (fresh.length === 1) outcomes = [await pause(fresh[0]!.ask.call, group.row, fresh[0]!.ask.line)];
+        else if (fresh.length > 1) {
+          raisedNow = true;
+          const verdict = await raise(fresh[0]!.ask.call.name, group.row.name, fresh.map(one => one.ask.line));
+          outcomes = fresh.map((_, index) => (verdict.outcome === 'allowed' && !verdict.ticked.includes(index) ? 'unticked' : verdict.outcome));
+          fresh.forEach((one, index) => {
+            const outcome = outcomes[index]!;
+            if (outcome === 'denied' || outcome === 'expired' || outcome === 'unticked') denials.set(keyOf(one.ask), outcome === 'expired' ? 'expired' : 'denied');
+          });
+        }
+        // The group leaves the waiting before its results are made: each takes a place in the count as it's done or proposed.
+        waiting.delete(id);
+        for (const one of group.members) {
+          const index = fresh.indexOf(one);
+          const outcome = index >= 0 ? outcomes[index]! : denials.get(keyOf(one.ask)) as 'denied' | 'expired';
+          results[one.slot] = await one.ask.finish(outcome);
+        }
+      }
+    }
+
+    /** Raises a pause and waits for it, shown in its chat: its deadline one cache window from the start of the model call that led to it. */
+    async function raise(tool: string, line: string, items?: string[]) {
       const deadline = new Date(Date.parse(callStarted) + PAUSE_WINDOW_MS).toISOString();
       // A pause that can be answered (it has an ask id) shows in its chat, a new one kept for it.
       const chat = input.ask_id ? thread?.id ?? begin() : null;
-      const raisedPause = raisePause(store, {askId: input.ask_id ?? null, conversationId: chat, tool: call.name, line, deadline}, signal);
+      const raisedPause = raisePause(store, {askId: input.ask_id ?? null, conversationId: chat, tool, line, items, deadline}, signal);
       listener.paused?.(raisedPause.pause);
       if (chat === null) raised.push(raisedPause.pause.pause_id);
       else {
@@ -867,7 +953,6 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       const verdict = await raisedPause.outcome;
       listener.resumed?.(raisedPause.pause.pause_id);
       if (chat !== null) pauseEnded(store, chat, input.ask_id!);
-      if (verdict === 'denied' || verdict === 'expired') denials.set(key, verdict);
       return verdict;
     }
 
@@ -897,7 +982,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
      * its row in Settings › Alfred says (see the top of this file). `calls` are the model call's own,
      * for how many of this kind the intent check is asked about.
      */
-    async function actionCall(call: ToolCall, calls: ToolCall[]): Promise<ToolResult> {
+    async function actionCall(call: ToolCall, calls: ToolCall[]): Promise<ToolResult | Asking> {
       const name = call.name as ActionTool;
       const refused = (reason: string): ToolResult => ({id: call.id, output: JSON.stringify({error: reason}), error: true});
       if (taken() >= MAX_ACTIONS) return refused(TOO_MANY);
@@ -931,14 +1016,19 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       }
       const today = localDay(isoNow(store), store.timeZone);
       if (mode === 'ask') {
-        const verdict = await pause(call, row!, actionLine(built, store.timeZone, today, false));
-        if (verdict === 'stopped') return stoppedResult(call);
-        if (verdict !== 'allowed') {
-          fellBack.add(key);
-          const why = verdict === 'denied' ? 'The user denied doing it directly' : 'The user didn\'t answer in time';
-          return keep({note: `${why}, so it's proposed instead: a card in your answer they can ${VERB[action]} themselves. Say so in a few words; never say it was done.`});
-        }
+        return {call, row: row!, line: actionLine(built, store.timeZone, today, false), finish: verdict => {
+          if (verdict === 'stopped') return stoppedResult(call);
+          if (verdict !== 'allowed') {
+            fellBack.add(key);
+            return keep({note: `${WHY[verdict]}, so it's proposed instead: a card in your answer they can ${VERB[action]} themselves. Say so in a few words; never say it was done.`});
+          }
+          return doIt(built);
+        }};
       }
+      return doIt(built);
+
+      /** Does it: allowed by its row, or by the user. */
+      function doIt(built: ProposalOut): ToolResult {
       if (signal.aborted) return stoppedResult(call);
       const line = actionLine(built, store.timeZone, today, true);
       let done: ReturnType<typeof act>;
@@ -958,6 +1048,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       took({tool: 'acted', kind: action, item_kind: built.kind, line});
       const shown = action === 'delete' ? 'shown in your answer (a delete has no Undo)' : 'shown in your answer with Undo';
       return {id: call.id, output: JSON.stringify({done: true, did: line, note: `It's done: ${DONE_WORDS[action]} now, ${shown}. Say so in a few words.`})};
+      }
     }
 
     /**
@@ -966,11 +1057,11 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
      * the intent check first: a module's reads count as mail read. Up to MAX_FIXES a question,
      * applied and proposed, inside the MAX_ACTIONS.
      */
-    async function fixCall(call: ToolCall, calls: ToolCall[], fixing: Fixing): Promise<ToolResult> {
+    async function fixCall(call: ToolCall, calls: ToolCall[], fixing: Fixing): Promise<ToolResult | Asking> {
       const refused = (reason: string): ToolResult => ({id: call.id, output: JSON.stringify({error: reason}), error: true});
       const fixes = context.fixes ?? (context.fixes = []);
       if (taken() >= MAX_ACTIONS) return refused(TOO_MANY);
-      if (fixes.length + fixesDone >= MAX_FIXES) return refused(`Only ${MAX_FIXES} fixes per answer; propose the rest when the user asks again.`);
+      if (fixes.length + fixesDone + waitingCount(true) >= MAX_FIXES) return refused(`Only ${MAX_FIXES} fixes per answer; propose the rest when the user asks again.`);
       const key = `${call.name} ${JSON.stringify(call.input)}`;
       if (fellBack.has(key)) return refused('That is already proposed in your answer; don\'t propose it again.');
       const row = actionRow(permits, call.name);
@@ -994,14 +1085,20 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         if (intent !== 'asked') mode = 'ask';
       }
       if (mode === 'ask') {
-        const verdict = await pause(call, row!, fix.line);
-        if (verdict === 'stopped') return stoppedResult(call);
-        if (verdict !== 'allowed') {
-          fellBack.add(key);
-          const why = verdict === 'denied' ? 'The user denied applying it directly' : 'The user didn\'t answer in time';
-          return keep({note: `${why}, so it's proposed instead: a fix in your answer they can apply themselves. Say so in a few words; never say it was done.`});
-        }
+        return {call, row: row!, line: fix.line, fix: true, finish: verdict => {
+          if (verdict === 'stopped') return stoppedResult(call);
+          if (verdict !== 'allowed') {
+            fellBack.add(key);
+            const why = verdict === 'denied' ? 'The user denied applying it directly' : WHY[verdict];
+            return keep({note: `${why}, so it's proposed instead: a fix in your answer they can apply themselves. Say so in a few words; never say it was done.`});
+          }
+          return applyIt(fix);
+        }};
       }
+      return applyIt(fix);
+
+      /** Applies it: allowed by its row, or by the user. */
+      function applyIt(fix: StoredFix): ToolResult {
       if (signal.aborted) return stoppedResult(call);
       const line = fixing.done(fix);
       let applied: ReturnType<typeof actFix>;
@@ -1018,6 +1115,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       doneBy.set(call.name, (doneBy.get(call.name) ?? 0) + 1);
       took({tool: 'acted', kind: 'fix', line});
       return {id: call.id, output: JSON.stringify({done: true, did: line, note: 'It\'s done: applied now, shown in your answer with Undo. Say so in a few words.'})};
+      }
     }
 
     /**
@@ -1026,7 +1124,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
      * check first: acting on mail is reading it. `calls` are the model call's own, for how many of
      * this row's the check is asked about.
      */
-    async function mailCall(call: ToolCall, calls: ToolCall[]): Promise<ToolResult> {
+    async function mailCall(call: ToolCall, calls: ToolCall[]): Promise<ToolResult | Asking> {
       const refused = (reason: string): ToolResult => ({id: call.id, output: JSON.stringify({error: reason}), error: true});
       if (taken() >= MAX_ACTIONS) return refused(TOO_MANY);
       const key = `${call.name} ${JSON.stringify(call.input)}`;
@@ -1035,9 +1133,10 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       if (failedMail(built)) return {id: call.id, output: built.output, error: true};
       const tool = mailTool(built.action);
       const keep = (extra: Record<string, unknown> = {}): ToolResult => {
-        took({tool: 'mark_conversation', action: built.action});
-        mails.push(built);
-        return {id: call.id, output: JSON.stringify({ready: true, proposed: built.line, ...extra})};
+        const proposal = built as MailProposalOut;
+        took({tool: 'mark_conversation', action: proposal.action});
+        mails.push(proposal);
+        return {id: call.id, output: JSON.stringify({ready: true, proposed: proposal.line, ...extra})};
       };
       const row = actionRow(permits, tool);
       let mode = checkIn || !row ? 'propose' : actionMode(permits, tool);
@@ -1050,14 +1149,19 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
         if (intent !== 'asked') mode = 'ask';
       }
       if (mode === 'ask') {
-        const verdict = await pause(call, row!, built.line);
-        if (verdict === 'stopped') return stoppedResult(call);
-        if (verdict !== 'allowed') {
-          fellBack.add(key);
-          const why = verdict === 'denied' ? 'The user denied doing it directly' : 'The user didn\'t answer in time';
-          return keep({note: `${why}, so it's proposed instead: a card in your answer they can apply themselves. Say so in a few words; never say it was done.`});
-        }
+        return {call, row: row!, line: built.line, finish: verdict => {
+          if (verdict === 'stopped') return stoppedResult(call);
+          if (verdict !== 'allowed') {
+            fellBack.add(key);
+            return keep({note: `${WHY[verdict]}, so it's proposed instead: a card in your answer they can apply themselves. Say so in a few words; never say it was done.`});
+          }
+          return markIt(built as MailProposalOut);
+        }};
       }
+      return markIt(built);
+
+      /** Does it: allowed by its row, or by the user. */
+      function markIt(built: MailProposalOut): ToolResult {
       if (signal.aborted) return stoppedResult(call);
       const line = mailLine(built, true, store);
       let actionId: number;
@@ -1072,6 +1176,7 @@ export function beginAsk(store: Store, input: AskInput, options: AlfredOptions =
       doneBy.set(tool, (doneBy.get(tool) ?? 0) + 1);
       took({tool: 'acted', kind: 'mail', action: built.action, line});
       return {id: call.id, output: JSON.stringify({done: true, did: line, note: 'It\'s done now, shown in your answer with Undo. Say so in a few words.'})};
+      }
     }
 
     /**

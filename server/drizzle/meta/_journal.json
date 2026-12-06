@@ -631,6 +631,13 @@
       "when": 1796510954174,
       "tag": "0089_alfred_mail_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "6",
+      "when": 1796540864776,
+      "tag": "0090_alfred_pause_items",
+      "breakpoints": true
     }
   ]
 }

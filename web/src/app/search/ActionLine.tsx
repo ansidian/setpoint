@@ -2,11 +2,12 @@
 // delete an event or task), as one line under it: what he did, in the past ("Created ‘Dentist’ Tue at
 // 3:00 PM"), with
 // its change's state as the calendar shows one. Pending, the spinner; confirmed, Undo; refused, the
-// provider's words with Try again and Move back. Undo works for as long as it can: a create is
+// provider's words with Try again and the calendar's own Move back for its kind (a create's Discard, a
+// delete's Keep it), saying so once pressed. Undo works for as long as it can: a create is
 // deleted, a change changed back, a completed task reopened. A delete has none and says nothing of
 // it: he asked first. Once the item has changed since, the line says it can no longer
 // be undone, and a repeating item's change says it can't be undone here. Undone, it says so, its own
-// change pending or refused as any is. A refused change moved back says so. The line reads itself
+// change pending or refused as any is. The line reads itself
 // again as its command settles (an `items` live event naming commands refreshes it). While its item
 // is still there (a completed task is, a deleted one isn't), its glyph and words open it, as a cited
 // item's row does (`onOpen`).
@@ -28,6 +29,7 @@ import type {AnswerActionOut, AnswerFixActionOut, AnswerItemActionOut, AnswerIte
 import {useState} from 'react';
 import {refresh, setCached, useResource} from '../../api/client.ts';
 import {moveBack, retryChange} from '../../api/items.ts';
+import {BACK} from '../calendar/FailedCard.tsx';
 import {actionPath, undoAlfredAction} from '../../api/search.ts';
 import {refusalWords} from '../../logic/providerWords.ts';
 import {MAIL_GLYPHS} from '../../logic/search.ts';
@@ -153,6 +155,9 @@ function FixLine({action: given}: {action: AnswerFixActionOut}) {
   );
 }
 
+/** A refused change's Move back, once pressed, in the words of its button: a create discarded, a delete kept. */
+const MOVED_BACK: Record<string, string> = {item_update: 'Moved back', item_create: 'Discarded', item_delete: 'Kept', item_complete: 'Undone', item_reopen: 'Undone'};
+
 /** An event or task he created, changed, completed or deleted. */
 function ItemLine({action: given, turn, open, onOpen}: {action: AnswerItemActionOut; turn: number; open: boolean; onOpen?: (item: AnswerItemOut) => void}) {
   const path = actionPath(given.action_id);
@@ -178,7 +183,7 @@ function ItemLine({action: given, turn, open, onOpen}: {action: AnswerItemAction
   const shown = undoCommand ?? command;
   const pending = shown.state === 'pending' || busy;
   const refused = shown.state === 'failed' ? refusalWords(shown.provider, shown.provider_message, undoCommand ? 'It wasn’t undone.' : 'It wasn’t done.') : null;
-  const note = shown.state === 'reverted' ? 'Moved back' : action.undo === 'changed' ? CAN_NO_LONGER_UNDO : action.undo === 'repeating' ? CANT_UNDO_REPEATING
+  const note = shown.state === 'reverted' ? MOVED_BACK[shown.kind] ?? 'Moved back' : action.undo === 'changed' ? CAN_NO_LONGER_UNDO : action.undo === 'repeating' ? CANT_UNDO_REPEATING
     : action.undo === 'undone' && shown.state === 'confirmed' ? 'Undone' : null;
   return (
     <div className={['act', pending && 'pending', action.undo === 'undone' && 'undone'].filter(Boolean).join(' ')} role="group" aria-label={action.line} data-action={action.action_id}>
@@ -203,7 +208,7 @@ function ItemLine({action: given, turn, open, onOpen}: {action: AnswerItemAction
           <span className="failed-line" role="alert"><Icon name="error" size={16} />{refused}</span>
           <span className="act-acts">
             <button type="button" className="btn sm" disabled={busy} onClick={() => void attempt(() => retryChange(shown.id))}><Icon name="refresh" size={16} />Try again</button>
-            <button type="button" className="btn out sm" disabled={busy} onClick={() => void attempt(() => moveBack(shown.id))}><Icon name="undo" size={16} />Move back</button>
+            <button type="button" className="btn out sm" disabled={busy} onClick={() => void attempt(() => moveBack(shown.id))}><Icon name="undo" size={16} />{BACK[shown.kind] ?? 'Move back'}</button>
           </span>
         </div>
       )}

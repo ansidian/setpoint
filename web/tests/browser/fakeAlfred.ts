@@ -93,7 +93,7 @@ export const SEED_READINGS: Record<string, FakeReading> = {
  * works, or the field while a reading comes, for as long as it needs rather than inside a window of
  * time. `release()` lets one go: the one held longest, or, with none held yet, the next to come.
  */
-export async function fakeAlfred(answer: (turn: AlfredTurn) => Call, {held = false, midway, readings = SEED_READINGS, prefills = SEED_PREFILLS, prefillDelayMs = 0, streamDelayMs = 0, writer, triage, conversation = {}}: {
+export async function fakeAlfred(answer: (turn: AlfredTurn) => Call | Call[], {held = false, midway, readings = SEED_READINGS, prefills = SEED_PREFILLS, prefillDelayMs = 0, streamDelayMs = 0, writer, triage, conversation = {}}: {
   held?: boolean;
   // Each streamed `answer` sends this many events (its start, its block's start, then chunks of its
   // input) and waits there until the check lets it go (`release`), or Setpoint drops it (Stop).
@@ -137,15 +137,17 @@ export async function fakeAlfred(answer: (turn: AlfredTurn) => Call, {held = fal
       const overloaded = () => send(529, {type: 'error', error: {type: 'overloaded_error', message: 'Overloaded'}});
       // A streamed answer, as Anthropic streams one: its tool call's input in chunks of a few
       // characters, so the words come in several deltas.
-      const streamed = (id: number, call: Call, usage: Record<string, number>) => {
+      const streamed = (id: number, calls: Call[], usage: Record<string, number>) => {
         response.writeHead(200, {'content-type': 'text/event-stream'});
-        const json = JSON.stringify(call.input);
-        const chunks = json.match(/[\s\S]{1,12}/g) ?? [];
+        const call = calls[0]!;
         const events: unknown[] = [
           {type: 'message_start', message: {id: `msg_${id}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: {...usage, output_tokens: 1}}},
-          {type: 'content_block_start', index: 0, content_block: {type: 'tool_use', id: `toolu_${id}`, name: call.name, input: {}}},
-          ...chunks.map(chunk => ({type: 'content_block_delta', index: 0, delta: {type: 'input_json_delta', partial_json: chunk}})),
-          {type: 'content_block_stop', index: 0},
+          // Several calls in one response are a block each.
+          ...calls.flatMap((one, index) => [
+            {type: 'content_block_start', index, content_block: {type: 'tool_use', id: `toolu_${id}${index ? `_${index}` : ''}`, name: one.name, input: {}}},
+            ...(JSON.stringify(one.input).match(/[\s\S]{1,12}/g) ?? []).map(chunk => ({type: 'content_block_delta', index, delta: {type: 'input_json_delta', partial_json: chunk}})),
+            {type: 'content_block_stop', index},
+          ]),
           {type: 'message_delta', delta: {stop_reason: 'tool_use', stop_sequence: null}, usage: {output_tokens: usage.output_tokens}},
           {type: 'message_stop'},
         ];
@@ -179,13 +181,14 @@ export async function fakeAlfred(answer: (turn: AlfredTurn) => Call, {held = fal
         };
         next();
       };
-      const called = (call: Call, hold: boolean) => {
+      const called = (made: Call | Call[], hold: boolean) => {
         ids += 1;
         const id = ids;
+        const calls = Array.isArray(made) ? made : [made];
         const usage = {input_tokens: 900, output_tokens: 120, cache_read_input_tokens: 0, cache_creation_input_tokens: 0};
-        const go = () => (body.stream ? streamed(id, call, usage) : send(200, {
+        const go = () => (body.stream ? streamed(id, calls, usage) : send(200, {
           id: `msg_${id}`, type: 'message', role: 'assistant', model: body.model, stop_reason: 'tool_use', stop_sequence: null,
-          content: [{type: 'tool_use', id: `toolu_${id}`, name: call.name, input: call.input}],
+          content: calls.map((one, index) => ({type: 'tool_use', id: `toolu_${id}${index ? `_${index}` : ''}`, name: one.name, input: one.input})),
           usage,
         }));
         if (!hold) go();
@@ -393,4 +396,12 @@ export function listAlfred({results}: AlfredTurn): Call {
   if (!searched) return {name: 'search_mail', input: {query: 'your'}};
   if (!results.some(result => typeof result.email === 'string')) return {name: 'get_email', input: {message_id: searched.results[0]!.message_id}};
   return {name: 'answer', input: {found: true, text: `${searched.results.length} emails, newest first.`, source_ids: searched.results.map(row => row.message_id), emphasis: []}};
+}
+
+/** "Add my errands": ten tasks for tomorrow, every call in one response, then an answer. */
+export const ERRANDS_QUESTION = 'Add my ten errands as tasks for tomorrow';
+export const ERRANDS = Array.from({length: 10}, (_, at) => `Errand ${at + 1}`);
+export function errandsAlfred({results}: AlfredTurn): Call | Call[] {
+  if (!results.length) return ERRANDS.map(title => ({name: 'propose_item', input: {kind: 'task', title, date: '2026-10-08'}}));
+  return {name: 'answer', input: {found: true, text: 'Your errands are in.', source_ids: [], name: 'Errands'}};
 }

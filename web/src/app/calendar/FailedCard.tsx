@@ -19,8 +19,8 @@ const codeOf = (message: string | null) => (message ? splitProviderMessage(messa
 const failedWords = (message: string | null) => (message ? `${failingWords(message, null)}.` : 'It didn’t reach the provider.');
 
 
-/** Move back's words for what it undoes. */
-const BACK: Record<string, string> = {item_update: 'Move back', item_create: 'Discard', item_delete: 'Keep it', item_complete: 'Undo', item_reopen: 'Undo'};
+/** Move back's words for what it undoes (Alfred's action line uses them too). */
+export const BACK: Record<string, string> = {item_update: 'Move back', item_create: 'Discard', item_delete: 'Keep it', item_complete: 'Undo', item_reopen: 'Undo'};
 
 interface FailedCardProps {
   item: ItemOut;

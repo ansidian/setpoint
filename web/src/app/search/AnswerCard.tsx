@@ -55,6 +55,7 @@ import {FixSteps} from './FixSteps.tsx';
 import {ProposalChip} from './ProposalChip.tsx';
 import {MailChip} from './MailChip.tsx';
 import {ActionLine} from './ActionLine.tsx';
+import {AlfredPause} from './AlfredPause.tsx';
 import {FindsChat, registerFold, useFind, useFindMark} from './find.ts';
 import {countFinds} from '../../logic/find.ts';
 import {Account} from './Search.tsx';
@@ -291,14 +292,8 @@ export function AnswerCard({alfred, scoped, openId, accounts, now, timeZone, win
               </Trail>
             )}
             {alfred.pause && (
-              <div className="pause" role="group" aria-label="Alfred asks">
-                <Icon name="back_hand" size={16} className="pause-g" />
-                <span className="pause-line grow" data-find={mark}>{alfred.pause.line}</span>
-                <span className="pause-acts">
-                  <button type="button" className="btn sm" disabled={alfred.pauseAnswering || alfred.stopping} onClick={() => alfred.answerPause?.(true)}>Allow</button>
-                  <button type="button" className="btn quiet sm" disabled={alfred.pauseAnswering || alfred.stopping} onClick={() => alfred.answerPause?.(false)}>Deny</button>
-                </span>
-              </div>
+              <AlfredPause key={alfred.pause.pause_id} pause={alfred.pause} busy={Boolean(alfred.pauseAnswering || alfred.stopping)} find={mark}
+                onAnswer={(allow, ticked) => (ticked ? alfred.answerPause?.(allow, ticked) : alfred.answerPause?.(allow))} />
             )}
             {/* The answer's place, held until his words come (not while he waits at a pause). */}
             {alfred.words ? <p className="ans writing" data-find={mark}>{alfred.words}</p> : !alfred.pause && <Sk kind="answer" className="sk-answer on-sub"><Bar w="72%" h={10} /><Bar w="46%" h={10} /></Sk>}

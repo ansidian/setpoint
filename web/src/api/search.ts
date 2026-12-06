@@ -88,7 +88,7 @@ export async function askAlfred(question: string, {conversation, message, contex
 export const stopAlfred = (ask: string) => sendNow<void>('POST', `/alfred/asks/${ask}/stop`);
 
 /** Allow or Deny for the pause the question waits at: one no longer waiting is left be. */
-export const answerAlfredPause = (ask: string, pauseId: number, allow: boolean) => sendNow<void>('POST', `/alfred/asks/${ask}/pause`, {pause_id: pauseId, allow});
+export const answerAlfredPause = (ask: string, pauseId: number, allow: boolean, ticked?: number[]) => sendNow<void>('POST', `/alfred/asks/${ask}/pause`, {pause_id: pauseId, allow, ...(ticked ? {ticked} : {})});
 
 /** A thread's fix on screen, by its turn and place in it. */
 export interface ShownFix {

@@ -25,7 +25,7 @@ import {after} from 'node:test';
 import type {ChatsOut, CheckInsOut, ItemsOut, MailCountsOut} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
-import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
+import {ERRANDS, ERRANDS_QUESTION, errandsAlfred, FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
 import {cleanUp, drawn, holdToast, noResultWaiting, startSetpoint, test, until} from './harness.ts';
 import {swipe} from './phoneHelpers.ts';
@@ -48,7 +48,7 @@ const DENTIST_CHOICES = ['Dentist · Tue Oct 13, 3:00 PM', 'Dentist cleaning · 
  * Parkside: a search of the mail, then what it found, or that the search was denied. Any question: an answer naming it; "remind me to…": a task proposal; the dentist: which of two
  * events, as choices; a check-in's run: what it found.
  */
-function pageAlfred({question, results}: AlfredTurn): Call {
+function pageAlfred({question, results}: AlfredTurn): Call | Call[] {
   if (question.includes('Check-in. The user asked')) return {name: 'answer', input: {found: true, text: 'Parkside hasn’t confirmed it yet. Nothing new since Sep 30.', source_ids: []}};
   const asked = question.split('The user\'s question: ').at(-1)!.trim();
   if (asked === PLUMBER) {
@@ -64,6 +64,7 @@ function pageAlfred({question, results}: AlfredTurn): Call {
     if (!results.some(result => 'done' in result)) return {name: 'propose_item', input: {kind: 'event', title: 'Dentist', date: '2026-10-13', start_time: '15:00', end_time: '16:00'}};
     return {name: 'answer', input: {found: true, text: 'I added Dentist for Tue, Oct 13 at 3:00 PM.', source_ids: [], name: 'Dentist'}};
   }
+  if (asked === ERRANDS_QUESTION) return errandsAlfred({question, results});
   if (asked === RENT_DONE) {
     if (!results.some(result => 'done' in result)) return {name: 'complete_task', input: {key: rentKey}};
     return {name: 'answer', input: {found: true, text: 'I marked Pay rent done.', source_ids: [], name: 'Rent'}};
@@ -297,6 +298,36 @@ test('Alfred\'s page with Trash on Ask: "move the Northwind email to Trash" paus
     await trashed.getByRole('button', {name: 'Undo'}).click();
     await trashed.getByText('Undone').waitFor();
     await until('it is back in the Inbox', attention, count => count === before);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
+
+test('Alfred\'s page with Create events and tasks on Ask: ten errands asked for together are one pause, a list each ticked; two unticked, Allow creates eight and proposes two', async () => {
+  const {setpoint, stop} = await withAlfred();
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {create_items: 'ask'}}});
+    const page = await chatsPage(setpoint);
+    await page.getByRole('button', {name: 'New chat'}).click();
+    await page.getByLabel('Ask Alfred').fill(ERRANDS_QUESTION);
+    await page.keyboard.press('Enter');
+    // Held at the ask: the clock is frozen, so its deadline never comes.
+    const asks = pane(page).getByRole('group', {name: 'Alfred asks'});
+    await asks.getByText('Create events and tasks').waitFor();
+    assert.deepEqual(await asks.getByRole('checkbox').allTextContents(), ERRANDS.map(title => `Create ‘${title}’ Thu`));
+    await asks.getByRole('checkbox', {name: 'Create ‘Errand 3’ Thu'}).click();
+    await asks.getByRole('checkbox', {name: 'Create ‘Errand 7’ Thu'}).click();
+    await asks.getByText('8 of 10').waitFor();
+
+    await asks.getByRole('button', {name: 'Allow'}).click();
+    await pane(page).locator('.ans', {hasText: 'Your errands are in.'}).waitFor();
+    // His lines show with the answer they're under: read once the last has come.
+    await pane(page).getByRole('group', {name: 'Created ‘Errand 10’ Thu'}).waitFor();
+    const lines = await pane(page).locator('.act').evaluateAll(acts => acts.map(act => act.getAttribute('aria-label')));
+    assert.deepEqual(lines, ERRANDS.filter(title => title !== 'Errand 3' && title !== 'Errand 7').map(title => `Created ‘${title}’ Thu`));
+    assert.equal(await pane(page).getByRole('region', {name: /^Proposal: /}).count(), 2, 'the two left out are proposed');
+    assert.equal(await asks.count(), 0, 'the pause is gone');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();

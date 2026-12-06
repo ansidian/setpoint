@@ -1217,6 +1217,10 @@ export const alfredPauses = sqliteTable('alfred_pauses', {
   conversationId: integer('conversation_id').references(() => alfredConversations.id, {onDelete: 'cascade'}),
   tool: text('tool').notNull(),
   line: text('line').notNull(),
+  // Several actions of one row in one model response, asked together: each one's line ([] for one alone).
+  items: text('items', {mode: 'json'}).$type<string[]>().notNull().default([]),
+  // Allowed: the items the user left ticked, by their index (null for one alone, or not allowed).
+  ticked: text('ticked', {mode: 'json'}).$type<number[]>(),
   createdAt: text('created_at').notNull(),
   deadline: text('deadline').notNull(),
   outcome: text('outcome', {enum: ['allowed', 'denied', 'expired', 'stopped']}),

@@ -251,10 +251,15 @@ export const askInput = z.strictObject({
   choice: z.boolean().optional(),
 });
 
-/** Allow or Deny, for the pause by its id. The first answer wins: one no longer waiting is refused (409 `pause_answered`). */
+/**
+ * Allow or Deny, for the pause by its id. The first answer wins: one no longer waiting is refused
+ * (409 `pause_answered`). A pause with a list is allowed for the items left ticked (`ticked`, their
+ * indices; all of them when it's left out); Allow with none ticked is Deny.
+ */
 export const askPauseAnswerInput = z.strictObject({
   pause_id: z.int().positive(),
   allow: z.boolean(),
+  ticked: z.array(z.int().min(0).max(99)).max(100).optional(),
 });
 export type AskPauseAnswerInput = z.infer<typeof askPauseAnswerInput>;
 
@@ -265,6 +270,9 @@ export type AskPauseAnswerInput = z.infer<typeof askPauseAnswerInput>;
 export interface AskPauseOut {
   pause_id: number;
   line: string;
+  // Several actions of one row in one response, asked together: each one's line, for the user to
+  // untick any before Allow (`line` is then the row's). Left out for one alone.
+  items?: string[];
   deadline: string;
   // The chat it's in: a new chat is kept from its first pause, so a reload or another screen finds it.
   conversation_id: number | null;

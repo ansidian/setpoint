@@ -699,13 +699,13 @@ export function stopAlfred(key: string | null = selected) {
  * Allow or Deny for the pause that chat's question waits at. The line goes when the server says
  * he resumed; a failure to send puts the buttons back.
  */
-export function answerPause(key: string, allow: boolean) {
+export function answerPause(key: string, allow: boolean, ticked?: number[]) {
   const thread = threads.get(key);
   if (!thread?.asking || !thread.pause || thread.pauseAnswering || thread.stopping) return;
   const askId = thread.asking;
   const pauseId = thread.pause.pause_id;
   put(key, {...thread, pauseAnswering: true});
-  sendPauseAnswer(askId, pauseId, allow).catch((failure: Error) => {
+  sendPauseAnswer(askId, pauseId, allow, ticked).catch((failure: Error) => {
     const open = threads.get(key);
     if (open?.pause?.pause_id !== pauseId) return;
     // Answered first elsewhere, or no longer waiting: its line goes, saying how it ended.
@@ -734,7 +734,7 @@ export function alfredOf(open: AlfredThread | null): Alfred {
     open: open !== null, loading: open?.restoring ?? false, turns: open?.turns ?? [], waiting: open?.waiting ?? null, step: open?.step ?? null, trail: open?.trail ?? [],
     words: open?.words ?? null, stopping: open?.stopping ?? false, readOnly: open?.archived ?? false,
     pause: open?.pause ?? null, pauseAnswering: open?.pauseAnswering ?? false,
-    answerPause: allow => (open ? answerPause(open.key, allow) : undefined),
+    answerPause: (allow, ticked) => (open ? answerPause(open.key, allow, ticked) : undefined),
     error: open?.error ?? null, failed: open?.failed ?? null,
     start: question => (open ? send(open.key, question ?? '') : startAlfred({kind: 'search'}, question)),
     ask: (question, fix, choice) => (open ? send(open.key, question, fix ?? null, choice ?? false) : undefined),

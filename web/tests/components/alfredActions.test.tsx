@@ -1,7 +1,7 @@
 // What Alfred did himself in an answer, one line each after his words and before any proposal: the
 // line in the past with its change's state. Pending shows the spinner and no Undo; confirmed has
 // Undo, which sends the undo and then says Undone; refused shows the provider's words with Try again
-// and Move back, and moved back says so. Once the item has changed since, the line says it can no
+// and the calendar's Move back for its kind (a create's Discard), and moved back says so in its words. Once the item has changed since, the line says it can no
 // longer be undone, and a repeating item's change says it can't be undone here. A failed answer
 // keeps its lines and says it didn't finish. A delete's line has no Undo and opens nothing; a line
 // whose item is still there (a completed task) opens its card. The server is faked at fetch: the action as it stands,
@@ -136,6 +136,15 @@ test('Move back on a refused change sends it and the line says Moved back', asyn
   await expect.element(moved.getByText('Moved back')).toBeVisible();
   expect(moved.getByRole('button', {name: 'Try again'}).query()).toBeNull();
   expect(sent).toEqual([{method: 'POST', path: '/commands/63/move-back'}]);
+});
+
+test('a refused create offers Discard, not Move back, and once discarded says so', async () => {
+  await card([action({undo: 'waiting', command: command({id: 65, state: 'failed', provider: 'todoist', provider_message: 'Insufficient permissions (403 Forbidden)', can_retry: true, can_move_back: true})})]);
+  const created = line('Created ‘Dentist’ Tue at 3:00 PM');
+  expect(created.getByRole('button', {name: 'Move back'}).query()).toBeNull();
+  await userEvent.click(created.getByRole('button', {name: 'Discard'}));
+  await expect.element(created.getByText('Discarded')).toBeVisible();
+  expect(sent).toEqual([{method: 'POST', path: '/commands/65/move-back'}]);
 });
 
 test('an item changed since can no longer be undone, and a repeating one\'s change can\'t be undone here', async () => {

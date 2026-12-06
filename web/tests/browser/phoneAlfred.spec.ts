@@ -7,13 +7,14 @@
 // His proposal is a compact card that fits 375 px, whose Add opens the phone's editor sheet. His Jobs
 // fixes show one at a time in the sheet, inside the screen, and Apply works there too. With mail
 // set to Ask he pauses at 375 px, inline and in the sheet, the ask fitting; a reload brings it back.
+// Ten creates asked for together are one pause in the sheet, each row and Allow and Deny fitting.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {ItemsOut, JobsNavOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
-import {FAKE_ANTHROPIC_KEY, fakeAlfred, FIX_QUESTION, jobsAlfred, leaseAlfred} from './fakeAlfred.ts';
+import {ERRANDS_QUESTION, errandsAlfred, FAKE_ANTHROPIC_KEY, fakeAlfred, FIX_QUESTION, jobsAlfred, leaseAlfred} from './fakeAlfred.ts';
 import type {AlfredTurn, Call} from './fakeAlfred.ts';
 import {cleanUp, holdToast, noResultWaiting, rested, startSetpoint, test, until} from './harness.ts';
 import {box, inbox} from './phoneHelpers.ts';
@@ -30,8 +31,9 @@ const DENTIST_QUESTION = 'When is my dentist appointment?';
  * Board 07's lease answers, and the dentist question: it lists the week's items named Dentist and
  * answers resting on the first, as an item the answer cites.
  */
-function phoneAlfred(turn: AlfredTurn): Call {
+function phoneAlfred(turn: AlfredTurn): Call | Call[] {
   if (turn.question === PROPOSE_QUESTION) return proposeAlfred(turn);
+  if (turn.question.includes(ERRANDS_QUESTION)) return errandsAlfred(turn);
   if (turn.question.includes(FIX_QUESTION)) return jobsAlfred(turn);
   if (!/dentist/i.test(turn.question)) return leaseAlfred(turn);
   const listed = turn.results.find(result => Array.isArray(result.items)) as {items: {key: string}[]} | undefined;
@@ -278,6 +280,37 @@ async function askFits(asks: Locator, where: string) {
   assert.deepEqual(fit.buttons, [{text: 'Allow', whole: true}, {text: 'Deny', whole: true}], `${where}: Allow and Deny show whole beside the line`);
   assert.ok(fit.right <= fit.width, `${where}: the ask (to ${fit.right}) is inside the screen (${fit.width})`);
 }
+
+test('phone Alfred with Create events and tasks on Ask: ten asked for together are one pause in his sheet, every row and Allow and Deny under them inside 375 px; Deny proposes all ten', async () => {
+  const {setpoint, stop} = await withAlfred('frozen');
+  try {
+    await setpoint.api('PATCH', '/settings', {alfred: {permissions: {create_items: 'ask'}}});
+    const page = await inbox(setpoint);
+    await page.getByRole('button', {name: 'Ask Alfred'}).tap();
+    await sheet(page).getByLabel('Ask a follow-up').fill(ERRANDS_QUESTION);
+    await sheet(page).getByLabel('Ask a follow-up').press('Enter');
+    const asks = sheet(page).getByRole('group', {name: 'Alfred asks'});
+    await asks.getByText('Create events and tasks').waitFor();
+    assert.equal(await asks.getByRole('checkbox').count(), 10);
+    const fits = await rested(() => asks.evaluate(group => {
+      const width = document.documentElement.clientWidth;
+      const card = group.getBoundingClientRect();
+      const rows = [...group.querySelectorAll('[role="checkbox"]')].map(row => ({right: row.getBoundingClientRect().right, bottom: row.getBoundingClientRect().bottom, whole: row.scrollWidth <= row.clientWidth}));
+      const buttons = [...group.querySelectorAll('.pause-acts button')].map(button => button.getBoundingClientRect());
+      return {width, card: card.right, rows, buttons: buttons.map(at => ({top: at.top, right: at.right}))};
+    }));
+    assert.ok(fits.card <= fits.width, `the pause (to ${fits.card}) is inside the screen (${fits.width})`);
+    for (const row of fits.rows) assert.ok(row.right <= fits.card && row.whole, 'each row is whole inside the pause');
+    for (const button of fits.buttons) assert.ok(button.top >= fits.rows.at(-1)!.bottom && button.right <= fits.card, 'Allow and Deny sit under the list, inside it');
+
+    await asks.getByRole('button', {name: 'Deny'}).tap();
+    await sheet(page).locator('.ans', {hasText: 'Your errands are in.'}).waitFor();
+    assert.equal(await sheet(page).getByRole('region', {name: /^Proposal: /}).count(), 10, 'all ten proposed');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await stop();
+  }
+});
 
 test('phone Alfred with mail set to Ask: he pauses at his search, the ask fitting 375 px; a reload brings it back in his sheet, and Allow there carries him on to his answer', async () => {
   // The clock is frozen, so the ask's deadline never comes.

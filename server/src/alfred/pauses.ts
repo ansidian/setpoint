@@ -8,10 +8,13 @@
 // (`expirePauses`, which the tests call after moving the clock). Stop during a pause ends it as
 // stopped. When Setpoint starts, a pause still waiting past its deadline is expired, and one not yet
 // past is expired at its deadline (`armPauses`): the answer it paused is gone with the restart.
+//
+// Several actions of one row in one model response pause once, with a list (`items`, each one's
+// line): Allow does the items the user left ticked, and Allow with none ticked counts as Deny.
 import type {AskPauseOut} from '@setpoint/shared';
 import {and, eq, isNull} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
-import {notFound, SetpointError} from '../errors.ts';
+import {invalid, notFound, SetpointError} from '../errors.ts';
 import {isoNow} from '../store.ts';
 import type {Store} from '../store.ts';
 
@@ -20,10 +23,17 @@ export const PAUSE_WINDOW_MS = 270_000;
 
 export type PauseOutcome = 'allowed' | 'denied' | 'expired' | 'stopped';
 
+/** How a pause ended and, allowed with a list, the items left ticked (every one when the answer named none). */
+export interface PauseVerdict {
+  outcome: PauseOutcome;
+  ticked: number[];
+}
+
 interface Waiting {
   askId: string | null;
   deadline: string;
-  settle: (outcome: PauseOutcome) => void;
+  items: number;
+  settle: (outcome: PauseOutcome, ticked?: number[]) => void;
 }
 
 const waitingBy = new WeakMap<Store, Map<number, Waiting>>();
@@ -58,25 +68,31 @@ function armAt(store: Store, deadline: string) {
  * Raises a pause and waits for its outcome: the user's answer, its deadline, or Stop (`signal`).
  * One raised already past its deadline is expired at once.
  */
-export function raisePause(store: Store, pause: {askId: string | null; conversationId: number | null; tool: string; line: string; deadline: string}, signal: AbortSignal): {pause: AskPauseOut; outcome: Promise<PauseOutcome>} {
+export function raisePause(store: Store, pause: {askId: string | null; conversationId: number | null; tool: string; line: string; items?: string[]; deadline: string}, signal: AbortSignal): {pause: AskPauseOut; outcome: Promise<PauseVerdict>} {
   const now = isoNow(store);
+  const items = pause.items && pause.items.length > 1 ? pause.items : [];
   const id = store.db.insert(t.alfredPauses).values({
-    askId: pause.askId, conversationId: pause.conversationId, tool: pause.tool, line: pause.line, createdAt: now, deadline: pause.deadline,
+    askId: pause.askId, conversationId: pause.conversationId, tool: pause.tool, line: pause.line, items, createdAt: now, deadline: pause.deadline,
   }).returning({id: t.alfredPauses.id}).get().id;
-  const out = {pause_id: id, line: pause.line, deadline: pause.deadline, conversation_id: pause.conversationId};
-  const outcome = new Promise<PauseOutcome>(resolve => {
+  const out: AskPauseOut = {pause_id: id, line: pause.line, ...(items.length ? {items} : {}), deadline: pause.deadline, conversation_id: pause.conversationId};
+  const all = items.map((_, index) => index);
+  const outcome = new Promise<PauseVerdict>(resolve => {
     const waiting = waitingOf(store);
     let timer: ReturnType<typeof setTimeout> | null = null;
     const onStop = () => settle('stopped');
-    function settle(result: PauseOutcome) {
+    function settle(given: PauseOutcome, picked: number[] = all) {
       if (!waiting.has(id)) return;
       waiting.delete(id);
       if (timer) clearTimeout(timer);
       signal.removeEventListener('abort', onStop);
-      store.db.update(t.alfredPauses).set({outcome: result, answeredAt: isoNow(store)}).where(and(eq(t.alfredPauses.id, id), isNull(t.alfredPauses.outcome))).run();
-      resolve(result);
+      // A list allowed with none of it ticked is denied.
+      const ticked = given === 'allowed' ? [...new Set(picked)].filter(index => index < items.length).sort((a, b) => a - b) : [];
+      const result = given === 'allowed' && items.length && !ticked.length ? 'denied' : given;
+      store.db.update(t.alfredPauses).set({outcome: result, answeredAt: isoNow(store), ...(result === 'allowed' && items.length ? {ticked} : {})})
+        .where(and(eq(t.alfredPauses.id, id), isNull(t.alfredPauses.outcome))).run();
+      resolve({outcome: result, ticked: result === 'allowed' ? ticked : []});
     }
-    waiting.set(id, {askId: pause.askId, deadline: pause.deadline, settle});
+    waiting.set(id, {askId: pause.askId, deadline: pause.deadline, items: items.length, settle});
     if (signal.aborted) return settle('stopped');
     if (pause.deadline <= now) return settle('expired');
     signal.addEventListener('abort', onStop);
@@ -90,10 +106,11 @@ export function raisePause(store: Store, pause: {askId: string | null; conversat
  * answer wins, from whichever screen: one no longer waiting (answered, past its deadline, stopped,
  * or lost with a restart) is refused, saying how it ended. One of another question is not found.
  */
-export function answerPause(store: Store, askId: string, pauseId: number, allow: boolean) {
+export function answerPause(store: Store, askId: string, pauseId: number, allow: boolean, ticked?: number[]) {
   const waiting = waitingOf(store).get(pauseId);
   if (waiting && waiting.askId === askId) {
-    if (waiting.deadline > isoNow(store)) return waiting.settle(allow ? 'allowed' : 'denied');
+    if (ticked?.some(index => index >= waiting.items)) throw invalid('That pause has no such item.');
+    if (waiting.deadline > isoNow(store)) return waiting.settle(allow ? 'allowed' : 'denied', ticked);
     waiting.settle('expired');
   }
   const stored = store.db.select({askId: t.alfredPauses.askId, outcome: t.alfredPauses.outcome}).from(t.alfredPauses).where(eq(t.alfredPauses.id, pauseId)).get();

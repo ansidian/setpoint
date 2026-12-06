@@ -267,6 +267,20 @@ div.src.app:hover { background: var(--sub); }
 .answer .pause .pause-g { color: var(--caution); flex: none; }
 .answer .pause .pause-line { color: var(--ink); min-width: 0; }
 .answer .pause .pause-acts { display: flex; gap: 6px; flex: none; }
+/* Several of one row asked together: the row and how many, a list of what he'd do, each ticked as the
+   phone's Select ticks a row, and Allow and Deny under it. The list grows with its rows (10 at most)
+   and the chat scrolls it, as it does the answer. */
+.answer .pause.listed { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px 6px 6px 10px; }
+.answer .pause.listed .pause-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.answer .pause .pause-count { color: var(--ink3); flex: none; padding-right: 4px; font-variant-numeric: tabular-nums; }
+.answer .pause .pause-items { list-style: none; margin: 0 0 2px -4px; padding: 0; display: flex; flex-direction: column; }
+.answer .pause .pause-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px; border-radius: var(--r-row); text-align: left; color: var(--ink2); }
+.answer .pause .pause-item.on { color: var(--ink); }
+.answer .pause .pause-item .pause-tick { flex: none; color: var(--ink3); }
+.answer .pause .pause-item.on .pause-tick { color: var(--accent); }
+@media (hover: hover) { .answer .pause .pause-item:not(:disabled):hover { background: var(--chip); } }
+@media (pointer: coarse) { .answer .pause .pause-item { min-height: 40px; } }
+.answer .pause.listed .pause-acts { align-self: flex-end; }
 .answer .stopped { display: flex; align-items: center; gap: 8px; color: var(--ink3); font-size: 12.5px; }
 /* What Alfred did himself: a line each, its change's state at the end, a refusal's words and buttons under it. */
 .answer .acts { display: flex; flex-direction: column; gap: 4px; }

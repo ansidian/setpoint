@@ -5,7 +5,8 @@
 // (on the phone it shows but doesn't open). An answer that found nothing says it
 // looked in the mail and the calendar. While Alfred works his words show as he writes them, and Stop
 // takes the field's ↵; a stopped turn keeps its trail and words and says Stopped. Paused at a row set
-// to Ask, a line says what he wants to do, with Allow and Deny. The server is
+// to Ask, a line says what he wants to do, with Allow and Deny; several of one row are one pause,
+// a list each ticked that the user can untick before Allow. The server is
 // faked at fetch: Settings › AI's keys, the calendars and the item's day.
 import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
 import type {AccountOut, AnswerOut, CalendarOut, ItemOut} from '@setpoint/shared';
@@ -206,6 +207,54 @@ test('on the phone (its sheet, 375 px), a long ask wraps and its Allow and Deny 
   expect(box.right).toBeLessThanOrEqual(375);
   await userEvent.click(asks.getByRole('button', {name: 'Deny'}));
   expect(answerPause.mock.calls).toEqual([[false]]);
+});
+
+const TEN = Array.from({length: 10}, (_, at) => `Create ‘Errand ${at + 1}’ Thu`);
+
+test('several of one row: the row and how many, each one ticked; unticked ones are left out of Allow, and Allow is off with none ticked', async () => {
+  const answerPause = vi.fn();
+  await card([], vi.fn(), {waiting: 'Add my errands', step: null, trail: [], stop: vi.fn(), answerPause,
+    pause: {pause_id: 5, line: 'Create events and tasks', items: TEN.slice(0, 3), deadline: '2026-10-07T17:04:30.000Z', conversation_id: null}});
+  const asks = page.getByRole('group', {name: 'Alfred asks'});
+  await expect.element(asks.getByText('Create events and tasks')).toBeVisible();
+  await expect.element(asks.getByText('3', {exact: true})).toBeVisible();
+  const ticks = asks.getByRole('checkbox');
+  expect(ticks.elements().map(tick => [tick.textContent, tick.getAttribute('aria-checked')])).toEqual(TEN.slice(0, 3).map(one => [one, 'true']));
+  await userEvent.click(asks.getByRole('checkbox', {name: TEN[1]}));
+  await expect.element(asks.getByRole('checkbox', {name: TEN[1]})).not.toBeChecked();
+  await expect.element(asks.getByText('2 of 3')).toBeVisible();
+  await userEvent.click(asks.getByRole('button', {name: 'Allow'}));
+  for (const one of [TEN[0]!, TEN[2]!]) await userEvent.click(asks.getByRole('checkbox', {name: one}));
+  await expect.element(asks.getByRole('button', {name: 'Allow'})).toBeDisabled();
+  await userEvent.click(asks.getByRole('button', {name: 'Deny'}));
+  expect(answerPause.mock.calls).toEqual([[true, [0, 2]], [false]]);
+});
+
+test('on the phone (375 px), ten in the list each fit, whole and inside the card, with Allow and Deny under them', async () => {
+  await render(
+    <div className="app" style={{position: 'relative', width: 375, height: 700}}>
+      <AnswerCard alfred={{...alfredWith([]), waiting: 'Add my errands', step: null, trail: [], stop: vi.fn(), answerPause: vi.fn(),
+        pause: {pause_id: 5, line: 'Create events and tasks', items: [...TEN.slice(0, 9), 'Create ‘Email the landlord about the lease renewal and the parking permit’ Thu'], deadline: '2026-10-07T17:04:30.000Z', conversation_id: 3}}}
+        scoped={false} openId={null} accounts={ACCOUNTS} now={NOW} timeZone={SEED_TIME_ZONE} sheet onOpen={vi.fn()} />
+    </div>,
+  );
+  const asks = page.getByRole('group', {name: 'Alfred asks'});
+  await expect.element(asks.getByRole('checkbox').nth(9)).toBeVisible();
+  const box = asks.element().getBoundingClientRect();
+  expect(box.right).toBeLessThanOrEqual(375);
+  const rows = asks.getByRole('checkbox').elements();
+  expect(rows).toHaveLength(10);
+  for (const one of rows) {
+    const at = one.getBoundingClientRect();
+    expect(at.right).toBeLessThanOrEqual(box.right);
+    expect(one.scrollWidth).toBeLessThanOrEqual(one.clientWidth);
+  }
+  const last = rows.at(-1)!.getBoundingClientRect();
+  for (const name of ['Allow', 'Deny']) {
+    const at = asks.getByRole('button', {name}).element().getBoundingClientRect();
+    expect(at.top).toBeGreaterThanOrEqual(last.bottom);
+    expect(at.right).toBeLessThanOrEqual(box.right);
+  }
 });
 
 test('an Allow or Deny on its way, or Stop pressed, leaves neither to press again', async () => {
