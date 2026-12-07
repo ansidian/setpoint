@@ -39,6 +39,19 @@
    and meet the next cell's with no gap. */
 .cell { box-shadow: inset -1px 0 var(--hair), inset 0 -1px var(--hair); padding: 6px 7px 5px 6px; display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
 .cell:nth-child(7n) { box-shadow: inset 0 -1px var(--hair); }
+/* A week row's bars, over its cells: each piece one chip across its days, inset as a cell's chips are
+   where the event starts and ends, square and flush where it carries on. The layer comes after the
+   cells, so it keeps out of their nth-child. */
+.mbars { position: absolute; left: 0; right: 0; height: var(--monthRow); z-index: 1; pointer-events: none; }
+.mpiece { position: absolute; display: flex; padding: 0 7px 0 6px; pointer-events: auto; min-width: 0; }
+.mpiece > .ev { flex: 1 1 auto; }
+.mpiece.cont-l { padding-left: 0; }
+.mpiece.cont-r { padding-right: 0; }
+.mpiece.cont-l > .ev { border-top-left-radius: 0; border-bottom-left-radius: 0; box-shadow: none; }
+.mpiece.cont-r > .ev { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* While dragging, the day under the pointer is read through the bars. */
+.cal-month.dragging .mpiece { pointer-events: none; }
+.cell > .lanes { flex: none; }
 /* In this order: a day outside the month takes its tint over a weekend's, and the selected day over
    both. Weekends sit back and the days outside the shown month further. `out` flips as the
    scroll moves the shown month, so it eases. */

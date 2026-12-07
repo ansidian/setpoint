@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import type {ItemsOut} from '@setpoint/shared';
+import type {CalendarOut, ItemsOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {UNDO_MS} from '../../src/app/toast.ts';
 import {DONE_HELD_MS} from '../../src/logic/today.ts';
@@ -830,6 +830,37 @@ test('an item drags out of the "+3" popover onto another day', async () => {
     await settled(setpoint, ['2026-10-17', '2026-10-21']);
     assert.deepEqual(await titles(setpoint, '2026-10-21'), ['Gym 7:00 AM', 'Movie night 8:00 PM']);
     assert.ok(!(await titles(setpoint, '2026-10-17')).includes('Movie night 8:00 PM'));
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a bar dragged by its third day lands that day where it\'s let go, the days it would cover marked meanwhile', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const personal = (await setpoint.api<CalendarOut[]>('GET', '/calendars')).find(calendar => calendar.name === 'Personal')!;
+    await setpoint.api('POST', '/items', {kind: 'event', calendar_id: personal.id, title: 'Family visit', all_day: true, start_date: '2026-10-05', end_date: '2026-10-09'});
+    await settled(setpoint, ['2026-10-05']);
+    const page = await setpoint.page('target');
+    await openCalendar(page, setpoint.base);
+    const bar = page.locator('.mbars .ev', {hasText: 'Family visit'});
+    const box = (await rested(() => bar.boundingBox()))!;
+    const row = (await rested(() => page.locator('.mbars[data-week="2026-10-04"]').boundingBox()))!;
+    const target = (await rested(() => page.locator('.cell[data-date="2026-10-16"]').boundingBox()))!;
+    // Pressed on its third day, Wednesday, and carried to Friday the 16th.
+    const x = row.x + (row.width / 7) * 3.5;
+    await page.mouse.move(x, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + 20, box.y + box.height / 2 + 10, {steps: 3});
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, {steps: 5});
+    await page.locator('.drag-tip', {hasText: 'Wed, Oct 14 – Sat, Oct 17 · All day'}).waitFor();
+    assert.deepEqual(await page.locator('.cell.drop').evaluateAll(list => list.map(one => (one as HTMLElement).dataset.date)), ['2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17']);
+    await page.mouse.up();
+    await settled(setpoint, ['2026-10-14']);
+    const moved = (await items(setpoint, '2026-10-14')).find(item => item.title === 'Family visit')!;
+    assert.deepEqual([moved.start_date, moved.end_date], ['2026-10-14', '2026-10-18']);
+    await page.locator('.mbars[data-week="2026-10-11"] .ev', {hasText: 'Family visit'}).waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

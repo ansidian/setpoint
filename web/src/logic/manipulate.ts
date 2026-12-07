@@ -36,6 +36,15 @@ export function shiftedBy(item: ItemOut, days: number, timeZone: string): ItemCh
 /** The day an item is on (its first, for an all-day event over several). */
 export const dayOf = (item: ItemOut, timeZone: string) => itemDays(item, timeZone)[0] ?? null;
 
+/**
+ * The day an item starts on once dropped: the day grabbed lands on `to`, so a bar grabbed by its
+ * third day and dropped on Friday starts on Wednesday. A chip is grabbed by its own day.
+ */
+export function droppedOn(item: ItemOut, grabbed: string, to: string, timeZone: string): string {
+  const from = dayOf(item, timeZone);
+  return from ? addDays(from, daysBetween(grabbed, to)) : to;
+}
+
 /** The change a drop on `to` makes, or null when it lands on its own day. */
 export function dropChange(item: ItemOut, to: string, timeZone: string): ItemChanges | null {
   const from = dayOf(item, timeZone);
@@ -43,9 +52,14 @@ export function dropChange(item: ItemOut, to: string, timeZone: string): ItemCha
   return shiftedBy(item, daysBetween(from, to), timeZone);
 }
 
-/** The drag's tooltip (board 15): "Thu, Oct 8 · 7:00 AM", an all-day event "Thu, Oct 8 · All day", a task "Thu, Oct 8". */
+/** The drag's tooltip (board 15): "Thu, Oct 8 · 7:00 AM", an all-day event "Thu, Oct 8 · All day" (over several days "Mon, Oct 12 – Wed, Oct 14 · All day"), a task "Thu, Oct 8". */
 export function dropLabel(item: ItemOut, to: string, timeZone: string): string {
   if (item.kind === 'task') return item.due_at ? `${dayTitle(to)} · ${clockTime(item.due_at, timeZone)}` : dayTitle(to);
+  if (item.all_day && item.start_date && item.end_date) {
+    // An event over several days names the days it would cover: "Mon, Oct 12 – Wed, Oct 14 · All day".
+    const days = daysBetween(item.start_date, item.end_date);
+    return days > 1 ? `${dayTitle(to)} – ${dayTitle(addDays(to, days - 1))} · All day` : `${dayTitle(to)} · All day`;
+  }
   if (item.all_day || !item.starts_at) return `${dayTitle(to)} · All day`;
   return `${dayTitle(to)} · ${clockTime(item.starts_at, timeZone)}`;
 }

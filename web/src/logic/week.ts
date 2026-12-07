@@ -46,7 +46,7 @@ export function isAllDayBar(item: ItemOut): boolean {
 }
 
 /** A bar's days, its last inclusive: an all-day event's dates, a long timed event's start and end days. */
-function barDays(item: ItemOut, timeZone: string): {first: string; last: string} {
+export function barDays(item: ItemOut, timeZone: string): {first: string; last: string} {
   if (item.all_day) return {first: item.start_date!, last: addDays(item.end_date!, -1)};
   const end = localDate(item.ends_at!, timeZone);
   // Ending at midnight, it doesn't reach into that day.
@@ -81,6 +81,8 @@ export interface Bar {
 export interface BarPiece extends Bar {
   // The day the piece starts on: what a click on it selects.
   date: string;
+  // Whether it begins on the event's own first day (its time and edge mark show there only).
+  first: boolean;
 }
 
 export interface AllDayLine {
@@ -111,12 +113,29 @@ export const taskTime = (item: ItemOut, timeZone: string) => (item.kind === 'tas
 // Timed tasks in time order, then the rest.
 const dueOrder = (item: ItemOut) => (item.due_at ? Date.parse(item.due_at) : Infinity);
 
+/** A day's "+N" in a lane layout, with the items it folds (bars and the rest, in the day's order). */
+export interface DayMore extends AllDayMore {
+  items: ItemOut[];
+}
+
+export interface LaneLayout {
+  // Every bar in the week, whole, in lane order: a day's full list starts with those covering it.
+  bars: Bar[];
+  pieces: BarPiece[];
+  // Each day's other items, under its lowest lane.
+  lines: AllDayLine[];
+  more: DayMore[];
+  // The lines each day needs, empty lanes included.
+  needed: number[];
+}
+
 /**
- * The all-day row (board 16): bars in lanes, the earliest first and the longest on a tie, then each
- * day's tasks under that day's lowest bar. A day needing more than three lines shows two and "+N" on
- * the third, and a bar shows only on the days its lane is drawn.
+ * Bars in lanes over a week (Week's all-day row, a month row): the earliest first and the longest on
+ * a tie, then by title. Each day's other items (`othersOn`, in their order) go under that day's
+ * lowest bar. A day needing more than `room` lines shows one fewer and "+N" on the last, and a bar
+ * shows only on the days its lane is drawn: cut short, it carries on where it fits again.
  */
-export function allDayLayout(items: ItemOut[], start: string, timeZone: string): AllDayLayout {
+export function laneLayout(items: ItemOut[], start: string, timeZone: string, othersOn: (date: string) => ItemOut[], room: number): LaneLayout {
   const days = weekDays(start);
   const end = days[6]!;
   const bars: Bar[] = [];
@@ -134,12 +153,13 @@ export function allDayLayout(items: ItemOut[], start: string, timeZone: string):
     for (let column = bar.from; column <= bar.to; column += 1) lanes[lane]!.push(column);
     bar.lane = lane;
   }
-  const tasksOn = days.map(date => items.filter(item => item.kind === 'task' && item.due_date === date)
-    .sort((a, b) => Number(a.done) - Number(b.done) || dueOrder(a) - dueOrder(b) || a.title.localeCompare(b.title)));
-  // Each day's lines: its bars' lanes, then its tasks under the lowest one.
-  const firstTaskLine = days.map((_, column) => Math.max(-1, ...bars.filter(bar => bar.from <= column && bar.to >= column).map(bar => bar.lane)) + 1);
-  const needed = days.map((_, column) => firstTaskLine[column]! + tasksOn[column]!.length);
-  const shownLines = needed.map(count => (count > tokens.maxLines ? tokens.maxLines - 1 : tokens.maxLines));
+  bars.sort((a, b) => a.lane - b.lane || a.from - b.from);
+  const covering = days.map((_, column) => bars.filter(bar => bar.from <= column && bar.to >= column));
+  const othersByDay = days.map(othersOn);
+  // Each day's lines: its bars' lanes, then its other items under the lowest one.
+  const firstLine = covering.map(list => Math.max(-1, ...list.map(bar => bar.lane)) + 1);
+  const needed = days.map((_, column) => firstLine[column]! + othersByDay[column]!.length);
+  const shownLines = needed.map(count => (count > room ? room - 1 : room));
 
   const pieces: BarPiece[] = [];
   for (const bar of bars) {
@@ -151,21 +171,36 @@ export function allDayLayout(items: ItemOut[], start: string, timeZone: string):
       }
       const from = column;
       while (column + 1 <= bar.to && bar.lane < shownLines[column + 1]!) column += 1;
-      pieces.push({...bar, from, to: column, before: bar.before || from > bar.from, after: bar.after || column < bar.to, date: days[from]!});
+      pieces.push({...bar, from, to: column, before: bar.before || from > bar.from, after: bar.after || column < bar.to, date: days[from]!, first: !bar.before && from === bar.from});
       column += 1;
     }
   }
-  const tasks: AllDayLine[] = [];
-  const more: AllDayMore[] = [];
+  pieces.sort((a, b) => a.from - b.from || a.lane - b.lane);
+  const lines: AllDayLine[] = [];
+  const more: DayMore[] = [];
   days.forEach((date, column) => {
-    tasksOn[column]!.forEach((item, index) => {
-      const line = firstTaskLine[column]! + index;
-      if (line < shownLines[column]!) tasks.push({item, date, column, line});
+    const hidden: ItemOut[] = covering[column]!.filter(bar => bar.lane >= shownLines[column]!).map(bar => bar.item);
+    othersByDay[column]!.forEach((item, index) => {
+      const line = firstLine[column]! + index;
+      if (line < shownLines[column]!) lines.push({item, date, column, line});
+      else hidden.push(item);
     });
-    if (needed[column]! > tokens.maxLines) more.push({date, column, line: tokens.maxLines - 1, count: needed[column]! - (tokens.maxLines - 1)});
+    if (needed[column]! > room) more.push({date, column, line: room - 1, count: hidden.length, items: hidden});
   });
-  const lines = Math.max(tokens.minLines, Math.min(tokens.maxLines, Math.max(0, ...needed)));
-  return {pieces, tasks, more, lines};
+  return {bars, pieces, lines, more, needed};
+}
+
+/**
+ * The all-day row (board 16): bars in lanes, then each day's tasks under that day's lowest bar. A
+ * day needing more than three lines shows two and "+N" on the third.
+ */
+export function allDayLayout(items: ItemOut[], start: string, timeZone: string): AllDayLayout {
+  const tasksOn = new Map<string, ItemOut[]>();
+  for (const item of items) if (item.kind === 'task' && item.due_date) tasksOn.set(item.due_date, [...tasksOn.get(item.due_date) ?? [], item]);
+  const byOrder = (a: ItemOut, b: ItemOut) => Number(a.done) - Number(b.done) || dueOrder(a) - dueOrder(b) || a.title.localeCompare(b.title);
+  const layout = laneLayout(items, start, timeZone, date => (tasksOn.get(date) ?? []).sort(byOrder), tokens.maxLines);
+  const lines = Math.max(tokens.minLines, Math.min(tokens.maxLines, Math.max(0, ...layout.needed)));
+  return {pieces: layout.pieces, tasks: layout.lines, more: layout.more.map(({date, column, line, count}) => ({date, column, line, count})), lines};
 }
 
 // ---------- The hours ----------

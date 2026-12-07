@@ -13,7 +13,8 @@ import {cleanUp, startSetpoint, test, until} from './harness.ts';
 after(cleanUp);
 
 const card = (page: Page) => page.locator('.fd');
-const chip = (page: Page, date: string, title: string) => page.locator(`.cell[data-date="${date}"] .ev`, {hasText: title});
+// A chip in its day's cell, or an all-day bar's piece starting that day.
+const chip = (page: Page, date: string, title: string) => page.locator(`:is(.cell, .mpiece)[data-date="${date}"] .ev`, {hasText: title});
 
 /** Clicks `item` with the card open: the same card shows it. */
 async function showIn(page: Page, item: Locator, title: string) {

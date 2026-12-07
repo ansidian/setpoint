@@ -1,13 +1,15 @@
 // The Calendar in the browser: a busy Saturday's "+3" popover opening and closing (the busy-saturday
 // fixture), paging through months, a calendar toggled off and on from the header's Calendars menu,
-// selecting a day and an item, the mini-month, and the Today block's links landing on the right day.
+// selecting a day and an item, the mini-month, the Today block's links landing on the right day, and
+// an event over several days drawn as one bar per week row.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
-import type {CalendarOut} from '@setpoint/shared';
+import type {CalendarOut, ItemsOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {monthTopRow} from '../../src/logic/calendar.ts';
 import {layout} from '../../src/tokens.ts';
 import {cleanUp, holdToast, pauseClock, startSetpoint, test, until} from './harness.ts';
+import type {Setpoint} from './harness.ts';
 
 after(cleanUp);
 
@@ -325,6 +327,62 @@ test('selecting a day updates the right pane; an item turns solid; Esc lets it g
     await page.locator('.mini button[aria-label="2026-11-18"]').click();
     await until('Wed, Nov 18 in view', () => text(page, '.hd-title'), title => title === 'November 2026');
     assert.equal(await text(page, '.rp-date'), 'Wed, Nov 18');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+/** All-day events made through the API on Personal (first day, end day exclusive), once the provider has them. */
+async function allDayEvents(setpoint: Setpoint, events: [title: string, first: string, end: string][]) {
+  const personal = (await setpoint.api<CalendarOut[]>('GET', '/calendars')).find(calendar => calendar.name === 'Personal')!;
+  for (const [title, first, end] of events) await setpoint.api('POST', '/items', {kind: 'event', calendar_id: personal.id, title, all_day: true, start_date: first, end_date: end});
+  await until('the provider has them', async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-01&to=2026-11-01')).items,
+    items => events.every(([title]) => items.some(item => item.title === title && !item.command)), 8000);
+}
+
+test('an event across a week boundary is one bar in each row, kept out of the cells, and a click on either piece selects it whole', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    await allDayEvents(setpoint, [['Design conference', '2026-10-09', '2026-10-13']]);
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar/2026-10-07`);
+    const piece = (week: string) => page.locator(`.mbars[data-week="${week}"] .ev`, {hasText: 'Design conference'});
+    await piece('2026-10-04').waitFor();
+    await piece('2026-10-11').waitFor();
+    assert.equal(await page.locator('.mbars .ev', {hasText: 'Design conference'}).count(), 2);
+    assert.equal(await page.locator('.cell .ev', {hasText: 'Design conference'}).count(), 0);
+    // Each piece names the day it starts on: Friday, then the next row's Sunday.
+    assert.deepEqual(await page.locator('.mpiece', {hasText: 'Design conference'}).evaluateAll(list => list.map(one => (one as HTMLElement).dataset.date)), ['2026-10-09', '2026-10-11']);
+
+    await piece('2026-10-11').click();
+    await page.getByRole('dialog', {name: 'Design conference'}).waitFor();
+    await until('both pieces turn solid', () => page.locator('.mbars .ev.sel', {hasText: 'Design conference'}).count(), count => count === 2);
+    await page.keyboard.press('Escape');
+    await until('Esc lets it go', () => page.locator('.ev.sel').count(), count => count === 0);
+    await piece('2026-10-04').click();
+    await page.getByRole('dialog', {name: 'Design conference'}).waitFor();
+    assert.equal(await text(page, '.rp-date'), 'Fri, Oct 9');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a crowded day cuts a bar in a high lane short, and its "+N" popover lists the bar with the rest', async () => {
+  const setpoint = await startSetpoint({fixtures: ['busy-saturday'], clock: 'frozen'});
+  try {
+    // Five bars over the whole week take lanes 0 to 4, so Fall break takes the sixth, which a crowded Saturday folds.
+    await allDayEvents(setpoint, [...['A', 'B', 'C', 'D', 'E'].map(letter => [`Leave ${letter}`, '2026-10-11', '2026-10-18'] as [string, string, string]), ['Fall break', '2026-10-13', '2026-10-18']]);
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar/2026-10-17`);
+    const more = page.locator('.cell[data-date="2026-10-17"] .more');
+    await more.waitFor();
+    assert.equal(await page.locator('.mpiece', {hasText: 'Fall break'}).count(), 0);
+    await more.click();
+    const popover = page.getByRole('dialog', {name: 'Sat, Oct 17'});
+    await popover.waitFor();
+    assert.deepEqual((await popover.locator(':is(.ev, .tk)').allTextContents()).slice(0, 7), ['Leave A', 'Leave B', 'Leave C', 'Leave D', 'Leave E', 'Fall break', '9 AMFarmers market']);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

@@ -1144,7 +1144,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   const askTitle = ask ? {move: 'Move recurring event', resize: 'Change recurring event', delete: 'Delete recurring event', colour: 'Colour recurring event'}[ask.kind] : '';
   const askLine = ask?.kind === 'move' ? moveLine(ask.item.title, ask.from, ask.to, ask.changes.starts_at ?? null, zone)
     : ask?.kind === 'resize' ? `${ask.item.title} · ${timeRange(movedItem(ask.item, ask.changes), zone)}` : undefined;
-  const weekItems = useMemo(() => (mode === 'week' ? visibleItems(drawn, allCalendars) : EMPTY_ITEMS), [mode, drawn, allCalendars]);
+  const gridItems = useMemo(() => visibleItems(drawn, allCalendars), [drawn, allCalendars]);
   const detailProps = {target: detailTarget, exit: handedKey && handedKey === selectedKey ? 'edit' as const : 'close' as const, timeZone: zone, actions,
     onClose: () => selectDay(selectedDay), onEdit: (target: DetailTarget) => editItem(target.item, true),
     // A subtask opened from the card keeps it. In the compact tier the editor lies over the
@@ -1235,12 +1235,12 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
             sit atop the grid instead, so a failing one still shows. */}
         {compact && <div className="cal-health"><HealthLines now={now} timeZone={zone} /></div>}
         {mode === 'week' ? (
-          <WeekGrid enter={zoom?.to === 'week' ? zoom.y : null} onEntered={() => setZoom(null)} week={week} weekJump={view.weekJump} today={today} selectedDay={paneDay} selected={selected} looks={looks} items={weekItems} byDay={byDay} weather={weather}
+          <WeekGrid enter={zoom?.to === 'week' ? zoom.y : null} onEntered={() => setZoom(null)} week={week} weekJump={view.weekJump} today={today} selectedDay={paneDay} selected={selected} looks={looks} items={gridItems} byDay={byDay} weather={weather}
             calendars={calendarsById} now={now} timeZone={zone} scroll={view.scroll} popover={popover} onSelectDay={clickDay} onSelectItem={selectItem} onPopover={setPopover}
             onWeek={showWeek} onCreate={createAt} onChange={onWeekChange} onSlotMenu={(event, date, minutes) => openContextMenu(event, event.currentTarget, dayMenu(date, minutes))} onComplete={task => complete(task)}
             detail={detailProps} overlays={overlays} fileDrop={fileDrop} />
         ) : (
-          <MonthGrid enter={zoom?.to === 'month' ? zoom.y : null} onEntered={() => setZoom(null)} shown={shown} today={today} selectedDay={paneDay} selected={selected} looks={looks} byDay={byDay} weather={weather} calendars={calendarsById}
+          <MonthGrid enter={zoom?.to === 'month' ? zoom.y : null} onEntered={() => setZoom(null)} shown={shown} today={today} selectedDay={paneDay} selected={selected} looks={looks} byDay={byDay} items={gridItems} weather={weather} calendars={calendarsById}
             now={now} timeZone={zone} scroll={view.scroll} popover={popover} onShownMonth={setShownMonth} onSelectDay={clickDay}
             onSelectItem={selectItem} onPopover={setPopover} onDrop={onDrop} onNew={newOn} onComplete={task => complete(task)} detail={detailProps} overlays={overlays} fileDrop={fileDrop} />
         )}

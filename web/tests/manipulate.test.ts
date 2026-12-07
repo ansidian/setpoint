@@ -7,7 +7,7 @@ import type {CommandOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {agendaOverlap, conflictLine, overlapsWith, shortDuration, spanOf, timelineLabels, timelineWindow} from '../src/logic/conflict.ts';
-import {asRetried, canMove, copyOf, dropChange, dropLabel, edgeScroll, deletes, failedFrom, failedTitle, inverseOf, pasteOn, pendingItem, selectWith, checkWhileHeld, withCreating, withHeldDone} from '../src/logic/manipulate.ts';
+import {asRetried, canMove, copyOf, droppedOn, dropChange, dropLabel, edgeScroll, deletes, failedFrom, failedTitle, inverseOf, pasteOn, pendingItem, selectWith, checkWhileHeld, withCreating, withHeldDone} from '../src/logic/manipulate.ts';
 import type {Creating} from '../src/logic/manipulate.ts';
 import {calendarMoveChoices, moveLine, scopeChoices} from '../src/logic/scope.ts';
 
@@ -150,7 +150,22 @@ describe('dropping on another day (board 15)', () => {
     ['board 15', gym, '2026-10-08', 'Thu, Oct 8 · 7:00 AM'],
     ['all day', item({all_day: true, start_date: '2026-10-09', end_date: '2026-10-10'}), '2026-10-12', 'Mon, Oct 12 · All day'],
     ['a task', task('Pay rent', '2026-10-07'), '2026-10-09', 'Fri, Oct 9'],
+    ['all day over several days, the days it would cover', item({all_day: true, start_date: '2026-10-07', end_date: '2026-10-10'}), '2026-10-12', 'Mon, Oct 12 – Wed, Oct 14 · All day'],
   ])('tooltip, %s', (_, one, to, label) => expect(dropLabel(one, to, zone)).toBe(label));
+});
+
+describe('a bar dropped keeps the day it was grabbed by under the pointer', () => {
+  const visit = item({title: 'Visit', all_day: true, start_date: '2026-10-05', end_date: '2026-10-09'});
+  const trip = event('Trip', '2026-10-05', '18:00', '10:00', {ends_at: at('2026-10-08', '10:00')});
+  test.each([
+    // Grabbed by its third day (Wed) and dropped on Friday: it starts on Wednesday.
+    ['all day, by its third day onto Friday', visit, '2026-10-07', '2026-10-09', '2026-10-07', {start_date: '2026-10-07', end_date: '2026-10-11'}],
+    ['timed, by its second day back a week', trip, '2026-10-06', '2026-09-29', '2026-09-28', {starts_at: at('2026-09-28', '18:00'), ends_at: at('2026-10-01', '10:00')}],
+    ['a chip, by its own day', gym, '2026-10-07', '2026-10-08', '2026-10-08', {starts_at: at('2026-10-08', '07:00'), ends_at: at('2026-10-08', '08:00')}],
+  ])('%s', (_, one, grabbed, to, starts, change) => {
+    expect(droppedOn(one, grabbed, to, zone)).toBe(starts);
+    expect(dropChange(one, starts, zone)).toEqual(change);
+  });
 });
 
 describe('a drag held near the grid\'s top or bottom edge scrolls it', () => {

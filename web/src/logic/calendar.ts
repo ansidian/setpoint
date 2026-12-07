@@ -176,9 +176,17 @@ export const isWeekend = (date: string) => weekday(date) % 6 === 0;
 
 /**
  * A day cell's geometry (setpoint.css › .cell and .dhead): 6 px above and 4 below inside a 1 px
- * bottom line, the 22 px day head, then 20 px chips and the 18 px "+N", each 3 px below the last.
+ * bottom line, 6 px left and 7 right, the 22 px day head, then 20 px chips and the 18 px "+N", each 3 px below the last.
  */
-export const CELL = {padTop: 6, padBottom: 4, border: 1, head: layout.dayHead, gap: 3, chip: layout.calendarChip, more: 18} as const;
+export const CELL = {padTop: 6, padBottom: 4, padLeft: 6, padRight: 7, border: 1, head: layout.dayHead, gap: 3, chip: layout.calendarChip, more: 18} as const;
+
+/** The lines of chips a day cell holds when nothing folds (six in a 176 px row; folding, one fewer and "+N"). */
+export function dayLines(rowHeight: number = layout.monthRow): number {
+  return Math.floor((rowHeight - CELL.border - CELL.padTop - CELL.padBottom - CELL.head) / (CELL.gap + CELL.chip));
+}
+
+/** A line's top in a day cell: under the head, 3 px below the line before. */
+export const lineTop = (line: number) => CELL.padTop + CELL.head + CELL.gap + line * (CELL.gap + CELL.chip);
 
 /**
  * How many of a day's items its cell shows, and how many fold into "+N":
@@ -187,7 +195,7 @@ export const CELL = {padTop: 6, padBottom: 4, border: 1, head: layout.dayHead, g
 export function fitDay(count: number, rowHeight: number = layout.monthRow): {shown: number; more: number} {
   const room = rowHeight - CELL.border - CELL.padTop - CELL.padBottom - CELL.head;
   const row = CELL.gap + CELL.chip;
-  if (count * row <= room) return {shown: count, more: 0};
+  if (count <= dayLines(rowHeight)) return {shown: count, more: 0};
   const shown = Math.max(0, Math.floor((room - CELL.gap - CELL.more) / row));
   return {shown, more: count - shown};
 }

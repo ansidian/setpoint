@@ -5,9 +5,10 @@ import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
-  allDayLayout, blockBox, blockLabel, blockLines, createRange, dayBlocks, dayRange, isAllDayBar, isShort, movedLine, movedTo, offersTop, openingScroll, rangeLabel, resizedDays,
-  laneTime, resizedLine, resizedTo, segments, snap, startInWeek, taskTime, visibleItems, weekDays, weekMinutes, weekMonth, weekStart, weekTitle,
+  allDayLayout, barDays, blockBox, blockLabel, blockLines, createRange, dayBlocks, dayRange, isAllDayBar, isShort, movedLine, movedTo, offersTop, openingScroll, rangeLabel, resizedDays,
+  laneLayout, laneTime, resizedLine, resizedTo, segments, snap, startInWeek, taskTime, visibleItems, weekDays, weekMinutes, weekMonth, weekStart, weekTitle,
 } from '../src/logic/week.ts';
+import {dayLines, itemsByDay} from '../src/logic/calendar.ts';
 
 const zone = SEED_TIME_ZONE;
 const now = Date.parse(SEED_NOW);
@@ -107,6 +108,48 @@ describe('the all-day row', () => {
     expect(layout.tasks.map(line => line.item.title)).toEqual(['Sooner', 'Later']);
     expect(taskTime(sooner, zone)).toBe('9:00 AM');
     expect(taskTime(untimed, zone)).toBeNull();
+  });
+});
+
+describe('a month row: bars in lanes over its days, each day\'s other items under them', () => {
+  // As the month grid lays out a row: bars from the items, each day's others in the day's order.
+  const row = (items: ItemOut[], start: string) => {
+    const byDay = itemsByDay(items, undefined, zone);
+    return laneLayout(items, start, zone, date => (byDay.get(date) ?? []).filter(one => !isAllDayBar(one)), dayLines());
+  };
+  const pieces = (layout: ReturnType<typeof row>) => layout.pieces.map(piece => [piece.item.title, piece.from, piece.to, piece.lane, piece.before, piece.after, piece.first]);
+  const lines = (layout: ReturnType<typeof row>) => layout.lines.map(line => [line.item.title, line.date, line.line]);
+
+  test('a cell holds six lines, one fewer and "+N" when it needs more', () => expect(dayLines()).toBe(6));
+
+  test('a bar across a week boundary is a piece in each row, its lane kept across each', () => {
+    const conference = allDay('Conference', '2026-10-09', '2026-10-13');
+    const visit = allDay('Visit', '2026-10-07', '2026-10-10');
+    const items = [conference, visit];
+    expect(pieces(row(items, WEEK))).toEqual([['Visit', 3, 5, 0, false, false, true], ['Conference', 5, 6, 1, false, true, true]]);
+    // In the next row it starts the row, square on its left and without its first day's time or mark.
+    expect(pieces(row(items, '2026-10-11'))).toEqual([['Conference', 0, 1, 0, true, false, false]]);
+  });
+
+  test('one-day all-day events and timed events of a day or more take lanes; shorter ones and tasks go under the lowest lane', () => {
+    const holiday = allDay('Holiday', '2026-10-06', '2026-10-07');
+    const trip = event('Trip', '2026-10-06', '18:00', '10:00', '2026-10-08');
+    const late = event('Late show', '2026-10-06', '22:00', '01:00', '2026-10-07');
+    const rent = task('Pay rent', '2026-10-07');
+    const layout = row([holiday, trip, late, rent], WEEK);
+    expect(pieces(layout)).toEqual([['Trip', 2, 4, 0, false, false, true], ['Holiday', 2, 2, 1, false, false, true]]);
+    // Tuesday's chips go under both lanes, Wednesday's under the trip alone.
+    expect(lines(layout)).toEqual([['Late show', '2026-10-06', 2], ['Pay rent', '2026-10-07', 1]]);
+    expect(barDays(trip, zone)).toEqual({first: '2026-10-06', last: '2026-10-08'});
+  });
+
+  test('a crowded day cuts a bar short and counts it in its "+N", the bar carrying on after it', () => {
+    const bars = ['A', 'B', 'C', 'D', 'E', 'F'].map(title => allDay(title, '2026-10-04', '2026-10-11'));
+    const gym = event('Gym', '2026-10-07', '07:00', '08:00');
+    const layout = row([...bars, gym], WEEK);
+    expect(pieces(layout).filter(piece => piece[0] === 'F')).toEqual([['F', 0, 2, 5, false, true, true], ['F', 4, 6, 5, true, false, false]]);
+    expect(layout.lines.filter(line => line.date === '2026-10-07')).toEqual([]);
+    expect(layout.more.map(more => [more.date, more.line, more.count, more.items.map(one => one.title)])).toEqual([['2026-10-07', 5, 2, ['F', 'Gym']]]);
   });
 });
 
