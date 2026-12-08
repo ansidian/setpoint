@@ -2,7 +2,7 @@
 // and the task sits on it large, with no card or chrome. An arrival is a page load or the user
 // coming back to the tab or the window (app/arrival.ts), never a page change inside the app, so a
 // task going overdue mid-use raises nothing until the next one, and a banner due while they're away
-// waits for their return. An arrival shows every overdue task not snoozed, until it's done, unless
+// waits for their return. An arrival shows every overdue task not snoozed that Calendar shows, until it's done, unless
 // the banner was on screen in this browser less than Settings › Tasks' Banner pause before (5 minutes by default). One
 // task is its title over its ring, project and due ("Errands · Due today, 8:00 AM"). Several are
 // "3 tasks" over a list, the most recently due first, four and "and 3 more".
@@ -29,12 +29,14 @@ import type {SyntheticEvent} from 'react';
 import {serverNow, timeZone} from '../api/auth.ts';
 import {useResource} from '../api/client.ts';
 import {itemsPath, SETTINGS_PATH} from '../api/items.ts';
+import {itemShown} from '../logic/calendar.ts';
 import {overdueTasks} from '../logic/overdue.ts';
 import type {Overdue} from '../logic/overdue.ts';
 import {arrivalTasks, bannerRange, dueLine, exitLength, exitSplit, inCooldown, isSnoozed, keptSnoozes, listed, shortDue, snoozeFor, SNOOZES, snoozeUntil} from '../logic/overdueBanner.ts';
 import type {SnoozeChoice} from '../logic/overdueBanner.ts';
 import {motion, overdue as timing} from '../tokens.ts';
 import {Icon, OverdueGlyph} from '../ui/Icon.tsx';
+import {useShown, useShownSettled} from './calendar/CalendarSidebar.tsx';
 import {useRingColour} from './calendar/Chip.tsx';
 import {useArrival} from './arrival.ts';
 import {planExit} from './overdueExit.ts';
@@ -77,7 +79,8 @@ export function OverdueArrival() {
 
 /**
  * The banner for each arrival over `items`: judged once the user is there and the items are in, and
- * shown unless one is up already, without the tasks a snooze holds off. An arrival with nothing to
+ * shown unless one is up already, without the tasks a snooze holds off or Calendar doesn't show (a
+ * hidden project, Todoist hidden or unlisted), judged once the calendars and projects are in (or failed). An arrival with nothing to
  * show is done with, so a task that goes overdue later waits for the next one, as do one dismissed
  * and one whose snooze ends mid-use. An arrival within `cooldownMinutes` after the banner was last on
  * screen, by this browser's clock, shows nothing. Each arrival drops the snoozes no longer needed.
@@ -91,13 +94,15 @@ export function OverdueArrivals({arrival, present, items, taskTime, cooldownMinu
   const [pruning, setPruning] = useState<{items: readonly ItemOut[]; at: number} | null>(null);
   const settings = useSettingsPage();
   const palette = usePaletteOpen();
+  const shownBy = useShown();
+  const settled = useShownSettled();
   useEffect(forgetShown, []);
-  if (arrival && arrival.count > judged && items && present) {
+  if (arrival && arrival.count > judged && items && settled && present) {
     setJudged(arrival.count);
     setPruning({items, at: arrival.at});
     if (!shown && !inCooldown(readSeen(), arrival.clock, cooldownMinutes)) {
       const snoozes = readSnoozes();
-      const tasks = arrivalTasks(overdueTasks(items, arrival.at, zone), zone).filter(task => !isSnoozed(task.item, snoozes, arrival.at));
+      const tasks = arrivalTasks(overdueTasks(items.filter(itemShown(shownBy)), arrival.at, zone), zone).filter(task => !isSnoozed(task.item, snoozes, arrival.at));
       if (tasks.length) setShown({tasks, at: arrival.at, key: arrival.count});
     }
   }

@@ -6,15 +6,16 @@
 // 5-minute cooldown since it left is over. The old
 // record of tasks shown is removed. The snooze: each title's button and its menu, their clicks and
 // keys, a snoozed title leaving and the next taking its place, and a snooze kept by the browser
-// holding its task off later arrivals until it ends. When an arrival comes is logic/arrival.ts's, as a table, and
+// holding its task off later arrivals until it ends. An arrival leaves out what Calendar doesn't show: a
+// hidden project's tasks, and every task while Todoist is unlisted. When an arrival comes is logic/arrival.ts's, as a table, and
 // the page's events are checked in the browser (shell.spec.ts). Its look and its fades are by eye.
-import type {ItemOut, TodoistProjectOut} from '@setpoint/shared';
+import type {CalendarOut, ItemOut, TodoistProjectOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {clearCache, setCached} from '../../src/api/client.ts';
-import {TODOIST_PROJECTS_PATH} from '../../src/api/items.ts';
+import {CALENDARS_PATH, TODOIST_PROJECTS_PATH} from '../../src/api/items.ts';
 import type {Arrival} from '../../src/app/arrival.ts';
 import {ENTRANCE_MS, OverdueArrivals, OverdueBanner} from '../../src/app/OverdueBanner.tsx';
 import {overdue as timing} from '../../src/tokens.ts';
@@ -54,13 +55,17 @@ async function draw(overdue: Overdue[]) {
   return drawn;
 }
 
+const PROJECTS = [
+  {id: '1', name: 'Home', colour: 'orange', inbox: false, visible: true},
+  {id: '2', name: 'School', colour: 'sky_blue', inbox: false, visible: true},
+  {id: '3', name: 'Inbox', colour: 'charcoal', inbox: true, visible: true},
+] as TodoistProjectOut[];
+const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: 2, name: 'Todoist', colour: 'mango', position: 4, visible: true, listed: true, writable: true, event_colours: [], command: null};
+
 beforeEach(() => {
   localStorage.clear();
-  setCached(TODOIST_PROJECTS_PATH, [
-    {id: '1', name: 'Home', colour: 'orange', inbox: false},
-    {id: '2', name: 'School', colour: 'sky_blue', inbox: false},
-    {id: '3', name: 'Inbox', colour: 'charcoal', inbox: true},
-  ] as TodoistProjectOut[]);
+  setCached(CALENDARS_PATH, [TODOIST]);
+  setCached(TODOIST_PROJECTS_PATH, PROJECTS);
 });
 
 afterEach(() => {
@@ -403,6 +408,25 @@ test('Tab moves among the snooze buttons and never to the page under it; Enter o
   } finally {
     under.remove();
   }
+});
+
+test('an arrival leaves out the tasks of a project hidden on Calendar', async () => {
+  setCached(TODOIST_PROJECTS_PATH, PROJECTS.map(project => (project.name === 'Home' ? {...project, visible: false} : project)));
+  await render(arrivals({count: 1, at: now}, several().map(one => one.item)));
+  await expect.element(banner).toHaveAttribute('data-state', 'in');
+  // Home's four leave; School's and the Inbox's stay.
+  expect(document.querySelector('.overdue-title')?.textContent).toBe('2 tasks');
+  expect([...document.querySelectorAll('.overdue-list li .overdue-fly')].map(line => line.textContent)).toEqual(['Submit the parking permit form', 'Renew the library card']);
+});
+
+test('an arrival with Todoist unlisted in Settings draws nothing; listed again, the next one draws it', async () => {
+  setCached(CALENDARS_PATH, [{...TODOIST, listed: false}]);
+  const {rerender} = await render(arrivals({count: 1, at: now}, [landlord().item]));
+  expect(document.querySelector('.overdue')).toBeNull();
+  // Listed again, the next arrival draws it.
+  setCached(CALENDARS_PATH, [TODOIST]);
+  await rerender(arrivals({count: 2, at: now + 60_000}, [landlord().item]));
+  await expect.element(banner).toBeVisible();
 });
 
 test('a snooze is kept by the browser: later arrivals leave its task off until it ends, then the next one brings it back', async () => {

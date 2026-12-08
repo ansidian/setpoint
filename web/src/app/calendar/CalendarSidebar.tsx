@@ -168,6 +168,13 @@ export function useShown(): {calendars: CalendarOut[] | undefined; projects: Tod
   return useMemo(() => ({calendars, projects}), [calendars, projects]);
 }
 
+/** Whether the calendars and projects have each come, or failed to (all then shows), for a list judged once. */
+export function useShownSettled(): boolean {
+  const calendars = useResource<CalendarOut[]>(CALENDARS_PATH);
+  const projects = useResource<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH);
+  return !!(calendars.data || calendars.error) && !!(projects.data || projects.error);
+}
+
 const NO_ITEMS: ItemsOut['items'] = [];
 
 /**

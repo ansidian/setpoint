@@ -2,7 +2,7 @@
 // item's detail, reminders, forecasts and now. Its range: later weeks load as the end nears, until
 // four empty weeks leave Show later; the header's month opens the month picker, which jumps to any
 // day, and the tab and Today go back to today. A line opened under the detail card comes up above it.
-// Today's Overdue group, its snooze (from a detail or a swipe) and the tab's count; search in the
+// Today's Overdue group, its snooze (from a detail or a swipe) and the tab's count, both leaving out a hidden project; search in the
 // header's place with Cancel, its results and their details, the tab leaving it. Then its changes on the seed: + opens the editor sheet on the day in
 // view and Create adds the event there; Edit saves, with Undo; a repeating event's edit asks which
 // of its events; a task's ring completes it and its done check reopens it; Delete waits out its
@@ -11,7 +11,7 @@
 // calendar sets: its glyph's menu, a pick with no toast, the lit set's badge, and a header kept to one row.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
-import type {CalendarOut, ItemsOut} from '@setpoint/shared';
+import type {CalendarOut, ItemsOut, TodoistProjectOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {UNDO_MS} from '../../src/app/toast.ts';
 import {cleanUp, holdToast, rested, startSetpoint, test, until} from './harness.ts';
@@ -543,6 +543,26 @@ test('overdue tasks lead today as its Overdue group, the tab counts them, and a 
     assert.equal(await page.locator('.ph-agenda [data-days="2026-10-05"] .pitem', {hasText: 'Submit the parking permit form'}).count(), 1);
     await toast.getByRole('button', {name: 'Undo'}).tap();
     await until('back', rows, list => list.length === 3);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('the Overdue group and the tab\'s count leave out a project hidden on Calendar', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen', fixtures: ['overdue-tasks']});
+  try {
+    const projects = await setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects');
+    await setpoint.api('PATCH', `/todoist/projects/${projects.find(project => project.name === 'Home')!.id}`, {visible: false});
+    const page = await agenda(setpoint);
+    const group = page.locator('.ph-agenda [data-days="2026-10-07"] .ph-overdue');
+    await group.locator('.pitem').first().waitFor();
+    // Call the landlord is Home's.
+    assert.deepEqual(await group.locator('.pitem .ell').allTextContents(), ['Submit the parking permit form', 'Renew the library card']);
+    assert.equal(await group.locator('.ph-overdue-h').textContent(), 'Overdue2');
+    const badge = page.locator('.ph-tab', {hasText: 'Agenda'}).locator('.ph-badge');
+    await page.locator('.ph-tab', {hasText: 'Inbox'}).tap();
+    await until('the Agenda tab\'s count', () => badge.textContent(), text => text === '2');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
