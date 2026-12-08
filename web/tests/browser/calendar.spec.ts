@@ -1,6 +1,6 @@
 // The Calendar in the browser: a busy Saturday's "+3" popover opening and closing (the busy-saturday
 // fixture), paging through months, a calendar toggled off and on from the header's Calendars menu,
-// calendar sets made, picked and undone there, and picked by Home Assistant's zone,
+// calendar sets made and picked there, and picked by Home Assistant's zone,
 // selecting a day and an item, the mini-month, the Today block's links landing on the right day, and
 // an event over several days drawn as one bar per week row.
 import assert from 'node:assert/strict';
@@ -194,7 +194,7 @@ test('a Todoist project hidden from the Calendars menu leaves Month and Week, st
   }
 });
 
-test('a calendar set made from what shows, then another picked: the checkboxes follow and its row lights, a tweak unlights it, Undo puts back the ticks, and a new event takes the lit set\'s calendar', async () => {
+test('a calendar set made from what shows, then another picked: what shows follows, and a new event takes the lit set\'s calendar', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await setpoint.page('target');
@@ -223,31 +223,12 @@ test('a calendar set made from what shows, then another picked: the checkboxes f
     const projects = await setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects');
     await setpoint.api('POST', '/calendar-sets', {name: 'Home', hidden_calendars: [], hidden_projects: [projects.find(project => project.name === 'Home')!.id], calendar_id: null, project: null, zone: null});
     await setRow('Home').click();
-    await until('Home lit, Work not', () => Promise.all([setRow('Home').getAttribute('aria-checked'), setRow('Work').getAttribute('aria-checked')]), ([home, work]) => home === 'true' && work === 'false');
-    await until('Personal ticked again', () => calendarRow(page, 'Personal').getAttribute('aria-checked'), checked => checked === 'true');
-    assert.equal(await calendarRow(page, 'Todoist').getAttribute('aria-checked'), 'mixed');
     await until('Dinner with Sam back', () => chips(page, '2026-10-09'), list => list.includes('7 PMDinner with Sam'));
     await until('kept at the server', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.name === 'Personal')?.visible === true);
-    const toast = await holdToast(page);
-    assert.match(await toast.textContent() ?? '', /^Showing Home/);
-
-    // A tweak: no set lit.
-    await calendarRow(page, 'Classes').click();
-    await until('Home unlit', () => setRow('Home').getAttribute('aria-checked'), checked => checked === 'false');
-
-    // Undo puts back the ticks there were before Home was picked: Work's.
-    // The toast's press closes the menu, as any press outside it does.
-    await toast.getByRole('button', {name: 'Undo'}).click();
-    await menu.waitFor({state: 'detached'});
-    await page.locator('.cal-filter > button').click();
-    await until('Work lit again', () => setRow('Work').getAttribute('aria-checked'), checked => checked === 'true');
-    assert.equal(await calendarRow(page, 'Personal').getAttribute('aria-checked'), 'false');
-    assert.equal(await calendarRow(page, 'Classes').getAttribute('aria-checked'), 'true');
-    await until('kept at the server', () => Promise.all([setpoint.api<CalendarOut[]>('GET', '/calendars'), setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects')]),
-      ([list, shown]) => list.find(calendar => calendar.name === 'Personal')?.visible === false && list.find(calendar => calendar.name === 'Classes')?.visible === true && shown.every(project => project.visible));
 
     // While Work is lit, a new event goes to Jobs, not the first shown calendar (Classes).
-    await page.keyboard.press('Escape');
+    await page.locator('.cal-filter > button').click();
+    await setRow('Work').click();
     await menu.waitFor({state: 'detached'});
     await page.keyboard.press('c');
     await until('the new event in Jobs', () => page.locator('.editor').getByRole('button', {name: 'Calendar'}).textContent(), line => line?.includes('Jobs') ?? false);

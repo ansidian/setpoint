@@ -2,12 +2,12 @@
 // selected day `sub` or the week view's shown week, and ‹ › stepping. Showing and hiding calendars
 // (setVisible, setProjectShown, showHidden) is the header's Calendars menu's (CalendarFilter.tsx) and the day pane's,
 // and so is picking a calendar set (applySet), every checkbox at once.
-import type {CalendarOut, CalendarSetOut, ItemsOut, ShownEntry, ShownInput, TodoistProjectOut} from '@setpoint/shared';
-import {hiddenNow, shownBySet, shownEntries} from '@setpoint/shared';
+import type {CalendarOut, CalendarSetOut, ItemsOut, ShownEntry, TodoistProjectOut} from '@setpoint/shared';
+import {shownBySet, shownEntries} from '@setpoint/shared';
 import {useMemo} from 'react';
 import type {CSSProperties} from 'react';
 import {timeZone} from '../../api/auth.ts';
-import {getCached, useResource} from '../../api/client.ts';
+import {useResource} from '../../api/client.ts';
 import {CALENDARS_PATH, monthItemsPath, setCalendarVisible, setProjectVisible, setShownAll, TODOIST_PROJECTS_PATH} from '../../api/items.ts';
 import {addMonths, dayMarks, itemsByDay, monthOf} from '../../logic/calendar.ts';
 import type {Shown} from '../../logic/calendar.ts';
@@ -109,11 +109,11 @@ export function showHidden(calendars: readonly CalendarOut[], projects: readonly
 }
 
 /**
- * Sets every checkbox at once to `target` (a calendar set picked, or its pick undone), so the page
+ * Sets every checkbox at once to `target` (a calendar set picked), so the page
  * sees them go: what leaves fades out over 120 ms first, then all of it is set here and at the
  * server in one change, and what comes back fades in.
  */
-function setAll(calendars: readonly CalendarOut[], projects: readonly TodoistProjectOut[] | undefined, target: ShownEntry[], how: {setId: number} | {hidden: ShownInput}, what: string): Promise<void> {
+function setAll(calendars: readonly CalendarOut[], projects: readonly TodoistProjectOut[] | undefined, target: ShownEntry[], how: {setId: number}, what: string): Promise<void> {
   const now = new Map(shownEntries(calendars, projects).map(entry => [`${entry.kind}:${entry.id}`, entry.visible]));
   const toggleOf = (entry: ShownEntry): Toggle => (entry.kind === 'calendar'
     ? calendarToggle(calendars.find(one => one.id === entry.id)!)
@@ -145,20 +145,11 @@ function setAll(calendars: readonly CalendarOut[], projects: readonly TodoistPro
 }
 
 /**
- * Picks a calendar set from the Calendars menu: every checkbox ticked or not to match it, and a
- * toast whose Undo puts back the ticks there were. The phone's sets menu switches without one
- * (`quiet`).
+ * Picks a calendar set, from the Calendars menu or the phone's sets menu: every checkbox ticked or
+ * not to match it, with no toast.
  */
-export function applySet(set: CalendarSetOut, calendars: readonly CalendarOut[], projects: readonly TodoistProjectOut[] | undefined, {quiet = false}: {quiet?: boolean} = {}) {
-  const entries = shownEntries(calendars, projects);
-  const before = hiddenNow(entries);
-  const undo = () => {
-    const now = getCached<CalendarOut[]>(CALENDARS_PATH) ?? calendars;
-    const nowProjects = getCached<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH) ?? projects;
-    void setAll(now, nowProjects, shownBySet(before, shownEntries(now, nowProjects)), {hidden: before}, set.name);
-  };
-  if (!quiet) showToast(`Showing ${set.name}`, {label: 'Undo', run: undo});
-  return setAll(calendars, projects, shownBySet(set, entries), {setId: set.id}, set.name);
+export function applySet(set: CalendarSetOut, calendars: readonly CalendarOut[], projects: readonly TodoistProjectOut[] | undefined) {
+  return setAll(calendars, projects, shownBySet(set, shownEntries(calendars, projects)), {setId: set.id}, set.name);
 }
 
 /** What Calendar shows, for the shown rule (logic/calendar.ts › itemShown): every calendar, and Todoist's projects. */

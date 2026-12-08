@@ -294,7 +294,7 @@ export function Agenda({route}: {route: CalendarRoute}) {
             <button className="ph-month-btn" type="button" aria-haspopup="dialog" aria-label={`${agendaMonth(viewDay, today)}, go to a day`} onClick={() => setPicking(true)}>
               <span className="ell">{agendaMonth(viewDay, today)}</span><Icon name="expand_more" size={16} />
             </button>
-            {sets && sets.length > 0 && <SetsMenu sets={sets} lit={lit} badge={narrowed} onPick={set => void (shownBy.calendars && applySet(set, shownBy.calendars, shownBy.projects, {quiet: true}))} />}
+            {sets && sets.length > 0 && <SetsMenu sets={sets} lit={lit} badge={narrowed} onPick={set => void (shownBy.calendars && applySet(set, shownBy.calendars, shownBy.projects))} />}
             <button className="ibtn ph-find" type="button" aria-label="Search" onClick={() => setSearching(true)}><Icon name="search" /></button>
             <button className="ibtn ph-new" type="button" aria-label="New event" onClick={() => openEditorSheet({kind: 'event', date: dayInView() ?? today})}><Icon name="add" /></button>
           </>

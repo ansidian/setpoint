@@ -1,7 +1,8 @@
 // The header's Calendars button, after Month | Week, and its menu: which listed calendars the grid
 // and the day pane show. The menu is two columns split by a hairline: the calendar sets on the
 // left, in the order made, then + Calendar Set, and the checkboxes on the right. A set is lit while
-// what shows matches it exactly; one click ticks the right column to match it, with Undo in a toast.
+// what shows matches it exactly; one click ticks the right column to match it and closes the menu, with
+// no toast.
 // Its pencil (on hover or focus) and + Calendar Set open the set's modal over the open menu
 // (CalendarSetModal.tsx). ↑ ↓ move through the left column, then the right. Each row is a 14 px checkbox in its calendar's colour, Todoist's too with
 // no mark of its own, its name `ink3` while it's off, and a name listed twice carries its account
@@ -179,7 +180,10 @@ function Menu({calendars, projects, sets, onEdit, onClose}: {
       <div className="cal-sets" role="group" aria-label="Calendar sets">
         {sets?.map(set => (
           <div key={set.id} className="cal-set">
-            <button type="button" role="menuitemradio" className="menu-i cal-set-pick" aria-checked={set === lit} onClick={() => void applySet(set, calendars, projects)}>
+            <button type="button" role="menuitemradio" className="menu-i cal-set-pick" aria-checked={set === lit} onClick={() => {
+              void applySet(set, calendars, projects);
+              onClose();
+            }}>
               <span className="grow ell">{set.name}</span>
             </button>
             <button type="button" className="cal-set-edit" aria-label={`Edit ${set.name}`} data-tip="Edit" onClick={() => onEdit(set)}>
