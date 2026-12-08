@@ -48,7 +48,7 @@ describe('the week', () => {
     const shown = item({key: 'a', calendar_id: 1});
     const off = item({key: 'b', calendar_id: 2});
     const calendars = [{id: 1, visible: true, listed: true}, {id: 2, visible: false, listed: true}, {id: 3, visible: true, listed: false}] as CalendarOut[];
-    expect(visibleItems([shown, off, item({key: 'c', calendar_id: 3}), {...shown}], calendars).map(one => one.key)).toEqual(['a']);
+    expect(visibleItems([shown, off, item({key: 'c', calendar_id: 3}), {...shown}], {calendars}).map(one => one.key)).toEqual(['a']);
   });
 });
 

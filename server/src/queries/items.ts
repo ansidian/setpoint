@@ -213,7 +213,13 @@ export function todoistProjects(store: Store): TodoistProjectOut[] {
   const presentCommand = commandPresenter(store);
   const commands = new Map(activeCommands(store, 'project').map(row => [row.targetId, presentCommand(row)]));
   return store.db.select().from(t.todoistProjects).orderBy(asc(t.todoistProjects.position)).all()
-    .map(row => ({id: row.providerId, name: row.name, inbox: row.inbox, colour: isTodoistColour(row.colour) ? row.colour : null, command: commands.get(row.id) ?? null}));
+    .map(row => ({id: row.providerId, name: row.name, inbox: row.inbox, colour: isTodoistColour(row.colour) ? row.colour : null, visible: row.visible, command: commands.get(row.id) ?? null}));
+}
+
+/** Shows or hides a Todoist project's tasks in Calendar: Setpoint's own, not a change to Todoist. */
+export function setProjectShown(store: Store, providerId: string, visible: boolean): void {
+  const updated = store.db.update(t.todoistProjects).set({visible}).where(eq(t.todoistProjects.providerId, providerId)).returning().get();
+  if (!updated) throw notFound('No such Todoist project.');
 }
 
 /** Todoist's labels, for a task's labels picker. */

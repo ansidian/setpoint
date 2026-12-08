@@ -2,6 +2,7 @@
 // the grid shows (the header's title, the tab's), the month the mini-month shows (it follows the
 // grid, and ‹ › step it on its own), the week the week view shows (its Sunday), and the requests to
 // scroll the grid. The selected day and item, and which view, live in the address (logic/route.ts).
+import type {ItemOut, TodoistProjectOut} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import type {Rect} from '../../logic/calendar.ts';
 
@@ -33,9 +34,10 @@ export interface CalendarView {
   matches: ReadonlySet<number> | null;
 }
 
+// Keyed by what toggled: a calendar (fadeCalendar) or a Todoist project (fadeProject).
 export interface CalendarFade {
-  leaving: ReadonlySet<number>;
-  entering: ReadonlySet<number>;
+  leaving: ReadonlySet<string>;
+  entering: ReadonlySet<string>;
 }
 
 const STILL: CalendarFade = {leaving: new Set(), entering: new Set()};
@@ -53,10 +55,20 @@ const subscribe = (listener: () => void) => {
 
 export const useCalendarView = () => useSyncExternalStore(subscribe, () => view);
 
-/** How an item of a calendar just toggled draws: fading out before it's hidden, or in as it's shown. */
-export function useCalendarFade(): (calendarId: number) => 'leaving' | 'entering' | null {
+const calendarFadeKey = (id: number) => `calendar:${id}`;
+// A task with no project fades with the Inbox's.
+const projectFadeKey = (name: string | null) => `project:${name ?? ''}`;
+
+/**
+ * How an item of a calendar or a project just toggled draws: fading out before it's hidden, or in
+ * as it's shown.
+ */
+export function useCalendarFade(): (item: Pick<ItemOut, 'kind' | 'calendar_id' | 'project'>) => 'leaving' | 'entering' | null {
   const fade = useSyncExternalStore(subscribe, () => view.fade);
-  return calendarId => (fade.leaving.has(calendarId) ? 'leaving' : fade.entering.has(calendarId) ? 'entering' : null);
+  return item => {
+    const keys = [calendarFadeKey(item.calendar_id), ...(item.kind === 'task' ? [projectFadeKey(item.project)] : [])];
+    return keys.some(key => fade.leaving.has(key)) ? 'leaving' : keys.some(key => fade.entering.has(key)) ? 'entering' : null;
+  };
 }
 
 /** Whether an item dims on the grid while a calendar search shows what matches. */
@@ -67,14 +79,20 @@ export function useSearchDim(): (itemId: number) => boolean {
 
 export const setSearchMatches = (matches: ReadonlySet<number> | null) => set({matches});
 
-const without = (ids: ReadonlySet<number>, id: number) => new Set([...ids].filter(one => one !== id));
+const without = (keys: ReadonlySet<string>, gone: readonly string[]) => new Set([...keys].filter(one => !gone.includes(one)));
 
-/** A calendar's items fade out (`leaving`), fade in (`entering`) or neither (null). */
-export function fadeCalendar(id: number, how: 'leaving' | 'entering' | null) {
-  const leaving = how === 'leaving' ? new Set([...view.fade.leaving, id]) : without(view.fade.leaving, id);
-  const entering = how === 'entering' ? new Set([...view.fade.entering, id]) : without(view.fade.entering, id);
+function fade(keys: readonly string[], how: 'leaving' | 'entering' | null) {
+  const leaving = how === 'leaving' ? new Set([...view.fade.leaving, ...keys]) : without(view.fade.leaving, keys);
+  const entering = how === 'entering' ? new Set([...view.fade.entering, ...keys]) : without(view.fade.entering, keys);
   set({fade: leaving.size || entering.size ? {leaving, entering} : STILL});
 }
+
+/** A calendar's items fade out (`leaving`), fade in (`entering`) or neither (null). */
+export const fadeCalendar = (id: number, how: 'leaving' | 'entering' | null) => fade([calendarFadeKey(id)], how);
+
+/** A Todoist project's tasks fade, as a calendar's items do; the Inbox's take the tasks with no project. */
+export const fadeProject = (project: Pick<TodoistProjectOut, 'name' | 'inbox'>, how: 'leaving' | 'entering' | null) =>
+  fade([projectFadeKey(project.name), ...(project.inbox ? [projectFadeKey(null)] : [])], how);
 
 /** The grid scrolled into another month; the mini-month follows it. */
 export function setShownMonth(month: string) {

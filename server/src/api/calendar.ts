@@ -13,8 +13,9 @@ import type {CommandRow} from '../commands/index.ts';
 import {completeItem, createItem, deleteItem, reorderSubtasks, setCalendarColour, setProjectColour, updateItem} from '../commands/items.ts';
 import {importEvent, readImport} from '../calendar/icsImport.ts';
 import {invalid, parse, SetpointError} from '../errors.ts';
+import {todoistCalendar} from '../providers/todoist/sync.ts';
 import {BIND_COOKIE, beginTodoistOAuth, TODOIST_CALLBACK_PATH, TodoistOAuthError} from '../providers/todoist/oauth.ts';
-import {calendarList, itemDetail, itemsInRange, setCalendarShown, todoistLabels, todoistProjects, weatherDays} from '../queries/items.ts';
+import {calendarList, itemDetail, itemsInRange, setCalendarShown, setProjectShown, todoistLabels, todoistProjects, weatherDays} from '../queries/items.ts';
 import {searchCalendar} from '../search/calendar.ts';
 import {getSettings} from '../settings.ts';
 import {noteLive} from '../store.ts';
@@ -60,10 +61,16 @@ export function calendarApi(store: Store, {cookies, providers}: CalendarApiOptio
     return c.json({url: begun.url} satisfies TodoistConnectOut);
   });
   api.get('/todoist/projects', c => c.json(todoistProjects(store)));
-  // A project's colour is a command to Todoist. The project answers with it pending.
+  // A project's colour is a command to Todoist. The project answers with it pending. Shown or
+  // hidden is Setpoint's own, and Todoist's calendar stands for its tasks in the live event.
   api.patch('/todoist/projects/:id', async c => {
     const providerId = c.req.param('id');
-    setProjectColour(store, providerId, parse(todoistProjectUpdateInput, await body(c)).colour);
+    const input = parse(todoistProjectUpdateInput, await body(c));
+    if (input.visible !== undefined) {
+      setProjectShown(store, providerId, input.visible);
+      noteLive(store, {type: 'items', items: [], calendars: [todoistCalendar(store).id], commands: []});
+    }
+    if (input.colour !== undefined) setProjectColour(store, providerId, input.colour);
     return c.json(todoistProjects(store).find(project => project.id === providerId)!);
   });
   api.get('/todoist/labels', c => c.json(todoistLabels(store)));

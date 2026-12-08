@@ -7,7 +7,7 @@ import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
   addMonths, agenda, calendarGroups, calendarLabel, chipTime, dayCounts, dayHead, dayMarks, dayOfWeek, dayTitle, fitDay, FIRST_WEEK, glideStart, hangFrom, withSlot, hiddenOn, isPast, monthEdges, isWeekend, itemDays, itemKey,
-  itemsByDay, miniMonth, monthAtScroll, monthTopRow, monthWeeks, playsDone, rangePick, rowsInView, subtaskDue, tasksHeading, timeRange, weatherOf, weekday, weekIndex, weekOutOfView,
+  itemShown, itemsByDay, miniMonth, monthAtScroll, monthTopRow, monthWeeks, playsDone, rangePick, rowsInView, subtaskDue, tasksHeading, timeRange, weatherOf, weekday, weekIndex, weekOutOfView,
 } from '../src/logic/calendar.ts';
 
 const now = Date.parse(SEED_NOW);
@@ -51,7 +51,7 @@ describe('the mini month\'s marks', () => {
     ['events take the four first', [early, rent, gym, lunch, dinner, holiday], ['Holiday event', 'Gym event', 'Lunch event', 'Dinner event']],
     ['what the events leave goes to tasks', [rent, done, early, gym, dinner, lunch], ['Gym event', 'Lunch event', 'Dinner event', 'Early task']],
   ])('%s', (_, items, marks) => {
-    const list = itemsByDay(items, calendars, zone).get(day) ?? [];
+    const list = itemsByDay(items, {calendars}, zone).get(day) ?? [];
     expect(dayMarks(list).map(one => `${one.item.title} ${one.mark}`)).toEqual(marks);
   });
 });
@@ -167,7 +167,7 @@ describe('items on days', () => {
       item({title: 'Fall break', all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'}),
       event('Lecture', '2026-10-07', '18:00', '19:15', {calendar_id: 2}),
     ];
-    const titles = (cals: CalendarOut[]) => itemsByDay(items, cals, zone).get('2026-10-07')!.map(one => one.title);
+    const titles = (cals: CalendarOut[]) => itemsByDay(items, {calendars: cals}, zone).get('2026-10-07')!.map(one => one.title);
     expect(titles(calendars)).toEqual(['Fall break', 'Gym', 'Dentist', 'Lecture', 'CS 101 lab report', 'Pay rent']);
     expect(titles(calendars.map(cal => (cal.name === 'Personal' || cal.name === 'Todoist' ? {...cal, visible: false} : cal)))).toEqual(['Lecture']);
     // Switched off in Settings › Calendar, its items go whatever its checkbox says.
@@ -192,7 +192,53 @@ describe('items on days', () => {
     ];
     // Loaded twice (two months' ranges), Gym still counts once.
     const loaded = [...items, {...items[3]!}];
-    expect(hiddenOn(date, loaded, calendars.map(cal => (off.includes(`-${cal.name}`) ? {...cal, visible: false, listed: false} : off.includes(cal.name) ? {...cal, visible: false} : cal)), zone)).toBe(count);
+    expect(hiddenOn(date, loaded, {calendars: calendars.map(cal => (off.includes(`-${cal.name}`) ? {...cal, visible: false, listed: false} : off.includes(cal.name) ? {...cal, visible: false} : cal))}, zone)).toBe(count);
+  });
+
+  // Whether Calendar draws an item, by its calendar and, for a task, its Todoist project.
+  const projects = [
+    {name: 'Inbox', inbox: true, visible: true}, {name: 'Home', inbox: false, visible: true},
+    {name: 'School', inbox: false, visible: true}, {name: 'Errands', inbox: false, visible: true}, {name: 'Errands', inbox: false, visible: true},
+  ];
+  test.each<[string, {calendars?: string[]; projects?: string[]; loaded?: false}, Partial<ItemOut>, boolean]>([
+    ['everything on', {}, {kind: 'task', calendar_id: 4, project: 'Home'}, true],
+    ['its calendar off', {calendars: ['Todoist']}, {kind: 'task', calendar_id: 4, project: 'Home'}, false],
+    ['an event of a calendar off', {calendars: ['Personal']}, {calendar_id: 1}, false],
+    ['its project off', {projects: ['Home']}, {kind: 'task', calendar_id: 4, project: 'Home'}, false],
+    ['another project off', {projects: ['School']}, {kind: 'task', calendar_id: 4, project: 'Home'}, true],
+    ['no project, the Inbox off', {projects: ['Inbox']}, {kind: 'task', calendar_id: 4, project: null}, false],
+    ['no project, the Inbox on', {projects: ['Home']}, {kind: 'task', calendar_id: 4, project: null}, true],
+    ['a project the list doesn\'t know', {projects: ['Home', 'Inbox']}, {kind: 'task', calendar_id: 4, project: 'Someday'}, true],
+    ['an event is never a project\'s', {projects: ['Inbox']}, {calendar_id: 1, project: null}, true],
+    ['a name listed twice, one of them off', {projects: ['Errands#0']}, {kind: 'task', calendar_id: 4, project: 'Errands'}, true],
+    ['a name listed twice, both off', {projects: ['Errands#0', 'Errands#1']}, {kind: 'task', calendar_id: 4, project: 'Errands'}, false],
+    ['the projects not come yet', {loaded: false}, {kind: 'task', calendar_id: 4, project: 'Home'}, true],
+  ])('shown: %s', (_name, off, fields, shown) => {
+    const offCalendars = calendars.map(cal => (off.calendars?.includes(cal.name) ? {...cal, visible: false} : cal));
+    let errands = 0;
+    const offProjects = projects.map(project => {
+      const name = project.name === 'Errands' ? `Errands#${errands++}` : project.name;
+      return off.projects?.includes(name) ? {...project, visible: false} : project;
+    });
+    expect(itemShown({calendars: offCalendars, projects: off.loaded === false ? undefined : offProjects})(item(fields))).toBe(shown);
+  });
+
+  // What hidden projects hide on a day, counted with the calendars', so an empty day says so.
+  test.each<[string, string[], boolean, number]>([
+    ['Home off: rent', ['Home'], true, 1],
+    ['the Inbox off: the task with no project', ['Inbox'], true, 1],
+    ['Home and the Inbox off, Personal off too: both tasks and Gym', ['Home', 'Inbox', 'Personal'], true, 3],
+    ['Todoist not listed: its projects don\'t count', ['Home', 'Inbox'], false, 0],
+  ])('hidden by project: %s', (_name, off, todoistListed, count) => {
+    const items = [
+      task('Pay rent', '2026-10-07', {project: 'Home'}), task('Call mum', '2026-10-07'),
+      event('Gym', '2026-10-07', '07:00', '08:00'),
+    ];
+    const shown = {
+      calendars: calendars.map(cal => (off.includes(cal.name) ? {...cal, visible: false} : cal.provider === 'todoist' && !todoistListed ? {...cal, listed: false} : cal)),
+      projects: projects.map(project => (off.includes(project.name) ? {...project, visible: false} : project)),
+    };
+    expect(hiddenOn('2026-10-07', items, shown, zone)).toBe(count);
   });
 
   test('within a day, timed tasks go among the timed events by time, an event first at the same time; untimed tasks last', () => {
@@ -205,7 +251,7 @@ describe('items on days', () => {
       event('Dentist', '2026-10-07', '14:30', '15:30'),
       item({title: 'Fall break', all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'}),
     ];
-    expect(itemsByDay(items, calendars, zone).get('2026-10-07')!.map(one => one.title))
+    expect(itemsByDay(items, {calendars}, zone).get('2026-10-07')!.map(one => one.title))
       .toEqual(['Fall break', 'Gym', 'Medicine at lunch', 'Dentist', 'Put rice on', 'Give medicine', 'Heat water']);
   });
 
@@ -223,12 +269,12 @@ describe('items on days', () => {
       item({title: 'Fall break', all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'}),
     ];
     const keys = new Set(items.filter(one => playing.has(one.title)).map(one => one.key));
-    expect(itemsByDay(items, calendars, zone, keys).get('2026-10-07')!.map(one => one.title)).toEqual(order);
+    expect(itemsByDay(items, {calendars}, zone, keys).get('2026-10-07')!.map(one => one.title)).toEqual(order);
   });
 
   test('an item loaded twice (two months\' ranges) shows once', () => {
     const gym = event('Gym', '2026-10-07', '07:00', '08:00');
-    expect(itemsByDay([gym, {...gym}], calendars, zone).get('2026-10-07')).toHaveLength(1);
+    expect(itemsByDay([gym, {...gym}], {calendars}, zone).get('2026-10-07')).toHaveLength(1);
   });
 
   test.each([
@@ -279,7 +325,7 @@ describe('the right pane', () => {
   test('the tasks in time order, the untimed after, the done ones last', () => {
     const timed = (title: string, time: string, fields: Partial<ItemOut> = {}) => task(title, '2026-10-07', {all_day: false, due_at: at('2026-10-07', time), ...fields});
     const items = [...tasks, timed('Submit timesheet', '17:00'), timed('Call the bank', '08:00', {done: true}), timed('Pick up prescription', '12:00')];
-    const day = agenda('2026-10-07', itemsByDay(items, calendars, zone).get('2026-10-07')!, calendars, now, zone);
+    const day = agenda('2026-10-07', itemsByDay(items, {calendars}, zone).get('2026-10-07')!, calendars, now, zone);
     expect(day.tasks.map(one => one.title)).toEqual(['Pick up prescription', 'Submit timesheet', 'CS 101 lab report', 'Pay rent', 'Call the bank']);
   });
 

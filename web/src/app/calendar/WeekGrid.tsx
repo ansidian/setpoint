@@ -617,7 +617,7 @@ function TimedBlock({block, calendar, selected, look, lifted, now, timeZone, onS
   // Sharing its column, it gives its start alone and its title may take two lines. Nothing is drawn half cut.
   const narrow = block.lanes > 1;
   const lines = blockLines(box.height, narrow);
-  const fade = useCalendarFade()(item.calendar_id);
+  const fade = useCalendarFade()(item);
   const landing = useLanding<HTMLDivElement>(item);
   const dim = useSearchDim()(item.id);
   const ghost = ghostly(look);

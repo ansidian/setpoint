@@ -66,7 +66,7 @@ export function Chip({item, calendar, selected, look, now, timeZone, onSelect, o
   // A task ticked off here plays the completion moment.
   const justDone = useJustDone(item.kind === 'task' ? [item] : []).has(item.key);
   // A calendar just toggled fades its items out or in.
-  const fade = useCalendarFade()(item.calendar_id);
+  const fade = useCalendarFade()(item);
   // An event's change arriving brightens its tint once.
   const landing = useLanding<HTMLDivElement>(item);
   // What a calendar search doesn't match dims.

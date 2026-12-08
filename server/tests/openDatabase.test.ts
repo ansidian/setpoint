@@ -117,3 +117,23 @@ test('a migration that rebuilds a table other rows point at (calendars, for item
     opened.sqlite.close();
   }
 });
+
+test.each([
+  ['Todoist hidden: every project hides, and its calendar shows again', 0, [0, 0]],
+  ['Todoist shown: every project shows', 1, [1, 1]],
+])('the projects\' checkboxes come in: %s', (_name, todoistVisible, projects) => {
+  const {file, sqlite} = migratedBefore('0092');
+  sqlite.prepare("INSERT INTO calendars (id, provider, provider_id, name, position, visible) VALUES (1, 'google', 'user@example.com', 'Personal', 0, 0), (4, 'todoist', 'todoist', 'Todoist', 1, ?)").run(todoistVisible);
+  sqlite.prepare("INSERT INTO todoist_projects (provider_id, name, position, inbox) VALUES ('p-inbox', 'Inbox', 0, 1), ('p-home', 'Home', 1, 0)").run();
+  sqlite.close();
+
+  const opened = openDatabase(file);
+  try {
+    const db = opened.sqlite;
+    expect(db.prepare('SELECT visible FROM todoist_projects ORDER BY position').all().map(row => (row as {visible: number}).visible)).toEqual(projects);
+    // Another calendar's checkbox stays as it was.
+    expect(db.prepare('SELECT id, visible FROM calendars ORDER BY id').all()).toEqual([{id: 1, visible: 0}, {id: 4, visible: 1}]);
+  } finally {
+    opened.sqlite.close();
+  }
+});

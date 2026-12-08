@@ -30,6 +30,7 @@ import {tabTitle} from '../../logic/title.ts';
 import {Icon, Mark, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {Pushed} from './PushDot.tsx';
 import {calendarColourVar} from '../calendarColour.ts';
+import {useShown} from './CalendarSidebar.tsx';
 import {useRingColour} from './Chip.tsx';
 import {useNow} from '../clock.ts';
 import {navigate} from '../router.ts';
@@ -68,6 +69,8 @@ export function Agenda({route}: {route: CalendarRoute}) {
   const zone = timeZone();
   const today = localDate(now, zone);
   const {data: calendars} = useResource<CalendarOut[]>(CALENDARS_PATH);
+  // What the Calendars menu shows, the phone too: the calendars, and Todoist's projects.
+  const shownBy = useShown();
   const ring = useRingColour();
   // An item's address without an occurrence names its day only through the item.
   const {data: linkedItem} = useResource<ItemOut>(route.item && !route.at ? itemPath(route.item) : null);
@@ -165,7 +168,7 @@ export function Agenda({route}: {route: CalendarRoute}) {
 
   const forecast = new Map(weatherChunks.flatMap(chunk => chunk ?? []).map(day => [day.date, day]));
   const days = PAST_DAYS + (loadedCount - 1) * WEEK;
-  const sections = phoneAgenda(start, today, itemsByDay(items ?? [], calendars, zone, playing), now, zone, new Set(forecast.keys()), {days, overdue: overdueKeys, opens: anchor});
+  const sections = phoneAgenda(start, today, itemsByDay(items ?? [], shownBy, zone, playing), now, zone, new Set(forecast.keys()), {days, overdue: overdueKeys, opens: anchor});
   const colours = new Map((calendars ?? []).map(calendar => [calendar.id, calendar]));
 
   const selectedKey = route.item ? itemKey(route.item, route.at) : null;

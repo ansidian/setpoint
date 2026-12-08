@@ -368,10 +368,18 @@ button.subtask.add:hover { color: var(--ink2); }
 .calrow:hover { background: var(--sub); }
 /* Off, a calendar's name recedes with its box. Todoist has no mark of its own. */
 .calrow[aria-pressed="false"] { color: var(--ink3); }
+/* Todoist's row in the Calendars menu: its chevron at the row's end, its projects indented under it, their checkboxes under its name. */
+.cal-todoist { position: relative; display: flex; flex-direction: column; }
+.cal-todoist > .calrow { padding-right: 38px; }
+.cal-expand { position: absolute; top: calc((var(--calendarRow) - 24px) / 2); right: 6px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; color: var(--ink3); }
+.cal-expand:hover, .cal-expand:focus-visible { background: var(--sub2); color: var(--ink); }
+.calrow.cal-project { padding-left: 34px; }
 .chk { width: 14px; height: 14px; border-radius: 4px; background: var(--c); display: grid; place-items: center; flex: none; }
 .chk::after { content: ""; width: 3px; height: 7px; border: solid var(--onAccent); border-width: 0 1.6px 1.6px 0; transform: translateY(-1px) rotate(45deg); }
 .chk.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
 .chk.off::after { opacity: 0; transform: translateY(-1px) rotate(45deg) scale(.6); }
+/* Some of Todoist's projects show: a dash. */
+.chk.mixed::after { width: 7px; height: 0; border-width: 1.6px 0 0 0; transform: none; }
 /* Toggled, it fills or empties and its check grows in or shrinks away over 120 ms. */
 .chk { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .chk::after { transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }

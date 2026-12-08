@@ -826,6 +826,9 @@ export const todoistProjects = sqliteTable('todoist_projects', {
   // Todoist's colour name (TODOIST_COLOURS). Null for one Setpoint doesn't know. No check, so a
   // colour Todoist adds later can't stop a sync.
   colour: text('colour'),
+  // Calendars' Todoist row's checkbox for this project: Setpoint's own, never written to Todoist.
+  // A project Todoist adds later shows.
+  visible: integer('visible', {mode: 'boolean'}).notNull().default(true),
 }, table => [uniqueIndex('todoist_projects_provider').on(table.providerId)]);
 
 /** Todoist's personal labels, mirrored by sync, for a task's labels picker. */

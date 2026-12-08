@@ -2,7 +2,7 @@
 // items a day cell fits before "+N", the chips' times, past and dimmed items, the agenda's lines
 // and the now-line, the mini-month, and where the "+N" popover hangs. Local days are `YYYY-MM-DD`
 // in the owner's zone. Weeks start on Sunday.
-import type {CalendarOut, ItemOut, SubtaskOut, WeatherCondition, WeatherDayOut} from '@setpoint/shared';
+import type {CalendarOut, ItemOut, SubtaskOut, TodoistProjectOut, WeatherCondition, WeatherDayOut} from '@setpoint/shared';
 import {layout, monthPaging} from '../tokens.ts';
 import {addDays, clockTime, daysBetween, localDate, startsIn, timeLeft} from './format.ts';
 import {placeLink, placeName} from './place.ts';
@@ -233,16 +233,57 @@ function dayOrder(a: ItemOut, b: ItemOut, playing: ReadonlySet<string> = NO_KEYS
 /** Whether Calendar draws a calendar's items: listed in Settings › Calendar and checked in the sidebar. */
 export const calendarShown = (calendar: Pick<CalendarOut, 'visible' | 'listed'>) => calendar.visible && calendar.listed;
 
+export type ShownProject = Pick<TodoistProjectOut, 'name' | 'inbox' | 'visible'>;
+
 /**
- * Items by local day, in the grid's order, leaving out the calendars toggled off or not listed.
- * The tasks in `playing` are still playing their done moment, so they don't sink yet.
+ * What Calendar shows: the calendars, and Todoist's projects, each checked or not in the Calendars
+ * menu. Either may not have come yet, and then nothing of it is hidden.
  */
-export function itemsByDay(items: ItemOut[], calendars: CalendarOut[] | undefined, timeZone: string, playing: ReadonlySet<string> = NO_KEYS): Map<string, ItemOut[]> {
-  const hidden = new Set((calendars ?? []).filter(calendar => !calendarShown(calendar)).map(calendar => calendar.id));
+export interface Shown {
+  calendars?: readonly CalendarOut[] | undefined;
+  projects?: readonly ShownProject[] | undefined;
+}
+
+/**
+ * The project names whose tasks are hidden. A task names its project, so a name Todoist lists
+ * twice is hidden only while every project of that name is.
+ */
+export function hiddenProjects(projects: readonly ShownProject[] | undefined): Set<string> {
+  const names = new Map<string, boolean>();
+  for (const project of projects ?? []) names.set(project.name, (names.get(project.name) ?? false) || project.visible);
+  return new Set([...names].filter(([, visible]) => !visible).map(([name]) => name));
+}
+
+/** The project a task counts under: its own, else Todoist's Inbox. */
+export const taskProject = (project: string | null, projects: readonly ShownProject[] | undefined) =>
+  project ?? projects?.find(one => one.inbox)?.name ?? null;
+
+/**
+ * Whether Calendar draws an item: its calendar shown, and a task's project checked. A task with no
+ * project counts under the Inbox, and one whose project the list doesn't know shows.
+ */
+export function itemShown(shown: Shown | undefined): (item: Pick<ItemOut, 'kind' | 'calendar_id' | 'project'>) => boolean {
+  const offCalendars = new Set((shown?.calendars ?? []).filter(calendar => !calendarShown(calendar)).map(calendar => calendar.id));
+  const offProjects = hiddenProjects(shown?.projects);
+  return item => {
+    if (offCalendars.has(item.calendar_id)) return false;
+    if (item.kind !== 'task' || !offProjects.size) return true;
+    const project = taskProject(item.project, shown?.projects);
+    return project === null || !offProjects.has(project);
+  };
+}
+
+/**
+ * Items by local day, in the grid's order, leaving out the calendars toggled off or not listed and
+ * the Todoist projects toggled off. The tasks in `playing` are still playing their done moment, so
+ * they don't sink yet.
+ */
+export function itemsByDay(items: ItemOut[], shown: Shown | undefined, timeZone: string, playing: ReadonlySet<string> = NO_KEYS): Map<string, ItemOut[]> {
+  const drawn = itemShown(shown);
   const days = new Map<string, ItemOut[]>();
   const seen = new Set<string>();
   for (const item of items) {
-    if (hidden.has(item.calendar_id) || seen.has(item.key)) continue;
+    if (!drawn(item) || seen.has(item.key)) continue;
     seen.add(item.key);
     for (const date of itemDays(item, timeZone)) {
       const list = days.get(date);
@@ -276,13 +317,16 @@ export function withSlot(items: ItemOut[], item: ItemOut): ItemOut[] {
 }
 
 /**
- * How many of a day's items the calendars toggled off hide, so an empty day can say so rather than "No events".
- * A calendar not listed doesn't count: Show all doesn't bring it back.
+ * How many of a day's items the calendars and projects toggled off hide, so an empty day can say
+ * so rather than "No events". A calendar not listed doesn't count, its projects neither: Show all
+ * doesn't bring them back.
  */
-export function hiddenOn(day: string, items: ItemOut[], calendars: CalendarOut[] | undefined, timeZone: string): number {
-  const hidden = new Set((calendars ?? []).filter(calendar => calendar.listed && !calendar.visible).map(calendar => calendar.id));
-  if (!hidden.size) return 0;
-  return itemsByDay(items.filter(item => hidden.has(item.calendar_id)), undefined, timeZone).get(day)?.length ?? 0;
+export function hiddenOn(day: string, items: ItemOut[], shown: Shown | undefined, timeZone: string): number {
+  const listed = new Set((shown?.calendars ?? []).filter(calendar => calendar.listed).map(calendar => calendar.id));
+  const drawn = itemShown(shown);
+  const hidden = items.filter(item => listed.has(item.calendar_id) && !drawn(item));
+  if (!hidden.length) return 0;
+  return itemsByDay(hidden, undefined, timeZone).get(day)?.length ?? 0;
 }
 
 /** Whether an event is over (past items show at .55 on the grid). Tasks never are, done or not. */

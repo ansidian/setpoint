@@ -117,7 +117,7 @@ export function DayPane({date, today, loading, failed, items, hidden, forecast, 
         {!loading && <>
         {day.events.length > 0 && <div className="ag-day">Events</div>}
         {day.events.map((event, index) => (
-          <AgendaRow key={event.item.key} {...{event, index, nowAt: day.nowAt, nowLine, selected, now, timeZone, onSelectItem}} fade={fade(event.item.calendar_id)} colour={event.item.colour ?? colours.get(event.item.calendar_id) ?? null}
+          <AgendaRow key={event.item.key} {...{event, index, nowAt: day.nowAt, nowLine, selected, now, timeZone, onSelectItem}} fade={fade(event.item)} colour={event.item.colour ?? colours.get(event.item.calendar_id) ?? null}
             overlap={agendaOverlap(event.item, items, timeZone)} movingTo={movingTo.get(event.item.key) ?? null} />
         ))}
         {day.events.length > 0 && day.nowAt === day.events.length && nowLine}
@@ -126,7 +126,7 @@ export function DayPane({date, today, loading, failed, items, hidden, forecast, 
           const time = taskTime(task, timeZone);
           return (
             <Fragment key={task.key}>
-            <a className={['ag-item ag-task', time && 'timed', task.done && 'done', justDone.has(task.key) && 'just-done', selected.has(task.key) && 'sel', task.command?.state === 'pending' && 'pending', fade(task.calendar_id)].filter(Boolean).join(' ')} href="#" data-key={task.key}
+            <a className={['ag-item ag-task', time && 'timed', task.done && 'done', justDone.has(task.key) && 'just-done', selected.has(task.key) && 'sel', task.command?.state === 'pending' && 'pending', fade(task)].filter(Boolean).join(' ')} href="#" data-key={task.key}
               onClick={event => {
                 event.preventDefault();
                 onSelectItem(task);

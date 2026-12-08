@@ -3,9 +3,10 @@
 // event crossing midnight in both days) and their lanes, the opening scroll, and what a drag makes
 // of a pointer: 15-minute steps for a create, a move or a resize. Local days are `YYYY-MM-DD` and
 // times minutes after a day's midnight, in the owner's zone.
-import type {CalendarOut, ItemChanges, ItemOut} from '@setpoint/shared';
+import type {ItemChanges, ItemOut} from '@setpoint/shared';
 import {week as tokens} from '../tokens.ts';
-import {calendarShown, dayOfWeek, dayTitle, timeRange, weekIndex} from './calendar.ts';
+import {dayOfWeek, dayTitle, itemShown, timeRange, weekIndex} from './calendar.ts';
+import type {Shown} from './calendar.ts';
 import {addDays, clockTime, daysBetween, instantAt, localDate, minutesOf} from './format.ts';
 
 const MINUTE = 60_000;
@@ -53,12 +54,12 @@ export function barDays(item: ItemOut, timeZone: string): {first: string; last: 
   return {first: localDate(item.starts_at!, timeZone), last: minutesOf(item.ends_at!, timeZone) === 0 ? addDays(end, -1) : end};
 }
 
-/** The items the week shows, once each, leaving out calendars toggled off or not listed. */
-export function visibleItems(items: ItemOut[], calendars: CalendarOut[] | undefined): ItemOut[] {
-  const hidden = new Set((calendars ?? []).filter(calendar => !calendarShown(calendar)).map(calendar => calendar.id));
+/** The items the week shows, once each, leaving out calendars toggled off or not listed and projects toggled off. */
+export function visibleItems(items: ItemOut[], shown: Shown | undefined): ItemOut[] {
+  const drawn = itemShown(shown);
   const seen = new Set<string>();
   return items.filter(item => {
-    if (hidden.has(item.calendar_id) || seen.has(item.key)) return false;
+    if (!drawn(item) || seen.has(item.key)) return false;
     seen.add(item.key);
     return true;
   });

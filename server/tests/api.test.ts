@@ -192,6 +192,11 @@ describe('reads', () => {
     // A project's colour answers with its command pending. A colour Todoist doesn't have is refused.
     expect((await c.send('PATCH', '/api/todoist/projects/seed-project-3', {body: {colour: 'teal'}})).body).toMatchObject({name: 'Home', colour: 'teal', command: {kind: 'project_colour', state: 'pending'}});
     expect((await c.send('PATCH', '/api/todoist/projects/seed-project-2', {body: {colour: 'sun'}})).status).toBe(400);
+    // Shown or hidden is Setpoint's own: no command. An empty change and an unknown project are refused.
+    expect((await c.send('PATCH', '/api/todoist/projects/seed-project-2', {body: {visible: false}})).body).toMatchObject({name: 'School', visible: false, command: null});
+    expect((await c.send('GET', '/api/todoist/projects')).body).toContainEqual(expect.objectContaining({name: 'School', visible: false}));
+    expect((await c.send('PATCH', '/api/todoist/projects/seed-project-2', {body: {}})).status).toBe(400);
+    expect((await c.send('PATCH', '/api/todoist/projects/nope', {body: {visible: true}})).status).toBe(404);
     expect((await c.send('GET', '/api/weather?from=2026-10-07&to=2026-10-09')).status).toBe(200);
   });
 

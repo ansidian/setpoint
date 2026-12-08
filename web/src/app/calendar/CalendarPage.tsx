@@ -56,7 +56,7 @@ import {useCalendarSearch} from '../search/state.ts';
 import {dismissToast, failureLine, showToast, toastFailure} from '../toast.ts';
 import {AnchoredCard} from './AnchoredCard.tsx';
 import {CalendarFilter} from './CalendarFilter.tsx';
-import {setVisible, showHidden} from './CalendarSidebar.tsx';
+import {setTodoistShown, setVisible, showHidden, useShown} from './CalendarSidebar.tsx';
 import './calendar.css';
 import type {ChipLook} from './Chip.tsx';
 import {DayPane, HealthLines} from './DayPane.tsx';
@@ -181,6 +181,9 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   // Calendar, the only ones the page offers (its toggles, pickers, Show all).
   const allCalendars = calendarsLoad.data;
   const calendars = useMemo(() => allCalendars?.filter(calendar => calendar.listed), [allCalendars]);
+  // What the Calendars menu shows: the calendars, and Todoist's projects.
+  const shownBy = useShown();
+  const projects = shownBy.projects;
   // The compact tier: the grid takes the width, and the right pane lies over it while it holds the
   // editor or search. The day's pane isn't drawn.
   const compact = useCompact();
@@ -190,11 +193,15 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   useCommands(() => ({commands: [
     // An .ics file's events into a Google calendar, reviewed first.
     {id: 'import-ics', section: 'more' as const, label: 'Import .ics…', icon: 'download' as const, keywords: 'ics ical import file calendar events', run: () => icsInput.current?.click()},
-    ...(calendars ?? []).map(calendar => ({
-      id: `calendar-${calendar.id}`, section: 'more' as const, label: `${calendar.visible ? 'Hide' : 'Show'} ${calendar.name}`, icon: calendar.visible ? 'visibility_off' as const : 'visibility' as const,
-      keywords: 'calendar calendars filter toggle',
-      run: () => void setVisible(calendar, !calendar.visible),
-    })),
+    // Todoist's shows or hides every project, as its row's checkbox does: shown while any project is.
+    ...(calendars ?? []).map(calendar => {
+      const visible = calendar.provider === 'todoist' && projects ? calendar.visible && projects.some(project => project.visible) : calendar.visible;
+      return {
+        id: `calendar-${calendar.id}`, section: 'more' as const, label: `${visible ? 'Hide' : 'Show'} ${calendar.name}`, icon: visible ? 'visibility_off' as const : 'visibility' as const,
+        keywords: 'calendar calendars filter toggle',
+        run: () => void (calendar.provider === 'todoist' && projects ? setTodoistShown(projects, !visible) : setVisible(calendar, !visible)),
+      };
+    }),
   ]}));
   const selectedKey = route.item ? itemKey(route.item, route.at) : null;
   // A single event or a task's address has only its id: its day comes from the grid, else from it.
@@ -301,7 +308,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   }, [items, present, creating, ask, preview.item]);
   // A task ticked off sinks below the day's open items once its done moment has played.
   const playing = useJustDone(useMemo(() => drawn.filter(item => item.kind === 'task'), [drawn]));
-  const byDay = useMemo(() => itemsByDay(drawn, allCalendars, zone, playing), [drawn, allCalendars, zone, playing]);
+  const byDay = useMemo(() => itemsByDay(drawn, shownBy, zone, playing), [drawn, shownBy, zone, playing]);
   const looks = useMemo(() => {
     const map = new Map<string, ChipLook>(preview.item ? [[preview.item.key, 'ghost']] : []);
     if (ask?.kind === 'move' || ask?.kind === 'resize') map.set(ask.item.key, 'faded');
@@ -318,9 +325,9 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   // The day's items or the calendars couldn't load: the pane says so where its agenda would be.
   const dayFailed = useLoadFailed([dayMonthLoad, calendarsLoad]);
   const {data: dayWeather} = useResource<WeatherDayOut[]>(monthWeatherPath(monthOf(selectedDay)));
-  const paneItems = useMemo(() => itemsByDay(present(dayMonth?.items ?? EMPTY_ITEMS), allCalendars, zone, playing).get(selectedDay) ?? EMPTY_ITEMS, [dayMonth, present, allCalendars, zone, selectedDay, playing]);
-  // What the calendars toggled off hide on that day, so its pane doesn't call it free.
-  const paneHidden = useMemo(() => hiddenOn(selectedDay, present(dayMonth?.items ?? EMPTY_ITEMS), calendars, zone), [dayMonth, present, calendars, zone, selectedDay]);
+  const paneItems = useMemo(() => itemsByDay(present(dayMonth?.items ?? EMPTY_ITEMS), shownBy, zone, playing).get(selectedDay) ?? EMPTY_ITEMS, [dayMonth, present, shownBy, zone, selectedDay, playing]);
+  // What the calendars and projects toggled off hide on that day, so its pane doesn't call it free.
+  const paneHidden = useMemo(() => hiddenOn(selectedDay, present(dayMonth?.items ?? EMPTY_ITEMS), shownBy, zone), [dayMonth, present, shownBy, zone, selectedDay]);
 
   const continues = useMemo(() => (selectedKey ? continued.get(selectedKey) ?? null : null), [selectedKey, continued]);
   const solidKey = useSolidKey(selectedKey, continues);
@@ -1144,7 +1151,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   const askTitle = ask ? {move: 'Move recurring event', resize: 'Change recurring event', delete: 'Delete recurring event', colour: 'Colour recurring event'}[ask.kind] : '';
   const askLine = ask?.kind === 'move' ? moveLine(ask.item.title, ask.from, ask.to, ask.changes.starts_at ?? null, zone)
     : ask?.kind === 'resize' ? `${ask.item.title} · ${timeRange(movedItem(ask.item, ask.changes), zone)}` : undefined;
-  const gridItems = useMemo(() => visibleItems(drawn, allCalendars), [drawn, allCalendars]);
+  const gridItems = useMemo(() => visibleItems(drawn, shownBy), [drawn, shownBy]);
   const detailProps = {target: detailTarget, exit: handedKey && handedKey === selectedKey ? 'edit' as const : 'close' as const, timeZone: zone, actions,
     onClose: () => selectDay(selectedDay), onEdit: (target: DetailTarget) => editItem(target.item, true),
     // A subtask opened from the card keeps it. In the compact tier the editor lies over the
@@ -1193,7 +1200,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
           <Segmented style={{marginLeft: 8}} value={mode} onChange={switchMode} onTab={switchMode}
             segments={[{value: 'month', label: 'Month', tip: 'Month · M'}, {value: 'week', label: 'Week', tip: 'Week · W'}]} />
         )}
-        {!searching && <CalendarFilter calendars={allCalendars} />}
+        {!searching && <CalendarFilter calendars={allCalendars} projects={projects} />}
         <span className="grow" />
         {!searching && (
           <button className="ibtn cal-import-open" aria-label="Import .ics…" data-tip="Import .ics…" onClick={pickIcs}><Icon name="download" /></button>
@@ -1271,7 +1278,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
           <DayPane date={selectedDay} today={today} loading={!dayMonth || !calendars} items={paneItems}
             failed={dayFailed ? <LoadFailed what="this day" loads={[dayMonthLoad, calendarsLoad]} /> : null} hidden={paneHidden} forecast={dayWeather?.find(day => day.date === selectedDay)} calendars={calendars}
             selected={selected} now={now} timeZone={zone} movingTo={movingTo} onSelectItem={item => selectItem(item, selectedDay, null, false, true)} onNew={newItem} onComplete={task => complete(task)} onCompleteSubtask={subtask => completeSubtask(subtask)} onSettleSubtask={settleSubtask} onReorderSubtasks={reorder}
-            onAddSubtask={addSubtask} onOpenSubtask={openSubtask} onSubtaskMenu={checklistMenu} onShowAll={() => showHidden(calendars ?? [])} />
+            onAddSubtask={addSubtask} onOpenSubtask={openSubtask} onSubtaskMenu={checklistMenu} onShowAll={() => showHidden(calendars ?? [], projects)} />
         )}
       </div>
     </>

@@ -8,11 +8,11 @@
 // Alfred's proposal card (`openProposalSheet`, the draft his answer proposed).
 // An invitation of two or more events opens the review instead (importRun.ts's `openReview`), which
 // shows here too. The shell draws one `PhoneSheets`.
-import type {CalendarOut, ItemOut, ItemsOut, ProposalOut, ProposalReminderInput, RecurringScope} from '@setpoint/shared';
+import type {CalendarOut, ItemOut, ItemsOut, ProposalOut, ProposalReminderInput, RecurringScope, TodoistProjectOut} from '@setpoint/shared';
 import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
-import {CALENDARS_PATH, itemsPath} from '../../api/items.ts';
+import {CALENDARS_PATH, itemsPath, TODOIST_PROJECTS_PATH} from '../../api/items.ts';
 import {itemDays, itemsByDay} from '../../logic/calendar.ts';
 import {emptyDraft, fromProposal} from '../../logic/editorDraft.ts';
 import {addDays, localDate} from '../../logic/format.ts';
@@ -165,7 +165,8 @@ function EditorSheet({open, calendars}: {open: Opened; calendars: CalendarOut[] 
     if (previewed) setDay(current => (current === previewed ? current : previewed));
   }, []);
   const {data: dayList} = useResource<ItemsOut>(itemsPath(day, addDays(day, 1)));
-  const byDay = useMemo(() => itemsByDay(dayList?.items ?? [], calendars, zone), [dayList, calendars, zone]);
+  const {data: projects} = useResource<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH);
+  const byDay = useMemo(() => itemsByDay(dayList?.items ?? [], {calendars, projects}, zone), [dayList, calendars, projects, zone]);
   const dayItems = useCallback((date: string) => byDay.get(date) ?? EMPTY, [byDay]);
   return (
     <Editor sheet open={open} calendars={calendars} today={today} timeZone={zone} handed={false} dayItems={dayItems} onPreview={onPreview}

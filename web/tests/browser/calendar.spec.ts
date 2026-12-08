@@ -4,7 +4,7 @@
 // an event over several days drawn as one bar per week row.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
-import type {CalendarOut, ItemsOut} from '@setpoint/shared';
+import type {CalendarOut, ItemsOut, TodoistProjectOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {monthTopRow} from '../../src/logic/calendar.ts';
 import {layout} from '../../src/tokens.ts';
@@ -140,11 +140,11 @@ test('a calendar toggled off leaves the grid and the agenda, and comes back on',
     await until('Personal leaves the grid', () => chips(page, '2026-10-09'), list => list.join() === '6:30 PMStudy group');
     assert.equal(await page.locator('.ag-item', {hasText: 'Dinner with Sam'}).count(), 0, 'and the agenda');
     await until('the toggle is kept', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.name === 'Personal')?.visible === false);
-    // Todoist's toggle takes the tasks.
+    // Todoist's toggle takes the tasks: it hides every project.
     await toggle(page, 'Todoist');
     await until('tasks leave Wed Oct 7', () => chips(page, '2026-10-07'), list => list.length === 0);
     // A reload before the server has it would drop it.
-    await until('Todoist\'s toggle is kept', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.name === 'Todoist')?.visible === false);
+    await until('Todoist\'s toggle is kept', () => setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects'), list => list.every(project => !project.visible));
     await page.reload();
     await page.locator('.ag-item', {hasText: 'Study group'}).waitFor();
     assert.deepEqual(await chips(page, '2026-10-09'), ['6:30 PMStudy group'], 'still off after a reload');
@@ -152,6 +152,38 @@ test('a calendar toggled off leaves the grid and the agenda, and comes back on',
     await toggle(page, 'Todoist');
     await until('back on', () => chips(page, '2026-10-09'), list => list.join() === '7 AMGym,6:30 PMStudy group,7 PMDinner with Sam');
     await until('Todoist\'s tasks back on Wed Oct 7', () => chips(page, '2026-10-07'), list => list.join() === '7 AMGym,2:30 PMDentist,CS 101 lab report1/4,Pay rent');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a Todoist project hidden from the Calendars menu leaves Month and Week, stays hidden after a reload, and the phone\'s agenda follows', async () => {
+  const setpoint = await startSetpoint();
+  try {
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar/2026-10-07`);
+    await until('Wed Oct 7 with both tasks', () => chips(page, '2026-10-07'), list => list.join() === '7 AMGym,2:30 PMDentist,CS 101 lab report1/4,Pay rent');
+    await page.locator('.cal-filter > button').click();
+    await page.getByRole('menu', {name: 'Calendars'}).getByRole('menuitem', {name: 'Show Todoist projects'}).click();
+    const home = calendarRow(page, 'Home');
+    await home.click();
+    // Pay rent is Home's; the lab report is School's.
+    await until('Pay rent leaves the month', () => chips(page, '2026-10-07'), list => list.join() === '7 AMGym,2:30 PMDentist,CS 101 lab report1/4');
+    assert.equal(await calendarRow(page, 'Todoist').getAttribute('aria-checked'), 'mixed');
+    await until('the header says one is hidden', () => page.locator('.hd .cal-filter .cal-filtered').textContent(), line => line === '1 hidden');
+    await until('kept at the server', () => setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects'), list => list.find(project => project.name === 'Home')?.visible === false);
+    await page.reload();
+    await page.locator('.ag-item', {hasText: 'Dentist'}).waitFor();
+    assert.deepEqual(await chips(page, '2026-10-07'), ['7 AMGym', '2:30 PMDentist', 'CS 101 lab report1/4'], 'still hidden after a reload');
+    await page.goto(`${setpoint.base}/calendar/2026-10-07?view=week`);
+    await page.locator('.wk-all .tk', {hasText: 'CS 101 lab report'}).waitFor();
+    assert.equal(await page.locator('.wk-all .tk', {hasText: 'Pay rent'}).count(), 0, 'and the week');
+
+    const phone = await setpoint.page('iphone');
+    await phone.goto(`${setpoint.base}/calendar`);
+    await phone.locator('.ph-agenda .pitem', {hasText: 'CS 101 lab report'}).waitFor();
+    assert.equal(await phone.locator('.ph-agenda .pitem', {hasText: 'Pay rent'}).count(), 0, 'the phone\'s agenda leaves it out too');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -264,14 +296,17 @@ test('a day whose items are only hidden says how many and offers Show all, with 
     await until('Wed Oct 7 shows all four again', () => chips(page, '2026-10-07'), list => list.join() === '7 AMGym,2:30 PMDentist,CS 101 lab report1/4,Pay rent');
     await until('the header unfiltered', () => pill.count(), count => count === 0);
     const toast = page.locator('.toast');
-    await until('the toast', () => toast.textContent(), line => line?.startsWith('Showed 5 calendars') ?? false);
+    // Four calendars, and Todoist's three projects in its place.
+    await until('the toast', () => toast.textContent(), line => line?.startsWith('Showed 7 calendars and projects') ?? false);
     // Held, so its Undo waits while the check reads the server.
     await holdToast(page);
     await until('kept', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.every(calendar => calendar.visible));
+    await until('the projects kept', () => setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects'), list => list.every(project => project.visible));
     await toast.getByRole('button', {name: 'Undo'}).click();
     await until('Undo hides them again', () => empty.textContent(), line => line === '4 hidden · Show all');
     await until('and the header says so', () => pill.textContent(), line => line === 'All hidden');
-    await until('kept hidden', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.every(calendar => !calendar.visible));
+    await until('kept hidden', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.every(calendar => calendar.provider === 'todoist' || !calendar.visible));
+    await until('the projects kept hidden', () => setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects'), list => list.every(project => !project.visible));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

@@ -16,11 +16,27 @@ export const weatherPath = (from: string, to: string) => `/weather?from=${from}&
 export const monthItemsPath = (month: string) => itemsPath(firstOfMonth(month), firstOfMonth(addMonths(month, 1)));
 export const monthWeatherPath = (month: string) => weatherPath(firstOfMonth(month), firstOfMonth(addMonths(month, 1)));
 
-// Each calendar's latest toggle on its way. A toggle sent while the one before is still on its way
-// (off, then straight back on, or Show all, then its Undo) could reach the server first and be
-// undone by it. So it's sent once that one is answered. Only the latest's answer shows, so an
-// earlier one's doesn't put back what it changed.
-const toggles = new Map<number, Promise<unknown>>();
+// Each calendar's and project's latest toggle on its way. A toggle sent while the one before is
+// still on its way (off, then straight back on, or Show all, then its Undo) could reach the server
+// first and be undone by it. So it's sent once that one is answered. Only the latest's answer
+// shows, so an earlier one's doesn't put back what it changed.
+const toggles = new Map<string, Promise<unknown>>();
+
+/** Sends a toggle after the one before it on `key`, and shows its answer unless a later one is on its way. */
+async function toggle<T>(key: string, path: string, send: () => Promise<T>, answer: (value: T) => void): Promise<void> {
+  const sending = (toggles.get(key) ?? Promise.resolve()).catch(() => undefined).then(send);
+  toggles.set(key, sending);
+  try {
+    const value = await sending;
+    if (toggles.get(key) !== sending) return;
+    toggles.delete(key);
+    answer(value);
+  } catch (error) {
+    if (toggles.get(key) === sending) toggles.delete(key);
+    refreshIfShown(path);
+    throw error;
+  }
+}
 
 /** Shows a calendar or hides it on the grid and in the agenda (the sidebar's checkbox). */
 export function setCalendarVisible(id: number, visible: boolean): Promise<void> {
@@ -34,18 +50,8 @@ export function setCalendarListed(id: number, listed: boolean): Promise<void> {
 
 async function setCalendarShown(id: number, shown: {visible: boolean} | {listed: boolean}): Promise<void> {
   updateCached<CalendarOut[]>(CALENDARS_PATH, list => list.map(calendar => (calendar.id === id ? {...calendar, ...shown} : calendar)));
-  const sending = (toggles.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => sendJson<CalendarOut>('PATCH', `/calendars/${id}`, shown));
-  toggles.set(id, sending);
-  try {
-    const calendar = await sending;
-    if (toggles.get(id) !== sending) return;
-    toggles.delete(id);
-    updateCached<CalendarOut[]>(CALENDARS_PATH, list => list.map(one => (one.id === id ? calendar : one)));
-  } catch (error) {
-    if (toggles.get(id) === sending) toggles.delete(id);
-    refreshIfShown(CALENDARS_PATH);
-    throw error;
-  }
+  await toggle(`calendar:${id}`, CALENDARS_PATH, () => sendJson<CalendarOut>('PATCH', `/calendars/${id}`, shown),
+    calendar => updateCached<CalendarOut[]>(CALENDARS_PATH, list => list.map(one => (one.id === id ? calendar : one))));
 }
 
 /**
@@ -88,6 +94,13 @@ export async function setProjectColour(id: string, colour: TodoistColour): Promi
     refreshIfShown(TODOIST_PROJECTS_PATH);
     throw error;
   }
+}
+
+/** Shows a Todoist project's tasks in Calendar or hides them (the Calendars menu's checkbox): Setpoint's own. */
+export async function setProjectVisible(id: string, visible: boolean): Promise<void> {
+  updateCached<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH, list => list.map(one => (one.id === id ? {...one, visible} : one)));
+  await toggle(`project:${id}`, TODOIST_PROJECTS_PATH, () => sendJson<TodoistProjectOut>('PATCH', `/todoist/projects/${encodeURIComponent(id)}`, {visible}),
+    project => updateCached<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH, list => list.map(one => (one.id === id ? project : one))));
 }
 
 /** A failed project colour's Try again, or its Change back. */

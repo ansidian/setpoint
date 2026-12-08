@@ -13,7 +13,7 @@ import {runTool} from '../src/alfred/tools.ts';
 import * as t from '../src/db/schema.ts';
 import {readDue, repeatAfter, repeatOf, writeDue} from '../src/providers/todoist/due.ts';
 import {todoistAdapter} from '../src/providers/todoist/index.ts';
-import {itemsInRange, todoistLabels, todoistProjects} from '../src/queries/items.ts';
+import {itemsInRange, setProjectShown, todoistLabels, todoistProjects} from '../src/queries/items.ts';
 import {sourceList} from '../src/queries/sources.ts';
 import {searchCalendar} from '../src/search/calendar.ts';
 import {updateSettings} from '../src/settings.ts';
@@ -992,6 +992,24 @@ describe('a project\'s colour, written to Todoist', () => {
     world.w.advance(5 * 60_000);
     await world.run();
     expect(world.colours()).toEqual([['Inbox', null, null], ['Home', 'orange', null], ['School', 'sky_blue', null]]);
+  });
+
+  test('a project hidden in Calendar stays hidden through syncs and is never written to Todoist; one Todoist adds later shows', async () => {
+    const world = await colourWorld();
+    world.todoist.addProject({id: 'p-home', name: 'Home', child_order: 1, color: 'orange'});
+    await world.run();
+    const shown = () => todoistProjects(world.w.store).map(project => [project.name, project.visible]);
+    setProjectShown(world.w.store, 'p-home', false);
+    expect(shown()).toEqual([['Inbox', true], ['Home', false], ['School', true]]);
+    expect(() => setProjectShown(world.w.store, 'p-gone', false)).toThrow(/No such Todoist project/);
+    // Renamed and recoloured in Todoist's app, and a project added there.
+    world.todoist.addProject({id: 'p-home', name: 'Home stuff', child_order: 1, color: 'teal'});
+    world.todoist.addProject({id: 'p-garden', name: 'Garden', child_order: 3, color: 'green'});
+    world.w.advance(5 * 60_000);
+    await world.run();
+    expect(shown()).toEqual([['Inbox', true], ['Home stuff', false], ['School', true], ['Garden', true]]);
+    expect(world.todoist.project('p-home')).not.toHaveProperty('visible');
+    expect(world.w.store.db.select().from(t.commands).all().filter(row => row.target === 'project')).toEqual([]);
   });
 
   test('picked in Settings: shown at once, pending until Todoist confirms, and written as Todoist\'s colour name', async () => {
