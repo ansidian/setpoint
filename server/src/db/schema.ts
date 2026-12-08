@@ -589,6 +589,22 @@ export const presence = sqliteTable('presence', {
   changedAt: text('changed_at').notNull(),
 }, table => [check('presence_singleton', sql`${table.id} = 1`)]);
 
+/**
+ * Calendar sets (`@setpoint/shared`'s calendarSets.ts): a name, what it hides (calendar ids, and
+ * Todoist's project ids), where new items go while it's lit (a calendar's id, a project's name),
+ * and the zone it turns on at. No foreign keys: a calendar or project gone is left out where it's read.
+ */
+export const calendarSets = sqliteTable('calendar_sets', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  name: text('name').notNull(),
+  position: integer('position').notNull(),
+  hiddenCalendars: text('hidden_calendars', {mode: 'json'}).$type<number[]>().notNull(),
+  hiddenProjects: text('hidden_projects', {mode: 'json'}).$type<string[]>().notNull(),
+  calendarId: integer('calendar_id'),
+  project: text('project'),
+  zone: text('zone'),
+}, table => [uniqueIndex('calendar_sets_name').on(sql`lower(${table.name})`)]);
+
 // ---- Settings and secrets ----
 
 /** One row per settings section (`@setpoint/shared` settingsSchema). Missing ones take the defaults. */

@@ -24,7 +24,9 @@ function merge(a: LiveEvent, b: LiveEvent): LiveEvent {
     const conversations = a.conversations || b.conversations ? {conversations: union(a.conversations ?? [], b.conversations ?? [])} : {};
     return {type: 'mail', messages: union(a.messages, b.messages), accounts: union(a.accounts, b.accounts), commands: union(a.commands, b.commands), ...drafts, ...conversations};
   }
-  if (a.type === 'items' && b.type === 'items') return {type: 'items', items: union(a.items, b.items), calendars: union(a.calendars, b.calendars), commands: union(a.commands, b.commands)};
+  if (a.type === 'items' && b.type === 'items') {
+    return {type: 'items', items: union(a.items, b.items), calendars: union(a.calendars, b.calendars), commands: union(a.commands, b.commands), ...(a.sets || b.sets ? {sets: true} : {})};
+  }
   if (a.type === 'health' && b.type === 'health') return {type: 'health', sources: union(a.sources, b.sources)};
   if (a.type === 'news' && b.type === 'news') {
     return {type: 'news', stories: union(a.stories, b.stories), sections: NEWS_SECTIONS.filter(section => a.sections.includes(section) || b.sections.includes(section)), sources: union(a.sources, b.sources)};

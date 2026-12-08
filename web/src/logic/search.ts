@@ -1,8 +1,8 @@
 // Search, Alfred's Answer card, the proposal card's and the calendar search's rules: what the field
 // asks, the results line, each reason's parts, the highlighted runs, what the reader highlights,
 // and how a proposal's time reads.
-import {parseOperators, searchTokens} from '@setpoint/shared';
-import type {AnswerItemOut, AnswerOut, AskContext, CalendarOut, MailAction, PlaceSuggestionOut, SavedPlace, CalendarColour, ItemOut, ProposalItemOut, ProposalOut, ProposalReminderInput, AskStep, ProposalPrefillFailure, CalendarMatchReasonOut, CalendarSearchResultOut, HighlightOut, MatchReasonOut, SearchChip, SearchOut, SearchResultOut, SearchSuggestionOut, SourceProvider} from '@setpoint/shared';
+import {parseOperators, searchTokens, setCalendar} from '@setpoint/shared';
+import type {AnswerItemOut, AnswerOut, AskContext, CalendarOut, CalendarSetOut, MailAction, PlaceSuggestionOut, SavedPlace, CalendarColour, ItemOut, ProposalItemOut, ProposalOut, ProposalReminderInput, AskStep, ProposalPrefillFailure, CalendarMatchReasonOut, CalendarSearchResultOut, HighlightOut, MatchReasonOut, SearchChip, SearchOut, SearchResultOut, SearchSuggestionOut, SourceProvider} from '@setpoint/shared';
 import {timeRange} from './calendar.ts';
 import {describeRule, describeTaskRepeat} from './compose.ts';
 import {clockTime, instantAt, localDate} from './format.ts';
@@ -575,15 +575,17 @@ export function finishedWords(text: string): {words: string; last: string} | nul
 
 /**
  * Where a proposal would go, for the phone's proposal card: an event's calendar (the one it names,
- * else the editor's fallback, the first visible Google calendar the user can write to) with its
- * colour, or a task's project (Settings' default, else Todoist's Inbox, when it names none). Null
+ * else the editor's fallback, the lit calendar set's or the first visible Google calendar the user
+ * can write to) with its colour, or a task's project (the lit set's, Settings' default, else
+ * Todoist's Inbox, when it names none). Null
  * while the calendars are still on their way, or with none to write to.
  */
-export function proposalHome(item: Pick<ProposalItemOut, 'kind' | 'calendar_id' | 'project'>, calendars: readonly CalendarOut[] | undefined, defaultProject: string | null): {name: string; colour: CalendarColour | null} | null {
+export function proposalHome(item: Pick<ProposalItemOut, 'kind' | 'calendar_id' | 'project'>, calendars: readonly CalendarOut[] | undefined, defaultProject: string | null, lit: Pick<CalendarSetOut, 'calendar_id'> | null = null): {name: string; colour: CalendarColour | null} | null {
   if (item.kind === 'task') return {name: item.project ?? defaultProject ?? 'Todoist', colour: null};
   if (!calendars) return null;
   const google = calendars.filter(calendar => calendar.listed && calendar.provider === 'google' && calendar.writable);
-  const calendar = google.find(one => one.id === item.calendar_id) ?? google.find(one => one.visible) ?? google[0];
+  const fallback = setCalendar(lit, google, google.find(one => one.visible)?.id ?? google[0]?.id ?? null);
+  const calendar = google.find(one => one.id === item.calendar_id) ?? google.find(one => one.id === fallback);
   return calendar ? {name: calendar.name, colour: calendar.colour} : null;
 }
 

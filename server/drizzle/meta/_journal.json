@@ -652,6 +652,13 @@
       "when": 1796691065110,
       "tag": "0092_todoist_project_visible",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "6",
+      "when": 1796693132780,
+      "tag": "0093_calendar_sets",
+      "breakpoints": true
     }
   ]
 }

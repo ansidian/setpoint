@@ -1,5 +1,9 @@
 // The header's Calendars button, after Month | Week, and its menu: which listed calendars the grid
-// and the day pane show. Each row is a 14 px checkbox in its calendar's colour, Todoist's too with
+// and the day pane show. The menu is two columns split by a hairline: the calendar sets on the
+// left, in the order made, then + Calendar Set, and the checkboxes on the right. A set is lit while
+// what shows matches it exactly; one click ticks the right column to match it, with Undo in a toast.
+// Its pencil (on hover or focus) and + Calendar Set open the set's modal over the open menu
+// (CalendarSetModal.tsx). ↑ ↓ move through the left column, then the right. Each row is a 14 px checkbox in its calendar's colour, Todoist's too with
 // no mark of its own, its name `ink3` while it's off, and a name listed twice carries its account
 // after it. Todoist's row has a chevron at its end that opens its projects under it, indented, each
 // with a checkbox in its Todoist colour; this browser remembers it open or closed. Todoist's own
@@ -11,7 +15,8 @@
 // so a filtered view never passes for the whole one. ↑ ↓ move, → opens Todoist's projects and ←
 // closes them, Esc or a press outside closes it. A calendar switched off in Settings › Calendar
 // isn't listed at all, nor are Todoist's projects while Todoist isn't.
-import type {CalendarOut, TodoistProjectOut} from '@setpoint/shared';
+import type {CalendarOut, CalendarSetOut, TodoistProjectOut} from '@setpoint/shared';
+import {litSet} from '@setpoint/shared';
 import {TODOIST_COLOURS} from '@setpoint/shared';
 import {useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent} from 'react';
@@ -20,7 +25,9 @@ import {Icon} from '../../ui/Icon.tsx';
 import {placeMenu} from '../../ui/popover.ts';
 import {useAccounts} from '../accounts.ts';
 import {calendarColourVar} from '../calendarColour.ts';
-import {setProjectShown, setTodoistShown, setVisible, showHidden} from './CalendarSidebar.tsx';
+import {applySet, setProjectShown, setTodoistShown, setVisible, showHidden} from './CalendarSidebar.tsx';
+import {useCalendarSets} from './sets.ts';
+import {CalendarSetModal, SET_MODAL} from './CalendarSetModal.tsx';
 import {CalendarName} from './Pickers.tsx';
 
 /**
@@ -81,6 +88,9 @@ const subscribeOpen = (listener: () => void) => {
 
 export function CalendarFilter({calendars: allCalendars, projects}: {calendars: CalendarOut[] | undefined; projects: TodoistProjectOut[] | undefined}) {
   const [open, setOpen] = useState(false);
+  // The set the modal over the menu is making ('new') or editing.
+  const [editing, setEditing] = useState<CalendarSetOut | 'new' | null>(null);
+  const sets = useCalendarSets();
   const calendars = allCalendars?.filter(calendar => calendar.listed);
   const entries = calendars ? filterEntries(calendars, projects) : null;
   const hidden = entries ? hiddenLabel(entries) : null;
@@ -92,12 +102,18 @@ export function CalendarFilter({calendars: allCalendars, projects}: {calendars: 
         <Icon name={hidden ? 'visibility_off' : 'layers'} size={hidden ? 16 : undefined} />
         {hidden && <span className="num">{hidden}</span>}
       </button>
-      {open && calendars && <Menu calendars={calendars} projects={projects} onClose={() => setOpen(false)} />}
+      {open && calendars && <Menu calendars={calendars} projects={projects} sets={sets} onEdit={setEditing} onClose={() => {
+        setOpen(false);
+        setEditing(null);
+      }} />}
+      {open && calendars && editing && <CalendarSetModal set={editing === 'new' ? null : editing} sets={sets ?? []} calendars={calendars} projects={projects} onClose={() => setEditing(null)} />}
     </span>
   );
 }
 
-function Menu({calendars, projects, onClose}: {calendars: CalendarOut[]; projects: TodoistProjectOut[] | undefined; onClose: () => void}) {
+function Menu({calendars, projects, sets, onEdit, onClose}: {
+  calendars: CalendarOut[]; projects: TodoistProjectOut[] | undefined; sets: CalendarSetOut[] | undefined; onEdit: (set: CalendarSetOut | 'new') => void; onClose: () => void;
+}) {
   const {list: accounts} = useAccounts();
   const expanded = useSyncExternalStore(subscribeOpen, () => projectsOpen);
   const menu = useRef<HTMLDivElement | null>(null);
@@ -107,7 +123,8 @@ function Menu({calendars, projects, onClose}: {calendars: CalendarOut[]; project
   });
   // Listening from the moment it's on screen, so nothing that closes it can come first.
   useLayoutEffect(() => {
-    const away = (event: PointerEvent) => !menu.current?.parentElement?.contains(event.target as Node) && latest.current();
+    // A press in the set's modal, over the menu, keeps it open.
+    const away = (event: PointerEvent) => !menu.current?.parentElement?.contains(event.target as Node) && !(event.target as Element).closest?.(`[${SET_MODAL}]`) && latest.current();
     document.addEventListener('pointerdown', away);
     menu.current?.querySelector<HTMLElement>('[role="menuitemcheckbox"]')?.focus();
     return () => document.removeEventListener('pointerdown', away);
@@ -144,6 +161,7 @@ function Menu({calendars, projects, onClose}: {calendars: CalendarOut[]; project
     placeMenu(element);
   };
   const anyHidden = filterEntries(calendars, projects).some(entry => !entry.visible);
+  const lit = litSet(sets, calendars, projects);
   const row = (calendar: CalendarOut) => {
     const checked = calendar.provider === 'todoist' && hasProjects ? todoistChecked(projects!) : calendar.visible;
     return (
@@ -158,6 +176,23 @@ function Menu({calendars, projects, onClose}: {calendars: CalendarOut[]; project
   };
   return (
     <div ref={ref} className="pop menu cal-filter-menu" role="menu" aria-label="Calendars" onKeyDown={onKeyDown}>
+      <div className="cal-sets" role="group" aria-label="Calendar sets">
+        {sets?.map(set => (
+          <div key={set.id} className="cal-set">
+            <button type="button" role="menuitemradio" className="menu-i cal-set-pick" aria-checked={set === lit} onClick={() => void applySet(set, calendars, projects)}>
+              <span className="grow ell">{set.name}</span>
+            </button>
+            <button type="button" className="cal-set-edit" aria-label={`Edit ${set.name}`} data-tip="Edit" onClick={() => onEdit(set)}>
+              <Icon name="edit" size={16} />
+            </button>
+          </div>
+        ))}
+        <button type="button" role="menuitem" className="menu-i cal-set-new" onClick={() => onEdit('new')}>
+          <Icon name="add" size={16} />
+          <span className="grow">Calendar Set</span>
+        </button>
+      </div>
+      <div className="cal-shows">
       {calendars.map(calendar => (calendar.provider !== 'todoist' || !hasProjects ? row(calendar) : (
         <div key={calendar.id} className="cal-todoist" data-todoist>
           {row(calendar)}
@@ -188,6 +223,7 @@ function Menu({calendars, projects, onClose}: {calendars: CalendarOut[]; project
           </button>
         </>
       )}
+      </div>
     </div>
   );
 }

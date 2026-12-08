@@ -8,6 +8,7 @@
 import {and, eq, isNull} from 'drizzle-orm';
 import type {CommandRow} from '../../commands/index.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
+import {litSetNow} from '../../calendarSets.ts';
 import * as t from '../../db/schema.ts';
 import {afterLook, foundMove} from '../../domain/repeatMoves.ts';
 import type {RepeatMove} from '../../domain/repeatMoves.ts';
@@ -56,11 +57,11 @@ function takeDue(store: Store, rowId: number, task: TodoistTask) {
 }
 
 /**
- * A project's Todoist id by name. Else Settings' default project's (a name too, as the editor and
- * proposals show it). Else Todoist's Inbox (by leaving it out).
+ * A project's Todoist id by name. Else the lit calendar set's project's, else Settings' default
+ * project's (names too, as the editor and proposals show them). Else Todoist's Inbox (by leaving it out).
  */
 function projectId(store: Store, name: string | null): string | undefined {
-  return namedProject(store, name) ?? namedProject(store, getSettings(store).todoist.default_project);
+  return namedProject(store, name) ?? namedProject(store, litSetNow(store)?.project ?? null) ?? namedProject(store, getSettings(store).todoist.default_project);
 }
 
 const namedProject = (store: Store, name: string | null) =>

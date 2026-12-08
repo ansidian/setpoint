@@ -1,12 +1,14 @@
 // The sidebar's section on Calendar, over Today: the mini-month, with 26 px days, today a disc, the
 // selected day `sub` or the week view's shown week, and ‹ › stepping. Showing and hiding calendars
-// (setVisible, setProjectShown, showHidden) is the header's Calendars menu's (CalendarFilter.tsx) and the day pane's.
-import type {CalendarOut, ItemsOut, TodoistProjectOut} from '@setpoint/shared';
+// (setVisible, setProjectShown, showHidden) is the header's Calendars menu's (CalendarFilter.tsx) and the day pane's,
+// and so is picking a calendar set (applySet), every checkbox at once.
+import type {CalendarOut, CalendarSetOut, ItemsOut, ShownEntry, ShownInput, TodoistProjectOut} from '@setpoint/shared';
+import {hiddenNow, shownBySet, shownEntries} from '@setpoint/shared';
 import {useMemo} from 'react';
 import type {CSSProperties} from 'react';
 import {timeZone} from '../../api/auth.ts';
-import {useResource} from '../../api/client.ts';
-import {CALENDARS_PATH, monthItemsPath, setCalendarVisible, setProjectVisible, TODOIST_PROJECTS_PATH} from '../../api/items.ts';
+import {getCached, useResource} from '../../api/client.ts';
+import {CALENDARS_PATH, monthItemsPath, setCalendarVisible, setProjectVisible, setShownAll, TODOIST_PROJECTS_PATH} from '../../api/items.ts';
 import {addMonths, dayMarks, itemsByDay, monthOf} from '../../logic/calendar.ts';
 import type {Shown} from '../../logic/calendar.ts';
 import {weekStart} from '../../logic/week.ts';
@@ -104,6 +106,58 @@ export function showHidden(calendars: readonly CalendarOut[], projects: readonly
   showToast(`Showed ${what}`, {label: 'Undo', run: () => void show(false).catch(toastFailure(`Failed to hide ${what}`))});
   toggles.forEach(enter);
   void show(true).catch(toastFailure(`Failed to show ${what}`));
+}
+
+/**
+ * Sets every checkbox at once to `target` (a calendar set picked, or its pick undone), so the page
+ * sees them go: what leaves fades out over 120 ms first, then all of it is set here and at the
+ * server in one change, and what comes back fades in.
+ */
+function setAll(calendars: readonly CalendarOut[], projects: readonly TodoistProjectOut[] | undefined, target: ShownEntry[], how: {setId: number} | {hidden: ShownInput}, what: string): Promise<void> {
+  const now = new Map(shownEntries(calendars, projects).map(entry => [`${entry.kind}:${entry.id}`, entry.visible]));
+  const toggleOf = (entry: ShownEntry): Toggle => (entry.kind === 'calendar'
+    ? calendarToggle(calendars.find(one => one.id === entry.id)!)
+    : projectToggle(projects!.find(one => one.id === entry.id)!));
+  const changing = target.filter(entry => now.get(`${entry.kind}:${entry.id}`) !== entry.visible);
+  const leaving = changing.filter(entry => !entry.visible).map(toggleOf);
+  const entering = changing.filter(entry => entry.visible).map(toggleOf);
+  [...leaving, ...entering].forEach(one => {
+    window.clearTimeout(hiding.get(one.key));
+    hiding.delete(one.key);
+  });
+  leaving.forEach(one => {
+    window.clearTimeout(entered.get(one.key));
+    one.fade('leaving');
+  });
+  const send = () => {
+    leaving.forEach(one => one.fade(null));
+    entering.forEach(enter);
+    return setShownAll(target, how).catch(toastFailure(`Failed to show ${what}`));
+  };
+  if (!leaving.length) return send();
+  return new Promise<void>(done => {
+    const key = 'set';
+    hiding.set(key, window.setTimeout(() => {
+      hiding.delete(key);
+      void send().finally(done);
+    }, motion.fast));
+  });
+}
+
+/**
+ * Picks a calendar set from the Calendars menu: every checkbox ticked or not to match it, and a
+ * toast whose Undo puts back the ticks there were.
+ */
+export function applySet(set: CalendarSetOut, calendars: readonly CalendarOut[], projects: readonly TodoistProjectOut[] | undefined) {
+  const entries = shownEntries(calendars, projects);
+  const before = hiddenNow(entries);
+  const undo = () => {
+    const now = getCached<CalendarOut[]>(CALENDARS_PATH) ?? calendars;
+    const nowProjects = getCached<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH) ?? projects;
+    void setAll(now, nowProjects, shownBySet(before, shownEntries(now, nowProjects)), {hidden: before}, set.name);
+  };
+  showToast(`Showing ${set.name}`, {label: 'Undo', run: undo});
+  return setAll(calendars, projects, shownBySet(set, entries), {setId: set.id}, set.name);
 }
 
 /** What Calendar shows, for the shown rule (logic/calendar.ts › itemShown): every calendar, and Todoist's projects. */

@@ -22,9 +22,10 @@
 // is added after the item's own (which Alfred hasn't read), and reminders replace its own.
 import {formatOf, writeDescription} from '@setpoint/shared/richText';
 import type {Block} from '@setpoint/shared/richText';
-import {itemUpdateInput} from '@setpoint/shared';
+import {itemUpdateInput, setCalendar} from '@setpoint/shared';
 import type {AlfredField, CalendarColour, ItemChanges, ItemKind, ItemOut, ProposalField, ProposalItemOut, ProposalOut, RecurringScope} from '@setpoint/shared';
 import {asc, eq} from 'drizzle-orm';
+import {litSetNow} from '../calendarSets.ts';
 import {readIcs} from '../domain/icsImport.ts';
 import {bodyOf} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
@@ -109,8 +110,8 @@ function bestByWords<K>(title: string, candidates: {key: K; titles: string[]}[])
 }
 
 /**
- * The Google calendar for a new event: where similar items live, else the first shown in the
- * sidebar, as a plain New event takes. Only calendars it can write to count.
+ * The Google calendar for a new event: where similar items live, else the lit calendar set's, else
+ * the first shown in the sidebar, as a plain New event takes. Only calendars it can write to count.
  */
 export function calendarFor(store: Store, title: string): number | null {
   const all = store.db.select().from(t.calendars).where(eq(t.calendars.provider, 'google')).orderBy(asc(t.calendars.position)).all();
@@ -118,7 +119,8 @@ export function calendarFor(store: Store, title: string): number | null {
   if (!calendars.length) return all[0]?.id ?? null;
   const items = store.db.select({calendarId: t.items.calendarId, title: t.items.title}).from(t.items).where(eq(t.items.kind, 'event')).all();
   const similar = bestByWords(title, calendars.map(calendar => ({key: calendar.id, titles: items.filter(item => item.calendarId === calendar.id).map(item => item.title)})));
-  return similar ?? calendars.find(calendar => calendar.listed && calendar.visible)?.id ?? calendars.find(calendar => calendar.listed)?.id ?? calendars[0]!.id;
+  const fallback = calendars.find(calendar => calendar.listed && calendar.visible)?.id ?? calendars.find(calendar => calendar.listed)?.id ?? calendars[0]!.id;
+  return similar ?? setCalendar(litSetNow(store), calendars, fallback);
 }
 
 function projectFor(store: Store, title: string): {calendarId: number | null; project: string | null} {
@@ -126,7 +128,10 @@ function projectFor(store: Store, title: string): {calendarId: number | null; pr
   const tasks = store.db.select({project: t.items.project, title: t.items.title}).from(t.items).where(eq(t.items.kind, 'task')).all().filter(task => task.project);
   const projects = [...new Set(tasks.map(task => task.project!))];
   const similar = bestByWords(title, projects.map(project => ({key: project, titles: tasks.filter(task => task.project === project).map(task => task.title)})));
-  return {calendarId: todoist?.id ?? null, project: similar ?? getSettings(store).todoist.default_project};
+  // Where similar tasks live, else the lit calendar set's project, else Settings' default.
+  const lit = litSetNow(store)?.project ?? null;
+  const setsProject = lit && store.db.select().from(t.todoistProjects).where(eq(t.todoistProjects.name, lit)).get() ? lit : null;
+  return {calendarId: todoist?.id ?? null, project: similar ?? setsProject ?? getSettings(store).todoist.default_project};
 }
 
 /** What an email's invite says: its event's title ('' when it has none), when and where. */

@@ -14,7 +14,7 @@
 // it so, his changes filled in and marked as his, the scope he picked chosen. Nothing is created or
 // changed until ⌘Enter.
 import type {CalendarColour, CalendarOut, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ItemsOut, PlaceSuggestionOut, ProposalChangeOut, ProposalOut, ProposalReminderInput, RecurringScope, Settings, TodoistLabelOut, TodoistProjectOut} from '@setpoint/shared';
-import {allSavedPlaces, isFree, proposalConflict, savedPlaceFor, TODOIST_COLOURS} from '@setpoint/shared';
+import {allSavedPlaces, isFree, proposalConflict, savedPlaceFor, setCalendar, setProject, TODOIST_COLOURS} from '@setpoint/shared';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject} from 'react';
 import {serverNow} from '../../api/auth.ts';
@@ -51,6 +51,7 @@ import {calendarColourVar} from '../calendarColour.ts';
 import {LineReference} from './LineReference.tsx';
 import {ColourPanel} from './detail/DetailContent.tsx';
 import {CalendarName, DateField, NativeField, ProjectField, stepCursor, TimeField} from './Pickers.tsx';
+import {useLitSet} from './sets.ts';
 import {DescriptionField} from './DescriptionField.tsx';
 import {RemindersRow} from './Reminders.tsx';
 import {ScopePrompt} from './ScopePrompt.tsx';
@@ -214,14 +215,16 @@ export interface EditorCard {
 export function Editor({open, calendars, today, timeZone, dayItems, handed, onPreview, onCreate, onSave, onDelete, onClose, onEscape, onDirty, onKeep, place, card, sheet = false}: EditorProps) {
   const {data: settings} = useResource<Settings>(SETTINGS_PATH);
   const {data: projects} = useResource<TodoistProjectOut[]>(open.kind === 'task' ? TODOIST_PROJECTS_PATH : null);
-  // Where a task with no project goes, as the server picks it: Settings' default project, else Todoist's Inbox.
-  const defaultProject = projects?.find(one => one.name === settings?.todoist.default_project)?.name ?? projects?.find(one => one.inbox)?.name ?? null;
+  // While a calendar set is lit, new items go where it says first.
+  const lit = useLitSet();
+  // Where a task with no project goes, as the server picks it: the lit set's project, else Settings' default project, else Todoist's Inbox.
+  const defaultProject = setProject(lit, projects ?? [], settings?.todoist.default_project ?? null);
   const {data: todoistLabels} = useResource<TodoistLabelOut[]>(open.kind === 'task' ? TODOIST_LABELS_PATH : null);
   // The Google calendars an event can go in: not one the user can only read.
   const google = useMemo(() => (calendars ?? []).filter(calendar => calendar.provider === 'google' && calendar.writable), [calendars]);
   const projectNames = useMemo(() => (projects ?? []).map(project => project.name), [projects]);
   const todoist = (calendars ?? []).find(calendar => calendar.provider === 'todoist')?.id ?? null;
-  const fallbackCalendar = google.find(calendar => calendar.visible)?.id ?? google[0]?.id ?? null;
+  const fallbackCalendar = setCalendar(lit, google, google.find(calendar => calendar.visible)?.id ?? google[0]?.id ?? null);
   const eventDefault = settings?.reminders.event_minutes_before ?? null;
   const settingsBuffer = settings?.time_to_leave.buffer_minutes ?? 5;
   const defaultReminders = useMemo(() => (open.kind === 'event' && eventDefault !== null ? [eventDefault] : []), [open.kind, eventDefault]);
@@ -1086,7 +1089,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
               {/* A subtask is in its task's project. Moved to another, Todoist would take it out from under its task. */}
               {editing?.parent_id != null ? <span className="ink2 sub-project" data-tip="A subtask is in its task's project">{draft.project}</span> : (
               <ProjectField className={sk.trim()} value={draft.project ?? ''} isNew={draft.newProject} projects={projects ?? []} noNew={!!editing}
-                placeholder={settings?.todoist.default_project ?? projects?.find(one => one.inbox)?.name ?? 'Inbox'}
+                placeholder={defaultProject ?? 'Inbox'}
                 line={lineOpen ? {cur: lineCur} : null}
                 onText={text => change({project: text || null, newProject: false, pickedProject: null}, ['project'])}
                 onPick={(name, isNew) => (lineOpen

@@ -1,10 +1,10 @@
 // Todoist's and Calendar's routes: Connect Todoist, projects and labels, items and their commands,
-// calendar search, .ics imports, calendars and weather. Mounted under /api behind the session
+// calendar search, .ics imports, calendars, calendar sets and weather. Mounted under /api behind the session
 // (app.ts).
 import {
-  calendarUpdateInput, icsImportInput, itemCompleteInput, itemCreateInput, itemScopeInput, itemsRangeInput, subtaskOrderInput, itemUpdateInput, calendarSearchInput, todoistProjectUpdateInput, weatherRangeInput,
+  calendarSetInput, calendarUpdateInput, icsImportInput, shownInput, itemCompleteInput, itemCreateInput, itemScopeInput, itemsRangeInput, subtaskOrderInput, itemUpdateInput, calendarSearchInput, todoistProjectUpdateInput, weatherRangeInput,
 } from '@setpoint/shared';
-import type {TodoistConnectOut} from '@setpoint/shared';
+import type {CalendarSetOut, ShownOut, TodoistConnectOut} from '@setpoint/shared';
 import {Hono} from 'hono';
 import type {Context} from 'hono';
 import {z} from 'zod';
@@ -12,6 +12,7 @@ import {commandPresenter} from '../commands/index.ts';
 import type {CommandRow} from '../commands/index.ts';
 import {completeItem, createItem, deleteItem, reorderSubtasks, setCalendarColour, setProjectColour, updateItem} from '../commands/items.ts';
 import {importEvent, readImport} from '../calendar/icsImport.ts';
+import {applyCalendarSet, applyShown, calendarSets, createCalendarSet, deleteCalendarSet, updateCalendarSet} from '../calendarSets.ts';
 import {invalid, parse, SetpointError} from '../errors.ts';
 import {todoistCalendar} from '../providers/todoist/sync.ts';
 import {BIND_COOKIE, beginTodoistOAuth, TODOIST_CALLBACK_PATH, TodoistOAuthError} from '../providers/todoist/oauth.ts';
@@ -96,6 +97,19 @@ export function calendarApi(store: Store, {cookies, providers}: CalendarApiOptio
   api.post(ICS_READ, async c => c.json(readImport(store, new Uint8Array(await c.req.arrayBuffer()))));
   api.post('/calendar/import', async c => c.json(presentCommand(importEvent(store, parse(icsImportInput, await body(c)))), 201));
   api.get('/calendars', c => c.json(calendarList(store)));
+  // Every checkbox put back at once: a calendar set's pick undone.
+  api.put('/calendars/shown', async c => c.json(applyShown(store, parse(shownInput, await body(c))) satisfies ShownOut));
+
+  // ---- Calendar sets ----
+
+  api.get('/calendar-sets', c => c.json(calendarSets(store) satisfies CalendarSetOut[]));
+  api.post('/calendar-sets', async c => c.json(createCalendarSet(store, parse(calendarSetInput, await body(c))) satisfies CalendarSetOut, 201));
+  api.patch('/calendar-sets/:id', async c => c.json(updateCalendarSet(store, id(c.req.param('id')), parse(calendarSetInput, await body(c))) satisfies CalendarSetOut));
+  api.delete('/calendar-sets/:id', c => {
+    deleteCalendarSet(store, id(c.req.param('id')));
+    return c.body(null, 204);
+  });
+  api.post('/calendar-sets/:id/apply', c => c.json(applyCalendarSet(store, id(c.req.param('id'))) satisfies ShownOut));
   api.patch('/calendars/:id', async c => {
     const calendarId = id(c.req.param('id'));
     const input = parse(calendarUpdateInput, await body(c));

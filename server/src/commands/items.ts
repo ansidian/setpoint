@@ -2,9 +2,10 @@
 // reopen a task. Each goes to the calendar's source: its Google account's Calendar connection, or
 // Todoist. A Google calendar's colour and a Todoist project's go the same way.
 import type {GoogleColour, TodoistColour, ItemCreateInput, ItemUpdateInput, ItemScopeInput} from '@setpoint/shared';
-import {colourShade, googleColourLabel, isGoogleColour, whenProblem} from '@setpoint/shared';
+import {colourShade, googleColourLabel, isGoogleColour, setProject, whenProblem} from '@setpoint/shared';
 import type {CalendarColour} from '@setpoint/shared';
 import {and, asc, eq, isNull} from 'drizzle-orm';
+import {litSetNow} from '../calendarSets.ts';
 import * as t from '../db/schema.ts';
 import {calendarWritable} from '../domain/calendarAccess.ts';
 import {eventColoursOn} from '../domain/colours.ts';
@@ -54,13 +55,13 @@ function item(store: Store, itemId: number): ItemRow {
 }
 
 /**
- * Where a task made with no project goes, as Todoist is sent it: Settings' default project, else
- * the Inbox. The mirror has it there from the start rather than from a later sync, which may never
+ * Where a task made with no project goes, as Todoist is sent it: the lit calendar set's project,
+ * else Settings' default project, else the Inbox. The mirror has it there from the start rather than from a later sync, which may never
  * bring it back, because a sync that ran while the create was on its way has already gone past it.
  */
 function taskProjectByDefault(store: Store, defaultProject: string | null): string | null {
-  const named = defaultProject ? store.db.select().from(t.todoistProjects).where(eq(t.todoistProjects.name, defaultProject)).get() : undefined;
-  return (named ?? store.db.select().from(t.todoistProjects).where(eq(t.todoistProjects.inbox, true)).get())?.name ?? null;
+  const projects = store.db.select({name: t.todoistProjects.name, inbox: t.todoistProjects.inbox}).from(t.todoistProjects).orderBy(asc(t.todoistProjects.position)).all();
+  return setProject(litSetNow(store), projects, defaultProject);
 }
 
 /**

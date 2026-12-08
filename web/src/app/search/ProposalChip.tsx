@@ -19,7 +19,8 @@
 // day and time with its title, as they stand, and creates no task. The answer then shows the
 // reminder in the chip's place. Its moment already past, it's greyed out ("Already passed"), and a
 // failure stays in the chip with its words, as Create's does.
-import {TODOIST_COLOURS} from '@setpoint/shared';
+import {setProject, TODOIST_COLOURS} from '@setpoint/shared';
+import {useLitSet} from '../calendar/sets.ts';
 import type {CalendarOut, CommandOut, ProposalOut, ProposalReminderInput, RecurringScope, Settings, TodoistProjectOut} from '@setpoint/shared';
 import {useRef, useState} from 'react';
 import type {CSSProperties} from 'react';
@@ -52,6 +53,7 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
   const {data: calendars} = useResource<CalendarOut[]>(CALENDARS_PATH);
   const {data: settings} = useResource<Settings>(task ? SETTINGS_PATH : null);
   const {data: projects} = useResource<TodoistProjectOut[]>(task ? TODOIST_PROJECTS_PATH : null);
+  const lit = useLitSet();
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -61,8 +63,8 @@ export function ProposalChip({proposal, now, timeZone, phone = false, done = fal
   if (closed || done) return null;
   if (editing && !phone) return <ProposalCard proposal={proposal} now={now} timeZone={timeZone} inAnswer onCancel={() => setEditing(false)} onActed={onActed} onRemind={onRemind} />;
 
-  const defaultProject = projects?.find(one => one.name === settings?.todoist.default_project)?.name ?? projects?.find(one => one.inbox)?.name ?? null;
-  const home = proposalHome(proposal.item, calendars, defaultProject);
+  const defaultProject = setProject(lit, projects ?? [], settings?.todoist.default_project ?? null);
+  const home = proposalHome(proposal.item, calendars, defaultProject, lit);
   // An event's calendar colour, a task's Todoist project's (its dot clamped as a ring's is).
   const projectColour = task && home ? projects?.find(one => one.name === home.name)?.colour : undefined;
   const dot = {'--c': projectColour ? TODOIST_COLOURS[projectColour] : calendarColourVar(home?.colour)} as CSSProperties;

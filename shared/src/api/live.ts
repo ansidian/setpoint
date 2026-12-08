@@ -8,7 +8,8 @@ export type LiveEvent =
   // `drafts`: drafts that were started, saved, sent, failed or discarded (the Drafts row and count).
   // `conversations`: emails whose conversation's own summary was written or failed (the reader's head).
   | {type: 'mail'; messages: number[]; accounts: number[]; commands: number[]; drafts?: number[]; conversations?: number[]}
-  | {type: 'items'; items: number[]; calendars: number[]; commands: number[]}
+  // `sets`: calendar sets were made, changed or deleted (the Calendars menu's left column, and new items' defaults).
+  | {type: 'items'; items: number[]; calendars: number[]; commands: number[]; sets?: boolean}
   | {type: 'health'; sources: number[]}
   // News: `stories` changed in place (their dot, sources or summary: the page updates those rows
   // without reordering). `sections` gained, lost or re-ranked stories (the page holds its order

@@ -17,7 +17,8 @@
 // Month | Week, M and W, and the week view (WeekGrid), whose arrows page a week. A range dragged
 // there opens the editor on it. A move or resize is sent as a drop is, with the recurring scope
 // asked first. The view rides in the address (?view=week).
-import {EVENT_COLOR_ID_COLOURS} from '@setpoint/shared';
+import {EVENT_COLOR_ID_COLOURS, setCalendar} from '@setpoint/shared';
+import {useLitSet} from './sets.ts';
 import type {CalendarColour, CalendarOut, CalendarSearchResultOut, CommandOut, ItemChanges, ItemCreateInput, ItemOut, ItemsOut, RecurringScope, Settings, SubtaskOut, WeatherDayOut} from '@setpoint/shared';
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useFresh, useKept} from '../keptPlace.ts';
@@ -284,6 +285,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   const {items, weather} = useMonths([addMonths(shown, -1), shown, addMonths(shown, 1), addMonths(shown, 2)]);
   const calendarsById = useMemo(() => new Map((calendars ?? []).map(calendar => [calendar.id, calendar])), [calendars]);
   // The Google calendars an import can go into: not one the user can only read.
+  const lit = useLitSet();
   const googleCalendars = useMemo(() => (calendars ?? []).filter(calendar => calendar.provider === 'google' && calendar.writable), [calendars]);
 
   // Items as they show: changes on their way where they're going, deletes on their way gone.
@@ -1271,7 +1273,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
             }}
             onClose={closeEditor} onEscape={() => (detailTarget || !popover ? escape() : closeEditor())} onDirty={setEditorDirty} onKeep={keepDraft} place={editor.place} />
         ) : review ? (
-          <ImportPane review={review} calendars={googleCalendars} fallback={googleCalendars.find(one => one.visible)?.id ?? googleCalendars[0]?.id ?? null} timeZone={zone} />
+          <ImportPane review={review} calendars={googleCalendars} fallback={setCalendar(lit, googleCalendars, googleCalendars.find(one => one.visible)?.id ?? googleCalendars[0]?.id ?? null)} timeZone={zone} />
         ) : searching ? (
           <SearchPane search={search} calendars={calendarsById} selected={selected} today={today} timeZone={zone} onSelect={result => selectResult(result, true)} />
         ) : compact && !dayPane ? null : (

@@ -60,16 +60,29 @@ export function Switch({on, label, disabled, onChange}: {on: boolean; label: str
   return <button className={on ? 'switch on' : 'switch'} type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} />;
 }
 
+export interface SelectOption<T> {
+  value: T;
+  label: string;
+  disabled?: boolean;
+  colour?: CalendarColour | null;
+  dot?: string;
+  detail?: string | null;
+}
+
 /**
  * The board's select (a 30 px chip with a chevron): it opens the same small menu as a row's options,
  * its choices as items with a check on the current one, never the browser's own list. A choice with a
- * `colour` leads with its dot, as the editor's Calendar menu does. `align` is the menu's.
+ * `colour` (a calendar's) or a `dot` (any CSS colour, such as a Todoist project's) leads with its dot,
+ * as the editor's Calendar menu does, in the menu and on the chip while it's the one picked. `align`
+ * is the menu's.
  */
-export function Select<T extends string | number>({value, options, label, align, onChange}: {value: T; options: {value: T; label: string; disabled?: boolean; colour?: CalendarColour | null; detail?: string | null}[]; label: string; align?: 'left' | 'right'; onChange: (value: T) => void}) {
+export function Select<T extends string | number>({value, options, label, align, onChange}: {value: T; options: SelectOption<T>[]; label: string; align?: 'left' | 'right'; onChange: (value: T) => void}) {
   const picked = options.find(option => option.value === value);
   // An option's detail (a calendar's account, when its name appears twice) follows it in `ink3`.
   const detail = (option: {detail?: string | null}) => option.detail && <span className="ink3 detail">{option.detail}</span>;
-  const shown = picked ? <>{picked.label}{detail(picked)}</> : String(value);
+  const dot = (option: SelectOption<T>) => (option.dot !== undefined ? <span className="dot sm" style={{'--c': option.dot} as CSSProperties} />
+    : option.colour !== undefined ? <span className="dot sm" style={calendarDot(option.colour)} /> : null);
+  const shown = picked ? <>{dot(picked)}{picked.label}{detail(picked)}</> : String(value);
   return (
     <Menu label={label} align={align} className="pick" button={(
       <button className="select" type="button" aria-label={label} aria-haspopup="menu"><span className="num">{shown}</span><Icon name="expand_more" size={16} /></button>
@@ -78,7 +91,7 @@ export function Select<T extends string | number>({value, options, label, align,
         <button key={String(option.value)} className="menu-i" type="button" role="menuitemradio" aria-checked={option.value === value} disabled={option.disabled} onClick={() => {
           close();
           if (option.value !== value) onChange(option.value);
-        }}>{option.colour !== undefined && <span className="dot sm" style={calendarDot(option.colour)} />}{option.label}{detail(option)}{option.value === value && <Icon name="check" size={16} />}</button>
+        }}>{dot(option)}{option.label}{detail(option)}{option.value === value && <Icon name="check" size={16} />}</button>
       ))}
     </Menu>
   );

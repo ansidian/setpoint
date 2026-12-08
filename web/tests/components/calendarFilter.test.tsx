@@ -47,7 +47,8 @@ afterEach(() => vi.restoreAllMocks());
 function Filter() {
   const {data: calendars} = useResource<CalendarOut[]>(CALENDARS_PATH);
   const {data: shown} = useResource<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH);
-  return <div className="hd"><CalendarFilter calendars={calendars} projects={shown} /></div>;
+  // The page's header is the menu's containing block, as on Calendar: it hangs under it.
+  return <div className="hd" style={{position: 'relative'}}><CalendarFilter calendars={calendars} projects={shown} /></div>;
 }
 
 const button = () => page.getByRole('button', {name: /^Calendars/});

@@ -9,6 +9,8 @@
 // An invitation of two or more events opens the review instead (importRun.ts's `openReview`), which
 // shows here too. The shell draws one `PhoneSheets`.
 import type {CalendarOut, ItemOut, ItemsOut, ProposalOut, ProposalReminderInput, RecurringScope, TodoistProjectOut} from '@setpoint/shared';
+import {setCalendar} from '@setpoint/shared';
+import {useLitSet} from '../calendar/sets.ts';
 import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
@@ -115,6 +117,7 @@ export function PhoneSheets() {
   const zone = timeZone();
   const handed = useHandedIcs();
   const review = useImportReview();
+  const lit = useLitSet();
   const deleting = useSyncExternalStore(subscribe, () => asking);
   const created = useSyncExternalStore(subscribe, () => made);
   const today = localDate(useNow(), zone);
@@ -151,7 +154,7 @@ export function PhoneSheets() {
     );
   }
   if (review) {
-    return <ImportPane sheet review={review} calendars={google} fallback={google.find(one => one.visible)?.id ?? google[0]?.id ?? null} timeZone={zone} />;
+    return <ImportPane sheet review={review} calendars={google} fallback={setCalendar(lit, google, google.find(one => one.visible)?.id ?? google[0]?.id ?? null)} timeZone={zone} />;
   }
   return null;
 }

@@ -166,11 +166,11 @@
 .settings .hg.stale { color: var(--ink3); }
 .settings .hg.caution { color: var(--caution); }
 .settings .spin.hg { margin: 0; vertical-align: 0; color: var(--ink3); }
-:is(.settings, .cal-import) .anchor { position: relative; display: inline-flex; flex: none; }
+:is(.settings, .cal-import, .cal-set-modal) .anchor { position: relative; display: inline-flex; flex: none; }
 /* A row's menu and a select's: the app's one menu (styles.css), under its button's right edge, or
    its left with `.left`. The import review's Into select takes the same. */
-:is(.settings, .cal-import) .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 2; min-width: 180px; }
-:is(.settings, .cal-import) .menu.left { right: auto; left: 0; }
+:is(.settings, .cal-import, .cal-set-modal) .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 2; min-width: 180px; }
+:is(.settings, .cal-import, .cal-set-modal) .menu.left { right: auto; left: 0; }
 /* The section holding an open menu stacks over the ones after it, so their sticky labels stay under
    the menu even while a page switch's fade makes each section its own layer (a page whose answers
    were loaded as Settings opened shows at once, and can be clicked within the fade). */
@@ -181,12 +181,12 @@
 .settings .rule-ask[data-up] { top: auto; bottom: calc(100% + 6px); transform-origin: bottom right; }
 /* No room below in the page: it opens upward (ui/popover.ts). It grows from its button's corner, as
    every popover does (styles.css › Overlays arrive). */
-:is(.settings, .cal-import) .menu[data-up] { top: auto; bottom: calc(100% + 6px); }
-:is(.settings, .cal-import) .menu:not(.left) { transform-origin: top right; }
-:is(.settings, .cal-import) .menu[data-up]:not(.left) { transform-origin: bottom right; }
+:is(.settings, .cal-import, .cal-set-modal) .menu[data-up] { top: auto; bottom: calc(100% + 6px); }
+:is(.settings, .cal-import, .cal-set-modal) .menu:not(.left) { transform-origin: top right; }
+:is(.settings, .cal-import, .cal-set-modal) .menu[data-up]:not(.left) { transform-origin: bottom right; }
 /* A select's menu (parts.tsx › Select): the current choice in ink with its check at the end, a choice
    that can't be picked yet at .5 (an AI model without its key), and a long list scrolls. */
-:is(.settings, .cal-import) .menu.pick { max-height: 320px; overflow-y: auto; }
+:is(.settings, .cal-import, .cal-set-modal) .menu.pick { max-height: 320px; overflow-y: auto; }
 .settings .swatches { display: grid; grid-template-columns: repeat(6, 24px); gap: 4px; padding: 4px; min-width: 0; }
 /* In a picker, the current colour is ringed in itself, 4.5 px clear of its dot, and a dot swells to 1.25
    under the pointer, so the choice and the pointer never look alike. */
@@ -293,10 +293,12 @@
 .settings .mini-field input::placeholder { color: var(--ink3); opacity: 1; }
 
 /* Notifications (board 18b). */
-/* The board's select, in Settings and the calendar's import review. */
-:is(.settings, .cal-import) .select { position: relative; height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; border-radius: var(--r-row); background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); white-space: nowrap; flex: none; }
-:is(.settings, .cal-import) .select .icon { color: var(--ink3); }
-:is(.settings, .cal-import) .select:focus-visible, :is(.settings, .cal-import) .select[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--edgeOn); }
+/* The board's select, in Settings and the calendar's import review and set modal. */
+:is(.settings, .cal-import, .cal-set-modal) .select { position: relative; height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; border-radius: var(--r-row); background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); white-space: nowrap; flex: none; }
+:is(.settings, .cal-import, .cal-set-modal) .select .icon { color: var(--ink3); }
+/* A picked choice with a colour leads with its dot, as in its menu. */
+:is(.settings, .cal-import, .cal-set-modal) .select > .num { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+:is(.settings, .cal-import, .cal-set-modal) .select:focus-visible, :is(.settings, .cal-import, .cal-set-modal) .select[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--edgeOn); }
 .settings .stepper { height: 30px; display: inline-flex; align-items: center; gap: 2px; padding: 0 2px; border-radius: 999px; background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge); flex: none; }
 .settings .stepper .v { min-width: 52px; display: inline-flex; justify-content: center; align-items: baseline; gap: 4px; color: var(--ink); cursor: text; }
 /* The number is a field to type in, drawn as the value it holds until it has focus. */
@@ -325,12 +327,12 @@
    Appearance's choices) take a `sub` fill, fields an `edgeHover` border, the handle darkens, and a
    switch's knob (off) or track (on) turns as the primary button does. */
 .settings button.set-row, .settings .set-empty button, .settings .sw, .settings .icons button, .settings .dom, .settings .dom .x, .settings .handle,
-.settings .fld, :is(.settings, .cal-import) .select, .settings .mini-field { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
+.settings .fld, :is(.settings, .cal-import, .cal-set-modal) .select, .settings .mini-field { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
 @media (hover: hover) {
   .settings button.set-row:hover { background: var(--sub); }
   .settings .set-empty button:hover { color: var(--ink); }
   .settings .handle:hover { color: var(--ink); }
-  .settings .fld:not(:focus):hover, :is(.settings, .cal-import) .select:not(:focus-visible):hover, .settings .mini-field:not(:focus-within):hover { box-shadow: inset 0 0 0 1px var(--edgeHover); }
+  .settings .fld:not(:focus):hover, :is(.settings, .cal-import, .cal-set-modal) .select:not(:focus-visible):hover, .settings .mini-field:not(:focus-within):hover { box-shadow: inset 0 0 0 1px var(--edgeHover); }
   .settings .switch:not(.on):enabled:hover::after { background: var(--ink); }
   .settings .switch.on:enabled:hover { background: color-mix(in oklch, var(--switchOn) 86%, var(--card)); }
 }

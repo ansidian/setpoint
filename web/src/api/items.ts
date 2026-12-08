@@ -2,7 +2,7 @@
 // one item, the calendars with their toggles, and changes to items. A toggle shows at once. It is
 // Setpoint's own setting, not a provider change, so it needs no command. A calendar's colour is
 // written to Google, so it is a command.
-import type {CalendarOut, CommandOut, GoogleColour, ItemChanges, ItemCreateInput, ItemKind, PlaceSuggestionOut, ProposalOut, RecurringScope, TodoistColour, TodoistProjectOut} from '@setpoint/shared';
+import type {CalendarOut, CalendarSetInput, CalendarSetOut, CommandOut, ShownEntry, ShownInput, ShownOut, GoogleColour, ItemChanges, ItemCreateInput, ItemKind, PlaceSuggestionOut, ProposalOut, RecurringScope, TodoistColour, TodoistProjectOut} from '@setpoint/shared';
 import {addMonths, firstOfMonth} from '../logic/calendar.ts';
 import {afterPending, cachedPaths, getJson, refresh, refreshIfShown, sendJson, updateCached} from './client.ts';
 import {taskCompletePath} from './queue.ts';
@@ -34,6 +34,75 @@ async function toggle<T>(key: string, path: string, send: () => Promise<T>, answ
   } catch (error) {
     if (toggles.get(key) === sending) toggles.delete(key);
     refreshIfShown(path);
+    throw error;
+  }
+}
+
+/**
+ * Sends one change to many calendars and projects at once (a calendar set's pick, or its Undo),
+ * after each one's toggle before it, and shows its answer for those no later toggle has taken.
+ */
+async function toggleAll<T>(keys: string[], paths: string[], send: () => Promise<T>, answer: (value: T, mine: (key: string) => boolean) => void): Promise<void> {
+  const sending = Promise.all(keys.map(key => (toggles.get(key) ?? Promise.resolve()).catch(() => undefined))).then(send);
+  keys.forEach(key => toggles.set(key, sending));
+  const mine = (key: string) => toggles.get(key) === sending;
+  try {
+    const value = await sending;
+    answer(value, mine);
+    keys.filter(mine).forEach(key => toggles.delete(key));
+  } catch (error) {
+    keys.filter(mine).forEach(key => toggles.delete(key));
+    paths.forEach(refreshIfShown);
+    throw error;
+  }
+}
+
+/**
+ * Sets every checkbox of the Calendars menu at once, as `shown` says, shown at once here: a
+ * calendar set picked (`setId`), or its pick undone (`hidden`). While Todoist's projects stand in
+ * for it, Todoist's own calendar shows, as the server keeps it.
+ */
+export async function setShownAll(shown: readonly ShownEntry[], how: {setId: number} | {hidden: ShownInput}): Promise<void> {
+  const calendars = new Map(shown.flatMap(entry => (entry.kind === 'calendar' ? [[entry.id, entry.visible] as const] : [])));
+  const projects = new Map(shown.flatMap(entry => (entry.kind === 'project' ? [[entry.id, entry.visible] as const] : [])));
+  updateCached<CalendarOut[]>(CALENDARS_PATH, list => list.map(one => (calendars.has(one.id) ? {...one, visible: calendars.get(one.id)!}
+    : one.provider === 'todoist' && one.listed && projects.size ? {...one, visible: true} : one)));
+  updateCached<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH, list => list.map(one => (projects.has(one.id) ? {...one, visible: projects.get(one.id)!} : one)));
+  const keys = [...[...calendars.keys()].map(id => `calendar:${id}`), ...[...projects.keys()].map(id => `project:${id}`)];
+  await toggleAll(keys, [CALENDARS_PATH, TODOIST_PROJECTS_PATH],
+    () => ('setId' in how ? sendJson<ShownOut>('POST', `${CALENDAR_SETS_PATH}/${how.setId}/apply`) : sendJson<ShownOut>('PUT', '/calendars/shown', how.hidden)),
+    (answer, mine) => {
+      const answered = new Map(answer.calendars.map(one => [one.id, one]));
+      updateCached<CalendarOut[]>(CALENDARS_PATH, list => list.map(one => (answered.has(one.id) && (!calendars.has(one.id) || mine(`calendar:${one.id}`)) ? answered.get(one.id)! : one)));
+      const answeredProjects = new Map(answer.projects.map(one => [one.id, one]));
+      updateCached<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH, list => list.map(one => (answeredProjects.has(one.id) && mine(`project:${one.id}`) ? answeredProjects.get(one.id)! : one)));
+    });
+}
+
+// ---- Calendar sets (shared/src/api/calendarSets.ts) ----
+
+export const CALENDAR_SETS_PATH = '/calendar-sets';
+
+/** Makes a calendar set, or puts a deleted one back in its place (its Undo sends `position`). */
+export async function createCalendarSet(input: CalendarSetInput): Promise<CalendarSetOut> {
+  const made = await sendJson<CalendarSetOut>('POST', CALENDAR_SETS_PATH, input);
+  updateCached<CalendarSetOut[]>(CALENDAR_SETS_PATH, list => [...list.filter(one => one.id !== made.id), made].sort((a, b) => a.position - b.position || a.id - b.id));
+  return made;
+}
+
+export async function updateCalendarSet(id: number, input: CalendarSetInput): Promise<CalendarSetOut> {
+  const saved = await sendJson<CalendarSetOut>('PATCH', `${CALENDAR_SETS_PATH}/${id}`, input);
+  updateCached<CalendarSetOut[]>(CALENDAR_SETS_PATH, list => list.map(one => (one.id === id ? saved : one)));
+  return saved;
+}
+
+/** Deletes a calendar set, gone from the menu at once. */
+export async function deleteCalendarSet(id: number): Promise<void> {
+  updateCached<CalendarSetOut[]>(CALENDAR_SETS_PATH, list => list.filter(one => one.id !== id));
+  try {
+    await sendJson('DELETE', `${CALENDAR_SETS_PATH}/${id}`);
+  } catch (error) {
+    refreshIfShown(CALENDAR_SETS_PATH);
     throw error;
   }
 }
