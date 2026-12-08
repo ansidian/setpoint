@@ -7,10 +7,11 @@
 // view and Create adds the event there; Edit saves, with Undo; a repeating event's edit asks which
 // of its events; a task's ring completes it and its done check reopens it; Delete waits out its
 // toast, Undo keeping the item, and a repeating event's asks which of its events in the bottom
-// sheet. The sheet's own behaviour is the component test's (editorSheet.test.tsx).
+// sheet. The sheet's own behaviour is the component test's (editorSheet.test.tsx). The header's
+// calendar sets: its glyph's menu, a pick with no toast, the lit set's badge, and a header kept to one row.
 import assert from 'node:assert/strict';
 import {after} from 'node:test';
-import type {ItemsOut} from '@setpoint/shared';
+import type {CalendarOut, ItemsOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {UNDO_MS} from '../../src/app/toast.ts';
 import {cleanUp, holdToast, rested, startSetpoint, test, until} from './harness.ts';
@@ -189,6 +190,59 @@ test('every control a finger needs takes a 44 px tap, and none takes its neighbo
     await fingertips([sheet.getByRole('button', {name: 'Cancel'}), sheet.getByRole('button', {name: 'Create'}), ...await sheet.locator('.seg > *').all(),
       ...await sheet.locator('.qchip .x').all(), sheet.getByRole('button', {name: 'Add reminder'}), sheet.getByRole('button', {name: 'Clear place'}),
       sheet.getByRole('button', {name: 'What the line reads'})]);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('the header\'s calendar sets: no glyph without sets; its menu checks the lit set, a pick shows it with no toast, and the glyph wears its letter, none for a set that hides nothing', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await agenda(setpoint);
+    const glyph = page.getByRole('button', {name: /^Calendar sets/});
+    await setpoint.idle();
+    assert.equal(await glyph.count(), 0);
+
+    // Made elsewhere, the sets come into the header as they're made.
+    const calendars = await setpoint.api<CalendarOut[]>('GET', '/calendars');
+    const personal = calendars.find(calendar => calendar.name === 'Personal')!.id;
+    const set = (name: string, hidden: number[]) => setpoint.api('POST', '/calendar-sets', {name, hidden_calendars: hidden, hidden_projects: [], calendar_id: null, project: null, zone: null});
+    await set('Everything', []);
+    await set('busy', [personal]);
+    // Everything hides nothing: lit, with no badge.
+    await until('Everything lit', () => glyph.getAttribute('aria-label'), label => label === 'Calendar sets, showing Everything');
+    assert.equal(await glyph.locator('.ph-sets-badge').count(), 0);
+    await fingertips([page.locator('.hd .ph-month-btn'), glyph, page.getByRole('button', {name: 'Search'}), page.getByRole('button', {name: 'New event'})]);
+
+    const menu = page.getByRole('menu', {name: 'Calendar sets'});
+    const rows = () => menu.getByRole('menuitemradio').evaluateAll(items => items.map(item => `${item.textContent}:${item.getAttribute('aria-checked')}`));
+    await glyph.tap();
+    assert.deepEqual(await rows(), ['Everything:true', 'busy:false']);
+    const friday = page.locator('.ph-day[data-days~="2026-10-09"] .pitem');
+    assert.ok((await friday.allTextContents()).some(line => line.includes('Dinner with Sam')));
+    await menu.getByRole('menuitemradio', {name: 'busy'}).tap();
+    await menu.waitFor({state: 'detached'});
+    await until('Personal leaves the agenda', () => friday.allTextContents(), lines => !lines.some(line => line.includes('Dinner with Sam')));
+    await until('kept at the server', () => setpoint.api<CalendarOut[]>('GET', '/calendars'), list => list.find(calendar => calendar.id === personal)?.visible === false);
+    // The phone switches without the desktop's toast.
+    assert.equal(await page.locator('.toast').count(), 0);
+    await until('busy lit', () => glyph.getAttribute('aria-label'), label => label === 'Calendar sets, showing busy');
+    assert.equal(await glyph.locator('.ph-sets-badge').textContent(), 'B');
+    await glyph.tap();
+    assert.deepEqual(await rows(), ['Everything:false', 'busy:true']);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({state: 'detached'});
+
+    // The header keeps to one row on the narrowest phone, the longest month and the glyph in it.
+    await page.setViewportSize({width: 320, height: 640});
+    await page.goto(`${setpoint.base}/calendar/2026-09-20`);
+    await glyph.waitFor();
+    const row = await rested(() => page.locator('header.hd').evaluate(header => {
+      const first = header.firstElementChild!.getBoundingClientRect();
+      return {fits: header.scrollWidth <= header.clientWidth, oneRow: [...header.children].every(child => child.getBoundingClientRect().top < first.bottom)};
+    }));
+    assert.deepEqual(row, {fits: true, oneRow: true});
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

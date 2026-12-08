@@ -1,12 +1,32 @@
 /* The phone Agenda's range, month picker, Overdue group and search (Agenda.tsx). Under phone.css's
    breakpoint, so the desktop never sees them; phone.css keeps the agenda's own lines and days. */
 @media (max-width: 639px) {
-  /* The header: Agenda, the day in view's month (the picker), search and +. */
+  /* The header: Agenda, the day in view's month (the picker), the calendar sets, search and +. One
+     row always: the buttons sit close (each tap still 44 px), and a month too long for the room ends in an ellipsis. */
+  .hd.ph-agenda-hd { flex-wrap: nowrap; column-gap: 4px; }
+  .hd.ph-agenda-hd > .hd-title { margin: 0 auto 0 6px; flex: none; }
+  .hd.ph-agenda-hd > .ph-find { margin-right: 2px; }
+  .hd.ph-agenda-hd > .ph-month-btn { min-width: 0; margin-right: 4px; }
+  .hd.ph-agenda-hd > .ph-month-btn .icon { flex: none; }
   .hd > .ph-month-btn { height: 36px; display: inline-flex; align-items: center; gap: 2px; padding: 0 4px 0 10px; border-radius: 999px; color: var(--ink2); font-size: 14px; font-weight: 500; white-space: nowrap; }
   .hd > .ph-month-btn .icon { color: var(--ink3); }
   .hd > .ph-month-btn:active, .hd > .ph-find.on { background: var(--sub2); }
   /* Search is +'s size beside it, its on circle the month pill's height or more. */
   .hd > .ph-find { width: 40px; height: 40px; margin-right: -4px; }
+
+  /* The calendar sets' glyph, search's size, and its menu hung under it at its right edge. */
+  .hd > .ph-sets { position: relative; display: inline-flex; flex: none; }
+  .hd > .ph-sets > .ibtn { position: relative; width: 40px; height: 40px; }
+  /* A fingertip's tap, as search's: 44 px, its 2 px past each side unseen. */
+  .hd > .ph-sets > .ibtn::before { content: ""; position: absolute; inset: -2px; }
+  /* The lit set's first letter on the glyph's lower right, in `accent` ("you are here"), with the
+     header's ground as a cut-out ring, as the tab bar's badge. */
+  .hd > .ph-sets .ph-sets-badge { position: absolute; right: 1px; bottom: 3px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px; background: var(--accent); color: var(--onInk);
+    box-shadow: 0 0 0 2px var(--frame); font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; pointer-events: none; }
+  .hd > .ph-sets > .pop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 25; min-width: 200px; max-width: calc(100vw - 24px); }
+  .hd > .ph-sets .menu-i { height: 44px; font-size: 15px; color: var(--ink); }
+  .hd > .ph-sets .ph-sets-check { margin-left: auto; flex: none; }
+  .hd > .ph-sets .menu-i[aria-checked="false"] > .ph-sets-check { visibility: hidden; }
 
   /* Under the results, the agenda waits where it was scrolled to. */
   .ph-agenda[hidden] { display: none; }

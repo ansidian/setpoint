@@ -146,9 +146,10 @@ function setAll(calendars: readonly CalendarOut[], projects: readonly TodoistPro
 
 /**
  * Picks a calendar set from the Calendars menu: every checkbox ticked or not to match it, and a
- * toast whose Undo puts back the ticks there were.
+ * toast whose Undo puts back the ticks there were. The phone's sets menu switches without one
+ * (`quiet`).
  */
-export function applySet(set: CalendarSetOut, calendars: readonly CalendarOut[], projects: readonly TodoistProjectOut[] | undefined) {
+export function applySet(set: CalendarSetOut, calendars: readonly CalendarOut[], projects: readonly TodoistProjectOut[] | undefined, {quiet = false}: {quiet?: boolean} = {}) {
   const entries = shownEntries(calendars, projects);
   const before = hiddenNow(entries);
   const undo = () => {
@@ -156,7 +157,7 @@ export function applySet(set: CalendarSetOut, calendars: readonly CalendarOut[],
     const nowProjects = getCached<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH) ?? projects;
     void setAll(now, nowProjects, shownBySet(before, shownEntries(now, nowProjects)), {hidden: before}, set.name);
   };
-  showToast(`Showing ${set.name}`, {label: 'Undo', run: undo});
+  if (!quiet) showToast(`Showing ${set.name}`, {label: 'Undo', run: undo});
   return setAll(calendars, projects, shownBySet(set, entries), {setId: set.id}, set.name);
 }
 

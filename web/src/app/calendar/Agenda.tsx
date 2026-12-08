@@ -10,8 +10,10 @@
 // what's loaded). + in the header opens the editor sheet (phone/EditorSheet.tsx) on a new event on
 // the day in view: the topmost day whose line is still showing. The detail offers Edit (the same
 // sheet), a task's ring (its done check reopens it) and Delete with Undo, a repeating event's asking
-// which of its events. Nothing drags: moving and resizing stay on the desktop's grids.
-import type {CalendarOut, CalendarSearchResultOut, ItemOut, ItemsOut, WeatherDayOut} from '@setpoint/shared';
+// which of its events. Nothing drags: moving and resizing stay on the desktop's grids. With calendar
+// sets, the header's `layers` glyph switches between them (SetsMenu); making them stays on the desktop.
+import type {CalendarOut, CalendarSearchResultOut, CalendarSetOut, ItemOut, ItemsOut, WeatherDayOut} from '@setpoint/shared';
+import {shownEntries} from '@setpoint/shared';
 import {Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useKept, useOnLeave, usePlace} from '../keptPlace.ts';
 import type {CSSProperties} from 'react';
@@ -30,7 +32,8 @@ import {tabTitle} from '../../logic/title.ts';
 import {Icon, Mark, TaskGlyph, WaitingMark} from '../../ui/Icon.tsx';
 import {Pushed} from './PushDot.tsx';
 import {calendarColourVar} from '../calendarColour.ts';
-import {useShown} from './CalendarSidebar.tsx';
+import {applySet, useShown} from './CalendarSidebar.tsx';
+import {useCalendarSets, useLitSet} from './sets.ts';
 import {useRingColour} from './Chip.tsx';
 import {useNow} from '../clock.ts';
 import {navigate} from '../router.ts';
@@ -50,6 +53,7 @@ import {AgendaSearch} from './AgendaSearch.tsx';
 import {onAgendaToday} from './agendaToday.ts';
 import {useOverdue, useSnoozeOverdue} from './overdueGroup.ts';
 import {useSwipes} from '../phone/swipe.tsx';
+import {placeMenu} from '../../ui/popover.ts';
 import type {SwipeAct} from '../phone/swipe.tsx';
 import './detail/detail.css';
 import './agendaPhone.css';
@@ -71,6 +75,11 @@ export function Agenda({route}: {route: CalendarRoute}) {
   const {data: calendars} = useResource<CalendarOut[]>(CALENDARS_PATH);
   // What the Calendars menu shows, the phone too: the calendars, and Todoist's projects.
   const shownBy = useShown();
+  // The calendar sets, the header's menu: the lit one is what shows now.
+  const sets = useCalendarSets();
+  const lit = useLitSet();
+  // A set that hides nothing (Everything) shows as the agenda does with none, so it wears no badge.
+  const narrowed = !!shownBy.calendars && shownEntries(shownBy.calendars, shownBy.projects).some(entry => !entry.visible);
   const ring = useRingColour();
   // An item's address without an occurrence names its day only through the item.
   const {data: linkedItem} = useResource<ItemOut>(route.item && !route.at ? itemPath(route.item) : null);
@@ -272,7 +281,7 @@ export function Agenda({route}: {route: CalendarRoute}) {
   return (
     <>
       {/* Search takes the header's place, as iOS's does: its field, then Cancel, the list staying put. */}
-      <header data-theme="night" className={searching ? 'hd ph-searching' : 'hd'}>
+      <header data-theme="night" className={searching ? 'hd ph-searching' : 'hd ph-agenda-hd'}>
         {searching ? (
           <>
             <SearchField search={search} label="Search events and tasks" autoFocus onEnter={() => {}} />
@@ -282,10 +291,10 @@ export function Agenda({route}: {route: CalendarRoute}) {
           <>
             <Mark />
             <h1 className="hd-title">Agenda</h1>
-            <span className="grow" />
             <button className="ph-month-btn" type="button" aria-haspopup="dialog" aria-label={`${agendaMonth(viewDay, today)}, go to a day`} onClick={() => setPicking(true)}>
-              {agendaMonth(viewDay, today)}<Icon name="expand_more" size={16} />
+              <span className="ell">{agendaMonth(viewDay, today)}</span><Icon name="expand_more" size={16} />
             </button>
+            {sets && sets.length > 0 && <SetsMenu sets={sets} lit={lit} badge={narrowed} onPick={set => void (shownBy.calendars && applySet(set, shownBy.calendars, shownBy.projects, {quiet: true}))} />}
             <button className="ibtn ph-find" type="button" aria-label="Search" onClick={() => setSearching(true)}><Icon name="search" /></button>
             <button className="ibtn ph-new" type="button" aria-label="New event" onClick={() => openEditorSheet({kind: 'event', date: dayInView() ?? today})}><Icon name="add" /></button>
           </>
@@ -372,6 +381,47 @@ export function Agenda({route}: {route: CalendarRoute}) {
         </BottomSheet>
       )}
     </>
+  );
+}
+
+/**
+ * The calendar sets, picked from the header: `layers`, the desktop Calendars menu's glyph, opens them
+ * in the order made, the lit one checked, and wears the lit one's first letter as a badge unless it
+ * hides nothing (`badge`). A pick runs the Calendars menu's apply without its toast. A tap anywhere
+ * else closes it and opens nothing under it, as does Esc.
+ */
+function SetsMenu({sets, lit, badge, onPick}: {sets: CalendarSetOut[]; lit: CalendarSetOut | null; badge: boolean; onPick: (set: CalendarSetOut) => void}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      setOpen(false);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [open]);
+  return (
+    <span className="menu-host ph-sets">
+      <button className="ibtn" type="button" aria-label={lit ? `Calendar sets, showing ${lit.name}` : 'Calendar sets'} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="layers" />
+        {lit && badge && <span className="ph-sets-badge" aria-hidden="true">{[...lit.name.trim()][0]?.toLocaleUpperCase()}</span>}
+      </button>
+      {open && (
+        <>
+          <div className="ph-title-catch" onClick={() => setOpen(false)} />
+          <div ref={placeMenu} className="pop menu right" role="menu" aria-label="Calendar sets">
+            {sets.map(set => (
+              <button key={set.id} type="button" role="menuitemradio" className="menu-i" aria-checked={set === lit} onClick={() => {
+                setOpen(false);
+                onPick(set);
+              }}><span className="ell">{set.name}</span><Icon name="check" size={16} className="ph-sets-check" /></button>
+            ))}
+          </div>
+        </>
+      )}
+    </span>
   );
 }
 
