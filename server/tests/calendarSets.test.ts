@@ -1,14 +1,16 @@
 // Calendar sets over the API: kept in the order made, refused by the modal's own rules with the
 // field each is about, picked in one change that sets every checkbox at once (and put back the same
-// way), and, while one is lit, where new tasks and Alfred's proposals go.
+// way), while one is lit, where new tasks and Alfred's proposals go, and the set Home Assistant's
+// zone picks.
 import type {CalendarOut, CalendarSetOut, ShownOut, TodoistProjectOut} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {calendarFor, proposeFromWords} from '../src/alfred/proposals.ts';
+import {issueHaToken} from '../src/auth/haToken.ts';
 import {litSetNow} from '../src/calendarSets.ts';
 import * as t from '../src/db/schema.ts';
 import {updateSettings} from '../src/settings.ts';
-import {signedIn, world} from './helpers.ts';
+import {liveEvents, signedIn, world} from './helpers.ts';
 
 async function setup() {
   const w = world({seed: true});
@@ -138,5 +140,75 @@ describe('while a set is lit, new items go where it says', () => {
     expect(litSetNow(w.store)?.name).toBe('Work');
     expect(calendarFor(w.store, unlikely)).toBe(target.id);
     expect(proposeFromWords(w.store, 'task', {title: unlikely, date: null, start: null, end: null, place: null}).item.project).toBe(project.name);
+  });
+});
+
+describe('a zone change picks its set', () => {
+  const ZONES = [{name: 'Home', lat: 40.7128, lng: -74.006}, {name: 'Office', lat: 40.7306, lng: -73.9866}, {name: 'Gym', lat: 40.7411, lng: -73.9897}];
+
+  async function zoned() {
+    const s = await setup();
+    const {token} = issueHaToken(s.w.store);
+    const push = async (zone: string | null) => {
+      const got = await s.owner.send('POST', '/api/presence', {body: {zone, zones: ZONES}, headers: {authorization: `Bearer ${token}`}});
+      expect(got.status).toBe(204);
+    };
+    // Work turns on at the office (spelled as the list once was), Home at home; the gym has none.
+    await s.make({name: 'Work', hidden_calendars: [s.google[0]!.id], zone: 'office'});
+    await s.make({name: 'Home', hidden_projects: [s.projects[0]!.id], zone: 'Home'});
+    const lit = () => litSetNow(s.w.store)?.name ?? null;
+    const sent = () => liveEvents(s.w).filter(event => event.type === 'items' && event.calendars.length > 0).length;
+    return {...s, push, lit, sent};
+  }
+
+  test('entering a zone applies its set, as the menu would, with the live event an open page refreshes on', async () => {
+    const {push, lit, sent} = await zoned();
+    expect(lit()).toBeNull();
+    await push('Office');
+    expect(lit()).toBe('Work');
+    expect(sent()).toBe(1);
+    await push('Home');
+    expect(lit()).toBe('Home');
+    expect(sent()).toBe(2);
+  });
+
+  test.each([
+    ['leaving every zone', null],
+    ['entering a zone no set turns on at', 'Gym'],
+    ['the same zone again, in another case', 'OFFICE'],
+  ])('%s changes nothing', async (_name, zone) => {
+    const {push, lit, sent, shown} = await zoned();
+    await push('Office');
+    const before = await shown();
+    await push(zone);
+    expect(await shown()).toEqual(before);
+    expect(lit()).toBe('Work');
+    expect(sent()).toBe(1);
+  });
+
+  test('a set already lit sends nothing', async () => {
+    const {owner, w, push, lit, sent} = await zoned();
+    const work = (await owner.send('GET', '/api/calendar-sets')).body as CalendarSetOut[];
+    await owner.send('POST', `/api/calendar-sets/${work.find(one => one.name === 'Work')!.id}/apply`);
+    const events = liveEvents(w).length;
+    await push('Office');
+    expect(lit()).toBe('Work');
+    expect(sent()).toBe(1);
+    expect(liveEvents(w).length).toBe(events);
+  });
+
+  test('a hand tweak holds through a repeat push, and the next real change replaces it', async () => {
+    const {owner, google, push, lit, shown} = await zoned();
+    await push('Office');
+    await owner.send('PATCH', `/api/calendars/${google[0]!.id}`, {body: {visible: true}});
+    expect(lit()).toBeNull();
+    const tweaked = await shown();
+    await push('office');
+    expect(await shown()).toEqual(tweaked);
+    // Out of every zone, then back: a real change, so Work comes back over the tweak.
+    await push(null);
+    expect(await shown()).toEqual(tweaked);
+    await push('Office');
+    expect(lit()).toBe('Work');
   });
 });

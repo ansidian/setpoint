@@ -1,18 +1,26 @@
 // The user's Home Assistant zone, as HA pushes it (POST /api/presence, `@setpoint/shared`'s
 // presence.ts). One row: the zone as the list spells it, HA's zone list, when the latest push
 // arrived and when the zone last changed. A push of the same zone, in any case, only refreshes the
-// list and `as_of`. A change runs `onZoneChange` once it's stored.
+// list and `as_of`. A change runs `onZoneChange` once it's stored, which picks the zone's calendar set.
 import type {PresenceInput, PresenceOut} from '@setpoint/shared';
 import {sameZone} from '@setpoint/shared';
+import {applyCalendarSet, calendarSets} from './calendarSets.ts';
 import * as t from './db/schema.ts';
 import {transaction} from './store.ts';
 import type {Store} from './store.ts';
 
 /**
  * Runs when the user's zone changes, after it's stored: `from` and `to` are zone names, null in none.
- * The first push counts as a change from none only when it names a zone. Nothing acts on it yet.
+ * The first push counts as a change from none only when it names a zone. Entering a zone picks the
+ * set that turns on there, as the menu would, over whatever was picked or ticked by hand; leaving
+ * every zone, or entering one no set names, leaves what shows as it is. A set already lit changes
+ * nothing, so no live event goes out.
  */
-export function onZoneChange(_store: Store, _from: string | null, _to: string | null): void {}
+export function onZoneChange(store: Store, _from: string | null, to: string | null): void {
+  if (to === null) return;
+  const set = calendarSets(store).find(one => one.zone !== null && sameZone(one.zone, to));
+  if (set) applyCalendarSet(store, set.id);
+}
 
 /** Stores a push and runs the zone-change hook when the zone moved. */
 export function recordPresence(store: Store, input: PresenceInput): void {

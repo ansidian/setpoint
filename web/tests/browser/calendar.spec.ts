@@ -1,9 +1,12 @@
 // The Calendar in the browser: a busy Saturday's "+3" popover opening and closing (the busy-saturday
 // fixture), paging through months, a calendar toggled off and on from the header's Calendars menu,
-// calendar sets made, picked and undone there,
+// calendar sets made, picked and undone there, and picked by Home Assistant's zone,
 // selecting a day and an item, the mini-month, the Today block's links landing on the right day, and
 // an event over several days drawn as one bar per week row.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
 import type {CalendarOut, CalendarSetOut, ItemsOut, TodoistProjectOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
@@ -248,6 +251,40 @@ test('a calendar set made from what shows, then another picked: the checkboxes f
     await menu.waitFor({state: 'detached'});
     await page.keyboard.press('c');
     await until('the new event in Jobs', () => page.locator('.editor').getByRole('button', {name: 'Calendar'}).textContent(), line => line?.includes('Jobs') ?? false);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a zone Home Assistant pushes while the page is open lights its set in the open menu, and what shows follows', async () => {
+  const setpoint = await startSetpoint();
+  try {
+    // Home Assistant's token, as `ha-token` would issue it (only its hash is kept).
+    const token = 'sp_ha_browser-check';
+    const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
+    try {
+      database.exec('PRAGMA busy_timeout = 5000');
+      database.prepare('INSERT INTO ha_token (id, hash, created_at) VALUES (1, ?, ?)').run(createHash('sha256').update(token).digest('hex'), new Date().toISOString());
+    } finally {
+      database.close();
+    }
+    const calendars = await setpoint.api<CalendarOut[]>('GET', '/calendars');
+    await setpoint.api('POST', '/calendar-sets', {name: 'Work', hidden_calendars: [calendars.find(calendar => calendar.name === 'Personal')!.id], hidden_projects: [], calendar_id: null, project: null, zone: 'Office'});
+
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar/2026-10-09`);
+    await until('Fri Oct 9 with Dinner with Sam', () => chips(page, '2026-10-09'), list => list.includes('7 PMDinner with Sam'));
+    await page.locator('.cal-filter > button').click();
+    const workRow = page.getByRole('menu', {name: 'Calendars'}).getByRole('group', {name: 'Calendar sets'}).getByRole('menuitemradio', {name: 'Work'});
+    assert.equal(await workRow.getAttribute('aria-checked'), 'false');
+
+    const zones = [{name: 'Home', lat: 40.7128, lng: -74.006}, {name: 'Office', lat: 40.7306, lng: -73.9866}];
+    const response = await fetch(`${setpoint.base}/api/presence`, {method: 'POST', headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}, body: JSON.stringify({zone: 'office', zones})});
+    assert.equal(response.status, 204);
+    await until('Work lit in the open menu', () => workRow.getAttribute('aria-checked'), checked => checked === 'true');
+    await until('Personal unticked', () => calendarRow(page, 'Personal').getAttribute('aria-checked'), checked => checked === 'false');
+    await until('Personal leaves the grid', () => chips(page, '2026-10-09'), list => !list.includes('7 PMDinner with Sam'));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
