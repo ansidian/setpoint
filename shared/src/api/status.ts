@@ -4,8 +4,8 @@
 //   GET /api/status/ha     Authorization: Bearer <token>     HaStatusOut, or 401 (WWW-Authenticate: Bearer)
 //
 // The token comes from `npm run cli -- ha-token` (shown once; running it again rotates it, and
-// `ha-token --revoke` revokes it). It reads this endpoint and nothing else. No other method or route
-// takes it. Responses are `Cache-Control: no-store`.
+// `ha-token --revoke` revokes it). It reads this endpoint and pushes the user's zone (presence.ts),
+// and nothing else: no other method or route takes it. Responses are `Cache-Control: no-store`.
 //
 // What the Home Assistant integration (`setpoint`, in the private ops workspace, in the finance
 // importer's pattern) reads from it, polling every 60 s:

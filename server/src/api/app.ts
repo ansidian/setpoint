@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {serveStatic} from '@hono/node-server/serve-static';
 import {
-  accountOrderInput, accountUpdateInput, gmailAuthorizeInput, icloudConnectInput, claimInput, commandListInput, credentialsInput, passkeyResponseInput, recoverInput, SECRET_NAMES, secretInput, settingsPatchInput, signInInput, signOutInput, pushSubscriptionInput, ATTACHMENTS_MAX_BYTES, STREAM_RETRY_MS,
+  accountOrderInput, accountUpdateInput, gmailAuthorizeInput, icloudConnectInput, claimInput, commandListInput, credentialsInput, passkeyResponseInput, recoverInput, SECRET_NAMES, secretInput, settingsPatchInput, signInInput, signOutInput, pushSubscriptionInput, presenceInput, ATTACHMENTS_MAX_BYTES, STREAM_RETRY_MS,
 } from '@setpoint/shared';
 import type {
-  ApiError, AccountOut, AuthStatusOut, GmailAuthorizeOut, HaStatusOut, ICloudConnectInput, MeOut, PushDeviceOut, PushKeyOut, ReadyOut, RecoveryCodesOut, SecretName, SignInOut,
+  ApiError, AccountOut, AuthStatusOut, GmailAuthorizeOut, HaStatusOut, ICloudConnectInput, MeOut, PresenceOut, PushDeviceOut, PushKeyOut, ReadyOut, RecoveryCodesOut, SecretName, SignInOut,
 } from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {Hono} from 'hono';
@@ -48,6 +48,7 @@ import type {SearchReaderOptions} from '../search/reading.ts';
 import {enqueueJob, wakeSync} from '../sync/jobs.ts';
 import {accountList, reorderAccounts, sourceList, updateAccount} from '../queries/sources.ts';
 import {haStatus} from '../queries/status.ts';
+import {readPresence, recordPresence} from '../presence.ts';
 import {deleteSecret, listSecrets, setSecret, writeSourceCredentials} from '../secrets/store.ts';
 import {getSettings, updateSettings} from '../settings.ts';
 import {isoNow, noteLive} from '../store.ts';
@@ -385,16 +386,28 @@ export function createApp({store, webDir = null, publicUrl = null, production = 
 
   // ---- Home Assistant: its own bearer token, not the session ----
 
+  // The token takes two routes and nothing else: this read and the presence push below. Any other
+  // method falls through to the session's rules, and no session cookie stands in for the token. The
+  // header is never logged.
+  const haRefused = (c: Context) => {
+    c.header('WWW-Authenticate', 'Bearer realm="setpoint"');
+    return c.json(errorBody('unauthorized', 'Send Setpoint\'s Home Assistant token as a bearer token.'), 401);
+  };
+
   // Mail's state for mantel's chip, read-only: the counts, up to three attention emails and the
   // sources needing reconnect (`@setpoint/shared`'s status.ts documents what the HA integration
-  // reads). Only GET takes the token. Any other method falls through to the session's rules, and
-  // the token opens nothing else. The header is never logged.
+  // reads).
   app.get('/api/status/ha', c => {
-    if (!haTokenMatches(store, c.req.header('authorization'))) {
-      c.header('WWW-Authenticate', 'Bearer realm="setpoint"');
-      return c.json(errorBody('unauthorized', 'Send Setpoint\'s Home Assistant token as a bearer token.'), 401);
-    }
+    if (!haTokenMatches(store, c.req.header('authorization'))) return haRefused(c);
     return c.json(haStatus(store, origin(c)) satisfies HaStatusOut);
+  });
+
+  // The zone the user is in, with HA's zone list (`@setpoint/shared`'s presence.ts). The token is
+  // checked before the body is read. The session reads it back at GET /api/presence, behind the gate.
+  app.post('/api/presence', async c => {
+    if (!haTokenMatches(store, c.req.header('authorization'))) return haRefused(c);
+    recordPresence(store, parse(presenceInput, await body(c)));
+    return c.body(null, 204);
   });
 
   // ---- A removable module's own-token routes: whatever server.ts passes ----
@@ -413,6 +426,9 @@ export function createApp({store, webDir = null, publicUrl = null, production = 
     c.set('alive', () => findSession(store, secret, false) !== null);
     await next();
   });
+
+  // Settings › Places' line: the zone Home Assistant last pushed, and when.
+  app.get('/api/presence', c => c.json(readPresence(store) satisfies PresenceOut));
 
   app.get('/api/me', c => {
     const session = c.get('session');

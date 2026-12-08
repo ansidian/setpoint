@@ -14,7 +14,7 @@ import {
   ACCOUNT_PROVIDERS, AFTER_RULE_LANES, AI_PROVIDERS, CHECK_IN_CLOSINGS, CHECK_IN_SHEET_SOURCES, CHECK_IN_STATUSES, AI_PURPOSES, AUTH_MODES, CALENDAR_PROVIDERS, COLOURS, COMMAND_KINDS, COMMAND_STATES,
   COMMAND_TARGETS, ITEM_KINDS, KINDS, LANES, MESSAGE_TYPES, NOTIFICATION_KINDS, SECRET_NAMES, SUMMARY_FAILURE_CAUSES,
   NEWS_ADAPTERS, NEWS_SECTIONS, RULE_TRASH, NEWS_SOURCE_KINDS, SESSION_METHODS, SOURCE_PROVIDERS, SYNC_MODES, TRANSPARENCIES, TRIAGE_SOURCES, WEATHER_CONDITIONS,
-  DRAFT_KINDS, GOOGLE_COLOUR_NAMES, SEND_STATES, type AnswerApplicationOut, type CalendarColour, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type MailProposalOut, type ItemChanges, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts,
+  DRAFT_KINDS, GOOGLE_COLOUR_NAMES, SEND_STATES, type AnswerApplicationOut, type CalendarColour, type AnswerItemOut, type AskStep, type FixProposalOut, type DraftWriteState, type MailProposalOut, type ItemChanges, type EmphasisOut, type ItemWhen, type NewsAdapterKey, type ProposalOut, type Recipient, type RuleMatch, type SearchChip, type SearchReadingFallback, type SecurityFacts, type Zone,
 } from '@setpoint/shared';
 import type {Block} from '@setpoint/shared/richText';
 import type {ConditionTask} from '../domain/checkInCondition.ts';
@@ -566,7 +566,7 @@ export const recoveryCodes = sqliteTable('recovery_codes', {
 });
 
 /**
- * Home Assistant's bearer token for GET /api/status/ha. There is one at a time. The CLI
+ * Home Assistant's bearer token for GET /api/status/ha and POST /api/presence. There is one at a time. The CLI
  * (`ha-token`) issues and rotates it, and only its SHA-256 is kept. Revoking deletes the row.
  */
 export const haToken = sqliteTable('ha_token', {
@@ -574,6 +574,20 @@ export const haToken = sqliteTable('ha_token', {
   hash: text('hash').notNull(),
   createdAt: text('created_at').notNull(),
 }, table => [check('ha_token_singleton', sql`${table.id} = 1`)]);
+
+/**
+ * Which Home Assistant zone the user is in, as HA last pushed it (POST /api/presence), with HA's zone
+ * list. One row, absent until the first push. `zone` is spelt as the list spells it, null in none;
+ * `asOf` is when the latest push arrived, `changedAt` when the zone last changed. Never the phone's
+ * coordinates: the zones' centre points are fixed places.
+ */
+export const presence = sqliteTable('presence', {
+  id: integer('id').primaryKey(),
+  zone: text('zone'),
+  zones: text('zones', {mode: 'json'}).$type<Zone[]>().notNull(),
+  asOf: text('as_of').notNull(),
+  changedAt: text('changed_at').notNull(),
+}, table => [check('presence_singleton', sql`${table.id} = 1`)]);
 
 // ---- Settings and secrets ----
 

@@ -1,9 +1,10 @@
 // Settings' words and small rules (boards 17, 18a, 18b), tested as tables.
-import type {HealthOut, HealthState, Kind, Lane, MessageType, RuleMatch, RuleOut, RuleTrash, RuleWaiting, Settings, SettingsPatch, SourceOut} from '@setpoint/shared';
+import type {HealthOut, HealthState, Kind, Lane, MessageType, PresenceOut, RuleMatch, RuleOut, RuleTrash, RuleWaiting, Settings, SettingsPatch, SourceOut} from '@setpoint/shared';
 import type {ScopeChoice} from './scope.ts';
 import type {IconName} from '../ui/glyphs.ts';
 import type {SettingsPage} from './route.ts';
 import {KINDS} from '@setpoint/shared';
+import {asOf} from './health.ts';
 import {splitProviderMessage} from './providerWords.ts';
 import {repeats} from './tip.ts';
 
@@ -418,4 +419,14 @@ export function typedStep(text: string, current: number, min: number, max: numbe
   const typed = trimmed === '' ? NaN : Number(trimmed);
   if (!Number.isFinite(typed)) return current;
   return Math.min(max, Math.max(min, Math.round(typed)));
+}
+
+/**
+ * Settings › Places' line, the zone Home Assistant last pushed and when it was heard: "At Office ·
+ * 5:02 PM, from Home Assistant", "In no zone · 5:02 PM", or "Not heard from Home Assistant yet".
+ */
+export function presenceLine(presence: Pick<PresenceOut, 'zone' | 'as_of'>, now: number, timeZone: string): string {
+  if (!presence.as_of) return 'Not heard from Home Assistant yet';
+  const when = asOf(presence.as_of, now, timeZone);
+  return presence.zone === null ? `In no zone · ${when}` : `At ${presence.zone} · ${when}, from Home Assistant`;
 }

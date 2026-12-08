@@ -1,11 +1,11 @@
 // Settings' words as tables: rules as sentences, Google Calendar's sources as
-// one row, the order moves and the presets' labels.
+// one row, the order moves and the presets' labels, and Places' zone line.
 import type {HealthOut, RuleMatch, RuleOut, SourceOut} from '@setpoint/shared';
 import {DEFAULT_SETTINGS} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
   connectFailed, connectNote, DOMAINS_SHOWN, domainTools, todoistConnected, dropIndex, expiryLabel, usageLine, laneTag, matchesThisMonth, mergeSources, monthTotal, minutesBefore, moved, placed, fixedLines, ruleDestination, joinLine, ruleFormStart, ruleLine, rulesToAddTo, ruleSender, ruleWords, senderMatch, sendersMatch, wordsMatch,
-  shifts, splitRules, stateTip, taskTime, typedDraft, typedStep, waitingChoices, waitingTitle, withPatch, withSender,
+  presenceLine, shifts, splitRules, stateTip, taskTime, typedDraft, typedStep, waitingChoices, waitingTitle, withPatch, withSender,
 } from '../src/logic/settings.ts';
 
 const health = (fields: Partial<HealthOut>): HealthOut => ({state: 'healthy', as_of: null, reason: null, last_check_at: null, ...fields});
@@ -299,5 +299,18 @@ describe('a stepper\'s typed text sets its whole number, or keeps the value whil
     ['a lone minus keeps it', '-', 3],
   ])('%s', (_name, text, expected) => {
     expect(typedStep(text, 3, 1, 30)).toBe(expected);
+  });
+});
+
+describe('Places\' line: the zone Home Assistant last said, and when it was heard', () => {
+  const now = Date.parse('2026-10-07T17:00:00Z');
+  test.each([
+    [{zone: null, as_of: null}, 'Not heard from Home Assistant yet'],
+    [{zone: 'Office', as_of: '2026-10-07T16:02:00Z'}, 'At Office · 9:02 AM, from Home Assistant'],
+    [{zone: null, as_of: '2026-10-07T16:02:00Z'}, 'In no zone · 9:02 AM'],
+  ])('%j: %s', (presence, text) => expect(presenceLine(presence, now, 'America/Los_Angeles')).toBe(text));
+
+  test('heard over a day ago, it names the day as the other "as of" lines do', () => {
+    expect(presenceLine({zone: 'Office', as_of: '2026-10-05T16:02:00Z'}, now, 'America/Los_Angeles')).toBe('At Office · Oct 5, 9:02 AM, from Home Assistant');
   });
 });

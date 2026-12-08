@@ -2,8 +2,8 @@
 //
 //   npm run cli -- setup-token      a one-time token for the first claim, valid an hour
 //   npm run cli -- status           whether Setpoint is claimed, and its sources' health
-//   npm run cli -- ha-token         a new bearer token for Home Assistant's GET /api/status/ha,
-//                                   replacing (revoking) any earlier one; shown once
+//   npm run cli -- ha-token         a new bearer token for Home Assistant's GET /api/status/ha and
+//                                   POST /api/presence, replacing (revoking) any earlier one; shown once
 //   npm run cli -- ha-token --revoke   revoke Home Assistant's token
 //   npm run cli -- jobs-token       a new bearer token for the browser extension's POST /api/jobs/check,
 //                                  replacing (revoking) any earlier one; shown once
@@ -36,7 +36,7 @@ import {startHistoryExtraction} from './triage/history.ts';
 const USAGE = `Usage:
   setup-token     print a one-time token for claiming Setpoint (valid an hour)
   status          whether Setpoint is claimed, and each source's health
-  ha-token        print a new token for Home Assistant's status endpoint, replacing any earlier one
+  ha-token        print a new token for Home Assistant's status read and zone push, replacing any earlier one
   ha-token --revoke   revoke Home Assistant's token
   jobs-token      print a new token for the browser extension's Jobs check, replacing any earlier one
   jobs-token --revoke   revoke the extension's token

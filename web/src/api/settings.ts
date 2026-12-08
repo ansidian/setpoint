@@ -17,6 +17,8 @@ export const TRUSTED_PATH = '/mail/trusted-domains';
 export const NOTIFY_STATUS_PATH = '/notifications/status';
 export const AI_PATH = '/ai';
 export const SECRETS_PATH = '/secrets';
+// The zone Home Assistant last pushed (Settings › Places' line).
+export const PRESENCE_PATH = '/presence';
 export const SECURITY_PATH = '/security';
 // Settings › Alfred › Permissions' rows. Their states are settings (`alfred.permissions`).
 export const ALFRED_PERMISSIONS_PATH = '/alfred/permissions';

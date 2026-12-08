@@ -1,6 +1,6 @@
-// Home Assistant's bearer token for the read-only status endpoint (GET /api/status/ha). It's
-// separate from the owner's session: it reads that one endpoint and nothing else, and no session
-// cookie reads the endpoint in its place. There is one token at a time. The CLI issues it
+// Home Assistant's bearer token. It's separate from the owner's session and takes two routes and
+// nothing else: the read-only status (GET /api/status/ha) and the user's zone pushed to
+// POST /api/presence. No session cookie takes either in its place. There is one token at a time. The CLI issues it
 // (`npm run cli -- ha-token`, which also rotates: the old one stops working) and revokes it
 // (`ha-token --revoke`). Only its SHA-256 is kept, the comparison is constant-time, and the token
 // itself is printed once by the CLI and never logged.

@@ -1,4 +1,5 @@
-// Settings › Places (not drawn), right after Calendar, on the phone too: the places "@Name" in an
+// Settings › Places (not drawn), right after Calendar, on the phone too. First, read-only, the zone
+// Home Assistant last said the user is in, and when (`presenceLine`). Then the places "@Name" in an
 // event's line, the Place field and Alfred take the address of. Home is pinned first, its address
 // changeable but not its name, and it can't be removed (Time to Leave and the forecast start from
 // it). The other saved places follow by name, each with Edit and Remove. Add place is one row: a
@@ -8,13 +9,16 @@
 // 80 characters. Last, the Google Maps key the search
 // and Time to Leave's routes use. Without it (and outside a dev run's invented places), the search
 // says so instead of searching.
-import type {PlaceOut, PlaceSuggestionOut, SavedPlace, SecretOut, Settings, SourceOut} from '@setpoint/shared';
+import type {PlaceOut, PlaceSuggestionOut, PresenceOut, SavedPlace, SecretOut, Settings, SourceOut} from '@setpoint/shared';
 import {byName, HOME_NAME, PLACE_NAME_MAX, placeNameProblem} from '@setpoint/shared';
 import {useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {useResource} from '../../api/client.ts';
 import {placeSuggestions, SETTINGS_PATH} from '../../api/items.ts';
-import {findPlace, patchSettings, SECRETS_PATH, SOURCES_PATH} from '../../api/settings.ts';
+import {timeZone} from '../../api/auth.ts';
+import {findPlace, patchSettings, PRESENCE_PATH, SECRETS_PATH, SOURCES_PATH} from '../../api/settings.ts';
+import {presenceLine} from '../../logic/settings.ts';
+import {useNow} from '../clock.ts';
 import {Icon} from '../../ui/Icon.tsx';
 import {uuid} from '../uuid.ts';
 import {Line, Page, Row, Section, SkeletonRows, useAttempt} from './parts.tsx';
@@ -30,6 +34,9 @@ export function PlacesPage() {
   const secrets = secretsLoad.data;
   const sourcesLoad = {path: SOURCES_PATH, ...useResource<SourceOut[]>(SOURCES_PATH)};
   const sources = sourcesLoad.data;
+  const presenceLoad = {path: PRESENCE_PATH, ...useResource<PresenceOut>(PRESENCE_PATH)};
+  const presence = presenceLoad.data;
+  const now = useNow();
   const [editing, setEditing] = useState<Editing>(null);
   const save = useAttempt();
   // A dev run's places are invented, with no key (as the server's search has them).
@@ -41,7 +48,15 @@ export function PlacesPage() {
   const others = (name: string | null) => saved.filter(one => one.name !== name).map(one => one.name);
 
   return (
-    <Page title="Places" loads={[settingsLoad, secretsLoad, sourcesLoad]}>
+    <Page title="Places" loads={[settingsLoad, secretsLoad, sourcesLoad, presenceLoad]}>
+      <Section>
+        {!presence ? <SkeletonRows count={1} /> : (
+          <div className="set-group" data-presence>
+            <Row kind="one" title={presenceLine(presence, now, timeZone())} />
+          </div>
+        )}
+      </Section>
+
       <Section label="Places">
         {!settings || !secrets || !sources ? <SkeletonRows count={2} /> : (
           <div className="set-group" data-places>

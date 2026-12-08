@@ -11,8 +11,10 @@
 // - AI (a key set write-only, a model), Appearance, and Security's recovery codes.
 // The passkey ceremony is in passkey.spec.ts.
 // Settings › News (sources by section, read-only, no key row) and AI's News group (its models, the
-// cap, this month and its usage), and the cap reached. Narrow windows are the sweep's.
+// cap, this month and its usage), and the cap reached. Places' zone line from Home Assistant's push,
+// on the desktop and the phone. Narrow windows are otherwise the sweep's.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -943,6 +945,49 @@ test('Calendar, Tasks, Places and Appearance: each account\'s calendars under it
     await page.locator('.settings .set-nav .nav', {hasText: 'Appearance'}).click();
     await page.getByRole('radio', {name: /Light/}).click();
     await until('Light', () => page.evaluate(() => document.documentElement.dataset.theme), theme => theme === 'light');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('Places\' line says the zone Home Assistant last pushed: not heard yet, at a zone and when, in no zone; on the phone too', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    // Home Assistant's token, as `ha-token` would issue it (only its hash is kept).
+    const token = 'sp_ha_browser-check';
+    const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
+    try {
+      database.exec('PRAGMA busy_timeout = 5000');
+      database.prepare('INSERT INTO ha_token (id, hash, created_at) VALUES (1, ?, ?)').run(createHash('sha256').update(token).digest('hex'), new Date().toISOString());
+    } finally {
+      database.close();
+    }
+    const zones = [{name: 'Home', lat: 40.7128, lng: -74.006}, {name: 'Office', lat: 40.7306, lng: -73.9866}];
+    const push = async (zone: string | null) => {
+      const response = await fetch(`${setpoint.base}/api/presence`, {method: 'POST', headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}, body: JSON.stringify({zone, zones})});
+      assert.equal(response.status, 204);
+    };
+    const line = (page: Page) => page.locator('.settings [data-presence] .t');
+
+    const page = await setpoint.page({width: 1280, height: 800});
+    await openAt(page, setpoint.base, 'places');
+    await line(page).getByText('Not heard from Home Assistant yet', {exact: true}).waitFor();
+    // Above Places' own section.
+    assert.equal(await page.locator('.settings .set-sec').first().locator('[data-presence]').count(), 1);
+
+    // Settings isn't in the address bar, so each push is seen by opening Places again.
+    await push('office');
+    await openAt(page, setpoint.base, 'places');
+    await line(page).getByText(/^At Office · \d{1,2}:\d\d [AP]M, from Home Assistant$/).waitFor();
+
+    await push(null);
+    await openAt(page, setpoint.base, 'places');
+    await line(page).getByText(/^In no zone · \d{1,2}:\d\d [AP]M$/).waitFor();
+
+    const phone = await setpoint.page('iphone');
+    await phone.goto(`${setpoint.base}/settings/places`);
+    await phone.locator('[data-presence] .t').getByText(/^In no zone · /).waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
