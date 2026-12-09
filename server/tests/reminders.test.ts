@@ -219,7 +219,7 @@ describe('Time to Leave', () => {
     });
     expect(routeCalls()[0]!.headers['x-goog-fieldmask']).toBe('routes.duration,routes.distanceMeters');
     const dentist = itemsInRange(w.store, '2026-10-07', '2026-10-08').items.find(entry => entry.title === 'Dentist')!;
-    expect(dentist.time_to_leave).toMatchObject({leave_at: zoned('2026-10-07', '14:07'), travel_minutes: 18});
+    expect(dentist.time_to_leave).toMatchObject({leave_at: zoned('2026-10-07', '14:07'), travel_minutes: 18, buffer_minutes: 5});
     // Not checked again until 3 hours before leaving.
     await at('2026-10-07', '11:00');
     expect(routeCalls()).toHaveLength(1);
@@ -297,19 +297,23 @@ describe('Time to Leave', () => {
   test('an event\'s own buffer moves its leave time and push; a Settings change moves only the events that follow Settings', async () => {
     const {at, sent, routeCalls, w} = await leaveWorld();
     const leaveOf = (title: string, day: string) => itemsInRange(w.store, day, addDays(day, 1)).items.find(entry => entry.title === title)!.time_to_leave?.leave_at;
+    const bufferOf = (title: string, day: string) => itemsInRange(w.store, day, addDays(day, 1)).items.find(entry => entry.title === title)!.time_to_leave?.buffer_minutes;
     const asked = (address: string) => routeCalls().filter(call => call.body.destination.address === address);
     // Dentist follows Settings' 5: 2:30 PM less 5 min less 18 min.
     await at('2026-10-07', '09:12');
     expect(leaveOf('Dentist', '2026-10-07')).toBe(zoned('2026-10-07', '14:07'));
+    expect(bufferOf('Dentist', '2026-10-07')).toBe(5);
     // Settings' buffer changes, and Dentist moves with it, asked again at once.
     updateSettings(w.store, {time_to_leave: {buffer_minutes: 10}});
     await at('2026-10-07', '09:13');
     expect(asked('Smile Dental, 1420 Elm St')).toHaveLength(2);
     expect(leaveOf('Dentist', '2026-10-07')).toBe(zoned('2026-10-07', '14:02'));
+    expect(bufferOf('Dentist', '2026-10-07')).toBe(10);
     // Dinner with Sam has its own 15, replacing Settings' 10: 7:00 PM less 15 min less 25 min.
     await at('2026-10-09', '09:00');
     expect(asked('Blue Door, 2118 Sunset Blvd').map(call => call.body.departureTime)).toEqual([zoned('2026-10-09', '18:15')]);
     expect(leaveOf('Dinner with Sam', '2026-10-09')).toBe(zoned('2026-10-09', '18:20'));
+    expect(bufferOf('Dinner with Sam', '2026-10-09')).toBe(15);
     // Another Settings change leaves it be: not asked again, not moved.
     updateSettings(w.store, {time_to_leave: {buffer_minutes: 20}});
     await at('2026-10-09', '09:01');

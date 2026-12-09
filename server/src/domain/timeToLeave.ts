@@ -1,7 +1,7 @@
 // Time to Leave's rules: from Home, using live routes, with the buffer. The physical-location test,
 // the leave time (start − buffer − travel) and the bounded route-check cadence. The buffer is the
 // event's own or Settings' (5 min by default). The leave time is floored to the minute and the
-// travel time is rounded up, so "Leave by 2:05 PM · 18 min" adds up exactly. Implausible routes (a geocode in the
+// travel time is rounded up, so "Leave by 2:05 PM · 18 min drive, 5 min early" adds up exactly. Implausible routes (a geocode in the
 // wrong city) are refused instead of sending the user out hours early.
 
 const MINUTE = 60_000;

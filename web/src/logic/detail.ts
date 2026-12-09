@@ -58,15 +58,17 @@ export function leaveState(item: ItemOut, now: number): LeaveState | null {
 }
 
 /**
- * Time to Leave's parts, "Leave by 2:05 PM" and "18 min", the event's own buffer when it has one
- * ("15 min buffer", null following Settings'), and its state. Null without one or once the event has started.
+ * Time to Leave's parts, "Leave by 2:05 PM", "18 min" and "18 min drive", the buffer the leave time
+ * used, own or Settings' ("15 min early", null at 0), and its state. Null without one or once the
+ * event has started.
  */
-export function leaveBy(item: ItemOut, timeZone: string, now: number): {at: string; travel: string; buffer: string | null; state: Exclude<LeaveState, 'gone'>} | null {
+export function leaveBy(item: ItemOut, timeZone: string, now: number): {at: string; travel: string; drive: string; buffer: string | null; state: Exclude<LeaveState, 'gone'>} | null {
   const state = leaveState(item, now);
   if (!item.time_to_leave || !state || state === 'gone') return null;
+  const {leave_at: at, travel_minutes: travel, buffer_minutes: buffer} = item.time_to_leave;
   return {
-    at: `Leave by ${clockTime(item.time_to_leave.leave_at, timeZone)}`, travel: travelTime(item.time_to_leave.travel_minutes),
-    buffer: item.leave_buffer === null ? null : `${item.leave_buffer} min buffer`, state,
+    at: `Leave by ${clockTime(at, timeZone)}`, travel: travelTime(travel), drive: `${travelTime(travel)} drive`,
+    buffer: buffer > 0 ? `${buffer} min early` : null, state,
   };
 }
 

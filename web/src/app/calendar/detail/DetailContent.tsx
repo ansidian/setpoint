@@ -177,7 +177,7 @@ export function DetailContent({target, timeZone, actions, onClose, onEdit}: Deta
             <OpenLink url={own.url} />
           </Fact>
         )}
-        {leave && <Fact icon="directions_car" className={leave.state === 'due' ? 'leave due' : 'leave'}><span className="num"><span className="v">{leave.at}</span> · {leave.travel}{leave.buffer && ` + ${leave.buffer}`}</span></Fact>}
+        {leave && <Fact icon="directions_car" className={leave.state === 'due' ? 'leave due' : 'leave'}><span className="num"><span className="v">{leave.at}</span> · {leave.drive}{leave.buffer && `, ${leave.buffer}`}</span></Fact>}
         {attendees && <Fact icon="group"><span>{attendees}</span></Fact>}
         {description.length > 0 && <Fact icon="notes" className="description"><DescriptionFold key={item.key} blocks={description} /></Fact>}
         {/* A task with none shows the add row alone where the header would be. */}

@@ -119,6 +119,8 @@ export interface ItemPushOut {
 export interface TimeToLeaveOut {
   leave_at: string;
   travel_minutes: number;
+  // The buffer leave_at was worked out with: the event's own, or Settings' at the last route check.
+  buffer_minutes: number;
   checked_at: string;
 }
 

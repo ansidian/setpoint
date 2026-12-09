@@ -310,7 +310,7 @@ test('a calendar toggled off and straight back on stays on, on screen and at the
 });
 
 test('Leave by is due 15 minutes before leaving, in the pane and the card, and goes once the event starts', async () => {
-  // Dentist at 2:30 PM, leave by 2:05 PM (the time-to-leave fixture). The server's clock holds at
+  // Dentist at 2:30 PM, leave by 2:07 PM (the time-to-leave fixture). The server's clock holds at
   // 9:12 AM and the page's is the check's, moved on to 2:10 PM and then 2:45 PM.
   const setpoint = await startSetpoint({fixtures: ['time-to-leave'], clock: 'frozen'});
   try {
@@ -327,13 +327,13 @@ test('Leave by is due 15 minutes before leaving, in the pane and the card, and g
     await pauseClock(page);
     // 9:12 AM: not due yet.
     assert.equal(await leave.getAttribute('class'), 'leave');
-    assert.equal(await leave.textContent(), 'Leave by 2:05 PM · 18 min');
+    assert.equal(await leave.textContent(), 'Leave by 2:07 PM · 18 min');
 
-    // 2:10 PM: five minutes past leaving, twenty before Dentist: the line is due.
+    // 2:10 PM: three minutes past leaving, twenty before Dentist: the line is due.
     await page.clock.fastForward((4 * 60 + 58) * 60_000);
     await until('the now-line at 2:10 PM', () => page.locator('.nowline .t').textContent(), time => time === '2:10 PM');
     await until('Leave by due', () => leave.getAttribute('class'), names => names === 'leave due');
-    assert.equal(await leave.textContent(), 'Leave by 2:05 PM · 18 min', 'the same words');
+    assert.equal(await leave.textContent(), 'Leave by 2:07 PM · 18 min', 'the same words');
 
     // 2:45 PM: Dentist is under way, and Leave by is gone from both.
     await page.clock.fastForward(35 * 60_000);

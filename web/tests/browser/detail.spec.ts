@@ -37,9 +37,9 @@ test('Dentist\'s card lists its place, Leave by, reminder and calendar; a recurr
     await openDentist(page);
     assert.equal(await page.getByRole('dialog', {name: 'Dentist'}).count(), 1);
     assert.deepEqual(await card(page).locator('.fd-layer.in .fact').allTextContents(),
-      ['Smile Dental1420 Elm St', 'Leave by 2:05 PM · 18 min', '30 min before', 'Personal']);
+      ['Smile Dental1420 Elm St', 'Leave by 2:07 PM · 18 min drive, 5 min early', '30 min before', 'Personal']);
     assert.equal(await card(page).locator('.fd-when').textContent(), 'Wed, Oct 7 · 2:30 – 3:30 PM');
-    assert.equal(await page.locator('.ag-item.sel .leave').textContent(), 'Leave by 2:05 PM · 18 min');
+    assert.equal(await page.locator('.ag-item.sel .leave').textContent(), 'Leave by 2:07 PM · 18 min');
     // A recurring event's card says it's a series, after the attendees, as the repeat field words it.
     await showIn(page, chip(page, '2026-10-07', 'Gym'), 'Gym');
     await until('Gym\'s facts', () => card(page).locator('.fd-layer.in .fact').allTextContents(), facts => facts.join() === 'Weekly on Mon, Wed, Fri,10 min before,Personal');
@@ -62,14 +62,14 @@ test('a click on Dinner with Sam shows it in the same card', async () => {
     await until('Dinner with Sam turns solid', () => page.locator('.ev.sel').allTextContents(), list => list.join() === '7 PMDinner with Sam');
     assert.ok(await before!.evaluate(element => element.isConnected), 'the same card, never closed');
     await until('Dinner with Sam\'s facts', () => card(page).locator('.fd-layer.in .fact').allTextContents(),
-      facts => facts.join() === 'Blue Door2118 Sunset Blvd,Leave by 6:25 PM · 21 min + 15 min buffer,Sam Lee,1 hour before,Personal');
+      facts => facts.join() === 'Blue Door2118 Sunset Blvd,Leave by 6:24 PM · 21 min drive, 15 min early,Sam Lee,1 hour before,Personal');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
   }
 });
 
-test('Time to Leave\'s chip menu sets Dentist\'s own 15 min: the chip shows it and the card\'s Leave by says it; an own 17 min shows ticked among the presets', async () => {
+test('Time to Leave\'s chip menu sets Dentist\'s own 15 min: the chip shows it and the card\'s Leave by keeps the buffer its leave time used until the next route check; an own 17 min shows ticked among the presets', async () => {
   const setpoint = await startSetpoint({fixtures: ['time-to-leave']});
   try {
     const page = await setpoint.page('target');
@@ -97,7 +97,8 @@ test('Time to Leave\'s chip menu sets Dentist\'s own 15 min: the chip shows it a
     await until('Dentist\'s own buffer confirmed', dentist, item => item.leave_buffer === 15 && item.command?.state !== 'pending', 8000);
     await page.keyboard.press('Escape');
     await openDentist(page);
-    await until('its card says the buffer', () => card(page).locator('.fd-layer.in .fact.leave').textContent(), text => text === 'Leave by 2:05 PM · 18 min + 15 min buffer');
+    // The card says the buffer its leave time was worked out with, Settings' 5, until the next route check.
+    await until('its card keeps the buffer its leave time used', () => card(page).locator('.fd-layer.in .fact.leave').textContent(), text => text === 'Leave by 2:07 PM · 18 min drive, 5 min early');
     // One Alfred set, 17 min, is ticked in its place between 15 and 30.
     await setpoint.api('PATCH', `/items/${(await dentist()).id}`, {changes: {leave_buffer: 17}});
     await setpoint.idle();

@@ -28,16 +28,16 @@ describe('Time to Leave', () => {
   // The seed's moment, Wed Oct 7 at 9:12 AM.
   const morning = Date.parse(at('2026-10-07', '09:12'));
   test.each([
-    ['Dentist', {leave_at: at('2026-10-07', '14:05'), travel_minutes: 18, checked_at: at('2026-10-07', '09:00')}, 'Leave by 2:05 PM · 18 min'],
-    ['Dinner with Sam', {leave_at: at('2026-10-09', '18:35'), travel_minutes: 21, checked_at: at('2026-10-07', '09:00')}, 'Leave by 6:35 PM · 21 min'],
-    ['a long drive', {leave_at: at('2026-10-09', '08:00'), travel_minutes: 65, checked_at: at('2026-10-07', '09:00')}, 'Leave by 8:00 AM · 1 hr 5 min'],
+    ['Dentist', {leave_at: at('2026-10-07', '14:05'), travel_minutes: 18, buffer_minutes: 7, checked_at: at('2026-10-07', '09:00')}, 'Leave by 2:05 PM · 18 min'],
+    ['Dinner with Sam', {leave_at: at('2026-10-09', '18:35'), travel_minutes: 21, buffer_minutes: 5, checked_at: at('2026-10-07', '09:00')}, 'Leave by 6:35 PM · 21 min'],
+    ['a long drive', {leave_at: at('2026-10-09', '08:00'), travel_minutes: 65, buffer_minutes: 5, checked_at: at('2026-10-07', '09:00')}, 'Leave by 8:00 AM · 1 hr 5 min'],
     ['none', null, null],
   ])('%s', (_, leave, line) => expect(leaveLine(item({time_to_leave: leave}), zone, morning)?.text ?? null).toBe(line));
 
   // Dentist at 2:30 PM, leave by 2:05 PM. The line turns `caution` 15 minutes before
   // leaving and stays so until the event starts. From then it's gone.
   const dentist = item({starts_at: at('2026-10-07', '14:30'), ends_at: at('2026-10-07', '15:30'),
-    time_to_leave: {leave_at: at('2026-10-07', '14:05'), travel_minutes: 18, checked_at: at('2026-10-07', '09:00')}});
+    time_to_leave: {leave_at: at('2026-10-07', '14:05'), travel_minutes: 18, buffer_minutes: 7, checked_at: at('2026-10-07', '09:00')}});
   test.each([
     ['9:12 AM, the morning', '09:12', 'later'],
     ['1:49 PM, 16 min before leaving', '13:49', 'later'],
@@ -53,13 +53,16 @@ describe('Time to Leave', () => {
     expect(leaveState(dentist, when)).toBe(state);
     expect(leaveLine(dentist, zone, when)).toEqual(state === 'gone' ? null : {text: 'Leave by 2:05 PM · 18 min', state});
   });
+  // The buffer said is the one the leave time was worked out with, own or Settings', whatever the
+  // event's own says now.
   test.each([
-    ['following Settings: no buffer said', null, null],
-    ['its own 15 min', 15, '15 min buffer'],
-    ['its own 0 min, said too', 0, '0 min buffer'],
-  ])('the card\'s buffer, %s; the agenda\'s line leaves it out', (_, own, buffer) => {
-    const event = {...dentist, leave_buffer: own};
-    expect(leaveBy(event, zone, morning)).toEqual({at: 'Leave by 2:05 PM', travel: '18 min', buffer, state: 'later'});
+    ['Settings\' 5 min, said too', null, 5, '5 min early'],
+    ['its own 15 min', 15, 15, '15 min early'],
+    ['its own 0 min, said as nothing', 0, 0, null],
+    ['its own 15 min set since the last route check: the old one', 15, 5, '5 min early'],
+  ])('the card\'s buffer, %s; the agenda\'s line leaves it out', (_, own, used, buffer) => {
+    const event = {...dentist, leave_buffer: own, time_to_leave: {...dentist.time_to_leave!, buffer_minutes: used}};
+    expect(leaveBy(event, zone, morning)).toEqual({at: 'Leave by 2:05 PM', travel: '18 min', drive: '18 min drive', buffer, state: 'later'});
     expect(leaveLine(event, zone, morning)?.text).toBe('Leave by 2:05 PM · 18 min');
   });
   test('without Time to Leave there is no state', () => expect(leaveState(item({starts_at: at('2026-10-07', '14:30')}), morning)).toBeNull());

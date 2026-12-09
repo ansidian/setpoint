@@ -94,9 +94,12 @@ function pushSettings(store: Store): PushSettings {
 /** Time to Leave's latest estimates, by occurrence ("12@2026-10-07T21:30:00.000Z"). */
 function leaveTimes(store: Store): Map<string, TimeToLeaveOut> {
   const rows = store.db.select().from(t.travelEstimates).where(isNotNull(t.travelEstimates.leaveAt)).all();
-  return new Map(rows.map(row => [`${row.itemId}@${row.occurrenceStart}`, {
-    leave_at: row.leaveAt!, travel_minutes: Math.max(1, Math.ceil(row.durationSeconds! / 60)), checked_at: row.checkedAt!,
-  }]));
+  return new Map(rows.map(row => {
+    const travel = Math.max(1, Math.ceil(row.durationSeconds! / 60));
+    // The buffer the leave time used: the start, less the leave time, less the travel.
+    const buffer = Math.max(0, Math.floor((Date.parse(row.occurrenceStart) - Date.parse(row.leaveAt!)) / 60_000) - travel);
+    return [`${row.itemId}@${row.occurrenceStart}`, {leave_at: row.leaveAt!, travel_minutes: travel, buffer_minutes: buffer, checked_at: row.checkedAt!}];
+  }));
 }
 
 function itemCommands(store: Store): Map<number, CommandOut> {
