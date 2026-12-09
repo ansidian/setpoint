@@ -2,7 +2,7 @@
 // asks, the results line, each reason's parts, the highlighted runs, what the reader highlights,
 // and how a proposal's time reads.
 import {parseOperators, searchTokens, setCalendar} from '@setpoint/shared';
-import type {AnswerItemOut, AnswerOut, AskContext, CalendarOut, CalendarSetOut, MailAction, PlaceSuggestionOut, SavedPlace, CalendarColour, ItemOut, ProposalItemOut, ProposalOut, ProposalReminderInput, AskStep, ProposalPrefillFailure, CalendarMatchReasonOut, CalendarSearchResultOut, HighlightOut, MatchReasonOut, SearchChip, SearchOut, SearchResultOut, SearchSuggestionOut, SourceProvider} from '@setpoint/shared';
+import type {AnswerItemOut, AnswerOut, AskContext, CalendarOut, CalendarSetOut, MailAction, PlaceSuggestionOut, SavedPlace, CalendarColour, ItemOut, ProposalItemOut, ProposalOut, ProposalReminderInput, AskStep, ProposalPrefillFailure, CalendarHiddenIn, CalendarMatchReasonOut, CalendarSearchResultOut, HighlightOut, MatchReasonOut, SearchChip, SearchOut, SearchResultOut, SearchSuggestionOut, SourceProvider} from '@setpoint/shared';
 import {timeRange} from './calendar.ts';
 import {describeRule, describeTaskRepeat} from './compose.ts';
 import {clockTime, instantAt, localDate} from './format.ts';
@@ -526,6 +526,17 @@ export const failedLine = (provider: SourceProvider | null, message: string | nu
 
 /** Before typing, the calendar's search says what it finds. */
 export const CALENDAR_SEARCH_HINT = 'Search events and tasks by title, place, people or calendar, or a date like ‘march’';
+
+/** The line under calendar search's results for the matches the Calendars menu hides: "3 hidden". */
+export const hiddenLine = (count: number) => `${count} hidden`;
+
+/** Its tip on the computer: where the hidden matches are. */
+export function hiddenTip(where: CalendarHiddenIn | null): string | null {
+  if (where === 'calendars') return 'In hidden calendars';
+  if (where === 'projects') return 'In hidden projects';
+  if (where === 'both') return 'In hidden calendars and projects';
+  return null;
+}
 
 /** The results under Upcoming, then Past, leaving out an empty heading. */
 export function calendarResultGroups<R extends Pick<CalendarSearchResultOut, 'upcoming'>>(results: readonly R[]): {heading: 'Upcoming' | 'Past'; results: R[]}[] {

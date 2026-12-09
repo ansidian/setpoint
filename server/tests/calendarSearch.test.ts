@@ -200,11 +200,63 @@ describe('calendar search over the seed', () => {
     expect(find(w, 'zebra')).toMatchObject({total: 0, results: []});
   });
 
-  test.each([{visible: false}, {listed: false}])('a hidden or unlisted calendar is left out: %o', off => {
+  test('a hidden calendar is left out and counted, its chip\'s matches behind the line too', () => {
     const w = world({seed: true});
-    w.store.db.update(t.calendars).set(off).where(eq(t.calendars.name, 'Classes')).run();
-    expect(find(w, 'classes').total).toBe(0);
+    w.store.db.update(t.calendars).set({visible: false}).where(eq(t.calendars.name, 'Classes')).run();
+    expect(find(w, 'classes')).toMatchObject({total: 0, results: [], hidden: 2, hidden_in: 'calendars'});
+    expect(find(w, 'cs 101')).toMatchObject({total: 1, hidden: 1, hidden_in: 'calendars'});
     expect(find(w, 'cs 101').results.map(result => result.item.title)).toEqual(['CS 101 lab report']);
+  });
+
+  test('an unlisted calendar is neither shown nor counted', () => {
+    const w = world({seed: true});
+    w.store.db.update(t.calendars).set({listed: false}).where(eq(t.calendars.name, 'Classes')).run();
+    expect(find(w, 'classes')).toMatchObject({total: 0, hidden: 0, hidden_in: null});
+    expect(find(w, 'cs 101')).toMatchObject({total: 1, hidden: 0, hidden_in: null});
+    expect(find(w, 'cs 101', {hidden: true})).toMatchObject({total: 0, results: []});
+  });
+
+  describe('what the Calendars menu hides is left out, counted, and listed on its own', () => {
+    const hideCalendar = (w: World, name: string) => w.store.db.update(t.calendars).set({visible: false}).where(eq(t.calendars.name, name)).run();
+    const hideProject = (w: World, name: string) => w.store.db.update(t.todoistProjects).set({visible: false}).where(eq(t.todoistProjects.name, name)).run();
+    const setProject = (w: World, title: string, project: string | null) => w.store.db.update(t.items).set({project}).where(eq(t.items.title, title)).run();
+    const titles = (out: CalendarSearchOut) => out.results.map(result => result.item.title);
+    test.each<[string, (w: World) => void, string, string[], number, string | null, string[]]>([
+      ['nothing hidden', () => {}, 'cs 101', ['CS 101 lab report', 'CS 101 lecture'], 0, null, []],
+      ['a task in a hidden project', w => hideProject(w, 'School'), 'cs 101', ['CS 101 lecture'], 1, 'projects', ['CS 101 lab report']],
+      ['a hidden calendar and a hidden project', w => {
+        hideProject(w, 'School');
+        hideCalendar(w, 'Classes');
+      }, 'cs 101', [], 2, 'both', ['CS 101 lab report', 'CS 101 lecture']],
+      ['a task whose project the list doesn\'t know shows', w => {
+        setProject(w, 'Pay rent', 'Gone');
+        hideProject(w, 'Home');
+      }, 'rent', ['Pay rent'], 0, null, []],
+      ['a task with no project counts under the Inbox', w => {
+        setProject(w, 'Return library books', null);
+        hideProject(w, 'Inbox');
+      }, 'library', [], 1, 'projects', ['Return library books']],
+      ['every word is judged over the hidden too, so a near miss never hides an exact match', w => hideProject(w, 'School'), 'cs 101 lab', [], 1, 'projects', ['CS 101 lab report']],
+    ])('%s', (_name, hide, text, shown, hidden, hiddenIn, left) => {
+      const w = world({seed: true});
+      hide(w);
+      const out = find(w, text);
+      expect(titles(out)).toEqual(shown);
+      expect(out).toMatchObject({total: shown.length, hidden, hidden_in: hiddenIn});
+      const behind = find(w, text, {hidden: true});
+      expect(titles(behind)).toEqual(left);
+      expect(behind).toMatchObject({total: left.length, hidden, next_offset: null});
+    });
+
+    test('the hidden ones page as the results do', () => {
+      const w = world({seed: true});
+      hideCalendar(w, 'Personal');
+      const all = find(w, 'october', {hidden: true});
+      expect(all.total).toBeGreaterThan(2);
+      const first = find(w, 'october', {hidden: true, limit: 2});
+      expect(first).toMatchObject({total: all.total, next_offset: 2});
+      expect(titles(first)).toEqual(titles(all).slice(0, 2));
+    });
   });
 
   test('pages: 50 at a time, then the next page from `next_offset`', () => {

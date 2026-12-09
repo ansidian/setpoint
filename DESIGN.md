@@ -408,7 +408,9 @@ status words and lists of like things, and nothing comes before a pill or a butt
 "now", "4m", "2h", "Yesterday", "Mon", "Oct 1" in the Inbox and search, clock times under All's day
 headings; full timestamps in tooltips. Empty states are one line and an action: "All caught up · Open
 All" (stacked under the mark); the day pane's empty day is two dashed ghost rows instead, New event C and New task D; a
-day whose items are only hidden, "4 hidden · Show all". Each
+day whose items are only hidden, "4 hidden · Show all"; calendar search with nothing shown to match,
+the empty views' centred drawing over "No events or tasks match", its words and "3 hidden" when the
+Calendars menu hides matches. Each
 leads with its glyph in `ink3`, 20 px and 12 px before the words, or 16 px and 8 px in a row 44 px or
 shorter. The UI says "Done".
 

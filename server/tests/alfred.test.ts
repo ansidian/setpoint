@@ -6,7 +6,7 @@
 // month, up from $2,060."
 import type {AnswerItemOut, ProposalOut} from '@setpoint/shared';
 import {calendarSearchInput, searchInput} from '@setpoint/shared';
-import {eq} from 'drizzle-orm';
+import {eq, inArray} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {askAlfred, STOPPED_NOTE, STOPPED_RESULT, STOPPED_UNSHOWN} from '../src/alfred/ask.ts';
 import {alfredSystem, fenced} from '../src/alfred/prompt.ts';
@@ -510,6 +510,19 @@ describe('Alfred and the calendar', () => {
     expect(searchCalendar(w.store, calendarSearchInput.parse({text: 'landlord'}))).toMatchObject({total: 0, results: []});
     // A date asks for a day, which it hasn't.
     expect(JSON.parse(runTool(context, 'search_calendar', {query: 'landlord next week'}).output).undated).toEqual([]);
+  });
+
+  test('search_calendar searches every listed calendar and project, whatever the Calendars menu hides', () => {
+    const w = world({seed: true});
+    w.store.db.update(t.calendars).set({visible: false}).where(eq(t.calendars.name, 'Personal')).run();
+    w.store.db.update(t.todoistProjects).set({visible: false}).where(inArray(t.todoistProjects.name, ['School', 'Home'])).run();
+    const heater = undatedTask(w, 'Call the landlord about the heater');
+    const context = toolContext(w, ['Hi']);
+    expect(JSON.parse(runTool(context, 'search_calendar', {query: 'blue door'}).output).results.map((item: {title: string}) => item.title)).toEqual(['Dinner with Sam']);
+    expect(JSON.parse(runTool(context, 'search_calendar', {query: 'lab report'}).output).results.map((item: {title: string}) => item.title)).toEqual(['CS 101 lab report']);
+    expect(JSON.parse(runTool(context, 'search_calendar', {query: 'landlord'}).output).undated.map((item: {key: string}) => item.key)).toEqual([String(heater.id)]);
+    // Calendar's own search leaves them behind its line.
+    expect(searchCalendar(w.store, calendarSearchInput.parse({text: 'lab report'}))).toMatchObject({total: 0, hidden: 1});
   });
 
   test('propose_item from the user\'s words alone: no email, nothing marked, and no quote of theirs asked for', () => {

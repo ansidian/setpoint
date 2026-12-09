@@ -1,12 +1,12 @@
 // Search, the Answer card and the proposal card's rules as tables: highlighted runs, reasons, the
 // results line, what Alfred is asked, what the reader highlights, and how a proposal's time reads.
 // For calendar results: Upcoming then Past, the row's day, and its line with a series' rule.
-import type {AnswerOut, CalendarOut, ItemOut, MatchReasonOut, ProposalOut, SearchChip, SearchResultOut} from '@setpoint/shared';
+import type {AnswerOut, CalendarHiddenIn, CalendarOut, ItemOut, MatchReasonOut, ProposalOut, SearchChip, SearchResultOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
   operatorAt, operatorMarks, operatorValues, withOperatorPick,
-  FOLD_OPENS_UNDER, answerItemWhen, firstSection, nextAsk, foldFor, foldStartsOpen, leftOutSection, mentionsLine, resultSections, standsForWords, wordsBack, sameSuggestion, asksForSuggestion, suggestionKey, toggledFold, alfredQuestion, typedAfter, withStep, calendarResultGroups, calendarResultLine, failedLine, offersReminder, prefillMissLine, proposalHome, reminderPassed, proposalSummary, replacedTurns, shownProposals, finishedWords, resultDay, phraseRuns, namesProject, projectChoice, projectMatches, projectMenu, rankMatches, queryParts, readerMarks, reasonParts, resultSender, resultsLine, searchedLine, segments, showsQuestion, shownChoices, shownCalendarReasons, shownReasons, shownSources,
+  FOLD_OPENS_UNDER, answerItemWhen, firstSection, nextAsk, foldFor, foldStartsOpen, leftOutSection, mentionsLine, resultSections, standsForWords, wordsBack, sameSuggestion, asksForSuggestion, suggestionKey, toggledFold, alfredQuestion, typedAfter, withStep, calendarResultGroups, calendarResultLine, hiddenLine, hiddenTip, failedLine, offersReminder, prefillMissLine, proposalHome, reminderPassed, proposalSummary, replacedTurns, shownProposals, finishedWords, resultDay, phraseRuns, namesProject, projectChoice, projectMatches, projectMenu, rankMatches, queryParts, readerMarks, reasonParts, resultSender, resultsLine, searchedLine, segments, showsQuestion, shownChoices, shownCalendarReasons, shownReasons, shownSources,
 } from '../src/logic/search.ts';
 import type {Run} from '../src/logic/search.ts';
 
@@ -113,6 +113,18 @@ describe('the results line and the indexing line', () => {
     expect(firstSection({total: 18, first_section: 6})).toBe(6);
     expect(firstSection({total: 18, first_section: 18})).toBe(18);
     expect(firstSection({total: 18, first_section: 0})).toBe(18);
+  });
+});
+
+describe('calendar search\'s hidden line: its words and, on the computer, its tip', () => {
+  test.each<[number, CalendarHiddenIn | null, string, string | null]>([
+    [1, 'calendars', '1 hidden', 'In hidden calendars'],
+    [3, 'projects', '3 hidden', 'In hidden projects'],
+    [12, 'both', '12 hidden', 'In hidden calendars and projects'],
+    [0, null, '0 hidden', null],
+  ])('%i in %s', (count, where, line, tip) => {
+    expect(hiddenLine(count)).toBe(line);
+    expect(hiddenTip(where)).toBe(tip);
   });
 });
 

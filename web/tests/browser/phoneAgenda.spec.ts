@@ -635,6 +635,45 @@ test('search takes the header\'s place, and Cancel leaves search from the moment
   }
 });
 
+test('search leaves out a hidden project\'s tasks behind "1 hidden", whose tap opens them as results, from under the results or the no-match hero', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const projects = await setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects');
+    await setpoint.api('PATCH', `/todoist/projects/${projects.find(project => project.name === 'School')!.id}`, {visible: false});
+    const page = await agenda(setpoint);
+    await page.getByRole('button', {name: 'Search'}).tap();
+    const field = page.getByLabel('Search events and tasks');
+    await field.fill('cs 101');
+    const results = page.getByRole('region', {name: 'Search results'});
+    const line = results.getByRole('button', {name: '1 hidden'});
+    await line.waitFor();
+    const titles = () => results.locator('.ph-res .ph-res-title').allTextContents();
+    assert.deepEqual(await titles(), ['CS 101 lecture']);
+    assert.equal(await results.locator('.ph-res-count').textContent(), '1 result');
+    await line.tap();
+    await until('the hidden row', titles, rows => rows.join() === 'CS 101 lecture,CS 101 lab report');
+    await results.locator('.ph-res', {hasText: 'CS 101 lab report'}).tap();
+    await page.locator('.ph-detail .fd-title', {hasText: 'CS 101 lab report'}).waitFor();
+    await page.locator('.ph-detail button[aria-label="Close"]').tap();
+    await page.locator('.ph-detail').waitFor({state: 'detached'});
+
+    // Nothing shown matches: the hero's "1 hidden" opens them as the results, under their line.
+    await field.fill('lab report');
+    await results.locator('.cs-empty').waitFor();
+    assert.equal(await results.locator('.cs-empty .ve-head').textContent(), 'No events or tasks match');
+    await results.locator('.cs-empty').getByRole('button', {name: '1 hidden'}).tap();
+    await until('the hidden row', titles, rows => rows.join() === 'CS 101 lab report');
+    assert.equal(await results.locator('.cs-empty, .no-results').count(), 0);
+    assert.equal(await line.getAttribute('aria-expanded'), 'true');
+    // The Calendars menu is as it was.
+    const after = await setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects');
+    assert.equal(after.find(project => project.name === 'School')!.visible, false);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
 test('search: plain words, the results in the list\'s place, a result\'s detail and back, clear empties it, Cancel leaves it where the agenda was, and the tab leaves it for today', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {

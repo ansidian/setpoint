@@ -48,6 +48,10 @@
   /* The results: Upcoming and Past as day heads, each row its day, its mark and two or three lines. */
   .ph-agenda .ph-res-count { padding: 10px 20px 8px; flex: none; color: var(--ink3); font-size: 12.5px; }
   .ph-agenda .ph-res-count + .pday { border-top: 1px solid var(--hair); }
+  /* The "3 hidden" line: mail's left-out line, a finger's height and the list's gutter. */
+  .ph-agenda .mentions.left-out { min-height: 48px; padding: 0 20px; font-size: 14px; }
+  .ph-agenda .mentions.left-out:first-child { border-top: 0; }
+  .ph-agenda .mentions.left-out + .pday { border-top: 1px solid var(--hair); }
   .ph-agenda .pitem.ph-res { height: auto; min-height: 56px; align-items: flex-start; padding: 9px 20px; }
   .ph-agenda .ph-res .when { line-height: 20px; }
   .ph-agenda .ph-res .when .year { color: var(--ink3); }

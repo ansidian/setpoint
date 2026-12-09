@@ -1,7 +1,7 @@
 // An empty Inbox view: a line-drawn spot illustration of its own, drawn in once on arrival,
 // over a headline, one quiet line and Show All. No mark and no glow: they're the empty pane's.
 // Sent's account with no sent mail has one too, shared by every account, its touch of colour the
-// account's.
+// account's. Calendar search's no-match hero (calendar/SearchEmpty.tsx) draws with the same Art.
 import type {CSSProperties} from 'react';
 import {timeZone} from '../api/auth.ts';
 import {EMPTY_HEADLINES, quietLine} from '../logic/emptyView.ts';
@@ -9,7 +9,7 @@ import type {EmptyInboxView} from '../logic/emptyView.ts';
 import {useNow} from './clock.ts';
 
 // One line of a drawing: `ink3` unless it's the view's one touch of colour. `solid` ones hide what's behind.
-interface Stroke {d: string; accent?: boolean; solid?: boolean}
+export interface Stroke {d: string; accent?: boolean; solid?: boolean}
 
 // The emptied tray FYI and Noise share: its rim's notch, as the app's inbox glyph has it.
 const TRAY: Stroke[] = [
@@ -75,7 +75,7 @@ const SNOOZED_DRAWING: Stroke[] = [
   {d: 'M134 32 H142 L134 40 H142', accent: true},
 ];
 
-function Art({strokes}: {strokes: Stroke[]}) {
+export function Art({strokes}: {strokes: Stroke[]}) {
   return (
     <svg className="ve-art" viewBox="0 0 160 120" aria-hidden="true">
       {strokes.map((stroke, at) => (

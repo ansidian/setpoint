@@ -389,11 +389,23 @@ export function FindOnlyField() {
  * "No emails match", then each chip and the words as the same chips the field draws, each knocked off
  * by its ×. A Not chip keeps its "Not" label.
  */
-export function NoResults({lead, search, children}: {lead: string; search: Pick<SearchFieldState<SearchChip | CalendarSearchChip, unknown, unknown>, 'chips' | 'text' | 'removeChip' | 'clearText'>; children?: ReactNode}) {
+type QuerySearch = Pick<SearchFieldState<SearchChip | CalendarSearchChip, unknown, unknown>, 'chips' | 'text' | 'removeChip' | 'clearText'>;
+
+export function NoResults({lead, search, children}: {lead: string; search: QuerySearch; children?: ReactNode}) {
   return (
     <div className="no-results">
       <Icon name="search_off" size={20} />
       <span>{lead}</span>
+      <QueryParts search={search} />
+      {children}
+    </div>
+  );
+}
+
+/** The search's chips and words, each removable. */
+export function QueryParts({search}: {search: QuerySearch}) {
+  return (
+    <>
       {search.chips.map((chip, index) => (
         <span className="part" key={chipKey(chip)}>
           {negated(chip) && <span className="k">Not</span>}{chip.label}
@@ -403,8 +415,7 @@ export function NoResults({lead, search, children}: {lead: string; search: Pick<
       {search.text.trim() && (
         <span className="part">{search.text.trim()}<button className="x" type="button" aria-label={`Remove ${search.text.trim()}`} onClick={search.clearText}><Icon name="close" size={14} /></button></span>
       )}
-      {children}
-    </div>
+    </>
   );
 }
 

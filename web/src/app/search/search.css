@@ -78,14 +78,15 @@ mark.hl { background: var(--hl); color: var(--ink); border-radius: 3px; padding:
 @media (hover: hover) { .search-list .suggest:hover { background: var(--sub); color: var(--ink); } }
 .search-list .suggest:active { background: var(--sub3); transition-duration: var(--dur-press); }
 /* The fold over what only mentions the search: the results line's words, a Noise line's answers
-   and its one chevron, turned to point right while folded. */
-.search-list .mentions { transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); flex: none; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 16px 0 24px; border-top: 1px solid var(--hair); color: var(--ink3); font-size: 12.5px; text-align: left; }
-.search-list .mentions .chev { display: grid; margin-left: auto; }
-.search-list .mentions .chev .icon { transition: transform var(--dur-fast) var(--ease); }
-.search-list .mentions.collapsed .chev .icon { transform: rotate(-90deg); }
-.search-list .mentions.cur, .search-list .mentions:focus-visible { background: var(--sub2); }
-@media (hover: hover) { .search-list .mentions:not(.cur):hover { background: var(--sub); } }
-.search-list .mentions:active { background: var(--sub3); transition-duration: var(--dur-press); }
+   and its one chevron, turned to point right while folded. Calendar search's "3 hidden" line is
+   drawn the same. */
+:is(.search-list, .cal-search, .ph-agenda-search) .mentions { transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); flex: none; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 16px 0 24px; border-top: 1px solid var(--hair); color: var(--ink3); font-size: 12.5px; text-align: left; }
+:is(.search-list, .cal-search, .ph-agenda-search) .mentions .chev { display: grid; margin-left: auto; }
+:is(.search-list, .cal-search, .ph-agenda-search) .mentions .chev .icon { transition: transform var(--dur-fast) var(--ease); }
+:is(.search-list, .cal-search, .ph-agenda-search) .mentions.collapsed .chev .icon { transform: rotate(-90deg); }
+:is(.search-list, .cal-search, .ph-agenda-search) .mentions.cur, :is(.search-list, .cal-search, .ph-agenda-search) .mentions:focus-visible { background: var(--sub2); }
+@media (hover: hover) { :is(.search-list, .cal-search, .ph-agenda-search) .mentions:not(.cur):hover { background: var(--sub); } }
+:is(.search-list, .cal-search, .ph-agenda-search) .mentions:active { background: var(--sub3); transition-duration: var(--dur-press); }
 /* The first backfill's line: the shared spinner before its words, in the line's ink3,
    and its progress along its foot (states.css › .progress). */
 .search-list .bar .spin { margin-left: 0; vertical-align: 0; color: inherit; }

@@ -1882,8 +1882,8 @@ test('calendar search: the button and ⌘F, Todoist as every task under Upcoming
     assert.equal(await page.locator('.search .qchip.sel').count(), 0);
     // No results: each part removable.
     await page.keyboard.type('zebra');
-    await page.locator('.cal-search .no-results').waitFor();
-    assert.equal(await page.locator('.cal-search .no-results').textContent(), 'No events or tasks matchTodoistzebra');
+    await page.locator('.cal-search .cs-empty').waitFor();
+    assert.equal(await page.locator('.cal-search .cs-empty').textContent(), 'No events or tasks matchTodoistzebra');
     await page.locator('.no-results .x[aria-label="Remove zebra"]').click();
     await until('the rows', () => calendarRows(page), rows => rows.length === 4);
     // A query emptied after searching stays in Search, the keys in its field: only Esc leaves it.
@@ -1900,6 +1900,60 @@ test('calendar search: the button and ⌘F, Todoist as every task under Upcoming
     await page.keyboard.press('Escape');
     await page.locator('.hd-title', {hasText: 'October 2026'}).waitFor();
     assert.equal(await page.locator('.cal-search').count(), 0);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('calendar search leaves out a hidden project\'s tasks behind "1 hidden", which opens them, from under the results or the no-match hero, the menu unchanged', async () => {
+  const setpoint = await startSetpoint();
+  try {
+    const projects = await setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects');
+    await setpoint.api('PATCH', `/todoist/projects/${projects.find(project => project.name === 'School')!.id}`, {visible: false});
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar`);
+    await page.locator('.cal-grid .ev').first().waitFor();
+    const menu = page.getByRole('button', {name: 'Calendars · School hidden'});
+    await menu.waitFor();
+    await page.getByRole('button', {name: 'Search calendar'}).click();
+    await page.keyboard.type('cs 101');
+    const line = page.locator('.cal-search .mentions.left-out');
+    await line.waitFor();
+    // The results count only what the grid shows; the line says how many it left out, and where.
+    assert.deepEqual(await calendarRows(page), ['CS 101 lecture']);
+    assert.equal(await page.locator('.cal-search .bar.muted').textContent(), '1 result');
+    assert.equal(await line.textContent(), '1 hidden');
+    assert.equal(await line.getAttribute('data-tip'), 'In hidden projects');
+    assert.equal(await line.getAttribute('aria-expanded'), 'false');
+    await line.click();
+    await until('the hidden row', () => calendarRows(page), rows => rows.join() === 'CS 101 lecture,CS 101 lab report');
+    assert.equal(await line.textContent(), '1 hidden');
+    // A hidden row opens its card, and the menu stays as it was.
+    await page.locator('.cal-search .cs-result', {hasText: 'CS 101 lab report'}).click();
+    await detailOf(page, 'CS 101 lab report').waitFor();
+    await page.keyboard.press('Escape');
+    await detailOf(page, 'CS 101 lab report').waitFor({state: 'detached'});
+    await line.click();
+    await until('folded', () => calendarRows(page), rows => rows.join() === 'CS 101 lecture');
+
+    // Nothing shown matches: the hero offers them, and open they read as the results.
+    await page.keyboard.press('/');
+    await page.keyboard.type('lab report');
+    const hero = page.locator('.cal-search .cs-empty');
+    await hero.waitFor();
+    assert.equal(await hero.locator('.ve-head').textContent(), 'No events or tasks match');
+    await hero.getByRole('button', {name: '1 hidden'}).click();
+    await until('the hidden row', () => calendarRows(page), rows => rows.join() === 'CS 101 lab report');
+    assert.equal(await page.locator('.cal-search .cs-empty, .cal-search .no-results').count(), 0);
+    assert.equal(await line.getAttribute('aria-expanded'), 'true');
+    await line.click();
+    await hero.waitFor();
+    // The Calendars menu is as it was, School still hidden.
+    const after = await setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects');
+    assert.equal(after.find(project => project.name === 'School')!.visible, false);
+    await page.keyboard.press('Escape');
+    await menu.waitFor();
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

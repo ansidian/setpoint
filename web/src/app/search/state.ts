@@ -195,11 +195,64 @@ function useSearchField<C, R, O extends Page<C, R>>(fetch: (text: string, chips:
   return self;
 }
 
-export type CalendarSearch = SearchFieldState<CalendarSearchChip, CalendarSearchOut, CalendarSearchResultOut>;
+/**
+ * The matches the Calendars menu hides, behind the "3 hidden" line under the results: folded
+ * until the line is clicked, then asked for and drawn below it, 50 at a time. A new search folds it.
+ */
+export interface HiddenRows {
+  open: boolean;
+  results: CalendarSearchResultOut[];
+  next_offset: number | null;
+  toggle: () => void;
+  loadMore: () => void;
+}
+
+export type CalendarSearch = SearchFieldState<CalendarSearchChip, CalendarSearchOut, CalendarSearchResultOut> & {hidden: HiddenRows};
 
 /** The calendar's search, its results in the right pane. The phone's Agenda's is `plain`: its words as typed, never chips. */
-export const useCalendarSearch = (plain = false): CalendarSearch =>
-  useSearchField<CalendarSearchChip, CalendarSearchResultOut, CalendarSearchOut>((text, chips, after) => searchCalendar({text, chips, offset: after?.next_offset ?? 0}), plain, true);
+export function useCalendarSearch(plain = false): CalendarSearch {
+  const field = useSearchField<CalendarSearchChip, CalendarSearchResultOut, CalendarSearchOut>((text, chips, after) => searchCalendar({text, chips, offset: after?.next_offset ?? 0}), plain, true);
+  return {...field, hidden: useHiddenRows(field.active ? field.out : null)};
+}
+
+const hiddenKey = (out: CalendarSearchOut | null) => (out && out.hidden ? JSON.stringify([out.text, out.chips, out.hidden]) : null);
+
+function useHiddenRows(out: CalendarSearchOut | null): HiddenRows {
+  const key = hiddenKey(out);
+  // The search the rows are for: another search (or another count) folds them.
+  const [rows, setRows] = useState<{key: string; open: boolean; results: CalendarSearchResultOut[]; next_offset: number | null} | null>(null);
+  const current = rows && rows.key === key ? rows : null;
+  const paging = useRef<string | null>(null);
+  const fetchPage = (offset: number) => {
+    if (!out || !key) return;
+    const ask = `${key}@${offset}`;
+    if (paging.current === ask) return;
+    paging.current = ask;
+    searchCalendar({text: out.text, chips: out.chips, offset, hidden: true}).then(answer => {
+      paging.current = null;
+      setRows(now => (now && now.key === key && now.open ? {...now, results: offset ? [...now.results, ...answer.results] : answer.results, next_offset: answer.next_offset} : now));
+    }, () => {
+      paging.current = null;
+    });
+  };
+  return {
+    open: !!current?.open,
+    results: current?.open ? current.results : [],
+    next_offset: current?.open ? current.next_offset : null,
+    toggle() {
+      if (!key) return;
+      if (current?.open) {
+        setRows({...current, open: false});
+        return;
+      }
+      setRows({key, open: true, results: current?.results ?? [], next_offset: current?.next_offset ?? null});
+      if (!current?.results.length) fetchPage(0);
+    },
+    loadMore() {
+      if (current?.open && current.next_offset !== null) fetchPage(current.next_offset);
+    },
+  };
+}
 
 /** News's search: words only, no chips, over the 90-day archive. One page of stories, newest first. */
 export interface NewsSearchPage {

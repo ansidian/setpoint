@@ -46,8 +46,8 @@ export const searchSuggestionLog = (id: number, event: 'shown' | 'accepted', sea
 export const searchChipRemoved = (searchId: number, chip: SearchChip) => sendJson<void>('POST', '/search/chip-removed', {search_id: searchId, chip});
 
 /** The calendar's search. A later page passes the last one's `next_offset`. Not logged. */
-export const searchCalendar = ({text, chips, offset}: {text: string; chips: CalendarSearchChip[]; offset: number}) =>
-  sendJson<CalendarSearchOut>('POST', '/calendar/search', {text, chips, ...(offset ? {offset} : {})});
+export const searchCalendar = ({text, chips, offset, hidden = false}: {text: string; chips: CalendarSearchChip[]; offset: number; hidden?: boolean}) =>
+  sendJson<CalendarSearchOut>('POST', '/calendar/search', {text, chips, ...(offset ? {offset} : {}), ...(hidden ? {hidden} : {})});
 
 /** The search log: which result the user opened, and where it was in the list. */
 export const searchOpened = (searchId: number, messageId: number, position: number) =>

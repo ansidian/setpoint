@@ -785,12 +785,17 @@ export const calendarSearchChipSchema = z.discriminatedUnion('kind', [
 ]);
 export type CalendarSearchChip = z.infer<typeof calendarSearchChipSchema>;
 
-/** The field as mail's: the chips it shows and the text after them. A later page passes `offset`. */
+/**
+ * The field as mail's: the chips it shows and the text after them. A later page passes `offset`.
+ * `hidden` asks for only the matches the Calendars menu hides (the "3 hidden" line's rows), paged
+ * the same way.
+ */
 export const calendarSearchInput = z.strictObject({
   text: z.string().max(500),
   chips: z.array(calendarSearchChipSchema).max(10).default([]),
   limit: z.int().min(1).max(200).default(50),
   offset: z.int().min(0).default(0),
+  hidden: z.boolean().default(false),
 });
 export type CalendarSearchInput = z.input<typeof calendarSearchInput>;
 
@@ -828,7 +833,14 @@ export interface CalendarSearchOut {
   chips: CalendarSearchChip[];
   text: string;
   // Every match, for "14 results". Upcoming come first (soonest first), then Past (most recent first).
+  // With `hidden`, every hidden match.
   total: number;
   results: CalendarSearchResultOut[];
   next_offset: number | null;
+  // How many matches the Calendars menu hides (a calendar unticked, or a task's project), 0 when
+  // none, and where they are, for the line's tip: null when none.
+  hidden: number;
+  hidden_in: CalendarHiddenIn | null;
 }
+
+export type CalendarHiddenIn = 'calendars' | 'projects' | 'both';

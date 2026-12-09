@@ -567,6 +567,18 @@ button.subtask.add:hover { color: var(--ink2); }
 .cs-more { display: block; width: 100%; padding: 12px 20px; color: var(--ink2); text-align: left; }
 .cs-more:hover { background: var(--sub); color: var(--ink); }
 .cal-search .no-results { padding-left: 20px; }
+/* Nothing shown to match: the empty views' hero (styles.css › .view-empty), filling the pane so it
+   sits a third of the way down, its chips centred under the headline. */
+.cal-search .rp-scroll:has(> .cs-empty) { display: flex; flex-direction: column; }
+.cs-empty .ve-art { width: clamp(140px, 44cqi, 200px); }
+.cs-empty .ve-art .accent { stroke: var(--cool); }
+.cs-empty .ve-head { font-size: 18px; }
+.cs-empty .ve-block .ve-parts.no-results { justify-content: center; margin-top: 10px; padding: 0; border: 0; }
+/* The "3 hidden" line: mail's left-out line (search.css), across the pane at the results' gutter. */
+.cal-search .mentions.left-out { width: 100%; padding: 0 16px 0 20px; }
+.cal-search .rp-scroll > .mentions.left-out:first-child { border-top: 0; }
+/* Its rows' first head sits flush under it, so its hover fill doesn't end in a strip of bare pane. */
+.cal-search .mentions.left-out + .ag-day { margin-top: 0; }
 
 /* ---------- Every control answers the pointer ---------- */
 .more, .tk, .calrow, .mini > button, .ag-item, .ropt, .ag-empty button, .cs-more { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), filter var(--dur-medium) var(--ease); }

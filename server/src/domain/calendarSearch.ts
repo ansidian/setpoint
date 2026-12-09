@@ -6,8 +6,9 @@
 //
 // A recurring event is one row: its next occurrence, or its last once it has ended (within the date
 // chips, when there are any). An occurrence changed on its own gets its own row only when the change
-// is what matched, that is when it matches and its series doesn't. Search leaves out hidden
-// calendars, as the grid does. Alfred's search also takes Todoist tasks with no date (`undated`),
+// is what matched, that is when it matches and its series doesn't. It searches the calendars it's
+// given. The caller sorts out what the Calendars menu hides, after the matching words are chosen
+// over all of them. Alfred's search also takes Todoist tasks with no date (`undated`),
 // which come after Upcoming and before Past, and never under a date chip.
 //
 // Pure. The caller reads the items and calendars and presents the hits.
@@ -181,6 +182,7 @@ export function searchItems<R extends SearchItem>(rows: R[], calendars: Map<numb
 
 function collect<R extends SearchItem>(rows: R[], calendars: Map<number, string>, chips: CalendarSearchChip[], terms: string[], mode: 'and' | 'or', {now, timeZone}: Clock): CalendarHit<R>[] {
   const today = localDay(now, timeZone);
+  // Only the calendars given: the listed ones.
   const shown = rows.filter(row => calendars.has(row.calendarId));
   // Each series' changed and deleted occurrences.
   const children = new Map<number, R[]>();
