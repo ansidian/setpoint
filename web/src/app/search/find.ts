@@ -2,7 +2,9 @@
 // the field that shows it. ⌘F with an email open on the Inbox, Sent or Snoozed opens it on that
 // email (App.tsx, logic/find.ts › findScope), and on Alfred's page on the open chat, the same way
 // (alfred/AlfredPage.tsx). The field shows "Search <subject>", the count, and steps with Enter and
-// ⇧Enter. Esc, `/`, or the email (or chat) closing or changing ends it.
+// ⇧Enter. Esc, `/`, or the email (or chat) closing or changing ends it. On the Inbox and Sent it holds
+// the field only while the field has focus, its marks staying, and a click on the field ends it
+// (search/Search.tsx).
 //
 // What it matches: every part of the reader marked for it. A part on screen is `data-find` (the
 // subject, each email's sender line, its paragraphs, its files' names), and its matches are drawn with

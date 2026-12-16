@@ -5,7 +5,9 @@
 // line with each chip removable. Kept thin: the rules are logic/search.ts's, and the state is
 // mailSearch.ts's and state.ts's. On the mail pages the same field also searches the open email
 // (find.ts): its placeholder names the email, it counts and steps through the matches, and the
-// mail search's words and chips wait under it until find ends.
+// mail search's words and chips wait under it until find ends. On the Inbox and Sent find holds the
+// field only while it has focus: out of it the mail search shows, the email keeps its marks, and a
+// click on the field gives it to the mail search.
 import type {AccountOut, CalendarSearchChip, Recipient, SearchChip, SearchResultOut} from '@setpoint/shared';
 import {Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, KeyboardEvent, MouseEvent, ReactNode, RefObject} from 'react';
@@ -68,7 +70,11 @@ interface SearchFieldProps<R> {
   findable?: boolean;
   // What the field names while it searches something open with no name: `this chat` on Alfred's page.
   unnamed?: string;
-  // Snoozed's, which has no mail search: it only ever searches the open email.
+  // Inbox's and Sent's: find shows in the field only while it has focus, and a focus that isn't ⌘F's
+  // ends it.
+  findOnFocus?: boolean;
+  // Snoozed's, which has no mail search: it only ever searches the open email. Out of focus it shows
+  // its label, and a focus goes back into find.
   findOnly?: boolean;
 }
 
@@ -176,13 +182,17 @@ export function selectSearch(scope: FindScope = 'page') {
  * on as it does anywhere. ⌘Enter asks Alfred. Esc clears the search. Backspace in an empty field
  * removes the last chip.
  */
-export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', arrowDown = false, onEscape, autoFocus, operators = false, findable = false, findOnly = false, unnamed}: SearchFieldProps<R>) {
+export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', arrowDown = false, onEscape, autoFocus, operators = false, findable = false, findOnFocus = false, findOnly = false, unnamed}: SearchFieldProps<R>) {
   const input = useRef<HTMLInputElement>(null);
   // Searching the open email, on the desktop. The phone's is in the reader (FindBar.tsx).
   const find = useFind();
   const mailPage = findable || findOnly;
   const onPhone = usePhone();
-  const scoped = mailPage && !onPhone && find.open !== null;
+  const finding = mailPage && !onPhone && find.open !== null;
+  // While the field has focus, / types a slash and Esc is the way out, so the hint says Esc.
+  const [focused, setFocused] = useState(false);
+  // The field shows find: always on Alfred's page, and on the mail pages while it has focus.
+  const scoped = finding && (focused || !(findOnFocus || findOnly));
   const mirror = useRef<HTMLSpanElement>(null);
   useMirror(input, mirror, search.text);
   const [caret, setCaret] = useState<number | null>(null);
@@ -202,8 +212,6 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
   const [whole, setWhole] = useState(false);
   // The phone has no Esc: a search there is left by its clear button, where the hint would be.
   const phone = usePhone();
-  // While the field has focus, / types a slash and Esc is the way out, so the hint says Esc.
-  const [focused, setFocused] = useState(false);
   const marked = operators && !scoped;
   const list = useOperatorList(marked && focused, search.text, caret);
   const listOpen = list.offers.length > 0;
@@ -234,15 +242,32 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
       if (selectWhole === select) selectWhole = null;
     };
   }, [findOnly]);
-  // ⌘F's find takes the keys here, its words selected.
+  // ⌘F's find takes the keys here, its words selected. Its focus is ⌘F's, which keeps find; any other
+  // (a click, Tab) ends it on the Inbox and Sent. Find's words show once the focus has, so they're
+  // selected then.
   const asked = useRef(find.focus);
+  const fromFind = useRef(false);
+  const selectFind = useRef(false);
   useEffect(() => {
     if (asked.current === find.focus) return;
     asked.current = find.focus;
-    if (!scoped) return;
-    input.current?.focus();
+    if (!finding) return;
+    if (document.activeElement !== input.current) {
+      fromFind.current = true;
+      input.current?.focus();
+      fromFind.current = false;
+    }
+    if (scoped) input.current?.select();
+    else selectFind.current = true;
+  }, [find.focus, finding, scoped]);
+  useLayoutEffect(() => {
+    if (!scoped || !selectFind.current) return;
+    selectFind.current = false;
     input.current?.select();
-  }, [find.focus, scoped]);
+  }, [scoped]);
+  // The window losing focus takes it from the field too: back in the window, the field's focus is
+  // still find's.
+  const leftWindow = useRef(false);
   // Enter and ⇧Enter step through the email's matches and keep the keys. Esc ends find. Backspace
   // only ever deletes letters.
   const onFindKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -322,11 +347,15 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
       }}
       onSelect={event => setCaret(event.currentTarget.selectionStart)} onKeyDown={onKeyDown} onMouseDown={() => setWhole(false)}
       onFocus={() => {
+        const kept = fromFind.current || leftWindow.current;
+        leftWindow.current = false;
         setFocused(true);
-        if (findOnly && !scoped) openFind();
+        if (!kept && findOnFocus && !onPhone) closeFind();
+        if (!kept && findOnly) openFind();
         if (mailPage) setFindFocused(true);
       }}
       onBlur={() => {
+        leftWindow.current = !document.hasFocus();
         setWhole(false);
         setFocused(false);
         if (mailPage) setFindFocused(false);
@@ -351,10 +380,12 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
           }}><Icon name="close" size={14} /></button>
         </span>
       ))}
-      {marked ? (
+      {operators ? (
         // The input's own letters are clear over a mirror that holds the marks, as the editor's line.
+        // Find's words have no marks. The line stays while find comes and goes, so the input keeps
+        // the keys ⌘F gave it.
         <span className="q-line">
-          <span ref={mirror} className="q-marks" aria-hidden="true"><span className="q-text"><OperatorMarks text={search.text} marks={operatorMarks(search.text)} /></span></span>
+          <span ref={mirror} className="q-marks" aria-hidden="true"><span className="q-text">{marked && <OperatorMarks text={search.text} marks={operatorMarks(search.text)} />}</span></span>
           {words}
         </span>
       ) : words}

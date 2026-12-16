@@ -17,7 +17,7 @@ import {render} from 'vitest-browser-react';
 import {ConversationStack} from '../../src/app/ConversationStack.tsx';
 import {MailFrame} from '../../src/app/MailFrame.tsx';
 import {closeFind, setFindFocused, setFindTarget, useFindIn} from '../../src/app/search/find.ts';
-import {SearchField, selectSearch} from '../../src/app/search/Search.tsx';
+import {FindOnlyField, SearchField, selectSearch} from '../../src/app/search/Search.tsx';
 
 const SUBJECT = 'Cabin weekend in November';
 
@@ -36,12 +36,12 @@ afterEach(() => {
 /** The mail search under the field, holding words of its own. */
 const MAIL = {chips: [], text: 'northwind', active: true, setText: vi.fn(), settle: () => Promise.resolve(null), removeChip: vi.fn(), clear: vi.fn()};
 
-function Reader({children}: {children: ReactNode}) {
+function Reader({children, field = <SearchField search={MAIL} operators findable findOnFocus label="Search inbox" onEnter={() => {}} />}: {children: ReactNode; field?: ReactNode}) {
   const pane = useRef<HTMLElement>(null);
   useFindIn(pane);
   return (
     <>
-      <header className="hd"><SearchField search={MAIL} findable label="Search inbox" onEnter={() => {}} /></header>
+      <header className="hd">{field}</header>
       <section ref={pane} className="pane"><div className="rd-scroll" style={{height: 400, overflow: 'auto'}}>{children}</div></section>
     </>
   );
@@ -49,6 +49,8 @@ function Reader({children}: {children: ReactNode}) {
 
 const field = () => document.querySelector<HTMLInputElement>('.search input')!;
 const count = () => document.querySelector('.search .find-count')?.textContent ?? null;
+const chips = () => [...document.querySelectorAll('.search .qchip')].map(chip => chip.textContent);
+const marked = () => [...((CSS.highlights.get('setpoint-find') as Iterable<Range> | undefined) ?? [])].map(range => range.toString());
 const current = () => {
   const highlight = CSS.highlights.get('setpoint-find-current') as Iterable<Range> | undefined;
   return highlight ? [...highlight].map(range => `${range.startContainer.parentElement?.closest('[data-find]')?.id}:${range.toString()}`) : [];
@@ -92,6 +94,65 @@ test('⌘F\'s scope names the email, counts its matches, steps with Enter and �
   expect(MAIL.clear).not.toHaveBeenCalled();
   await expect.poll(current).toEqual([]);
   expect(document.activeElement).not.toBe(field());
+});
+
+test('find holds the field only while it has focus: out of it the mail search shows again with the email\'s match still marked, ⌘F brings find back, and a click on the field gives it to the mail search', async () => {
+  const search = {...MAIL, chips: [{kind: 'organisation' as const, value: 'Northwind', label: 'Northwind'}], text: 'cabin'};
+  await render(<Reader field={<SearchField search={search} operators findable findOnFocus label="Search inbox" onEnter={() => {}} />}><p id="one" data-find="">Could you bring a cooler?</p><p id="two" data-find="">Games and a cooler, done.</p></Reader>);
+  selectSearch('email');
+  await userEvent.keyboard('cooler');
+  await expect.poll(count).toBe('1 of 2');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(count).toBe('2 of 2');
+
+  // A click in the email: the field is the mail search's again, and the email keeps its marks.
+  await userEvent.click(document.querySelector('#one')!);
+  await expect.poll(() => field().placeholder).not.toBe(`Search ${SUBJECT}`);
+  expect(field().value).toBe('cabin');
+  expect(chips()).toEqual(['OrgNorthwind']);
+  expect(count()).toBeNull();
+  expect(marked()).toEqual(['cooler', 'cooler']);
+  expect(current()).toEqual(['two:cooler']);
+
+  // ⌘F: find's words are back, selected, with the count and the current match.
+  selectSearch('email');
+  await expect.element(page.getByRole('textbox', {name: `Search ${SUBJECT}`})).toHaveFocus();
+  expect(field().value).toBe('cooler');
+  expect(field().selectionStart).toBe(0);
+  expect(field().selectionEnd).toBe(6);
+  await expect.poll(count).toBe('2 of 2');
+  expect(chips()).toEqual([]);
+
+  // Out of the field again, then a click on it: the mail search has it, and find has ended.
+  await userEvent.click(document.querySelector('#one')!);
+  await expect.poll(count).toBeNull();
+  await userEvent.click(field());
+  await expect.element(page.getByRole('combobox', {name: 'Search inbox'})).toHaveFocus();
+  expect(field().value).toBe('cabin');
+  expect(chips()).toEqual(['OrgNorthwind']);
+  await expect.poll(marked).toEqual([]);
+  expect(current()).toEqual([]);
+  expect(MAIL.clear).not.toHaveBeenCalled();
+});
+
+test('Snoozed\'s field out of focus shows its label, empty, the match still marked, and a click goes back into find with its words', async () => {
+  await render(<Reader field={<FindOnlyField />}><p id="one" data-find="">Could you bring a cooler?</p></Reader>);
+  selectSearch('email');
+  await expect.element(page.getByRole('textbox', {name: `Search ${SUBJECT}`})).toHaveFocus();
+  await userEvent.keyboard('cooler');
+  await expect.poll(count).toBe('1 of 1');
+
+  await userEvent.click(document.querySelector('#one')!);
+  await expect.poll(() => field().value).toBe('');
+  expect(field().placeholder).toBe(`Search ${SUBJECT}`);
+  expect(count()).toBeNull();
+  expect(current()).toEqual(['one:cooler']);
+
+  await userEvent.click(field());
+  await expect.poll(() => field().value).toBe('cooler');
+  await expect.poll(count).toBe('1 of 1');
+  expect(field().selectionStart).toBe(0);
+  expect(field().selectionEnd).toBe(6);
 });
 
 const NOW = Date.parse(SEED_NOW);
@@ -155,6 +216,7 @@ test('in a conversation find skips a newer email\'s folded quote, the oldest\'s 
   await expect.poll(count).toBe('1 of 3');
   // The user opens email 3's quote, and its words are on screen to count.
   await userEvent.click(document.querySelector<HTMLButtonElement>('.cv-mail[data-email="3"] .quoted > button')!);
+  selectSearch('email');
   await expect.poll(count).toMatch(/ of 4$/);
 });
 
