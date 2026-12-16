@@ -273,3 +273,30 @@ export const peopleInput = z.strictObject({
 export interface PeopleOut {
   people: Recipient[];
 }
+
+/**
+ * Who of a message's recipients the user knows only from another account's mail (the composer's
+ * line under From): From's account and every address in To, Cc and Bcc.
+ */
+export const elsewhereInput = z.strictObject({
+  account_id: z.number().int().positive(),
+  addresses: z.array(address).max(300),
+});
+export type ElsewhereInput = z.infer<typeof elsewhereInput>;
+
+/** An account that knows a recipient, and the address From would take there. */
+export interface ElsewhereAccountOut {
+  account_id: number;
+  // The address the user last sent to them from in it, else the account's own.
+  address: string;
+}
+
+/** A recipient in another account's mail and not in From's, with each account that knows them, in the sidebar's order. */
+export interface ElsewherePersonOut {
+  address: string;
+  accounts: ElsewhereAccountOut[];
+}
+
+export interface ElsewhereOut {
+  people: ElsewherePersonOut[];
+}

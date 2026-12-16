@@ -60,6 +60,20 @@
 .composer .cmp-label { width: 34px; flex: none; color: var(--ink3); }
 .composer .cmp-copies { color: var(--ink3); }
 
+/* The line under From when a recipient is only in another account's mail (Elsewhere.tsx): the
+   glyph in the label's column, the words where From's are, in `caution`. It wraps, never cuts, and
+   pads as a row's one line does, so with it the rows keep their rhythm. Asking, it's marked as the
+   subject is. */
+.composer .cmp-elsewhere { display: flex; align-items: flex-start; gap: 8px; min-height: 38px; padding: 10px 16px 10px 20px; border-bottom: 1px solid var(--hair); flex: none; color: var(--caution); line-height: 18px; }
+.composer .cmp-elsewhere > .cmp-label { display: flex; color: var(--caution); padding-top: 1px; }
+.composer .cmp-elsewhere-text { min-width: 0; overflow-wrap: anywhere; }
+.composer .cmp-elsewhere-account { white-space: nowrap; }
+.composer .cmp-elsewhere-account > .dot { display: inline-block; margin: 0 4px 0 1px; vertical-align: 1px; }
+/* Switch is the line's one action: in `ink`, underlined as a link, apart from the warning's words. */
+.composer .cmp-elsewhere-switch { color: var(--ink); font-weight: 500; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ink) 40%, transparent); text-underline-offset: 3px; }
+@media (hover: hover) { .composer .cmp-elsewhere-switch:hover { text-decoration-color: var(--ink); } }
+.composer .cmp-elsewhere.asks { box-shadow: inset 2px 0 0 var(--caution); }
+
 /* From: the account's dot and label, then the address it sends as. */
 .composer .cmp-from > .btn { margin-left: -10px; gap: 6px; color: var(--ink); }
 .composer .cmp-from > .btn .icon { color: var(--ink3); }
@@ -105,6 +119,9 @@
 .cmp-window .composer .desc-scroll:has(.mailframe) { scrollbar-gutter: stable; }
 .composer .desc-edit { flex: 1 0 auto; min-height: 120px; padding: 12px 20px; outline: none; white-space: pre-wrap; cursor: text; line-height: 20px; }
 .composer .desc-edit[data-empty]::before { content: attr(data-placeholder); color: var(--ink3); position: absolute; pointer-events: none; }
+/* Send asking about an empty body: its place says so in `caution`, until the caret is in it. */
+.composer.asks-body .desc-edit[data-empty]::before { color: var(--caution); }
+.composer.asks-body .desc-edit[data-empty]:focus::before { content: none; }
 .composer .desc-bar { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0 12px 0 12px; border-top: 1px solid var(--hair); flex: none; position: sticky; bottom: 0; z-index: 2; background: var(--card); margin-top: auto; }
 .composer .desc-bar .ibtn[aria-pressed="true"] { background: var(--sub3); color: var(--ink); }
 .composer .desc-bar.linking { gap: 8px; padding-left: 20px; color: var(--ink3); }

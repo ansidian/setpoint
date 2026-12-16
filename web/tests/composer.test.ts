@@ -5,8 +5,8 @@
 import type {FromOut, MessageOut, Recipient} from '@setpoint/shared';
 import {attachmentsTotal, megabytes, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {alfredWindowWidth, arrangeWindows, canRedo, canUndo, chipLabel, emptyDraft, fillAround, forwardLines, hasOthers, NO_VERSIONS, placeWindows, quoteOf, readRecipient, readRecipients, recordVersion, redoVersion, replyLine, sendWarning, undoVersion, withRecipients, writePlaceholder} from '../src/logic/composer.ts';
-import type {Versions} from '../src/logic/composer.ts';
+import {alfredWindowWidth, arrangeWindows, canRedo, canUndo, chipLabel, emptyDraft, fillAround, forwardLines, elsewhereLine, elsewhereWords, hasOthers, namesInWords, NO_VERSIONS, placeWindows, quoteOf, readRecipient, readRecipients, recordVersion, redoVersion, replyLine, sendWarning, undoVersion, withRecipients, writePlaceholder} from '../src/logic/composer.ts';
+import type {ElsewhereLine, Versions} from '../src/logic/composer.ts';
 
 const FROM: FromOut = {
   accounts: [
@@ -278,8 +278,56 @@ describe('Send asks first about an empty subject or an attachment the text menti
   ])('%s', (_name, subject, text, attached, line) => {
     expect(sendWarning({subject, text, attached})?.line ?? null).toBe(line);
   });
+  test.each<[string, {subject: string; body: boolean}, string | null]>([
+    ['an empty body', {subject: 'Lease', body: true}, 'Send without a message?'],
+    ['an empty subject and body', {subject: '', body: true}, 'Send without a subject or a message?'],
+    ['a body that doesn\'t count as empty', {subject: 'Lease', body: false}, null],
+  ])('%s', (_name, {subject, body}, line) => {
+    const asks = sendWarning({subject, text: '', attached: false, body});
+    expect(asks?.line ?? null).toBe(line);
+    expect(asks?.body ?? false).toBe(body);
+  });
   test('it says which parts are missing', () => {
-    expect(sendWarning({subject: '', text: 'see attached', attached: false})).toEqual({line: BOTH, subject: true, attachment: true});
+    expect(sendWarning({subject: '', text: 'see attached', attached: false})).toEqual({line: BOTH, subject: true, body: false, attachment: true, elsewhere: false});
     expect(sendWarning({subject: 'Lease', text: 'see attached', attached: false})).toMatchObject({subject: false, attachment: true});
+  });
+});
+
+describe('The line under From names who is only in another account\'s mail', () => {
+  const [PERSONAL_ID, SCHOOL_ID] = [2, 3];
+  const LABELS: Record<number, string> = {1: 'Work', 2: 'Personal', 3: 'School'};
+  const person = (name: string | null, address: string): Recipient => ({name, address});
+  const MAYA = person('Maya Chen', 'maya@x.org');
+  const LEO = person('Leo', 'leo@x.org');
+  const KIM = person(null, 'kim@x.org');
+  const ANA = person('Ana', 'ana@x.org');
+  const in_ = (recipient: Recipient, ...accounts: number[]) => ({address: recipient.address, accounts: accounts.map(account_id => ({account_id, address: `me${account_id}@x.example`}))});
+  test.each<[string, Parameters<typeof elsewhereLine>[0], Recipient[], string | null, ElsewhereLine['switchTo']]>([
+    ['one person, by their chip\'s name', [in_(MAYA, PERSONAL_ID)], [MAYA], 'Maya Chen is in your Personal mail', {account_id: PERSONAL_ID, address: 'me2@x.example'}],
+    ['one person with no name, by address', [in_(KIM, PERSONAL_ID)], [KIM], 'kim@x.org is in your Personal mail', {account_id: PERSONAL_ID, address: 'me2@x.example'}],
+    ['two people, one account', [in_(MAYA, PERSONAL_ID), in_(LEO, PERSONAL_ID)], [MAYA, LEO], 'Maya Chen and Leo are in your Personal mail', {account_id: PERSONAL_ID, address: 'me2@x.example'}],
+    ['three people name all three', [in_(MAYA, 2), in_(LEO, 2), in_(KIM, 2)], [MAYA, LEO, KIM], 'Maya Chen, Leo and kim@x.org are in your Personal mail', {account_id: 2, address: 'me2@x.example'}],
+    ['four or more name two and count the rest', [in_(MAYA, 2), in_(LEO, 2), in_(KIM, 2), in_(ANA, 2)], [MAYA, LEO, KIM, ANA], 'Maya Chen, Leo and 2 others are in your Personal mail', {account_id: 2, address: 'me2@x.example'}],
+    ['different accounts each name theirs, with no Switch', [in_(MAYA, PERSONAL_ID), in_(LEO, SCHOOL_ID), in_(KIM, PERSONAL_ID)], [MAYA, LEO, KIM], 'Maya Chen and kim@x.org are in your Personal mail, Leo in your School mail', null],
+    ['an account that knows them all switches, though one is in another too', [in_(MAYA, PERSONAL_ID, SCHOOL_ID), in_(LEO, SCHOOL_ID)], [MAYA, LEO], 'Maya Chen and Leo are in your School mail', {account_id: SCHOOL_ID, address: 'me3@x.example'}],
+    ['someone taken off goes from the line at once', [in_(MAYA, PERSONAL_ID), in_(LEO, SCHOOL_ID)], [LEO], 'Leo is in your School mail', {account_id: SCHOOL_ID, address: 'me3@x.example'}],
+    ['no one left, no line', [in_(MAYA, PERSONAL_ID)], [LEO], null, null],
+  ])('%s', (_name, people, recipients, words, switchTo) => {
+    const line = elsewhereLine(people, recipients);
+    expect(line && elsewhereWords(line, id => LABELS[id]!)).toBe(words);
+    expect(line?.switchTo ?? null).toEqual(switchTo);
+  });
+
+  test.each([[1, 'Maya'], [2, 'Maya and Leo'], [3, 'Maya, Leo and Kim'], [4, 'Maya, Leo and 2 others'], [5, 'Maya, Leo and 3 others']])('%i names in words', (count, words) => {
+    expect(namesInWords(['Maya', 'Leo', 'Kim', 'Ana', 'Bo'].slice(0, count))).toBe(words);
+  });
+
+  test('Send asks first while it shows, and its tip names each ask', () => {
+    const elsewhere = {from: 'Work', words: 'Maya Chen is in your Personal mail'};
+    expect(sendWarning({subject: 'Lunch', text: 'Hi', attached: false, elsewhere})).toEqual({
+      line: 'Send from Work? Maya Chen is in your Personal mail.', subject: false, body: false, attachment: false, elsewhere: true,
+    });
+    expect(sendWarning({subject: '', text: 'Hi', attached: false, elsewhere})?.line).toBe('Send without a subject? Send from Work? Maya Chen is in your Personal mail.');
+    expect(sendWarning({subject: 'Lunch', text: 'Hi', attached: false, elsewhere: null})).toBeNull();
   });
 });

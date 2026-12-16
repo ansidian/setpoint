@@ -175,14 +175,14 @@ test('Reply in the bar writes in the composer\'s sheet, Send in its bar holding 
     const forward = sheet(page, 'Forward');
     await forward.locator('.cmp-from > button').waitFor();
     assert.equal(await focused(page), 'To');
-    await page.keyboard.type('mom@example.net,');
-    await forward.locator('.cmp-chip', {hasText: 'mom@example.net'}).waitFor();
+    await page.keyboard.type('ana.ruiz@example.org,');
+    await forward.locator('.cmp-chip', {hasText: 'ana.ruiz@example.org'}).waitFor();
     await forward.locator('.ph-sheet-act', {hasText: 'Send'}).tap();
     await forward.waitFor({state: 'detached'});
     const now = await until('the server holds Reply all and the forward', () => drafts(setpoint), found => found.length === 3 && found.filter(one => one.send_state === 'held').length === 2);
     const kinds = await Promise.all(now.filter(one => one.send_state === 'held').map(one => setpoint.api<DraftOut>('GET', `/mail/drafts/${one.id}`)));
     assert.deepEqual(kinds.map(one => one.kind).sort(), ['forward', 'reply_all']);
-    assert.deepEqual(kinds.find(one => one.kind === 'forward')!.to, [{name: null, address: 'mom@example.net'}]);
+    assert.deepEqual(kinds.find(one => one.kind === 'forward')!.to, [{name: null, address: 'ana.ruiz@example.org'}]);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

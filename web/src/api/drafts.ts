@@ -2,7 +2,7 @@
 // started filled on the server, and saved as the user types. Send holds it on the server for
 // SEND_HOLD_MS with Undo. The Drafts list, the draft itself and its email's row refresh by the live
 // stream's `drafts` key (logic/live.ts).
-import type {DraftCreateInput, DraftFileOut, DraftFilesTakeInput, DraftOut, DraftSavedOut, DraftUpdateInput, DraftWriteInput, DraftWrittenOut, PeopleOut, Recipient} from '@setpoint/shared';
+import type {DraftCreateInput, DraftFileOut, DraftFilesTakeInput, DraftOut, DraftSavedOut, DraftUpdateInput, DraftWriteInput, DraftWrittenOut, ElsewhereInput, ElsewhereOut, ElsewherePersonOut, PeopleOut, Recipient} from '@setpoint/shared';
 import {getCached, getJson, refreshIfShown, sendJson, setCached, updateCached} from './client.ts';
 import {messagePath, refreshConversationsOf} from './mail.ts';
 
@@ -66,6 +66,11 @@ export const loadDraft = (id: number) => getJson<DraftOut>(draftPath(id));
 /** People to suggest for what's typed in a recipient field, or after mail search's `from:` or `to:`. */
 export async function suggestPeople(query: string, mode: 'compose' | 'from' | 'to' = 'compose'): Promise<Recipient[]> {
   return (await getJson<PeopleOut>(`/mail/people?q=${encodeURIComponent(query)}&limit=6${mode === 'compose' ? '' : `&mode=${mode}`}`)).people;
+}
+
+/** Who of these recipients only another account than `accountId`'s knows, for the line under From. */
+export async function findElsewhere(accountId: number, addresses: string[]): Promise<ElsewherePersonOut[]> {
+  return (await sendJson<ElsewhereOut>('POST', '/mail/people/elsewhere', {account_id: accountId, addresses} satisfies ElsewhereInput)).people;
 }
 
 /**

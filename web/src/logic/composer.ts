@@ -2,7 +2,7 @@
 // as it was filled (the server's own rules, shared/src/draftFill.ts), what a typed recipient is, a chip's words, the reply's quote as the
 // composer shows it under its fold, and help me write's versions.
 import {DRAFT_VERSIONS_MAX, forwardLines as quotedForwardLines, replyLine as quotedReplyLine} from '@setpoint/shared';
-import type {DraftOut, DraftUpdateInput, FromOut, MessageOut, Recipient} from '@setpoint/shared';
+import type {DraftOut, DraftUpdateInput, ElsewherePersonOut, FromOut, MessageOut, Recipient} from '@setpoint/shared';
 import {draftEmpty, fillAnswer, NEW_MESSAGE_FILL} from '@setpoint/shared/draftFill';
 import type {DraftFill} from '@setpoint/shared/draftFill';
 import {isEmpty, readHtml, sameDescription} from '@setpoint/shared/richText';
@@ -273,21 +273,88 @@ export function redoVersion(state: Versions, current: Block[]): {state: Versions
  */
 export const writePlaceholder = (body: Block[], state: Versions) => (isEmpty(body) ? 'Describe your message' : state.at > 0 ? 'Describe your follow-up changes' : 'Describe your change');
 
+// ---- Another account's people ----
+//
+// The line under From when a recipient is only in another account's mail (the server's rule,
+// src/domain/elsewhere.ts): who, grouped by the account whose mail they're in. When one account
+// knows them all, Switch sets From to it; people in different accounts get each account named and
+// no Switch, since one click can't fix it.
+
+/** Who is in one account's mail: their names in words ("Maya and Leo"), and whether that's several. */
+export interface ElsewhereGroup {
+  names: string;
+  many: boolean;
+  account_id: number;
+}
+
+export interface ElsewhereLine {
+  groups: ElsewhereGroup[];
+  // From's choice for Switch: the account, and the address last sent to them from in it.
+  switchTo: {account_id: number; address: string} | null;
+}
+
+/** "Maya", "Maya and Leo", "Maya, Leo and Sam", "Maya, Leo and 2 others". */
+export function namesInWords(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
+  return `${names[0]}, ${names[1]} and ${names.length - 2} others`;
+}
+
+/**
+ * The line for the server's answer, its people named as their chips name them; null when there's
+ * no one. Only people still among `recipients` count, so one taken off goes from the line at once.
+ */
+export function elsewhereLine(people: ElsewherePersonOut[], recipients: Recipient[]): ElsewhereLine | null {
+  const byAddress = new Map(recipients.map(one => [one.address.toLowerCase(), one]));
+  const shown = people.filter(person => byAddress.has(person.address) && person.accounts.length > 0);
+  if (!shown.length) return null;
+  const label = (address: string) => chipLabel(byAddress.get(address)!);
+  const common = shown[0]!.accounts.find(account => shown.every(person => person.accounts.some(one => one.account_id === account.account_id)));
+  if (common) {
+    return {groups: [{names: namesInWords(shown.map(person => label(person.address))), many: shown.length > 1, account_id: common.account_id}], switchTo: common};
+  }
+  const groups = new Map<number, string[]>();
+  for (const person of shown) {
+    const account = person.accounts[0]!.account_id;
+    groups.set(account, [...groups.get(account) ?? [], label(person.address)]);
+  }
+  return {groups: [...groups].map(([account_id, names]) => ({names: namesInWords(names), many: names.length > 1, account_id})), switchTo: null};
+}
+
+/** The line in plain words, each account by its label: "Maya is in your Personal mail, Sam in your School mail". */
+export const elsewhereWords = (line: ElsewhereLine, label: (accountId: number) => string) => line.groups
+  .map((group, index) => `${group.names}${index ? '' : group.many ? ' are' : ' is'} in your ${label(group.account_id)} mail`).join(', ');
+
 /** What Send asks about first, and its question in words. */
 export interface SendWarning {
   line: string;
   subject: boolean;
+  // The body is empty.
+  body: boolean;
   attachment: boolean;
+  // A recipient is only in another account's mail (the line under From).
+  elsewhere: boolean;
 }
 
 /**
- * Whether Send asks first: the subject is empty, or the user's own text says "attach…" (at a word's
- * start) and nothing is attached. Null sends at once.
+ * Whether Send asks first: the subject is empty; the body is empty (`body`: the composer says
+ * whether that counts, since a forward or a file can go without words); the user's own text says
+ * "attach…" (at a word's start) and nothing is attached; or the line under From shows
+ * (`elsewhere`: From's label and the line in words). The tip names each. Null sends at once.
  */
-export function sendWarning({subject, text, attached}: {subject: string; text: string; attached: boolean}): SendWarning | null {
+export function sendWarning({subject, text, attached, body = false, elsewhere = null}: {
+  subject: string;
+  text: string;
+  attached: boolean;
+  body?: boolean;
+  elsewhere?: {from: string; words: string} | null;
+}): SendWarning | null {
   const noSubject = subject.trim() === '';
   const noFile = !attached && /\battach/i.test(text);
-  if (!noSubject && !noFile) return null;
-  const line = noSubject && noFile ? 'Send without a subject or an attachment?' : noSubject ? 'Send without a subject?' : 'Send without an attachment?';
-  return {line, subject: noSubject, attachment: noFile};
+  if (!noSubject && !body && !noFile && !elsewhere) return null;
+  const parts = [noSubject && 'a subject', body && 'a message', noFile && 'an attachment'].filter((part): part is string => !!part);
+  const missing = parts.length ? `Send without ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} or ${parts.at(-1)}` : parts[0]}?` : null;
+  const away = elsewhere ? `Send from ${elsewhere.from}? ${elsewhere.words}.` : null;
+  return {line: [missing, away].filter(Boolean).join(' '), subject: noSubject, body, attachment: noFile, elsewhere: !!elsewhere};
 }

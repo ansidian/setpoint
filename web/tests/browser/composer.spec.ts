@@ -9,7 +9,9 @@
 // server through a pop-out and Discard's Undo and held with the reply; a reply popped out, kept up
 // while other mail and Calendar show, and docked back on its email; a reply under an email taller
 // than the pane, which scrolls with it to Send; help me write, from ⌘J through a lookup to the draft
-// sent as written; and Send asking first about an empty subject or an attachment the text mentions.
+// sent as written; Send asking first about an empty subject or an attachment the text mentions; and
+// the line under From when a recipient is only in another account's mail, its Switch, and that it
+// fits whole at 320 px and in a window.
 // The fields, chips, the fold, the saving, the start held and what carries across a pop-out are
 // components/composer.test.tsx's, where windows go and how they fold composer.test.ts's, a send that
 // reaches the dev provider the server's (sendDev.test.ts).
@@ -348,7 +350,7 @@ test('F forwards: the email in full under the body with its attachment as a chip
     // What the forward shows is composer.test.tsx's.
     await composer(page).locator('.cmp-file', {hasText: 'Renewal agreement.pdf'}).waitFor();
 
-    await page.keyboard.type('mom@example.net,');
+    await page.keyboard.type('ana.ruiz@example.org,');
     await composer(page).getByRole('button', {name: 'Remove Renewal agreement.pdf'}).click();
     assert.equal(await composer(page).locator('.cmp-file').count(), 0);
     await body(page).click();
@@ -358,7 +360,7 @@ test('F forwards: the email in full under the body with its attachment as a chip
     const held = await until('held', () => drafts(setpoint), found => found[0]?.send_state === 'held');
     const sent = await setpoint.api<DraftOut>('GET', `/mail/drafts/${held[0]!.id}`);
     assert.equal(sent.kind, 'forward');
-    assert.deepEqual(sent.to, [{name: null, address: 'mom@example.net'}]);
+    assert.deepEqual(sent.to, [{name: null, address: 'ana.ruiz@example.org'}]);
     assert.equal(sent.removed_attachments.length, 1);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
@@ -613,6 +615,95 @@ test('a reply saying "attached" with nothing attached asks first, Attach saying 
     const toast = await holdToast(page);
     assert.equal(await toast.textContent(), 'SendingUndo');
     await until('held', () => drafts(setpoint), found => found[0]?.send_state === 'held');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+// The line under From: a recipient only in another account's mail. Who it names, in which words,
+// is composer.test.ts's table and the server's elsewhere.test.ts.
+const line = (page: Page) => composer(page).locator('.cmp-elsewhere');
+
+/** The line's words and Switch are whole and inside the composer: nothing past its edges, nothing cut. */
+async function fitsWhole(page: Page) {
+  const fit = await rested(() => line(page).evaluate(element => {
+    const composer = element.closest('.composer')!.getBoundingClientRect();
+    const inside = (box: DOMRect) => box.left >= composer.left - 0.5 && box.right <= composer.right + 0.5;
+    const words = element.querySelector('.cmp-elsewhere-text')!;
+    const switchTo = element.querySelector('.cmp-elsewhere-switch');
+    return {
+      line: inside(element.getBoundingClientRect()),
+      words: inside(words.getBoundingClientRect()) && words.scrollWidth <= words.clientWidth,
+      switchTo: !switchTo || inside(switchTo.getBoundingClientRect()),
+    };
+  }));
+  assert.deepEqual(fit, {line: true, words: true, switchTo: true});
+}
+
+test('a recipient only in Personal\'s mail, written to from Work: the line names them with a Switch, Send asks first, and Switch moves From to Personal, the line gone, so ⌘Enter sends', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/inbox`);
+    await page.locator('.list .row').first().waitFor();
+    // The seed's last mail went from Work, so C starts there. Theo is only in Personal's mail.
+    await page.keyboard.press('c');
+    await answered(page);
+    assert.match(await composer(page).locator('.cmp-from > button').textContent() ?? '', /^Work/);
+    await page.keyboard.type('theo');
+    await composer(page).getByRole('option', {name: /Theo Walsh/}).waitFor();
+    await page.keyboard.press('Enter');
+    await line(page).filter({hasText: 'Theo Walsh is in your Personal mail · Switch to Personal'}).waitFor();
+    await fitsWhole(page);
+    await composer(page).getByRole('textbox', {name: 'Subject'}).fill('Cabin');
+    await body(page).click();
+    await page.keyboard.type('Still on?');
+
+    await page.keyboard.press('Meta+Enter');
+    await send(page).filter({hasText: 'Send anyway'}).waitFor();
+    assert.equal(await send(page).getAttribute('aria-description'), 'Send from Work? Theo Walsh is in your Personal mail.');
+    await setpoint.idle();
+    assert.equal(await page.locator('.toast').count(), 0);
+
+    await line(page).getByRole('button', {name: 'Switch to Personal'}).click();
+    await line(page).waitFor({state: 'detached'});
+    await send(page).filter({hasText: /^Send⌘↵$/}).waitFor();
+    assert.match(await composer(page).locator('.cmp-from > button').textContent() ?? '', /^Personaluser@example\.com/);
+    await body(page).click();
+    await page.keyboard.press('Meta+Enter');
+    const toast = await holdToast(page);
+    assert.equal(await toast.textContent(), 'SendingUndo');
+    await until('held from Personal', () => drafts(setpoint), found => found[0]?.send_state === 'held' && found[0]!.account_id === 2);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('the line wraps whole, never cut, on the phone at 320 px and in a window', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    // From Work to two of Personal's people and one of iCloud's: the longest line, with no Switch.
+    const started = await setpoint.api<DraftOut>('POST', '/mail/drafts', {kind: 'new', account_id: 3});
+    await setpoint.api('PATCH', `/mail/drafts/${started.id}`, {to: [
+      {name: 'Theo Walsh', address: 'theo.walsh@example.org'}, {name: 'Lena Fischer-Hargreaves', address: 'lena.fischer@example.com'}, {name: 'Mom', address: 'mom@example.net'},
+    ], subject: 'Cabin'});
+    const words = 'Theo Walsh and Lena Fischer-Hargreaves are in your Personal mail, Mom in your iCloud mail';
+
+    const phone = await setpoint.page({width: 320, height: 700});
+    await phone.goto(`${setpoint.base}/drafts`);
+    await phone.locator('.drafts-list .row').first().click();
+    await line(phone).filter({hasText: words}).waitFor();
+    await fitsWhole(phone);
+
+    const desk = await setpoint.page('target');
+    await desk.goto(`${setpoint.base}/drafts`);
+    await desk.locator('.drafts-list .row').first().click();
+    await answered(desk);
+    await composer(desk).getByRole('button', {name: 'Pop out'}).click();
+    await desk.locator('.cmp-window .cmp-elsewhere').filter({hasText: words}).waitFor();
+    await fitsWhole(desk);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

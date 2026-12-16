@@ -14,7 +14,7 @@
 // The server is faked at `fetch`: each test answers what the composer asks and reads what it
 // saved. Send's toast and Undo, and a window over other pages, are the browser journeys'
 // (browser/composer.spec.ts).
-import type {AccountOut, DraftFileOut, DraftOut, DraftRowOut, FromOut, MessageOut, Recipient} from '@setpoint/shared';
+import type {AccountOut, DraftFileOut, DraftOut, DraftRowOut, ElsewhereInput, ElsewherePersonOut, FromOut, MessageOut, Recipient} from '@setpoint/shared';
 import {SEED_NOW} from '@setpoint/shared';
 import {afterEach, expect, onTestFinished, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
@@ -43,11 +43,20 @@ const MESSAGE = {
   attachments: [], remote_content: {domain: 'example.com', trust_domain: 'example.com', sender_authenticated: true, trusted: false, load: false, reason: 'not_trusted'},
 } as unknown as MessageOut;
 
+const WORDS = [{type: 'paragraph' as const, runs: [{text: 'Count me in.', marks: [], href: null}]}];
+
 let nextId = 1;
 const draftOf = (fields: Partial<DraftOut>): DraftOut => ({
   id: nextId++, kind: 'reply', message_id: EMAIL, from: {account_id: 2, address: 'user@example.com'}, to: [SAM], cc: [], bcc: [],
   subject: 'Re: Dinner Friday?', body: [], quote: null, removed_attachments: [], files: [], write: null, created_at: SEED_NOW, updated_at: SEED_NOW, send: null, ...fields,
 });
+
+/** What else the fake server answers: From's accounts, the accounts, and who is only in another account's mail. */
+interface Around {
+  from?: FromOut;
+  accounts?: AccountOut[];
+  elsewhere?: (asked: ElsewhereInput) => ElsewherePersonOut[];
+}
 
 /**
  * The server, faked at fetch: the draft to start (and `others`, started by their kind), From, the
@@ -55,7 +64,7 @@ const draftOf = (fields: Partial<DraftOut>): DraftOut => ({
  * saves next (they're still in `saves`, not in `landed`), `sends` counts Send and `discarded` the
  * drafts deleted.
  */
-function server(draft: DraftOut, people: Recipient[] = [], message: MessageOut = MESSAGE, others: DraftOut[] = []) {
+function server(draft: DraftOut, people: Recipient[] = [], message: MessageOut = MESSAGE, others: DraftOut[] = [], {from = FROM, accounts = ACCOUNTS, elsewhere = () => []}: Around = {}) {
   const saves: Record<string, unknown>[] = [];
   const landed: Record<string, unknown>[] = [];
   const asked: string[] = [];
@@ -129,8 +138,9 @@ function server(draft: DraftOut, people: Recipient[] = [], message: MessageOut =
       return answer({...draft, send: {state: 'held', send_at: SEED_NOW, scheduled: false, error: null}});
     }
     if (url.pathname === `/api/mail/drafts/${draft.id}/undo` && method === 'POST') return answer({...draft, send: null});
-    if (url.pathname === '/api/mail/from') return answer(FROM);
-    if (url.pathname === '/api/accounts') return answer(ACCOUNTS);
+    if (url.pathname === '/api/mail/from') return answer(from);
+    if (url.pathname === '/api/accounts') return answer(accounts);
+    if (url.pathname === '/api/mail/people/elsewhere' && method === 'POST') return answer({people: elsewhere(JSON.parse(String(init?.body)) as ElsewhereInput)});
     if (url.pathname === `/api/mail/messages/${EMAIL}`) return answer(message);
     if (url.pathname === '/api/mail/drafts') return answer({drafts: [], count: 0});
     if (url.pathname === '/api/mail/people') {
@@ -228,8 +238,8 @@ function Pane() {
 }
 
 /** Starts the draft as R, A or F does, and waits for the composer to have it. */
-async function compose(draft: DraftOut, people: Recipient[] = [], message = MESSAGE, others: DraftOut[] = []) {
-  const fake = server(draft, people, message, others);
+async function compose(draft: DraftOut, people: Recipient[] = [], message = MESSAGE, others: DraftOut[] = [], around: Around = {}) {
+  const fake = server(draft, people, message, others, around);
   await render(<Pane />);
   startComposer({kind: draft.kind as 'reply', message_id: EMAIL});
   await expect.poll(() => openComposers().map(one => one.draftId)).toEqual([draft.id]);
@@ -434,7 +444,7 @@ test('a change whose save failed stays owed: it goes out again with the next sav
 });
 
 test('Send never sends while a change is owed and its save fails again: the composer stays with the failure', async () => {
-  const fake = await compose(draftOf({kind: 'reply_all', to: [SAM, JUNE]}));
+  const fake = await compose(draftOf({kind: 'reply_all', to: [SAM, JUNE], body: WORDS}));
   fake.failSaves = 2;
   holdSaves();
   await userEvent.click(page.getByRole('button', {name: 'Remove June Park'}));
@@ -1352,4 +1362,78 @@ test('a switch the server refuses for the limit keeps the reply as it was, files
   await expect.poll(() => fake.discarded).toEqual([forward.id]);
   await expect.element(page.getByRole('button', {name: 'Reply, change'})).toBeVisible();
   expect(fileChips()).toEqual(['Notes.txt12 bytes']);
+});
+
+// ---- Another account's people, and an empty body ----
+
+const WORK_FROM: FromOut = {accounts: [...FROM.accounts, {account_id: 3, addresses: [{address: 'user@work.example.org', name: null, primary: true}]}], default_account_id: 2};
+const WORK_ACCOUNTS = [...ACCOUNTS, {id: 3, label: 'Work', colour: 'comf', address: 'user@work.example.org', provider: 'gmail', position: 1} as AccountOut];
+/** Theo is only in Work's mail. */
+const THEO_AT_WORK: Around = {from: WORK_FROM, accounts: WORK_ACCOUNTS, elsewhere: ({account_id, addresses}) =>
+  (account_id !== 3 && addresses.includes(THEO.address) ? [{address: THEO.address, accounts: [{account_id: 3, address: 'user@work.example.org'}]}] : [])};
+const line = () => page.getByRole('status');
+const sendButton = () => page.getByRole('button', {name: /^Send( anyway)?\s*⌘/});
+// From's button: its label and the address it sends as.
+const fromButton = () => page.getByRole('button', {name: /@/});
+const sendText = () => document.querySelector('.composer .cmp-send')?.textContent ?? '';
+const fromText = () => document.querySelector('.composer .cmp-from > button')?.textContent ?? '';
+
+/** Picks Theo from the suggestions in To. */
+async function addTheo() {
+  await userEvent.click(field('To'));
+  await userEvent.keyboard('theo');
+  await expect.element(page.getByRole('option', {name: /Theo Walsh/})).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+}
+
+test('a recipient only in another account\'s mail: the line under From names them as their chip does; while it shows Send asks first, and Send anyway sends', async () => {
+  const fake = await compose(draftOf({body: WORDS}), [THEO], MESSAGE, [], THEO_AT_WORK);
+  await expect.poll(fromText).toMatch(/^Personal/);
+  expect(document.querySelector('.cmp-elsewhere')).toBeNull();
+  await addTheo();
+  await expect.element(line()).toHaveTextContent('Theo Walsh is in your Work mail · Switch to Work');
+  await userEvent.click(sendButton());
+  await expect.poll(sendText).toBe('Send anyway⌘↵');
+  await expect.element(sendButton()).toHaveAttribute('aria-description', 'Send from Personal? Theo Walsh is in your Work mail.');
+  expect(fake.sends).toBe(0);
+  await userEvent.click(sendButton());
+  await expect.poll(() => fake.sends).toBe(1);
+});
+
+test('Switch moves From to the account that knows them and the line goes; taking them off takes the line and the ask away', async () => {
+  const fake = await compose(draftOf({body: WORDS}), [THEO], MESSAGE, [], THEO_AT_WORK);
+  await addTheo();
+  await userEvent.click(page.getByRole('button', {name: 'Switch to Work'}));
+  await expect.poll(fromText).toMatch(/^Work/);
+  await expect.poll(() => document.querySelector('.cmp-elsewhere')).toBeNull();
+  await expect.poll(() => fake.saves.some(save => JSON.stringify(save.from) === JSON.stringify({account_id: 3, address: 'user@work.example.org'}))).toBe(true);
+
+  await userEvent.click(fromButton());
+  await userEvent.click(page.getByRole('menuitemradio', {name: /Personal/}));
+  await expect.element(line()).toBeVisible();
+  await userEvent.click(sendButton());
+  await expect.poll(sendText).toBe('Send anyway⌘↵');
+  await userEvent.click(page.getByRole('button', {name: 'Remove Theo Walsh'}));
+  await expect.poll(() => document.querySelector('.cmp-elsewhere')).toBeNull();
+  await expect.poll(sendText).toBe('Send⌘↵');
+  expect(fake.sends).toBe(0);
+});
+
+test('an empty body asks first: "Add a message" in its place until the caret is in it, and a word typed takes the ask away', async () => {
+  const fake = await compose(draftOf({}));
+  await userEvent.click(sendButton());
+  await expect.poll(sendText).toBe('Send anyway⌘↵');
+  await expect.element(sendButton()).toHaveAttribute('aria-description', 'Send without a message?');
+  await expect.element(page.getByRole('textbox', {name: 'Message'})).toHaveAttribute('data-placeholder', 'Add a message');
+  await userEvent.click(page.getByRole('textbox', {name: 'Message'}));
+  await userEvent.keyboard('Yes');
+  await expect.poll(sendText).toBe('Send⌘↵');
+  await userEvent.click(sendButton());
+  await expect.poll(() => fake.sends).toBe(1);
+});
+
+test('a forward or a file goes without words: an empty body asks nothing then', async () => {
+  const fake = await compose(draftOf({kind: 'forward', to: [JUNE], subject: 'Fwd: Dinner Friday?'}));
+  await userEvent.click(sendButton());
+  await expect.poll(() => fake.sends).toBe(1);
 });

@@ -2,7 +2,7 @@
 // scans, read, Done, pin, snooze and trash, a conversation and the same changes to all of it, drafts and sending with their files, and trusted
 // domains. Mounted under /api behind the session (app.ts), with triage's (triage.ts) right after.
 import {
-  allInput, conversationUndoSchema, sentInput, doneInput, inboxInput, mailpiecesInput, markAllReadInput, openInput, pinInput, readInput, snoozeInput, trustedDomainInput, gmailLinkInput, draftCreateInput, draftFilesTakeInput, draftUpdateInput, draftWriteInput, peopleInput, sendInput,
+  allInput, conversationUndoSchema, sentInput, doneInput, inboxInput, mailpiecesInput, markAllReadInput, openInput, pinInput, readInput, snoozeInput, trustedDomainInput, gmailLinkInput, draftCreateInput, draftFilesTakeInput, draftUpdateInput, draftWriteInput, elsewhereInput, peopleInput, sendInput,
 } from '@setpoint/shared';
 import type {ConversationChangeOut, MarkAllReadOut} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
@@ -19,7 +19,7 @@ import type {ConversationChange} from '../commands/conversation.ts';
 import {markAllRead, openMessage, setDone, setPinned, setRead, snoozeMessage, trashMessage, unsnoozeMessage} from '../commands/mail.ts';
 import * as t from '../db/schema.ts';
 import {conflict, invalid, parse, SetpointError} from '../errors.ts';
-import {suggestPeople} from '../sending/people.ts';
+import {findElsewhere, suggestPeople} from '../sending/people.ts';
 import {createDraft, discardDraft, fromOptions, getDraftRow, listDrafts, presentDraft, updateDraft} from '../sending/drafts.ts';
 import {addDraftFile, removeDraftFile, sweepDraftFiles, takeDraftFiles} from '../sending/files.ts';
 import {holdSend, undoSend} from '../sending/send.ts';
@@ -184,6 +184,8 @@ export function mailApi(store: Store, {engine, drafting, draftFiles}: MailApiOpt
     const {q, limit, mode} = parse(peopleInput, c.req.query());
     return c.json(suggestPeople(store, q, limit, mode));
   });
+  // A read, but its addresses go in the body rather than the address.
+  api.post('/mail/people/elsewhere', async c => c.json(findElsewhere(store, parse(elsewhereInput, await body(c)))));
   api.post('/mail/drafts', async c => c.json(createDraft(store, parse(draftCreateInput, await body(c))), 201));
   api.get('/mail/drafts/:id', c => c.json(presentDraft(store, getDraftRow(store, id(c.req.param('id'))))));
   api.patch('/mail/drafts/:id', async c => c.json(updateDraft(store, id(c.req.param('id')), parse(draftUpdateInput, await body(c)))));

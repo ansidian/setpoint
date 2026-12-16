@@ -8,8 +8,12 @@
 // The body is the description field's rich text, with its format row always there; a reply's quote
 // is folded behind "…" and opens to be trimmed (the recipient gets the quote as it is left).
 //
-// Keys: ⌘Enter sends (an empty subject, or "attach…" with nothing attached, asks first: Send reads
-// Send anyway and what's missing is marked, "attach…" painted in the body; ⌘Enter again sends), ⌘⇧B shows Cc and Bcc, ⌘J opens help me write's line (WriteLine.tsx), Esc
+// Under From, a quiet line names any recipient only in another account's mail, with a Switch to it
+// (Elsewhere.tsx).
+//
+// Keys: ⌘Enter sends (an empty subject, an empty body, "attach…" with nothing attached, or that line
+// showing asks first: Send reads Send anyway and what's missing is marked, an empty body by "Add a
+// message" in its place until it's focused, "attach…" painted in the body; ⌘Enter again sends), ⌘⇧B shows Cc and Bcc, ⌘J opens help me write's line (WriteLine.tsx), Esc
 // closes it (the draft kept). The format row leads with Send, has Attach and help me write after the
 // formats, and ends with Discard (no key). Files come by Attach, a drop anywhere on the composer or
 // a pasted image; each is a chip under the user's text with its name and size, a forward's kept
@@ -39,7 +43,7 @@ import {timeZone as userTimeZone} from '../../api/auth.ts';
 import {draftPath, DRAFTS_PATH, FROM_PATH, suggestPeople} from '../../api/drafts.ts';
 import {messagePath} from '../../api/mail.ts';
 import {paragraphs} from '../../logic/body.ts';
-import {chipLabel, forwardLines, quoteOf, readRecipient, readRecipients, replyLine, sendWarning, startsWithCopies, withRecipients} from '../../logic/composer.ts';
+import {chipLabel, elsewhereWords, forwardLines, quoteOf, readRecipient, readRecipients, replyLine, sendWarning, startsWithCopies, withRecipients} from '../../logic/composer.ts';
 import {attachmentType, fileSize, hasRemoteContent, remoteImages} from '../../logic/reader.ts';
 import {TYPE_GLYPHS} from '../Attachments.tsx';
 import {MailFrame} from '../MailFrame.tsx';
@@ -60,6 +64,7 @@ import {attach, composerHost, detach, pruneHosts, whenPlaced} from './place.ts';
 import {Bar, Dot, Sk} from '../states/Loading.tsx';
 import {SnoozeMenu} from '../SnoozeMenu.tsx';
 import {useHelpMeWrite, WriteButton, WriteLine} from './WriteLine.tsx';
+import {ElsewhereRow, useElsewhere} from './Elsewhere.tsx';
 import {usePhone} from '../Phone.tsx';
 import {BottomSheet, SheetChoice} from '../phone/BottomSheet.tsx';
 import {Sheet} from '../phone/Sheet.tsx';
@@ -130,10 +135,18 @@ function Fields({draft, open, from, message, accounts, timeZone}: {
   const waitedFor = useRef(draft === null);
   // A change is saved into the draft, or, while it's on its way, kept for it.
   const save = (changes: DraftUpdateInput) => (draft ? queueSave(draft.id, changes) : queueTyped(open.key, changes));
-  // Send asking first (an empty subject, or "attach…" with nothing attached): Send reads Send
-  // anyway, and what's missing is marked. The next edit to the subject, body or files takes it away.
-  const [warning, setWarning] = useState<SendWarning | null>(null);
+  // Send asking first (an empty subject or body, "attach…" with nothing attached, or the line under
+  // From showing): Send reads Send anyway, and what's missing is marked. The next edit to the subject,
+  // body or files, or to the recipients or From, takes it away.
+  const [warning, setWarningState] = useState<SendWarning | null>(null);
+  const warned = useRef<SendWarning | null>(null);
+  const setWarning = (next: SendWarning | null) => {
+    warned.current = next;
+    setWarningState(next);
+  };
   const clearWarning = () => setWarning(null);
+  // The line under From: a recipient only in another account's mail (Elsewhere.tsx).
+  const elsewhere = useElsewhere(draft ? fields.from.account_id : null, [...fields.to, ...fields.cc, ...fields.bcc]);
   // Asking about an attachment, the words that mention one are marked in the body: painted over the
   // text (CSS highlights), the text itself untouched. Until the next edit takes the warning away.
   useEffect(() => {
@@ -141,7 +154,7 @@ function Fields({draft, open, from, message, accounts, timeZone}: {
     return markWords(body.current, ATTACH_WORDS, 'cmp-attach');
   }, [warning]);
   const change = <K extends keyof typeof fields>(key: K, value: (typeof fields)[K]) => {
-    if (key === 'subject' || key === 'body') clearWarning();
+    if (key !== 'from' || !sameFrom(latest.current.from, value as DraftOut['from'])) clearWarning();
     latest.current = {...latest.current, [key]: value};
     setFields(latest.current);
     save({[key]: value});
@@ -214,29 +227,42 @@ function Fields({draft, open, from, message, accounts, timeZone}: {
   const failed = draft?.send?.state === 'failed' ? draft.send.error : null;
   // Before a send goes: an address still being typed becomes a chip first (the field's leaving does
   // it). With no one to send to, the caret goes to To. An empty subject, or "attach…" in the user's
-  // text with nothing attached, asks once: Send turns to Send anyway (a second ⌘Enter or a click
-  // sends), the composer open and the caret where it was. Then `go` runs with the fields as they are.
-  const whenReady = (go: (fresh: typeof fields) => void) => {
-    if (!draft) return;
+  // text with nothing attached, or a recipient only in another account's mail (once the server has
+  // answered for the fields as they are), asks once: Send turns to Send anyway (a second ⌘Enter or a
+  // click sends), the composer open and the caret where it was. Then `go` runs with the fields as they are.
+  const deciding = useRef(false);
+  // Try again (`retry`) sends what the user chose to send already: it asks nothing.
+  const whenReady = async (go: (fresh: typeof fields) => void, {retry = false} = {}) => {
+    if (!draft || deciding.current) return;
     const typing = document.activeElement;
     if (typing instanceof HTMLInputElement && typing.closest('.cmp-recipients')) typing.blur();
     const fresh = latest.current;
-    if (fresh.to.length + fresh.cc.length + fresh.bcc.length === 0) {
+    const everyone = [...fresh.to, ...fresh.cc, ...fresh.bcc];
+    if (everyone.length === 0) {
       to.current?.focus();
       return;
     }
     const attached = draft.files.length > 0 || uploads.length > 0 || originals.some(file => !removed.includes(file.id));
-    const asks = sendWarning({subject: fresh.subject, text: plainText(fresh.body), attached});
-    if (asks && !warning) {
+    const asked = warned.current;
+    deciding.current = true;
+    const away = await elsewhere.settle(fresh.from.account_id, everyone).finally(() => (deciding.current = false));
+    // Changed while the server answered: the next Send decides afresh.
+    if (latest.current !== fresh) return;
+    const label = (id: number) => accounts.get(id)?.label ?? '';
+    // A forward carries its email, and a file can go by itself: only then is an empty body no question.
+    const noBody = isEmpty(fresh.body) && kind !== 'forward' && !attached;
+    const asks = sendWarning({subject: fresh.subject, text: plainText(fresh.body), attached, body: noBody, elsewhere: away && {from: label(fresh.from.account_id), words: elsewhereWords(away, label)}});
+    if (asks && !asked && !retry) {
       setWarning(asks);
       return;
     }
     clearWarning();
     go(fresh);
   };
-  const sendNow = () => whenReady(fresh => draft && send({...draft, ...fresh}));
+  const sendNow = () => void whenReady(fresh => draft && send({...draft, ...fresh}));
+  const tryAgain = () => void whenReady(fresh => draft && send({...draft, ...fresh}), {retry: true});
   // Send later's pick: the same checks first, then the server holds it until `at`.
-  const sendLater = (at: number) => whenReady(fresh => draft && send({...draft, ...fresh}, at));
+  const sendLater = (at: number) => void whenReady(fresh => draft && send({...draft, ...fresh}, at));
 
   // The caret: in the body, at its start, when there's someone to send to already; else in To.
   // Once it's in its place, which may come after it's drawn.
@@ -308,7 +334,7 @@ function Fields({draft, open, from, message, accounts, timeZone}: {
   };
 
   const composer = (
-    <section className={`composer${dropping ? ' dropping' : ''}`} aria-label="Composer" onKeyDown={onKeyDown}
+    <section className={`composer${dropping ? ' dropping' : ''}${warning?.body ? ' asks-body' : ''}`} aria-label="Composer" onKeyDown={onKeyDown}
       onDragOver={event => {
         if (!carriesFiles(event)) return;
         event.preventDefault();
@@ -370,6 +396,12 @@ function Fields({draft, open, from, message, accounts, timeZone}: {
           <button className="ibtn sm" type="button" aria-label="Pop out" data-tip="Pop out" onMouseDown={event => event.preventDefault()} onClick={() => draft && popOut(draft.id)}><Icon name="pip" size={16} /></button>
         )}
       </div>
+      {draft && elsewhere.line && (
+        <ElsewhereRow line={elsewhere.line} accounts={accounts} asks={!!warning?.elsewhere} onSwitch={value => {
+          elsewhere.clear();
+          change('from', value);
+        }} />
+      )}
       <div className="cmp-row">
         <span className="cmp-label">To</span>
         <RecipientField label="To" recipients={fields.to} inputRef={to} arrived={arrived} onChange={value => change('to', value)}
@@ -398,11 +430,11 @@ function Fields({draft, open, from, message, accounts, timeZone}: {
       {failed && (
         <div className="cmp-failed" role="alert">
           <Icon name="error" size={16} /><span className="grow">{failed}</span>
-          <button className="btn quiet sm" type="button" onClick={sendNow}><Icon name="refresh" size={16} />Try again</button>
+          <button className="btn quiet sm" type="button" onClick={tryAgain}><Icon name="refresh" size={16} />Try again</button>
         </div>
       )}
       {saveError && <div className="cmp-failed" role="alert"><Icon name="error" size={16} /><span className="grow">{saveError}</span></div>}
-      <DescriptionField blocks={fields.body} kind="mail" note={null} label="Message" placeholder="" bar="always" fieldRef={body}
+      <DescriptionField blocks={fields.body} kind="mail" note={null} label="Message" placeholder={warning?.body ? 'Add a message' : ''} bar="always" fieldRef={body}
         onChange={blocks => change('body', blocks)}
         after={(
           <>
@@ -468,6 +500,8 @@ function Fields({draft, open, from, message, accounts, timeZone}: {
     </>
   );
 }
+
+const sameFrom = (a: DraftOut['from'], b: DraftOut['from']) => a.account_id === b.account_id && a.address === b.address;
 
 /** A word that mentions an attachment, as Send's warning reads it (logic/composer.ts's sendWarning). */
 const ATTACH_WORDS = /\battach\w*/gi;
