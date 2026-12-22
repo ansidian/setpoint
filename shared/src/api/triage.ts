@@ -318,11 +318,13 @@ export interface NewsAiOut {
 }
 
 /**
- * The models Settings › AI lists: current Claude models (claude-api skill, 2026-10) and curated
+ * The models Settings › AI lists: current Claude models (claude-api skill, 2026-12) and curated
  * OpenAI Responses models. Any other id can still be saved.
  */
 export const AI_MODELS: readonly AiModelOut[] = [
   {id: 'claude-haiku-5-5', provider: 'anthropic', label: 'Claude Haiku 5.5'},
+  {id: 'claude-sonnet-5-6', provider: 'anthropic', label: 'Claude Sonnet 5.6'},
+  {id: 'claude-opus-5-6', provider: 'anthropic', label: 'Claude Opus 5.6'},
   {id: 'claude-sonnet-5-5', provider: 'anthropic', label: 'Claude Sonnet 5.5'},
   {id: 'claude-opus-5-5', provider: 'anthropic', label: 'Claude Opus 5.5'},
   {id: 'claude-haiku-4-5', provider: 'anthropic', label: 'Claude Haiku 4.5'},

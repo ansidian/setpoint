@@ -48,10 +48,12 @@ describe('anthropicClient', () => {
 
   test.each<[string, Record<string, unknown>, Record<string, unknown> | undefined]>([
     // model, tool_choice, thinking (claude-api skill: the newest models refuse a forced tool, and
-    // Sonnet 5.5 turns thinking off with between_tools, and Opus 5.5 can't turn it off)
+    // Sonnet 5.5 turns thinking off with between_tools, and Opus 5.5 and the 5.6 models can't turn it off)
     ['claude-haiku-5-5', {type: 'tool', name: 'submit_email_triage'}, {type: 'disabled'}],
     ['claude-sonnet-5-5', {type: 'auto'}, {type: 'between_tools'}],
     ['claude-opus-5-5', {type: 'auto'}, undefined],
+    ['claude-sonnet-5-6', {type: 'auto'}, undefined],
+    ['claude-opus-5-6', {type: 'auto'}, undefined],
     ['claude-fable-5-1', {type: 'auto'}, undefined],
   ])('%s is asked as it accepts', async (model, toolChoice, thinking) => {
     const fake = await fakeModels();
@@ -59,6 +61,22 @@ describe('anthropicClient', () => {
     await anthropicClient({apiKey: FAKE_KEYS.anthropic, baseUrl: fake.endpoints.anthropic}).call(request({model}));
     expect(fake.requests[0]!.body.tool_choice).toEqual(toolChoice);
     expect(fake.requests[0]!.body.thinking).toEqual(thinking);
+  });
+
+  test.each<[string, number, Record<string, unknown> | undefined]>([
+    // model, max_tokens for a 1400-token answer, output_config. Sonnet and Opus 5.6 always think,
+    // and thinking counts toward max_tokens, so they think little and get room for it.
+    ['claude-haiku-5-5', 1400, undefined],
+    ['claude-sonnet-5-5', 1400, undefined],
+    ['claude-opus-5-5', 1400, undefined],
+    ['claude-sonnet-5-6', 5400, {effort: 'low'}],
+    ['claude-opus-5-6', 5400, {effort: 'low'}],
+  ])('%s has room to answer after any thinking', async (model, maxTokens, outputConfig) => {
+    const fake = await fakeModels();
+    fake.answer(() => ({tool: {lane: 'fyi'}}));
+    await anthropicClient({apiKey: FAKE_KEYS.anthropic, baseUrl: fake.endpoints.anthropic}).call(request({model}));
+    expect(fake.requests[0]!.body.max_tokens).toBe(maxTokens);
+    expect(fake.requests[0]!.body.output_config).toEqual(outputConfig);
   });
 
   test('an answer without the tool call is no reading, not an error', async () => {
@@ -158,6 +176,8 @@ describe('costMicros', () => {
     ['Haiku 5.5 cache reads at $0.01', 'claude-haiku-5-5', [10_000, 0, 5000, 0], 500 + 50],
     ['Haiku 5.5 over 100K prompt tokens: 5× everything', 'claude-haiku-5-5', [200_000, 1000, 0, 0], (20_000 + 500) * 5],
     ['Sonnet 5.5: $2 in, $0.20 cached, $10 out', 'claude-sonnet-5-5', [3000, 100, 1000, 0], 4000 + 200 + 1000],
+    ['Sonnet 5.6: $2 in, $0.10 cached, $10 out', 'claude-sonnet-5-6', [3000, 100, 1000, 0], 4000 + 100 + 1000],
+    ['Opus 5.6: $4 in, $0.20 cached, $20 out', 'claude-opus-5-6', [2000, 100, 1000, 0], 4000 + 200 + 2000],
     ['Opus 5.5: $4 in, $20 out', 'claude-opus-5-5', [1000, 100, 0, 0], 4000 + 2000],
     ['Haiku 4.5: $1 in, $5 out per million', 'claude-haiku-4-5', [1000, 200, 0, 0], 2000],
     ['a dated snapshot prices as its model', 'claude-haiku-4-5-20251001', [1000, 200, 0, 0], 2000],

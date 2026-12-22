@@ -19,6 +19,10 @@
 // and Mythos models can't turn thinking off at all, so it's left out. Haiku 5.5 and older models keep
 // the forced tool with thinking off.
 //
+// Sonnet 5.6 and Opus 5.6 (the skill's notes, 2026-12) refuse a forced tool and can't turn thinking
+// off either. One-shot calls ask them at low effort, with room for thinking above the caller's output
+// limit. A conversation on them asks the API to drop the thinking it would refuse: see `conversationHeaders`.
+//
 // A call may also allow Claude's web search (Jobs's JD lookup). The server tool goes beside the
 // answer's tool, and the model chooses when to answer (`auto`). A turn the API pauses (`pause_turn`)
 // is sent back to go on. The searches are counted for the ledger, which prices them.
@@ -140,8 +144,11 @@ async function json(response: Response): Promise<Record<string, unknown>> {
   throw new ProviderError('transient', `Anthropic answered with something that isn't its API's JSON (${response.status}).`);
 }
 
-const NO_FORCED_TOOL = /^claude-(sonnet-5-5|opus-5-5|fable-5-1|mythos-5-1)\b/;
-const THINKING_ALWAYS_ON = /^claude-(opus-5-5|fable-|mythos-)/;
+const NO_FORCED_TOOL = /^claude-(sonnet-5-[56]|opus-5-[56]|fable-5-1|mythos-5-1)\b/;
+const THINKING_ALWAYS_ON = /^claude-(sonnet-5-6|opus-5-[56]|fable-|mythos-)/;
+const CLAUDE_5_6 = /^claude-(sonnet|opus)-5-6\b/;
+// Thinking counts toward `max_tokens`: the room a one-shot call leaves for it on Sonnet and Opus 5.6.
+const THINKING_ROOM_TOKENS = 4000;
 
 /** How a model is asked to answer through the tool, and with thinking off where it can be. */
 export function anthropicToolShape(model: string, tool: string): {tool_choice: Record<string, string>; thinking?: Record<string, string>} {
@@ -169,7 +176,9 @@ export function anthropicClient({apiKey, baseUrl = AI_ENDPOINTS.anthropic, timeo
       for (let turn = 0; ; turn += 1) {
         const response = await post(`${baseUrl}/v1/messages`, {'x-api-key': apiKey, 'anthropic-version': '2023-06-01'}, {
           model: request.model,
-          max_tokens: request.maxOutputTokens,
+          ...(CLAUDE_5_6.test(request.model)
+            ? {max_tokens: request.maxOutputTokens + THINKING_ROOM_TOKENS, output_config: {effort: 'low'}}
+            : {max_tokens: request.maxOutputTokens}),
           system: [{type: 'text', text: request.system, cache_control: cache}],
           // With web search the model searches first, so it can't be made to answer at once.
           ...(search
@@ -310,9 +319,17 @@ const anthropicResults = (results: ToolResult[]) => results.map(result => ({
   ...(result.error ? {is_error: true} : {}),
 }));
 
+/**
+ * Sonnet and Opus 5.6 refuse (400) a conversation whose system prompt or tools changed since their
+ * thinking was written. Alfred's change with the date, the saved places and Settings › Alfred, so on
+ * these models a conversation has that thinking dropped instead, a setting that takes this beta header.
+ */
+const conversationHeaders = (model: string): Record<string, string> => (CLAUDE_5_6.test(model) ? {'anthropic-beta': 'thinking-binding-controls-2026-08-01'} : {});
+const DROP_CHANGED_THINKING = {type: 'adaptive', block_binding: {prefix_mismatch_behavior: 'drop_block'}};
+
 /** A conversation's request body: the tools (the last one marking the cacheable prefix), thinking off where the model allows. */
 function conversationBody(request: ConverseRequest, stream: boolean) {
-  const {thinking} = anthropicToolShape(request.model, '');
+  const thinking = CLAUDE_5_6.test(request.model) ? DROP_CHANGED_THINKING : anthropicToolShape(request.model, '').thinking;
   return {
     model: request.model,
     max_tokens: request.maxOutputTokens,
@@ -397,7 +414,7 @@ export function anthropicConversation({apiKey, baseUrl = AI_ENDPOINTS.anthropic,
   const headers = {'x-api-key': apiKey, 'anthropic-version': '2023-06-01'};
   return {
     async converse(request) {
-      const response = await post(`${baseUrl}/v1/messages`, headers, conversationBody(request, false), timeoutMs, request.signal);
+      const response = await post(`${baseUrl}/v1/messages`, {...headers, ...conversationHeaders(request.model)}, conversationBody(request, false), timeoutMs, request.signal);
       if (!response.ok) throw await refusal(response);
       const body = await json(response);
       const usage = isRecord(body.usage) ? body.usage : {};
@@ -455,7 +472,7 @@ export function anthropicConversation({apiKey, baseUrl = AI_ENDPOINTS.anthropic,
       const aborted = () => request.signal?.aborted === true;
       let response: Response;
       try {
-        response = await post(`${baseUrl}/v1/messages`, headers, conversationBody(request, true), timeoutMs, request.signal);
+        response = await post(`${baseUrl}/v1/messages`, {...headers, ...conversationHeaders(request.model)}, conversationBody(request, true), timeoutMs, request.signal);
       } catch (error) {
         if (aborted()) return stopped();
         throw error;

@@ -335,6 +335,27 @@ describe('Alfred\'s other paths', () => {
     expect((await ask(c, {question: '  '})).status).toBe(400);
   });
 
+  test.each(['claude-sonnet-5-6', 'claude-opus-5-6'])('%s: a follow-up after the date in his instructions changed has the thinking it no longer matches dropped, not refused', async model => {
+    const {w, c, fake} = await alfredWorld();
+    updateSettings(w.store, {ai: {alfred_model: model}});
+    const refused = {type: 'error', error: {type: 'invalid_request_error', message: 'messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.'}};
+    // As these models answer: thinking sent back under other instructions is a 400, unless the
+    // request asks for it to be dropped, which takes the beta header.
+    let first: string | null = null;
+    fake.answer(({system, body, headers}) => {
+      first ??= system;
+      const thought = body.messages.some((message: {content: unknown}) => Array.isArray(message.content) && message.content.some(block => block.type === 'thinking'));
+      const drops = body.thinking?.block_binding?.prefix_mismatch_behavior === 'drop_block' && String(headers['anthropic-beta']).includes('thinking-binding-controls-2026-08-01');
+      if (thought && system !== first && !drops) return {status: 400, body: refused};
+      return {calls: [{name: 'answer', input: {found: true, text: 'Hello.', source_ids: []}}], thinking: true};
+    });
+    const thread = (await ask(c, {question: 'Hi?'})).body.conversation_id;
+    w.advance(24 * 60 * 60_000);
+    const later = await ask(c, {question: 'And?', conversation_id: thread});
+    expect(fake.requests.at(-1)!.system).not.toBe(first);
+    expect([later.status, later.body.answer]).toEqual([200, 'Hello.']);
+  });
+
   test('what OpenAI left: a saved GPT model asks Claude\'s default, and a thread begun there reads but has ended', async () => {
     const {w, c, fake} = await alfredWorld();
     updateSettings(w.store, {ai: {alfred_model: 'gpt-5.5'}});
