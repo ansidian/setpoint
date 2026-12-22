@@ -1438,7 +1438,7 @@ export const newsArticles = sqliteTable('news_articles', {
   // for Local's closeness.
   lat: real('lat'),
   lng: real('lng'),
-  // Claude Haiku 5.5's reading (its fact notes, sections, importance), once read.
+  // Claude Haiku's reading (its fact notes, sections, importance), once read.
   notes: text('notes', {mode: 'json'}).$type<ArticleNotes>(),
   // Its text's opening words, to count identical wire copy as one outlet.
   wireKey: text('wire_key'),

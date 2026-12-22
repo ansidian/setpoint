@@ -9,7 +9,7 @@
 // Only the Northwind and Fabrikam emails are the Inbox's own, linked by message id. The app's seed
 // (src/dev/sample.ts, a wiring point) runs this after mail's sample is in.
 import type Database from 'better-sqlite3';
-import {SEED_NOW, SEED_TIME_ZONE, STATUS_OF_JOB_EVENT, isQuietJobEvent} from '@setpoint/shared';
+import {CLAUDE_MODELS, isQuietJobEvent, SEED_NOW, SEED_TIME_ZONE, STATUS_OF_JOB_EVENT} from '@setpoint/shared';
 import type {JdSource, JobEventKind, JobStatus, JobWorkplace, NeedsYouKind, NeedsYouReason} from '@setpoint/shared';
 import * as t from '../db/schema.ts';
 import {zonedInstant} from '../domain/time.ts';
@@ -475,9 +475,9 @@ export const SEED_APPLICATIONS: SeedApplication[] = [...TABLE, ...OLDER.map(olde
  * $0.52, $3.85 in all, spread evenly from when Jobs was turned on (Oct 1, 6:02 PM) to the seed's moment.
  */
 const JOBS_USAGE: {purpose: 'jobs_emails' | 'jobs_finding_jds' | 'jobs_reading_jds'; model: string; calls: number; dollars: number; input: number; output: number}[] = [
-  {purpose: 'jobs_emails', model: 'claude-haiku-5-5', calls: 412, dollars: 0.62, input: 1100, output: 90},
-  {purpose: 'jobs_finding_jds', model: 'claude-sonnet-5-6', calls: 21, dollars: 2.71, input: 24_000, output: 900},
-  {purpose: 'jobs_reading_jds', model: 'claude-haiku-5-5', calls: 64, dollars: 0.52, input: 5200, output: 380},
+  {purpose: 'jobs_emails', model: CLAUDE_MODELS.haiku.id, calls: 412, dollars: 0.62, input: 1100, output: 90},
+  {purpose: 'jobs_finding_jds', model: CLAUDE_MODELS.sonnet.id, calls: 21, dollars: 2.71, input: 24_000, output: 900},
+  {purpose: 'jobs_reading_jds', model: CLAUDE_MODELS.haiku.id, calls: 64, dollars: 0.52, input: 5200, output: 380},
 ];
 
 function jobsUsage(from: string): (typeof t.aiUsage.$inferInsert)[] {

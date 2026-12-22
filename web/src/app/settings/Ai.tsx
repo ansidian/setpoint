@@ -1,11 +1,12 @@
 // Settings › AI (board 30b): the Anthropic key, write-only (set or replace, or remove). Mail's three
 // models, each changeable at will (triage's cheap and strong, and the history pass; Alfred's is on
-// Settings › Alfred, through the same row, ModelRow). Default
-// is the built-in choice for the keys that are set. News's group: its two models, fixed, the monthly
+// Settings › Alfred, through the same row, ModelRow). Each
+// is a choice of Claude family, at its current version. News's group: its two models, fixed, the monthly
 // cap, and this month's spend on its meter, saying so at the cap. Jobs's group (board 39b, from
 // jobs/, a wiring point), its models only. Then this month's usage: Triage, Search terms, Search
 // reading, Alfred, News and Jobs in their parts. Jobs' line is the one place its spend shows.
-import type {AiModelChoiceOut, AiOut, SecretName, SecretOut, Settings} from '@setpoint/shared';
+import {modelChoice} from '@setpoint/shared';
+import type {AiOut, ModelSetting, SecretName, SecretOut, Settings} from '@setpoint/shared';
 import {useState} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
@@ -18,20 +19,16 @@ import {useNow} from '../clock.ts';
 import {JobsAiGroup, JobsUsageRow, useJobsSpend} from '../jobs/index.ts';
 import {Line, Page, Row, Section, Select, SkeletonRows, useAttempt} from './parts.tsx';
 
-type ModelSetting = keyof Settings['ai'];
-
-type ModelChoice = {setting: ModelSetting; title: string; sub: string; current: (ai: AiOut) => AiModelChoiceOut | null};
+type ModelChoice = {setting: ModelSetting; title: string; sub: string};
 
 const MODELS: ModelChoice[] = [
-  {setting: 'triage_model', title: 'Triage', sub: 'Reads each new email', current: ai => ai.triage.cheap},
-  {setting: 'triage_strong_model', title: 'Triage, when unsure', sub: 'Checks every Attention answer', current: ai => ai.triage.strong},
-  {setting: 'history_model', title: 'History', sub: 'Reads backfilled mail once, and mail a rule sorted', current: ai => ai.triage.history},
+  {setting: 'triage_model', title: 'Triage', sub: 'Reads each new email'},
+  {setting: 'triage_strong_model', title: 'Triage, when unsure', sub: 'Checks every Attention answer'},
+  {setting: 'history_model', title: 'History', sub: 'Reads backfilled mail once, and mail a rule sorted'},
 ];
 
 /** Alfred's model row, on Settings › Alfred. */
-export const ALFRED_MODEL: ModelChoice = {setting: 'alfred_model', title: 'Alfred', sub: 'Answers questions about your mail', current: ai => ai.alfred};
-
-const DEFAULT = '';
+export const ALFRED_MODEL: ModelChoice = {setting: 'alfred_model', title: 'Alfred', sub: 'Answers questions about your mail'};
 
 export function AiPage() {
   const aiLoad = {path: AI_PATH, ...useResource<AiOut>(AI_PATH)};
@@ -64,7 +61,7 @@ export function AiPage() {
 
       <Section label="Mail">
         {!ai || !settings ? <SkeletonRows count={3} /> : <div className="set-group">
-          {MODELS.map(model => <ModelRow key={model.setting} model={model} ai={ai} settings={settings} label={label} onSave={patch => void save.attempt(patch)} />)}
+          {MODELS.map(model => <ModelRow key={model.setting} model={model} ai={ai} settings={settings} onSave={patch => void save.attempt(patch)} />)}
         </div>}
         <Line text={save.line?.text ?? null} tone={save.line?.tone} />
       </Section>
@@ -162,29 +159,26 @@ export function KeyRow({id, title, sub, set, disabled, save, remove}: {
 }
 
 /**
- * A model's row: Default names its model, chosen or not, and a model whose key isn't set can't be
- * picked. Its sub says the model now in use, or that it needs a key.
+ * A model's row: a choice for each family, its current version by name, the default one marked.
+ * Picking the default saves no choice, so the row follows it. With no key none can be picked.
  */
-export function ModelRow({model: {setting, title, sub, current}, ai, settings, label, onSave}: {
+export function ModelRow({model: {setting, title, sub}, ai, settings, onSave}: {
   model: ModelChoice;
   ai: AiOut;
   settings: Settings;
-  label: (id: string) => string;
   onSave: (patch: () => Promise<unknown>) => void;
 }) {
-  const chosen = settings.ai[setting] ?? null;
-  const inUse = current(ai);
-  const builtIn = ai.defaults[setting] ?? null;
-  const defaultLabel = builtIn ? `Default (${label(builtIn)})` : 'Default';
+  const builtIn = ai.defaults[setting];
+  const chosen = modelChoice(settings.ai[setting], setting);
   const options = [
-    {value: DEFAULT, label: defaultLabel},
-    ...ai.models.map(one => ({value: one.id, label: `${one.label}${ai.keys[one.provider] ? '' : ', no key'}`, disabled: !ai.keys[one.provider]})),
-    ...(chosen && !ai.models.some(one => one.id === chosen) ? [{value: chosen, label: chosen}] : []),
+    ...ai.models.map(one => ({value: one.family as string, label: one.label, detail: one.family === builtIn ? 'default' : null, disabled: !ai.keys.anthropic})),
+    // Another Claude model, saved over the API.
+    ...(ai.models.some(one => one.family === chosen) ? [] : [{value: chosen, label: chosen}]),
   ];
   return (
-    <Row title={title} sub={inUse ? `${sub} · now ${label(inUse.model)}` : `${sub}, needs a key`} kind="ctl">
-      <Select value={chosen ?? DEFAULT} options={options} label={`${title} model`}
-        onChange={value => onSave(() => patchSettings({ai: {[setting]: value || null}}))} />
+    <Row title={title} sub={ai.keys.anthropic ? sub : `${sub}, needs a key`} kind="ctl">
+      <Select value={chosen} options={options} label={`${title} model`}
+        onChange={value => onSave(() => patchSettings({ai: {[setting]: value === builtIn ? null : value}}))} />
     </Row>
   );
 }

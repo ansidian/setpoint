@@ -66,7 +66,6 @@ export function AlfredSettingsPage() {
   const model = useAttempt();
   const archive = useAttempt();
   const permitting = useAttempt();
-  const label = (id: string) => ai?.models.find(one => one.id === id)?.label ?? id;
   // Rows set as asked. The map keeps only what differs from a row's default.
   // A section's header sets each row to the nearest state it offers.
   const setRows = (current: Settings, rows: AlfredPermissionRowOut[], asked: AlfredPermissionState) => {
@@ -82,7 +81,7 @@ export function AlfredSettingsPage() {
     <Page title="Alfred" loads={[aiLoad, settingsLoad, permissionsLoad]}>
       <Section label="Model">
         {!ai || !settings ? <SkeletonRows count={1} /> : <div className="set-group">
-          <ModelRow model={ALFRED_MODEL} ai={ai} settings={settings} label={label} onSave={patch => void model.attempt(patch)} />
+          <ModelRow model={ALFRED_MODEL} ai={ai} settings={settings} onSave={patch => void model.attempt(patch)} />
         </div>}
         <Line text={model.line?.text ?? null} tone={model.line?.tone} />
       </Section>

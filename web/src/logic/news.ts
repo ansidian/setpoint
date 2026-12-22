@@ -504,7 +504,7 @@ export function capMeter(news: Pick<NewsAiOut, 'this_month_usd' | 'monthly_cap_u
 
 /**
  * At the cap, This month says so: "Cap reached, summaries use Claude
- * Haiku 5.5 until Nov 1", the 1st of next month. Null below it.
+ * Haiku until Nov 1", the 1st of next month. Null below it.
  */
 export function cappedLine(news: Pick<NewsAiOut, 'capped' | 'summaries_model'>, since: string, timeZone: string, label: (model: string) => string): string | null {
   if (!news.capped) return null;

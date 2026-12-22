@@ -22,6 +22,7 @@
 import {z} from 'zod';
 import {KINDS, LANES, MESSAGE_TYPES} from '../enums.ts';
 import type {AiProvider, Kind, Lane, MessageType} from '../enums.ts';
+import type {ModelFamily, ModelSetting} from '../models.ts';
 import {id} from './common.ts';
 
 /**
@@ -250,10 +251,10 @@ export interface AfterRuleOut {
   matches_this_month: number;
 }
 
-/** A model Settings › AI offers. */
+/** A model Settings › AI offers: a family's current one. */
 export interface AiModelOut {
+  family: ModelFamily;
   id: string;
-  provider: AiProvider;
   label: string;
 }
 
@@ -269,9 +270,8 @@ export interface AiOut {
   triage: {cheap: AiModelChoiceOut | null; strong: AiModelChoiceOut | null; history: AiModelChoiceOut | null};
   // The model Alfred asks (`ai.alfred_model`, or the default for the key that's set). Null without a key.
   alfred: AiModelChoiceOut | null;
-  // The model each setting's Default stands for with the keys that are set, whatever is chosen, so
-  // the picker can say "Default (Claude Sonnet 5.6)". Null without a key.
-  defaults: {triage_model: string | null; triage_strong_model: string | null; history_model: string | null; alfred_model: string | null};
+  // Each setting's family with nothing chosen, which the picker marks.
+  defaults: Record<ModelSetting, ModelFamily>;
   models: AiModelOut[];
   usage_30_days: {calls: number; input_tokens: number; output_tokens: number; cost_usd: number};
   // Settings › AI's News group (board 30b).
@@ -299,8 +299,8 @@ export interface AiUsageOut {
 }
 
 /**
- * News's models and cost: Claude Haiku 5.5 reads each article and groups ("Articles and
- * grouping"), Claude Sonnet 5.6 writes stories and ranks them ("Stories and ranking"), on the
+ * News's models and cost: Haiku reads each article and groups ("Articles and
+ * grouping"), Sonnet writes stories and ranks them ("Stories and ranking"), on the
  * Anthropic key. Past the monthly cap (the `news.monthly_cap_usd` setting, $40 by default) story
  * summaries use Haiku for the rest of the month: `capped`, and `summaries_model` names what writes
  * them now.
@@ -316,22 +316,3 @@ export interface NewsAiOut {
   // Why News can't sort ("News needs an Anthropic key in Settings › AI."). Null when it can.
   missing: string | null;
 }
-
-/**
- * The models Settings › AI lists: current Claude models (claude-api skill, 2026-12) and curated
- * OpenAI Responses models. Any other id can still be saved.
- */
-export const AI_MODELS: readonly AiModelOut[] = [
-  {id: 'claude-haiku-5-5', provider: 'anthropic', label: 'Claude Haiku 5.5'},
-  {id: 'claude-sonnet-5-6', provider: 'anthropic', label: 'Claude Sonnet 5.6'},
-  {id: 'claude-opus-5-6', provider: 'anthropic', label: 'Claude Opus 5.6'},
-  {id: 'claude-sonnet-5-5', provider: 'anthropic', label: 'Claude Sonnet 5.5'},
-  {id: 'claude-opus-5-5', provider: 'anthropic', label: 'Claude Opus 5.5'},
-  {id: 'claude-haiku-4-5', provider: 'anthropic', label: 'Claude Haiku 4.5'},
-  {id: 'claude-sonnet-4-6', provider: 'anthropic', label: 'Claude Sonnet 4.6'},
-  {id: 'gpt-5.4-nano', provider: 'openai', label: 'GPT-5.4 nano'},
-  {id: 'gpt-5.4-mini', provider: 'openai', label: 'GPT-5.4 mini'},
-  {id: 'gpt-5.5', provider: 'openai', label: 'GPT-5.5'},
-  {id: 'gpt-5.6-luna', provider: 'openai', label: 'GPT-5.6 Luna'},
-  {id: 'gpt-5.6-sol', provider: 'openai', label: 'GPT-5.6 Sol'},
-];

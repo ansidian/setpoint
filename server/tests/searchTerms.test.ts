@@ -1,6 +1,7 @@
 // Every email's search terms, with Haiku faked at the HTTP boundary: new mail is read once
 // triage has sorted it, older mail only on the go-ahead, trashed mail never, each email is charged for
 // at most once per prompt, it resumes after a restart, and with no key nothing changes.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test, vi} from 'vitest';
 import {insertMessage} from '../src/db/bodies.ts';
@@ -96,7 +97,7 @@ describe('new mail', () => {
 
     expect(world.message(id)).toMatchObject({lane: 'fyi', searchTerms: 'electricity bill', searchTermsVersion: SEARCH_TERMS_PROMPT_VERSION});
     const [request] = asked();
-    expect(request!.model).toBe('claude-haiku-5-5');
+    expect(request!.model).toBe(CLAUDE_MODELS.haiku.id);
     // What triage settled, and the body without its links or footer.
     expect(request!.input).toContain('Organisation: Northwind Power\nSubject: Your statement is ready\nType: statement\nSummary: October statement');
     expect(request!.input).toContain(searchBody('Your October amount is ready: https://track.example/a/b?c=d\n\nTo unsubscribe, click here.').replace(/\s+/g, ' '));
@@ -104,7 +105,7 @@ describe('new mail', () => {
     expect(request!.input).not.toContain('unsubscribe');
 
     // 900 tokens in at $0.10 per million, 120 out at $0.50.
-    expect(ledger().map(row => ({model: row.model, provider: row.provider, messageId: row.messageId, cost: row.costMicros}))).toEqual([{model: 'claude-haiku-5-5', provider: 'anthropic', messageId: id, cost: 150}]);
+    expect(ledger().map(row => ({model: row.model, provider: row.provider, messageId: row.messageId, cost: row.costMicros}))).toEqual([{model: CLAUDE_MODELS.haiku.id, provider: 'anthropic', messageId: id, cost: 150}]);
     expect(matchSearch(world.store, {text: 'electricity', chips: [], account_id: undefined}).ids).toContain(id);
   });
 

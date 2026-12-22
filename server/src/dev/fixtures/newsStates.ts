@@ -10,7 +10,7 @@
 //   news-first-run   29b: the first run sorting the last 48 hours, 186 of 312 articles; nothing
 //                    seen yet, no recap, and nothing sorted into AI yet
 //   news-capped      the cap reached: $22 more of story summaries this month, $40.40 of $40
-import {SEED_NOW} from '@setpoint/shared';
+import {CLAUDE_MODELS, SEED_NOW} from '@setpoint/shared';
 import type {NewsSection} from '@setpoint/shared';
 import {and, eq, inArray, isNotNull, isNull, notInArray} from 'drizzle-orm';
 import type {Db, OpenDatabase} from '../../db/open.ts';
@@ -132,7 +132,7 @@ export function newsFirstRun({db}: OpenDatabase) {
 
 export function newsCapped({db}: OpenDatabase) {
   db.insert(t.aiUsage).values({
-    at: zoned('2026-10-07', '06:00'), provider: 'anthropic', model: 'claude-sonnet-5-6', purpose: 'news_stories', messageId: null,
+    at: zoned('2026-10-07', '06:00'), provider: 'anthropic', model: CLAUDE_MODELS.sonnet.id, purpose: 'news_stories', messageId: null,
     inputTokens: 700_000, outputTokens: 70_000, costMicros: 22_000_000,
   }).run();
 }

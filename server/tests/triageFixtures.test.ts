@@ -1,12 +1,12 @@
 // The recorded fixture set triages to its expected lanes with the models faked at
 // the HTTP boundary, through the real worker, pipeline, rules and policy.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import {describe, expect, test, vi} from 'vitest';
 import * as t from '../src/db/schema.ts';
 import {setSecret} from '../src/secrets/store.ts';
 import {updateSettings} from '../src/settings.ts';
 import {upsertMessages} from '../src/sync/mailMirror.ts';
 import {createRule} from '../src/triage/learning.ts';
-import {DEFAULT_TRIAGE_MODELS} from '../src/triage/models.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import type {FakeAnswer} from './fakeModels.ts';
 import {FIXTURE_RULES, TRIAGE_FIXTURES} from './fixtures/triageEmails.ts';
@@ -23,7 +23,7 @@ const answerOf = (recorded: Recorded | undefined, subject: string, tier: string)
 
 // Each request's tier, by the model it asked (Settings' defaults).
 const tierOf = (model: string) => {
-  const tier = ({[DEFAULT_TRIAGE_MODELS.cheap]: 'cheap', [DEFAULT_TRIAGE_MODELS.history]: 'extract', [DEFAULT_TRIAGE_MODELS.strong]: 'strong'} as const)[model];
+  const tier = ({[CLAUDE_MODELS.sonnet.id]: 'cheap', [CLAUDE_MODELS.haiku.id]: 'extract', [CLAUDE_MODELS.opus.id]: 'strong'} as Record<string, string>)[model];
   if (!tier) throw new Error(`An unexpected model: ${model}`);
   return tier;
 };

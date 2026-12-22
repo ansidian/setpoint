@@ -2,7 +2,7 @@
 // POST /api/search/suggestion does, which the web asks on a pause in typing. Results are the words'
 // results whatever it finds. Only accepting one filters, and that asks nothing.
 //
-// - Claude Haiku 5.5 reads the search with today's date and the organisations and types in its best
+// - Claude Haiku reads the search with today's date and the organisations and types in its best
 //   keyword matches (src/search/readingPrompt.ts). It says which organisations and types the search
 //   asks for and which words are left. Dates stay the grammar's, the same every time. The model only
 //   says when what the grammar took for a date is a name, and then its words go back to being words.

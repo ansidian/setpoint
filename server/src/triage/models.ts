@@ -1,27 +1,13 @@
-// Which models triage asks (bring your own key, Settings › AI). A chosen model id needs the Anthropic
-// key. With no choice, triage takes the built-in models. They're Claude Sonnet 5.6 cheap and Claude
-// Opus 5.6 strong (ids from the claude-api skill). The one-time history pass has
-// its own choice, Claude Haiku 5.5 by default: a year of mail on Sonnet would cost about 20× as
-// much. A chosen strong model that can't be asked falls back to the cheap model, so escalation still
-// asks again rather than not at all.
-import type {AiModelChoiceOut, AiProvider, Settings} from '@setpoint/shared';
+// Which models triage asks (bring your own key, Settings › AI). Each is the current model of the
+// family chosen there, or of the setting's default (shared/src/models.ts): Sonnet cheap, Opus strong,
+// and Haiku for the one-time history pass, since a year of mail on Sonnet would cost about 20× as
+// much. They need the Anthropic key.
+import {modelFor} from '@setpoint/shared';
+import type {AiModelChoiceOut, AiProvider, ModelSetting, Settings} from '@setpoint/shared';
 import {listSecrets, readSecret} from '../secrets/store.ts';
 import type {Store} from '../store.ts';
 
-export const DEFAULT_TRIAGE_MODELS = {cheap: 'claude-sonnet-5-6', strong: 'claude-opus-5-6', history: 'claude-haiku-5-5'};
-
 const KEY_SECRET = 'anthropic_api_key';
-
-/** A model id's provider: Claude models are Anthropic's. */
-export function providerOf(model: string): 'anthropic' | null {
-  return /^claude-/i.test(model) ? 'anthropic' : null;
-}
-
-/**
- * A saved model choice, or null for the default. A GPT or o-series id saved while OpenAI was a provider
- * stays in the setting, unasked, and reads as no choice, so that model's work carries on with Claude.
- */
-export const savedModel = (model: string | null) => (model && /^(gpt-|o\d|chatgpt-)/i.test(model) ? null : model);
 
 export interface TriageModels {
   cheap: AiModelChoiceOut | null;
@@ -33,20 +19,9 @@ export interface TriageModels {
 
 /** The models to use, from the AI settings and whether the key is set. */
 export function chooseTriageModels(ai: Settings['ai'], keys: Record<AiProvider, boolean>): TriageModels {
-  const pick = (saved: string | null, tier: 'cheap' | 'strong' | 'history'): {choice: AiModelChoiceOut | null; missing: string | null} => {
-    const model = savedModel(saved);
-    if (model) {
-      const provider = providerOf(model);
-      if (!provider) return {choice: null, missing: `Setpoint can't tell which provider runs ${model}; choose another model in Settings › AI.`};
-      if (!keys.anthropic) return {choice: null, missing: `${model} needs an Anthropic key in Settings › AI.`};
-      return {choice: {provider, model}, missing: null};
-    }
-    if (!keys.anthropic) return {choice: null, missing: 'Triage has no model to ask: add an Anthropic key in Settings › AI.'};
-    return {choice: {provider: 'anthropic', model: DEFAULT_TRIAGE_MODELS[tier]}, missing: null};
-  };
-  const cheap = pick(ai.triage_model, 'cheap');
-  const strong = pick(ai.triage_strong_model, 'strong').choice;
-  return {cheap: cheap.choice, strong: strong ?? cheap.choice, history: pick(ai.history_model, 'history').choice, missing: cheap.missing};
+  if (!keys.anthropic) return {cheap: null, strong: null, history: null, missing: 'Triage has no model to ask: add an Anthropic key in Settings › AI.'};
+  const pick = (setting: ModelSetting): AiModelChoiceOut => ({provider: 'anthropic', model: modelFor(ai[setting], setting)});
+  return {cheap: pick('triage_model'), strong: pick('triage_strong_model'), history: pick('history_model'), missing: null};
 }
 
 /** Which AI keys can be used (their values never leave the server). A stored OpenAI key stays in the database and counts for nothing. */

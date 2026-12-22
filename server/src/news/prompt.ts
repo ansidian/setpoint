@@ -1,11 +1,11 @@
 // What News asks the models and how it reads their answers. Three prompts, each answered
 // through one tool:
-// - each article (Claude Haiku 5.5): its sections, what kind of thing it is and what it's about (the
+// - each article (Claude Haiku): its sections, what kind of thing it is and what it's about (the
 //   noise and politics policy is applied to that answer in src/domain/newsSorting.ts), its key facts,
 //   its importance against the section's guide, where it happened, and a keynote it announces
 // - grouping (Haiku): whether an article is about one of a few likely stories, what facts it adds, and
 //   whether they change the story's headline or one line, which alone rewrites it
-// - a story (Claude Sonnet 5.6, Haiku past the monthly cap): the neutral headline, the one line and
+// - a story (Claude Sonnet, Haiku past the monthly cap): the neutral headline, the one line and
 //   the summary, from Haiku's fact notes in the story's window, with the lead article, the best
 //   image and how much the story matters against its sections' guides. That judgement is the story's
 //   importance in the ranking. No separate call ranks the stories.

@@ -8,6 +8,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import {and, eq} from 'drizzle-orm';
 import {describe, expect, onTestFinished, test, vi} from 'vitest';
+import {CLAUDE_MODELS, DEFAULT_FAMILIES, MODEL_FAMILIES} from '@setpoint/shared';
 import type {RuleTrash} from '@setpoint/shared';
 import {confirmCommand, failCommand, moveBackCommand} from '../src/commands/index.ts';
 import {openMessage, setDone, setPinned, trashMessage} from '../src/commands/mail.ts';
@@ -55,10 +56,10 @@ describe('what OpenAI left in the database', () => {
     const id = deliver({subject: 'Northwind Engineering Digest · October'});
     await world.drain();
     expect(world.message(id)).toMatchObject({lane: 'fyi', triageSource: 'cheap_model'});
-    expect(fake.requests.map(request => request.model)).toEqual(['claude-sonnet-5-6']);
+    expect(fake.requests.map(request => request.model)).toEqual([CLAUDE_MODELS.sonnet.id]);
     expect(getSettings(world.store).ai.triage_model).toBe('gpt-5.4-mini');
-    expect(world.store.db.select().from(t.aiUsage).all().map(row => [row.provider, row.model])).toEqual([['openai', 'gpt-5.4-mini'], ['anthropic', 'claude-sonnet-5-6']]);
-    expect(aiOverview(world.store)).toMatchObject({usage_30_days: {calls: 2}, triage: {cheap: {model: 'claude-sonnet-5-6'}}});
+    expect(world.store.db.select().from(t.aiUsage).all().map(row => [row.provider, row.model])).toEqual([['openai', 'gpt-5.4-mini'], ['anthropic', CLAUDE_MODELS.sonnet.id]]);
+    expect(aiOverview(world.store)).toMatchObject({usage_30_days: {calls: 2}, triage: {cheap: {model: CLAUDE_MODELS.sonnet.id}}});
   });
 });
 
@@ -180,7 +181,7 @@ describe('once per email, history, the ledger', () => {
   test('every model call goes into the AI usage ledger with its tokens and cost', async () => {
     const {fake, world, deliver} = await setup();
     setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
-    fake.answer(request => (request.model === 'claude-sonnet-5-6'
+    fake.answer(request => (request.model === CLAUDE_MODELS.sonnet.id
       ? {...decision({lane: 'attention', kind: 'career'}) as {tool: Record<string, unknown>}, usage: {input: 1000, output: 100, cacheRead: 2000}}
       : {...decision({lane: 'attention', kind: 'career'}) as {tool: Record<string, unknown>}, usage: {input: 1000, output: 100}}));
     const id = deliver({subject: 'Interview availability'});
@@ -188,8 +189,8 @@ describe('once per email, history, the ledger', () => {
     const ledger = world.store.db.select().from(t.aiUsage).where(eq(t.aiUsage.messageId, id)).all();
     expect(ledger.map(entry => ({model: entry.model, input: entry.inputTokens, output: entry.outputTokens, cached: entry.cachedTokens, cost: entry.costMicros, purpose: entry.purpose}))).toEqual([
       // Sonnet 5.6: $2 in, $0.10 cached, $10 out; Opus 5.6: $4 in, $20 out (per million).
-      {model: 'claude-sonnet-5-6', input: 3000, output: 100, cached: 2000, cost: 2000 + 200 + 1000, purpose: 'triage'},
-      {model: 'claude-opus-5-6', input: 1000, output: 100, cached: 0, cost: 4000 + 2000, purpose: 'triage'},
+      {model: CLAUDE_MODELS.sonnet.id, input: 3000, output: 100, cached: 2000, cost: 2000 + 200 + 1000, purpose: 'triage'},
+      {model: CLAUDE_MODELS.opus.id, input: 1000, output: 100, cached: 0, cost: 4000 + 2000, purpose: 'triage'},
     ]);
   });
 });
@@ -206,9 +207,9 @@ describe('which model reads an email', () => {
     fake.answer(() => decision({lane: 'noise', kind: null, organisation: 'UPS', type: 'shipping', key_date: '2026-10-09', summary: 'Delivered to the front door'}));
     const id = deliver(UPS);
     await world.drain();
-    expect(fake.requests.map(request => request.model)).toEqual(['claude-haiku-5-5']);
+    expect(fake.requests.map(request => request.model)).toEqual([CLAUDE_MODELS.haiku.id]);
     expect(world.message(id)).toMatchObject({lane: 'fyi', kind: 'deliveries', triageSource: 'rule', organisation: 'UPS', summary: 'Delivered to the front door', keyDate: '2026-10-09'});
-    expect(world.store.db.select().from(t.aiUsage).where(eq(t.aiUsage.messageId, id)).all().map(row => row.model)).toEqual(['claude-haiku-5-5']);
+    expect(world.store.db.select().from(t.aiUsage).where(eq(t.aiUsage.messageId, id)).all().map(row => row.model)).toEqual([CLAUDE_MODELS.haiku.id]);
   });
 
   test('whichever model reads it must write the summary: the tool takes a string there, never null', async () => {
@@ -236,7 +237,7 @@ describe('which model reads an email', () => {
     ['a user rule decides hard-risk mail', upsRule, {...UPS, subject: 'Payment due for your shipment'}, 'rule'],
     ['History is set to Sonnet', world => {
       upsRule(world);
-      updateSettings(world.store, {ai: {history_model: 'claude-sonnet-5-6'}});
+      updateSettings(world.store, {ai: {history_model: 'sonnet'}});
     }, UPS, 'rule'],
   ])('%s: Sonnet reads it', async (_, arrange, email, source) => {
     const {fake, world, deliver} = await setup();
@@ -245,7 +246,7 @@ describe('which model reads an email', () => {
     fake.answer(() => decision());
     const id = deliver(email);
     await world.drain();
-    expect(fake.requests.map(request => request.model)).toEqual(['claude-sonnet-5-6']);
+    expect(fake.requests.map(request => request.model)).toEqual([CLAUDE_MODELS.sonnet.id]);
     expect(world.message(id).triageSource).toBe(source);
   });
 });
@@ -889,24 +890,22 @@ describe('the API', () => {
 
     expect((await api.send('GET', '/api/ai')).body).toMatchObject({
       keys: {anthropic: false, openai: false}, triage: {cheap: null, strong: null, history: null}, usage_30_days: {calls: 0, cost_usd: 0},
-      defaults: {triage_model: null, triage_strong_model: null, history_model: null, alfred_model: null},
+      defaults: DEFAULT_FAMILIES,
     });
     // An OpenAI key stored when it was a provider stays stored, and reads as no key.
     expect((await api.send('PUT', '/api/secrets/openai_api_key', {body: {value: FAKE_KEYS.openai}})).status).toBe(204);
     expect((await api.send('GET', '/api/secrets')).body).toContainEqual({name: 'openai_api_key', set: true, updated_at: expect.any(String)});
     expect((await api.send('GET', '/api/ai')).body).toMatchObject({keys: {anthropic: false, openai: false}, triage: {cheap: null, strong: null, history: null}, alfred: null});
     expect((await api.send('PUT', '/api/secrets/anthropic_api_key', {body: {value: FAKE_KEYS.anthropic}})).status).toBe(204);
-    const claude = {cheap: {provider: 'anthropic', model: 'claude-sonnet-5-6'}, strong: {provider: 'anthropic', model: 'claude-opus-5-6'}, history: {provider: 'anthropic', model: 'claude-haiku-5-5'}};
+    const claude = {cheap: {provider: 'anthropic', model: CLAUDE_MODELS.sonnet.id}, strong: {provider: 'anthropic', model: CLAUDE_MODELS.opus.id}, history: {provider: 'anthropic', model: CLAUDE_MODELS.haiku.id}};
     expect((await api.send('GET', '/api/ai')).body.triage).toEqual(claude);
-    expect((await api.send('GET', '/api/ai')).body.alfred).toEqual({provider: 'anthropic', model: 'claude-opus-5-6'});
-    // Only Anthropic's models are offered.
-    expect((await api.send('GET', '/api/ai')).body.models.every((model: {provider: string}) => model.provider === 'anthropic')).toBe(true);
-    expect((await api.send('PATCH', '/api/settings', {body: {ai: {triage_model: 'claude-haiku-5-5'}}})).status).toBe(200);
-    // What Default is for each model, whatever is chosen, so the picker can name it.
-    expect((await api.send('GET', '/api/ai')).body.defaults).toEqual({
-      triage_model: 'claude-sonnet-5-6', triage_strong_model: 'claude-opus-5-6', history_model: 'claude-haiku-5-5', alfred_model: 'claude-opus-5-6',
-    });
-    expect((await api.send('GET', '/api/ai')).body.triage).toEqual({...claude, cheap: {provider: 'anthropic', model: 'claude-haiku-5-5'}});
+    expect((await api.send('GET', '/api/ai')).body.alfred).toEqual({provider: 'anthropic', model: CLAUDE_MODELS.opus.id});
+    // Each family is offered once, at its current model.
+    expect((await api.send('GET', '/api/ai')).body.models).toEqual(MODEL_FAMILIES.map(family => ({family, ...CLAUDE_MODELS[family]})));
+    expect((await api.send('PATCH', '/api/settings', {body: {ai: {triage_model: 'haiku'}}})).status).toBe(200);
+    // The defaults stay as they are, whatever is chosen, so the picker can mark them.
+    expect((await api.send('GET', '/api/ai')).body.defaults).toEqual(DEFAULT_FAMILIES);
+    expect((await api.send('GET', '/api/ai')).body.triage).toEqual({...claude, cheap: {provider: 'anthropic', model: CLAUDE_MODELS.haiku.id}});
     // Keys stay write-only.
     const secrets = JSON.stringify((await api.send('GET', '/api/secrets')).body);
     expect(secrets).not.toContain(FAKE_KEYS.openai);

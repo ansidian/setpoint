@@ -1,10 +1,11 @@
-// A conversation's own summary, for the reader's head: written on Claude Haiku 5.5 after triage sorts
+// A conversation's own summary, for the reader's head: written on Claude Haiku after triage sorts
 // an email of a conversation of two or more emails it summed up, from each email's date, sender,
 // triage summary and stored snippet (never the bodies). Its call goes in the AI usage ledger as its
 // own purpose, only while triage is healthy and the Anthropic key is set. A call that fails or answers without the
 // tool keeps the summary there was, stores why beside it (for the newest email), and leaves
 // triage's health alone. Either way the reader's open conversation hears of it (a live event), so
 // its head's skeleton gives way to the words or to the newest email's own summary.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import type {ConversationSummaryOut} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
@@ -19,7 +20,7 @@ import {triageStatus} from './health.ts';
 import {anthropicKey} from './models.ts';
 import {recordUsage} from './worker.ts';
 
-export const CONVERSATION_MODEL = 'claude-haiku-5-5';
+export const CONVERSATION_MODEL = CLAUDE_MODELS.haiku.id;
 
 const MAX_OUTPUT_TOKENS = 200;
 

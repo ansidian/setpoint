@@ -1,6 +1,6 @@
 // News's sorting: what arrives Unsorted becomes stories, in batches, so the page fills as it goes.
 //
-// 1. Each article (Claude Haiku 5.5): the rules map its source to a likely section, the model reads it
+// 1. Each article (Claude Haiku): the rules map its source to a likely section, the model reads it
 //    (sections, kind and subject, key facts, importance, place, a keynote), and the policy settles
 //    noise (src/domain/newsSorting.ts). Noise is done with. The rest is grouped.
 // 2. Grouping, one article at a time in the order published. The same hazard incident (each
@@ -9,7 +9,7 @@
 //    headline a day apart with the same count and place). Haiku confirms whether it's the same
 //    event, what facts it brings, and whether they change the story's headline or one line. No match
 //    starts a story.
-// 3. New stories, and stories whose new facts are headline news, are written (Claude Sonnet 5.6,
+// 3. New stories, and stories whose new facts are headline news, are written (Claude Sonnet,
 //    Haiku past the cap) from their window: the neutral headline, the one line, the summary, the
 //    lead article, the best image and how much the story matters, which becomes its importance.
 //    Facts that only add detail join the timeline and show as new, and wait for the next rewrite. A

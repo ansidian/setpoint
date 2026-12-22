@@ -4,6 +4,7 @@
 // the seed's clock (Wed Oct 7, 9:12 AM), and inside Settings › Alfred's 30 days, so the first pass
 // archives nothing and runs nothing.
 import {eq} from 'drizzle-orm';
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import type {AnswerOut} from '@setpoint/shared';
 import * as t from '../db/schema.ts';
 import type {OpenDatabase} from '../db/open.ts';
@@ -109,7 +110,7 @@ export function seedAlfred(db: Db, iso: (at: At) => string) {
     const seen = [...new Set(chat.turns.flatMap(turn => (turn.sources ?? []).map(idOf)))];
     const touched = iso(chat.turns.at(-1)!.at);
     const id = db.insert(t.alfredConversations).values({
-      messageId: null, provider: 'anthropic', model: 'claude-opus-5-6', name: chat.name, createdAt: iso(chat.turns[0]!.at), touchedAt: touched,
+      messageId: null, provider: 'anthropic', model: CLAUDE_MODELS.opus.id, name: chat.name, createdAt: iso(chat.turns[0]!.at), touchedAt: touched,
       archivedAt: chat.archived ? iso(chat.archived) : null,
       transcript: {items, pending: last ? [{id: last, output: JSON.stringify({shown: true})}] : [], seen},
     }).returning({id: t.alfredConversations.id}).get().id;

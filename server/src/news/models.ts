@@ -1,4 +1,4 @@
-// News's models and cost. Claude Haiku 5.5 reads each article and groups. Claude Sonnet 5.6 writes
+// News's models and cost. Claude Haiku reads each article and groups. Claude Sonnet writes
 // stories and judges how much each matters. They run on the Anthropic key in Settings › AI (the
 // production key in production). Each call goes in the AI usage ledger with its own purpose
 // (news_articles, news_grouping, news_stories). news_ranking holds the past calls of the hourly

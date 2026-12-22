@@ -14,13 +14,14 @@
 // cap, this month and its usage), and the cap reached. Places' zone line from Home Assistant's push,
 // on the desktop and the phone. Narrow windows are otherwise the sweep's.
 import assert from 'node:assert/strict';
+import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after} from 'node:test';
-import {GOOGLE_COLOUR_NAMES, googleColourLabel} from '@setpoint/shared';
+import {CLAUDE_MODELS, GOOGLE_COLOUR_NAMES, googleColourLabel} from '@setpoint/shared';
 import type {AccountOut, AfterRuleOut, AiOut, CalendarOut, MailConversationOut, MessageOut, NewsSourcesOut, NotifyStatusOut, RuleOut, SecretOut, Settings, TodoistProjectOut, TrustedDomainOut} from '@setpoint/shared';
 import type {Locator, Page} from 'playwright-core';
 import {FAKE_ANTHROPIC_KEY, fakeAlfred} from './fakeAlfred.ts';
@@ -124,7 +125,7 @@ test('Settings › AI with News: its models, the monthly cap, this month on its 
     assert.deepEqual(await page.locator('.settings .set-label').evaluateAll(labels => labels.map(label => label.firstChild!.textContent)), ['Keys', 'Mail', 'News', 'Jobs', 'Usage this month']);
     const news = page.locator('.settings .set-sec', {has: page.locator('.set-label', {hasText: /^News$/})});
     assert.deepEqual(await news.locator('.set-row .t').allTextContents(), ['Articles and grouping', 'Stories and ranking', 'Monthly cap', 'This month']);
-    assert.deepEqual(await news.locator('.val').allTextContents(), ['Claude Haiku 5.5', 'Claude Sonnet 5.6']);
+    assert.deepEqual(await news.locator('.val').allTextContents(), [CLAUDE_MODELS.haiku.label, CLAUDE_MODELS.sonnet.label]);
     assert.equal(await news.getByRole('button', {name: 'Monthly cap', exact: true}).textContent(), '$40');
     // How far the meter fills is capMeter's, a table in news.test.ts. Its width on screen is by eye.
     const meter = news.locator('.meter');
@@ -166,7 +167,7 @@ test('at the cap, This month says so; a higher cap takes it back', async () => {
     const month = page.locator('.settings .set-row', {has: page.locator('.amount')});
     await month.locator('.amount', {hasText: '$40.40 of $40'}).waitFor();
     const line = month.locator('.s .caution');
-    assert.equal(await line.textContent(), 'Cap reached, summaries use Claude Haiku 5.5 until Nov 1');
+    assert.equal(await line.textContent(), `Cap reached, summaries use ${CLAUDE_MODELS.haiku.label} until Nov 1`);
     await choose(page, 'Monthly cap', '$50');
     await month.locator('.amount', {hasText: '$40.40 of $50'}).waitFor();
     await line.waitFor({state: 'detached'});
@@ -1098,7 +1099,7 @@ test('AI: a key set write-only and removed, and each model changed at will', asy
 
     // The defaults with the Anthropic key: Sonnet, Opus, Haiku, Opus.
     const ai = await setpoint.api<AiOut>('GET', '/ai');
-    // Default names its model, and every model on offer is Claude's and can be picked with the key.
+    // Each family is listed once, at its current version, the default one marked, and can be picked with the key.
     // The Triage model menu's choices, opened and closed again.
     const choices = async () => {
       await page.locator('.settings').getByRole('button', {name: 'Triage model', exact: true}).click();
@@ -1108,31 +1109,31 @@ test('AI: a key set write-only and removed, and each model changed at will', asy
       await menu.waitFor({state: 'detached'});
       return all;
     };
-    await until('Default named', async () => (await choices())[0]?.text, text => text === 'Default (Claude Sonnet 5.6)');
-    const offered = await choices();
-    assert.ok(offered.every(choice => !choice.disabled && choice.text?.includes('Claude')), `only Claude's, none waiting for a key: ${offered.map(choice => choice.text).join(', ')}`);
+    const {haiku, sonnet, opus} = CLAUDE_MODELS;
+    const listed = [haiku.label, `${sonnet.label}default`, opus.label];
+    await until('the choices', async () => (await choices()).filter(choice => !choice.disabled).map(choice => choice.text), texts => isDeepStrictEqual(texts, listed));
     assert.equal(await page.locator('.settings [data-secret="openai_api_key"]').count(), 0, 'no OpenAI key row');
-    assert.deepEqual([ai.triage.cheap?.model, ai.triage.strong?.model, ai.triage.history?.model, ai.alfred?.model], ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5', 'claude-opus-5-6']);
-    for (const [label, model, setting] of [
-      ['Triage model', 'Claude Haiku 5.5', 'triage_model'], ['Triage, when unsure model', 'Claude Sonnet 5.6', 'triage_strong_model'],
-      ['History model', 'Claude Sonnet 4.6', 'history_model'],
+    assert.deepEqual([ai.triage.cheap?.model, ai.triage.strong?.model, ai.triage.history?.model, ai.alfred?.model], [sonnet.id, opus.id, haiku.id, opus.id]);
+    for (const [label, model, setting, family] of [
+      ['Triage model', haiku.label, 'triage_model', 'haiku'], ['Triage, when unsure model', sonnet.label, 'triage_strong_model', 'sonnet'],
+      ['History model', sonnet.label, 'history_model', 'sonnet'],
     ] as const) {
       await choose(page, label, model);
-      await settled(label, () => setpoint.api<Settings>('GET', '/settings'), value => value.ai[setting] !== null);
+      await settled(label, () => setpoint.api<Settings>('GET', '/settings'), value => value.ai[setting] === family);
     }
     const changed = await setpoint.api<AiOut>('GET', '/ai');
-    assert.deepEqual([changed.triage.cheap?.model, changed.triage.strong?.model, changed.triage.history?.model, changed.alfred?.model], ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-sonnet-4-6', 'claude-opus-5-6']);
+    assert.deepEqual([changed.triage.cheap?.model, changed.triage.strong?.model, changed.triage.history?.model, changed.alfred?.model], [haiku.id, sonnet.id, sonnet.id, opus.id]);
     // Alfred's model is chosen on Settings › Alfred, not here.
     assert.equal(await page.locator('.settings').getByRole('button', {name: 'Alfred model', exact: true}).count(), 0);
-    // With another model chosen, Default still names its own.
-    assert.equal((await choices())[0]?.text, 'Default (Claude Sonnet 5.6)');
-    await choose(page, 'Triage model', 0);
+    // With another chosen, the default is still marked. Picking it saves no choice.
+    assert.deepEqual((await choices()).map(choice => choice.text?.replace('check', '')), listed);
+    await choose(page, 'Triage model', 1);
     await settled('back to the default', () => setpoint.api<Settings>('GET', '/settings'), value => value.ai.triage_model === null);
 
     await anthropic.getByRole('button', {name: 'Remove'}).click();
     await settled('removed', secrets, list => list.find(secret => secret.name === 'anthropic_api_key')?.set === false);
-    // With no key, each model waits for it.
-    await until('every model waits for the key', async () => (await choices()).slice(1), models => models.length > 0 && models.every(model => model.disabled && model.text?.endsWith(', no key')));
+    // With no key, none can be picked.
+    await until('every model waits for the key', choices, models => models.length > 0 && models.every(model => model.disabled));
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
@@ -1149,8 +1150,8 @@ test('Settings › Alfred: his model and how long chats stay before they archive
     const settings = page.locator('.settings');
     await settings.locator('.set-nav .nav.on', {hasText: 'Alfred'}).waitFor();
     await settings.getByRole('button', {name: 'Alfred model', exact: true}).waitFor();
-    await choose(page, 'Alfred model', 'Claude Sonnet 5.6');
-    await until('his model', () => setpoint.api<Settings>('GET', '/settings'), value => value.ai.alfred_model === 'claude-sonnet-5-6');
+    await choose(page, 'Alfred model', CLAUDE_MODELS.sonnet.label);
+    await until('his model', () => setpoint.api<Settings>('GET', '/settings'), value => value.ai.alfred_model === 'sonnet');
 
     const archive = settings.getByRole('radiogroup', {name: 'Archive chats after'});
     assert.equal(await archive.getByRole('radio', {checked: true}).textContent(), '30 days');

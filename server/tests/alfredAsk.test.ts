@@ -6,7 +6,7 @@
 // expired at its deadline. A question waiting at a pause shows in its chat wherever it's read (its
 // chat, its row, its tab), a new chat kept for it, until its turn ends; the first answer wins.
 import type {AnswerOut, AskPauseOut} from '@setpoint/shared';
-import {DEFAULT_SETTINGS} from '@setpoint/shared';
+import {CLAUDE_MODELS, DEFAULT_SETTINGS} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {askAlfred, EXPIRED_RESULT, REFUSED_RESULT, STOPPED_RESULT} from '../src/alfred/ask.ts';
@@ -296,7 +296,7 @@ describe('a question waiting elsewhere', () => {
     fake.answer(() => ANSWERED);
     const kept = (await ask(c, {question: 'Hello'})).body.conversation_id;
     const now = isoNow(w.store);
-    const lost = w.store.db.insert(t.alfredConversations).values({provider: 'anthropic', model: 'claude-sonnet-5-6', transcript: {items: [], pending: [], seen: []}, createdAt: now, touchedAt: now}).returning().get().id;
+    const lost = w.store.db.insert(t.alfredConversations).values({provider: 'anthropic', model: CLAUDE_MODELS.sonnet.id, transcript: {items: [], pending: [], seen: []}, createdAt: now, touchedAt: now}).returning().get().id;
     for (const conversationId of [kept, lost]) {
       w.store.db.insert(t.alfredPauses).values({askId: 'ask-before-0001', conversationId, tool: 'search_mail', line: 'Search', createdAt: now, deadline: now, outcome: 'expired'}).run();
     }

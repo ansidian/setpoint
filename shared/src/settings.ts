@@ -77,7 +77,8 @@ export const settingsSchema = z.strictObject({
     cooldown_minutes: z.number().int().min(0).max(OVERDUE_MAX_COOLDOWN),
   }),
   ai: z.strictObject({
-    // Model ids, chosen in Settings › AI. Null uses the built-in choice.
+    // A Claude family by name, chosen in Settings › AI. Null is the default. Read them through
+    // `modelFor` (models.ts), which also takes a version saved before families were.
     triage_model: z.string().min(1).nullable(),
     triage_strong_model: z.string().min(1).nullable(),
     alfred_model: z.string().min(1).nullable(),
@@ -94,7 +95,7 @@ export const settingsSchema = z.strictObject({
     permissions: z.record(z.string().regex(/^[a-z][a-z_]*$/).max(40), z.enum(ALFRED_PERMISSION_STATES)),
   }),
   // News's monthly cap in US dollars (shown in Settings › AI's News group): past it, story
-  // summaries use Claude Haiku 5.5 for the rest of the month.
+  // summaries use Haiku for the rest of the month.
   news: z.strictObject({
     monthly_cap_usd: z.number().min(0).max(1000),
   }),

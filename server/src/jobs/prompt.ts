@@ -1,4 +1,4 @@
-// What Jobs asks Haiku 5.5 about each email and how it reads the answer. Triage has
+// What Jobs asks Haiku about each email and how it reads the answer. Triage has
 // already read the email: Jobs passes on its organisation, platform (`via`), type, kind and summary,
 // and asks only for what triage doesn't keep: the event, the company it names, the role, the
 // requisition ID and the one line ("Interview Tue Oct 13, 2:00 PM"). The answer is read leniently,

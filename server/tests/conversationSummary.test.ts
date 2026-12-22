@@ -2,6 +2,7 @@
 // reads (a table: each email's summary with its snippet), and as triage writes it through the fake Anthropic after the conversation's second email, stale after a third
 // until it's written again; what the reader's head shows (a table: fresh, pending, fallback and why);
 // and a failed call's cause kept beside the summary, for the newest email.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import {describe, expect, test, vi} from 'vitest';
 import * as t from '../src/db/schema.ts';
@@ -171,7 +172,7 @@ describe('triage writes a conversation\'s summary', () => {
     // The open conversation hears of it, under any of its emails.
     expect(liveEvents(world).at(-1)).toMatchObject({type: 'mail', conversations: [first, second]});
     // In the ledger as its own purpose, on Haiku, against the newest email it covers.
-    expect(ledger().map(entry => ({model: entry.model, messageId: entry.messageId}))).toEqual([{model: 'claude-haiku-5-5', messageId: second}]);
+    expect(ledger().map(entry => ({model: entry.model, messageId: entry.messageId}))).toEqual([{model: CLAUDE_MODELS.haiku.id, messageId: second}]);
 
     // A third email: being written again (the head's skeleton) while it waits in Unsorted, until it's written.
     const third = upsertMessages(world.store, world.accountId('Personal'), [world.fetched({threadId: 'thread-cabin', subject: 'Re: Cabin weekend', receivedAt: '2026-10-03T10:00:00.000Z'})], {backfill: false}).inserted[0]!;

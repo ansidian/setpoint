@@ -126,7 +126,7 @@ the lint rule still refuses an import of Jobs from triage.
   the ones after it for up to a day, so a confirmation is read before its update.
 - **How:** [`reader.ts`](reader.ts)'s `JobsReader` runs the one `jobs_read` job on the sync engine,
   queued by a nudge from triage's `onSorted` or by its five-minute rescan. Each email is read once by
-  Haiku 5.5 ([`prompt.ts`](prompt.ts)), written to the ledger as `jobs_emails`, and what it read is
+  Haiku ([`prompt.ts`](prompt.ts)), written to the ledger as `jobs_emails`, and what it read is
   kept in `jobs_emails_read`; [`rules.ts`](rules.ts)'s `planEmail` decides what it makes.
 - **The AI down:** the job fails by the one retry policy and the emails wait; `GET /api/jobs` carries
   `reading` (how many wait, and since when it's down), and a `jobs` event naming nothing goes out when
@@ -154,7 +154,7 @@ the lint rule still refuses an import of Jobs from triage.
   careers page; never a link about the account or the email, or an application's own page, by a
   whole path segment such as `candidates` or `apply`, unless a platform's posting id is in it, since
   that's read by its id), then Greenhouse, Lever and Ashby's public APIs by board name, or
-  GovernmentJobs' search in their place, then Sonnet 5.6 with web search only when those cleanly
+  GovernmentJobs' search in their place, then Sonnet with web search only when those cleanly
   missed, on the platform the application names first, then the employer's careers site, then job
   boards. Haiku checks what a link or a platform found, and
   a page that isn't a posting is `no`, whatever company and role it names, as is one saying the

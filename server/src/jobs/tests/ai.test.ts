@@ -2,7 +2,7 @@
 // whether its models can run, and this month's spend from the ledger in its three parts, counting only
 // Jobs's calls since local midnight on the 1st.
 import type {AiPurpose} from '@setpoint/shared';
-import {jobsAiSchema} from '@setpoint/shared';
+import {CLAUDE_MODELS, jobsAiSchema} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {signedIn, world} from '../../../tests/helpers.ts';
 import {FAKE_KEYS} from '../../../tests/fakeModels.ts';
@@ -11,7 +11,7 @@ import {setSecret} from '../../secrets/store.ts';
 import {jobsApi} from '../api.ts';
 
 const call = (at: string, purpose: AiPurpose, dollars: number, input = 1000, output = 100) => ({
-  at, provider: 'anthropic' as const, model: 'claude-haiku-5-5', purpose, messageId: null, inputTokens: input, outputTokens: output, costMicros: Math.round(dollars * 1_000_000),
+  at, provider: 'anthropic' as const, model: CLAUDE_MODELS.haiku.id, purpose, messageId: null, inputTokens: input, outputTokens: output, costMicros: Math.round(dollars * 1_000_000),
 });
 
 describe('Settings › AI\'s Jobs group (39b)', () => {

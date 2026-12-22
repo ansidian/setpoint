@@ -1,9 +1,9 @@
-// The prefill: Add to calendar and Add as task, opened from the Inbox reader, ask Claude Haiku 5.5
+// The prefill: Add to calendar and Add as task, opened from the Inbox reader, ask Claude Haiku
 // to read the email and fill the proposal's fields. The reader shows the rules' proposal
 // (POST /api/proposals/from-message) under skeletons while this runs, and takes this answer only if
 // it comes within its cutoff.
 //
-// - One call, forced tool, thinking off, at most 400 output tokens. Haiku 5.5 answered in about 0.9 s
+// - One call, forced tool, thinking off, at most 400 output tokens. Haiku answered in about 0.9 s
 //   and within 1.5 s 98% of the time in a measured run on real mail. The call is cut at PREFILL_CALL_MS,
 //   since nothing waits for it longer.
 // - Every value is checked before it's used (src/domain/prefill.ts), and the answer goes through
@@ -14,6 +14,7 @@
 //
 // A dev run asks Anthropic with the dev key, or the dev AI fake when SETPOINT_DEV_AI_URL is set. No
 // test reaches a real model.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import type {ItemKind, ProposalPrefillFailure, ProposalPrefillOut} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {bodyOf} from '../db/bodies.ts';
@@ -30,7 +31,7 @@ import {ProviderError} from '../sync/errors.ts';
 import {anthropicKey} from '../triage/models.ts';
 import {inviteOf, proposeFromMessage} from './proposals.ts';
 
-export const PREFILL_MODEL = 'claude-haiku-5-5';
+export const PREFILL_MODEL = CLAUDE_MODELS.haiku.id;
 export const PREFILL_MAX_OUTPUT_TOKENS = 400;
 // The reader waits 1.5 s. The call may finish a little later and is still cut soon after.
 const PREFILL_CALL_MS = 5000;

@@ -1,8 +1,9 @@
-// Jobs's models and cost. Claude Haiku 5.5 reads each email. Sonnet 5.6 with web search finds a JD,
+// Jobs's models and cost. Claude Haiku reads each email. Sonnet with web search finds a JD,
 // and Haiku again reads it. They run on the Anthropic key in Settings › AI, with no cap. Each call
 // goes in the AI usage ledger as Jobs, in its part: `jobs_emails` for the emails, `jobs_finding_jds`
 // and `jobs_reading_jds` for the JDs. Settings › AI's Jobs group reads them back (board 39b): the
 // three models by name, and this month's spend in its parts.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import type {AiPurpose, JobsAiOut, JobsUsageOut} from '@setpoint/shared';
 import {and, count, gte, inArray, sum} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
@@ -14,7 +15,7 @@ import {isoNow} from '../store.ts';
 import type {Store} from '../store.ts';
 import {aiKeys, anthropicKey} from '../triage/models.ts';
 
-export const JOBS_MODELS = {emails: 'claude-haiku-5-5', finding: 'claude-sonnet-5-6', reading: 'claude-haiku-5-5'} as const;
+export const JOBS_MODELS = {emails: CLAUDE_MODELS.haiku.id, finding: CLAUDE_MODELS.sonnet.id, reading: CLAUDE_MODELS.haiku.id} as const;
 
 export const JOBS_PURPOSES = ['jobs_emails', 'jobs_finding_jds', 'jobs_reading_jds'] as const satisfies readonly AiPurpose[];
 export type JobsPurpose = (typeof JOBS_PURPOSES)[number];

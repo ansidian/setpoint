@@ -1,4 +1,4 @@
-// Every email's search terms. Claude Haiku 5.5 reads the email once and writes what it's about, in
+// Every email's search terms. Claude Haiku reads the email once and writes what it's about, in
 // the user's everyday words, because search only knows an email's own words and the user often
 // searches by meaning. It's apart from triage, because rules-sorted mail may never reach a model
 // and terms are for finding mail, not sorting it. Modelled on the history pass
@@ -18,7 +18,7 @@
 //   in bulk. So it waits until `search-terms --apply` records the go-ahead for this prompt version,
 //   and keeps the terms it has until it's read again.
 // - With no Anthropic key, nothing is queued, terms stay empty and search works from the email's own
-//   words. It's always Haiku 5.5, whatever Settings › AI chooses for triage, so a dearer model can't
+//   words. It's always Haiku, whatever Settings › AI chooses for triage, so a dearer model can't
 //   turn this into a dearer pass. Every call is in the AI usage ledger, purpose `search_terms`.
 import {and, count, desc, eq, isNotNull, isNull, ne, or} from 'drizzle-orm';
 import * as t from '../db/schema.ts';

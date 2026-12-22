@@ -5,7 +5,7 @@
 // Parkside's Sep 30 email", with that email as its source, and "what's the new rent?" → "$2,140 a
 // month, up from $2,060."
 import type {AnswerItemOut, ProposalOut} from '@setpoint/shared';
-import {calendarSearchInput, searchInput} from '@setpoint/shared';
+import {calendarSearchInput, CLAUDE_MODELS, searchInput} from '@setpoint/shared';
 import {eq, inArray} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {askAlfred, STOPPED_NOTE, STOPPED_RESULT, STOPPED_UNSHOWN} from '../src/alfred/ask.ts';
@@ -97,7 +97,7 @@ describe('Alfred answers the sample lease questions through its tools', () => {
     // Three model calls: search, read, answer. Each carried Setpoint's real tool results.
     expect(fake.requests).toHaveLength(3);
     const [opening, afterSearch, afterRead] = fake.requests;
-    expect(opening!.model).toBe('claude-opus-5-6');
+    expect(opening!.model).toBe(CLAUDE_MODELS.opus.id);
     expect(opening!.body.tools.map((tool: {name: string}) => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'complete_task', 'delete_item', 'mark_conversation', 'draft_email', 'revise_draft', 'write_body', 'set_check_in', 'answer']);
     expect(opening!.body.tool_choice).toEqual({type: 'auto'});
     expect(opening!.body.thinking).toEqual({type: 'adaptive', block_binding: {prefix_mismatch_behavior: 'drop_block'}});
@@ -124,7 +124,7 @@ describe('Alfred answers the sample lease questions through its tools', () => {
     expect(resent.at(-1)).toEqual({role: 'user', content: [{type: 'tool_result', tool_use_id: 'toolu_3_0', content: '{"shown":true}'}, {type: 'text', text: RENT_QUESTION}]});
 
     // Every call is in the ledger, as Alfred's.
-    expect(ledger(w).map(row => [row.purpose, row.provider, row.model])).toEqual(Array(4).fill(['alfred', 'anthropic', 'claude-opus-5-6']));
+    expect(ledger(w).map(row => [row.purpose, row.provider, row.model])).toEqual(Array(4).fill(['alfred', 'anthropic', CLAUDE_MODELS.opus.id]));
     expect(ledger(w).every(row => row.costMicros > 0)).toBe(true);
     const thread = await c.send('GET', `/api/alfred/conversations/${first.body.conversation_id}`);
     expect(thread.body).toMatchObject({message_id: null, turns: [{answer: first.body.answer}, {answer: followUp.body.answer}]});
@@ -305,7 +305,6 @@ describe('Alfred\'s other paths', () => {
     expect(noKey.status).toBe(503);
     expect(noKey.body.error).toEqual({code: 'alfred_no_key', message: 'Alfred needs an Anthropic key in Settings › AI.'});
     setSecret(w.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
-    updateSettings(w.store, {ai: {alfred_model: 'claude-sonnet-5-5'}});
 
     fake.answer(() => 'overloaded');
     const overloaded = await ask(c, {question: 'Hi?'});
@@ -318,7 +317,6 @@ describe('Alfred\'s other paths', () => {
     // The failures saved nothing. The refusal and the step limit's calls are in the ledger.
     expect(w.store.db.select().from(t.alfredConversations).all()).toEqual([]);
     expect(ledger(w)).toHaveLength(11);
-    expect(fake.requests[0]!.body.thinking).toEqual({type: 'between_tools'});
 
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Hello.', source_ids: []}}]}));
     const asked = isoNow(w.store);
@@ -335,7 +333,7 @@ describe('Alfred\'s other paths', () => {
     expect((await ask(c, {question: '  '})).status).toBe(400);
   });
 
-  test.each(['claude-sonnet-5-6', 'claude-opus-5-6'])('%s: a follow-up after the date in his instructions changed has the thinking it no longer matches dropped, not refused', async model => {
+  test.each([CLAUDE_MODELS.sonnet.id, CLAUDE_MODELS.opus.id])('%s: a follow-up after the date in his instructions changed has the thinking it no longer matches dropped, not refused', async model => {
     const {w, c, fake} = await alfredWorld();
     updateSettings(w.store, {ai: {alfred_model: model}});
     const refused = {type: 'error', error: {type: 'invalid_request_error', message: 'messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.'}};
@@ -356,12 +354,23 @@ describe('Alfred\'s other paths', () => {
     expect([later.status, later.body.answer]).toEqual([200, 'Hello.']);
   });
 
+  test('a chat begun on an older model goes on with it, and a new one takes the current model', async () => {
+    const {w, c, fake} = await alfredWorld();
+    fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Hello.', source_ids: []}}]}));
+    const thread = (await ask(c, {question: 'Hi?'})).body.conversation_id;
+    w.store.db.update(t.alfredConversations).set({model: 'claude-sonnet-5-5'}).where(eq(t.alfredConversations.id, thread)).run();
+    expect((await ask(c, {question: 'And?', conversation_id: thread})).status).toBe(200);
+    expect((await ask(c, {question: 'Hi?'})).status).toBe(200);
+    expect(fake.requests.map(request => request.model)).toEqual([CLAUDE_MODELS.opus.id, 'claude-sonnet-5-5', CLAUDE_MODELS.opus.id]);
+    expect(fake.requests[1]!.body.thinking).toEqual({type: 'between_tools'});
+  });
+
   test('what OpenAI left: a saved GPT model asks Claude\'s default, and a thread begun there reads but has ended', async () => {
     const {w, c, fake} = await alfredWorld();
     updateSettings(w.store, {ai: {alfred_model: 'gpt-5.5'}});
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Hello.', source_ids: []}}]}));
     expect((await ask(c, {question: 'Hi?'})).body.answer).toBe('Hello.');
-    expect(fake.requests.map(request => request.model)).toEqual(['claude-opus-5-6']);
+    expect(fake.requests.map(request => request.model)).toEqual([CLAUDE_MODELS.opus.id]);
     expect(getSettings(w.store).ai.alfred_model).toBe('gpt-5.5');
 
     const now = isoNow(w.store);

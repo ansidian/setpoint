@@ -1,6 +1,7 @@
 // The model client against the fake Anthropic (tests/fakeModels.ts): the request shapes
 // (forced tool, thinking off, cacheable prefix), usage and the provider's refusals as the retry
 // policy's kinds. Plus the ledger's cost table, and what a model saved for OpenAI now reads as.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {chooseAlfredModel} from '../src/alfred/models.ts';
 import {costMicros} from '../src/domain/aiCost.ts';
@@ -9,6 +10,8 @@ import type {ModelRequest} from '../src/providers/ai/index.ts';
 import {ProviderError} from '../src/sync/errors.ts';
 import {chooseTriageModels} from '../src/triage/models.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
+
+const CURRENT = Object.values(CLAUDE_MODELS).map(model => model.id);
 
 const TOOL = {name: 'submit_email_triage', description: 'Submit one triage decision.', schema: {type: 'object', properties: {lane: {type: 'string'}}, required: ['lane']}};
 const request = (changes: Partial<ModelRequest> = {}): ModelRequest => ({
@@ -46,7 +49,7 @@ describe('anthropicClient', () => {
     });
   });
 
-  test.each<[string, Record<string, unknown>, Record<string, unknown> | undefined]>([
+  const ASKED: [string, Record<string, unknown>, Record<string, unknown> | undefined][] = [
     // model, tool_choice, thinking (claude-api skill: the newest models refuse a forced tool, and
     // Sonnet 5.5 turns thinking off with between_tools, and Opus 5.5 and the 5.6 models can't turn it off)
     ['claude-haiku-5-5', {type: 'tool', name: 'submit_email_triage'}, {type: 'disabled'}],
@@ -55,7 +58,8 @@ describe('anthropicClient', () => {
     ['claude-sonnet-5-6', {type: 'auto'}, undefined],
     ['claude-opus-5-6', {type: 'auto'}, undefined],
     ['claude-fable-5-1', {type: 'auto'}, undefined],
-  ])('%s is asked as it accepts', async (model, toolChoice, thinking) => {
+  ];
+  test.each(ASKED)('%s is asked as it accepts', async (model, toolChoice, thinking) => {
     const fake = await fakeModels();
     fake.answer(() => ({tool: {lane: 'fyi'}}));
     await anthropicClient({apiKey: FAKE_KEYS.anthropic, baseUrl: fake.endpoints.anthropic}).call(request({model}));
@@ -63,7 +67,7 @@ describe('anthropicClient', () => {
     expect(fake.requests[0]!.body.thinking).toEqual(thinking);
   });
 
-  test.each<[string, number, Record<string, unknown> | undefined]>([
+  const ROOM: [string, number, Record<string, unknown> | undefined][] = [
     // model, max_tokens for a 1400-token answer, output_config. Sonnet and Opus 5.6 always think,
     // and thinking counts toward max_tokens, so they think little and get room for it.
     ['claude-haiku-5-5', 1400, undefined],
@@ -71,7 +75,14 @@ describe('anthropicClient', () => {
     ['claude-opus-5-5', 1400, undefined],
     ['claude-sonnet-5-6', 5400, {effort: 'low'}],
     ['claude-opus-5-6', 5400, {effort: 'low'}],
-  ])('%s has room to answer after any thinking', async (model, maxTokens, outputConfig) => {
+  ];
+  // A release can refuse what the last one took, so a new current model gets its rows, from
+  // Anthropic's docs, before it ships (shared/src/models.ts).
+  test.each(CURRENT)('%s, a current model, has its request checked in both tables', model => {
+    expect([ASKED, ROOM].map(table => table.some(([id]) => id === model))).toEqual([true, true]);
+  });
+
+  test.each(ROOM)('%s has room to answer after any thinking', async (model, maxTokens, outputConfig) => {
     const fake = await fakeModels();
     fake.answer(() => ({tool: {lane: 'fyi'}}));
     await anthropicClient({apiKey: FAKE_KEYS.anthropic, baseUrl: fake.endpoints.anthropic}).call(request({model}));
@@ -170,6 +181,10 @@ describe('anthropicClient with web search', () => {
 });
 
 describe('costMicros', () => {
+  test.each(CURRENT)('%s, a current model, has a price', model => {
+    expect(costMicros(model, {inputTokens: 1000, outputTokens: 100, cachedTokens: 0, cacheWriteTokens: 0})).toBeGreaterThan(0);
+  });
+
   test.each<[string, string, [number, number, number, number], number | null]>([
     // name, model, [input, output, cached, cache writes], micro-dollars
     ['Haiku 5.5: $0.10 in, $0.50 out per million', 'claude-haiku-5-5', [10_000, 2000, 0, 0], 1000 + 1000],
@@ -198,9 +213,9 @@ describe('a model saved while OpenAI was a provider', () => {
   test('reads as no choice: with the key, Claude\'s defaults', () => {
     const keys = {anthropic: true, openai: false};
     expect(chooseTriageModels(ai, keys)).toEqual({
-      cheap: {provider: 'anthropic', model: 'claude-sonnet-5-6'}, strong: {provider: 'anthropic', model: 'claude-opus-5-6'}, history: {provider: 'anthropic', model: 'claude-haiku-5-5'}, missing: null,
+      cheap: {provider: 'anthropic', model: CLAUDE_MODELS.sonnet.id}, strong: {provider: 'anthropic', model: CLAUDE_MODELS.opus.id}, history: {provider: 'anthropic', model: CLAUDE_MODELS.haiku.id}, missing: null,
     });
-    expect(chooseAlfredModel(ai, keys)).toEqual({choice: {provider: 'anthropic', model: 'claude-opus-5-6'}, missing: null});
+    expect(chooseAlfredModel(ai, keys)).toEqual({choice: {provider: 'anthropic', model: CLAUDE_MODELS.opus.id}, missing: null});
   });
 
   test('without the key, nothing to ask, and it asks for Anthropic\'s', () => {

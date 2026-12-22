@@ -6,14 +6,14 @@
 // version given every organisation misread more and repeated itself less in a query understanding
 // test. Dates aren't the model's. The grammar reads them (dateChip), the same every time, and the
 // model only says when the words the grammar took for a date are really a name.
-import {MESSAGE_TYPES} from '@setpoint/shared';
+import {CLAUDE_MODELS, MESSAGE_TYPES} from '@setpoint/shared';
 import type {MessageType} from '@setpoint/shared';
 import {wordsOf} from '../domain/searchChips.ts';
 import {FILLER_WORDS} from '../domain/searchMatch.ts';
 import type {ToolSpec} from '../providers/ai/index.ts';
 
 export const SEARCH_READING_PROMPT_VERSION = 1;
-export const SEARCH_READING_MODEL = 'claude-haiku-5-5';
+export const SEARCH_READING_MODEL = CLAUDE_MODELS.haiku.id;
 export const SEARCH_READING_MAX_OUTPUT_TOKENS = 300;
 
 // The best keyword matches facets are counted over, and how many of each the model is shown.

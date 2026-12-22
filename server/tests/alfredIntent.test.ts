@@ -5,6 +5,7 @@
 // check: its request holds only the user's last three typed messages, the kind of thing and how many.
 // Asked, he makes it; not asked, can't tell or a failed call, it drops to the pause Ask uses. A chat
 // that hasn't read mail meets no check, and a row on Ask just asks.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import type {AnswerOut, AskPauseOut} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
@@ -169,9 +170,9 @@ describe('the intent check', () => {
     expect(question.pauses).toEqual([]);
     expect(out.drafts).toHaveLength(1);
     expect(world.fake.intents).toHaveLength(1);
-    expect(world.fake.intents[0]!.model).toBe('claude-sonnet-5-6');
+    expect(world.fake.intents[0]!.model).toBe(CLAUDE_MODELS.sonnet.id);
     expect(world.fake.intents[0]!.body.tools.map((tool: {name: string}) => tool.name)).toEqual([INTENT_TOOL_NAME]);
-    expect(usage(world).filter(row => row.purpose === 'alfred_intent')).toMatchObject([{model: 'claude-sonnet-5-6', messageId: null}]);
+    expect(usage(world).filter(row => row.purpose === 'alfred_intent')).toMatchObject([{model: CLAUDE_MODELS.sonnet.id, messageId: null}]);
   });
 
   test.each<[string, FakeAnswer]>([

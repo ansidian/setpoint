@@ -1,10 +1,11 @@
 // What a model is told to write as an email's search terms (src/search/terms.ts), and how its answer
 // becomes the `search_terms` column. A change to the prompt bumps SEARCH_TERMS_PROMPT_VERSION, so the
 // mail it should be run on again can be told from the mail that has it.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import type {ToolSpec} from '../providers/ai/index.ts';
 
 export const SEARCH_TERMS_PROMPT_VERSION = 1;
-export const SEARCH_TERMS_MODEL = 'claude-haiku-5-5';
+export const SEARCH_TERMS_MODEL = CLAUDE_MODELS.haiku.id;
 export const SEARCH_TERMS_MAX_OUTPUT_TOKENS = 300;
 
 // How much of the clean body the model reads.

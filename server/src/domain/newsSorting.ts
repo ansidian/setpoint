@@ -5,7 +5,7 @@
 // search's matching. Pure, so each is tested as a table. src/news/sorter.ts asks the models and
 // keeps what these decide.
 import type {NewsHazard, NewsSection} from '@setpoint/shared';
-import {NEWS_HAZARDS, NEWS_SECTIONS} from '@setpoint/shared';
+import {CLAUDE_MODELS, NEWS_HAZARDS, NEWS_SECTIONS} from '@setpoint/shared';
 import {SUBJECT_SECTION} from './news.ts';
 import {distanceKm, outletOf} from './newsIngest.ts';
 import {fold, wordsOf} from './searchChips.ts';
@@ -73,7 +73,7 @@ export interface KeynoteNote {
   allDay: boolean;
 }
 
-/** The model's reading of one article (Claude Haiku 5.5): Haiku's fact notes, which stories are written from. */
+/** The model's reading of one article (Claude Haiku): Haiku's fact notes, which stories are written from. */
 export interface ArticleNotes {
   sections: NewsSection[];
   kind: ArticleKind;
@@ -466,7 +466,7 @@ export const WRITE_GATE = 40;
 /** Whether a story waits unwritten under the gate. */
 export const belowWriteGate = (story: {writtenAt: string | null; importance: number}) => story.writtenAt === null && story.importance < WRITE_GATE;
 
-export const NEWS_MODELS = {articles: 'claude-haiku-5-5', stories: 'claude-sonnet-5-6'} as const;
+export const NEWS_MODELS = {articles: CLAUDE_MODELS.haiku.id, stories: CLAUDE_MODELS.sonnet.id} as const;
 
 /** Which model writes stories and judges their importance: Sonnet, until this month's News spend reaches the cap. Then Haiku for the rest of the month. */
 export function summaryModel(spentUsd: number, capUsd: number): string {

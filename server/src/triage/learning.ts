@@ -1,7 +1,7 @@
 // The learning loop over the record (src/domain/learning.ts has the rules): pattern
 // prompts from repeated Done without opening, Yes into a learned rule and No into quiet, the rules
 // Settings › Mail lists (written and learned), and Settings › AI's overview.
-import {AI_MODELS} from '@setpoint/shared';
+import {CLAUDE_MODELS, DEFAULT_FAMILIES, MODEL_FAMILIES} from '@setpoint/shared';
 import type {AiOut, PatternPromptOut, RuleInput, RuleOut, RuleUpdateInput, RuleWaiting} from '@setpoint/shared';
 import {and, count, eq, gte, inArray, isNotNull, isNull, sql, sum} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
@@ -236,19 +236,12 @@ export function aiOverview(store: Store): AiOut {
   const keys = aiKeys(store);
   const ai = getSettings(store).ai;
   const chosen = chooseTriageModels(ai, keys);
-  // Each model's Default, as if nothing were chosen.
-  const unchosen = {...ai, triage_model: null, triage_strong_model: null, history_model: null, alfred_model: null};
-  const builtIn = chooseTriageModels(unchosen, keys);
   const since = new Date(store.now().getTime() - 30 * 86_400_000).toISOString();
   const usage = store.db.select({calls: count(), input: sum(t.aiUsage.inputTokens), output: sum(t.aiUsage.outputTokens), cost: sum(t.aiUsage.costMicros)})
     .from(t.aiUsage).where(gte(t.aiUsage.at, since)).get();
   return {
     keys, triage: {cheap: chosen.cheap, strong: chosen.strong, history: chosen.history}, alfred: chooseAlfredModel(ai, keys).choice,
-    defaults: {
-      triage_model: builtIn.cheap?.model ?? null, triage_strong_model: builtIn.strong?.model ?? null, history_model: builtIn.history?.model ?? null,
-      alfred_model: chooseAlfredModel(unchosen, keys).choice?.model ?? null,
-    },
-    models: AI_MODELS.filter(model => model.provider === 'anthropic'),
+    defaults: DEFAULT_FAMILIES, models: MODEL_FAMILIES.map(family => ({family, ...CLAUDE_MODELS[family]})),
     usage_30_days: {calls: usage?.calls ?? 0, input_tokens: Number(usage?.input ?? 0), output_tokens: Number(usage?.output ?? 0), cost_usd: Number(usage?.cost ?? 0) / 1_000_000},
     news: newsAiOverview(store), usage_this_month: usageThisMonth(store),
   };

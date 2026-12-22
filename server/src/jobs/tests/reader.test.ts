@@ -3,7 +3,7 @@
 // set of invented emails making the expected applications, events and Needs you items, read once and
 // never again, the ledger, the AI down and back, a key missing, a missed nudge, a status set by hand,
 // blocked emails, emails held behind one triage hasn't sorted, and that Jobs is passive.
-import {jobsPageSchema} from '@setpoint/shared';
+import {CLAUDE_MODELS, jobsPageSchema} from '@setpoint/shared';
 import {and, asc, eq, inArray, lte} from 'drizzle-orm';
 import {describe, expect, test, vi} from 'vitest';
 import {FAKE_KEYS, fakeModels} from '../../../tests/fakeModels.ts';
@@ -192,13 +192,13 @@ describe('a recorded set of invented emails', () => {
     expect(s.read('fabrikam-applied')).toMatchObject({event: 'confirmation', company: 'Fabrikam Labs', titleKey: 'software engineer ii', requisitionId: '2026-1042'});
     const asked = s.jobsRequests();
     expect(asked).toHaveLength(21);
-    expect(asked.every(request => request.model === 'claude-haiku-5-5')).toBe(true);
+    expect(asked.every(request => request.model === CLAUDE_MODELS.haiku.id)).toBe(true);
     expect(asked.map(subjectOf)).not.toContain('Your order has shipped');
 
     // The ledger counts each as Jobs's "emails", with its email.
     const ledger = s.store.db.select().from(t.aiUsage).where(eq(t.aiUsage.purpose, 'jobs_emails')).all();
     expect(ledger).toHaveLength(21);
-    expect(ledger[0]).toMatchObject({provider: 'anthropic', model: 'claude-haiku-5-5', messageId: byKey('tailspin-match'), inputTokens: 700, outputTokens: 60});
+    expect(ledger[0]).toMatchObject({provider: 'anthropic', model: CLAUDE_MODELS.haiku.id, messageId: byKey('tailspin-match'), inputTokens: 700, outputTokens: 60});
     expect(ledger[0]!.costMicros).toBeGreaterThan(0);
 
     // A second pass reads nothing again and charges nothing.

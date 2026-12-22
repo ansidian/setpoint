@@ -9,7 +9,7 @@
 //   oldest first, one at a time, so a confirmation is read before its update. Older mail is the
 //   history pass's (./history.ts). This worker reads it the same way, keyed `jobs_history`, with its
 //   own window and `fromHistory`.
-// - Each email is read once by Haiku 5.5 (./prompt.ts), written to the ledger as Jobs's "emails", and
+// - Each email is read once by Haiku (./prompt.ts), written to the ledger as Jobs's "emails", and
 //   never charged for again. The rules (./rules.ts planEmail) decide what it does.
 // - The AI down: the job fails by the one retry policy and the emails wait, counted on the page. A
 //   missing or refused key waits for Settings › AI. They're read once it's back.
@@ -189,7 +189,7 @@ export function applyReading(store: Store, email: JobsEmail, reading: EmailReadi
   });
 }
 
-/** Asks Haiku 5.5 with Jobs's prompt, each call written to the ledger as `jobs_emails` and to the reader's health. */
+/** Asks Haiku with Jobs's prompt, each call written to the ledger as `jobs_emails` and to the reader's health. */
 export function askHaiku(store: Store, {client, model}: {client: ModelClient; model: string}, signal?: AbortSignal): AskJobs {
   return async email => {
     const answer = await client.call({

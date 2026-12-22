@@ -1,6 +1,7 @@
 // The one-time extraction pass over backfilled history, with the history model faked: it
 // starts once the backfills are done and a key is set, fills what the history pass guessed without
 // touching the lane, resumes after a restart, and never charges for an email twice.
+import {CLAUDE_MODELS} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import {expect, test, vi} from 'vitest';
 import * as t from '../src/db/schema.ts';
@@ -62,7 +63,7 @@ test('it starts once the backfills are done and a key is set, and fills fields w
   expect(world.message(rejection).extractedAt).not.toBeNull();
   expect(world.message(locked)).toMatchObject({lane: 'fyi', protected: true, kind: 'security', organisation: 'Google', type: 'alert', securityFacts: {what: 'Password changed', device: 'Pixel 9'}});
   // Only the history model (Haiku 5.5 by default, not triage's Sonnet), once per email, every call in the ledger.
-  expect(fake.requests.map(request => request.model)).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5']);
+  expect(fake.requests.map(request => request.model)).toEqual([CLAUDE_MODELS.haiku.id, CLAUDE_MODELS.haiku.id]);
   expect(ledger().map(entry => entry.messageId).sort()).toEqual([rejection, locked].sort());
 
 });
@@ -95,13 +96,13 @@ test('a dev run never starts it by itself, with the backfills done and a key set
 test('Settings › AI can choose the history pass\'s model', async () => {
   const {fake, world, history, finishBackfill} = await setup();
   fake.answer(() => reading({}));
-  updateSettings(world.store, {ai: {history_model: 'claude-sonnet-5-6'}});
+  updateSettings(world.store, {ai: {history_model: 'sonnet'}});
   history('Your application for Data Engineer Intern');
   setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
   finishBackfill();
   world.advance(5 * 60_000);
   await world.drain();
-  expect(fake.requests.map(request => request.model)).toEqual(['claude-sonnet-5-6']);
+  expect(fake.requests.map(request => request.model)).toEqual([CLAUDE_MODELS.sonnet.id]);
 });
 
 test('it resumes after a restart and never charges for an email twice', async () => {

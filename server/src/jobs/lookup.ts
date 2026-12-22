@@ -8,9 +8,9 @@
 //   closed, whoever asks. Each lookup is its own `jobs_read` job on the sync engine, keyed
 //   `jobs_jd:<application>`, so one that fails waits out its own backoff.
 // - Where, in order: the email's own links, then Greenhouse, Lever and Ashby's public job APIs, or
-//   GovernmentJobs' site-wide search for an application through it. Then comes Sonnet 5.6 with
+//   GovernmentJobs' site-wide search for an application through it. Then comes Sonnet with
 //   Claude's web search, only when those cleanly missed (./lookupRules.ts).
-// - The check: Haiku 5.5 weighs what a link or a platform found. Sonnet's search judges its own.
+// - The check: Haiku weighs what a link or a platform found. Sonnet's search judges its own.
 //   Confident is saved silently. Unsure saves nothing and offers up to three candidates as a JD to
 //   confirm in Needs you. Finding nothing is "No JD found", never retried on its own. The one retry policy
 //   retries a lookup that failed (the network, a 5xx, a 429, a timeout, the AI down) with backoff.
@@ -20,7 +20,7 @@
 //   offered. One that reads goes to Haiku, who can only drop it, never save it. One that came back
 //   `unreadable` is recorded so, and the picker says so. One it couldn't reach isn't.
 // - The saved JD: its full text as markdown, its link (none for one pasted with no
-//   pick), when and how it was found, and what Haiku 5.5 read in it. It's never overwritten: only Not
+//   pick), when and how it was found, and what Haiku read in it. It's never overwritten: only Not
 //   this posting takes one away.
 // - Picks: a candidate the user picks is read and saved without a check (`requestPick`). What the
 //   user turned down is never saved or offered again. A lookup writes only while its application is

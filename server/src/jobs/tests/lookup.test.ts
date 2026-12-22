@@ -5,7 +5,7 @@
 // leaves them. What it covers: confident, unsure (three at most), not found and failed, a failed
 // lookup retrying while a not-found one doesn't, a saved JD never overwritten, Look it up by hand on a
 // closed application, and the seed loading with its numbers and triggering nothing.
-import {jobsChangeSchema, jobsPageSchema, MAX_PASTED_CHARS, SEED_NOW} from '@setpoint/shared';
+import {CLAUDE_MODELS, jobsChangeSchema, jobsPageSchema, MAX_PASTED_CHARS, SEED_NOW} from '@setpoint/shared';
 import {and, asc, eq, like, lte} from 'drizzle-orm';
 import {describe, expect, test, vi} from 'vitest';
 import {FAKE_KEYS, fakeModels} from '../../../tests/fakeModels.ts';
@@ -44,7 +44,7 @@ const LUCERNE_READING = {
 /** Sonnet's answer with its web search, in the tool's real shape: the query, the results, then its answer's tool. */
 function searched(candidates: unknown[], searches = 2): FakeAnswer {
   return {status: 200, body: {
-    id: 'msg_search', type: 'message', role: 'assistant', model: 'claude-sonnet-5-6', stop_reason: 'tool_use', stop_sequence: null,
+    id: 'msg_search', type: 'message', role: 'assistant', model: CLAUDE_MODELS.sonnet.id, stop_reason: 'tool_use', stop_sequence: null,
     content: [
       {type: 'text', text: 'I\'ll look for the posting on the employer\'s careers site.'},
       {type: 'server_tool_use', id: 'srvtoolu_01', name: 'web_search', input: {query: 'Fabrikam Data Analyst Atlanta careers'}},
@@ -155,7 +155,7 @@ describe('confident', () => {
     expect(s.web.asked()).toEqual(['api.greenhouse.example/v1/boards/lucernepublishing/jobs']);
     expect(s.asked()).toEqual(['submit_posting_check', 'submit_posting_reading']);
     const check = s.models.requests[0]!;
-    expect(check.model).toBe('claude-haiku-5-5');
+    expect(check.model).toBe(CLAUDE_MODELS.haiku.id);
     expect(check.input).toContain('thank you for applying to Junior Developer at Lucerne Publishing in New York');
     // Both titles that could be it, the exact one first. Never the Senior Editor.
     const exact = check.input.indexOf('https://greenhouse.example/lucernepublishing/jobs/5520391');
@@ -178,8 +178,8 @@ describe('confident', () => {
     expect(liveEvents(s.w).filter(event => event.type === 'jobs')).toEqual([{type: 'jobs', applications: [id], needs_you: []}]);
     // The check and the reading are Jobs's "reading JDs", at Haiku's price.
     expect(s.ledger().map(row => [row.purpose, row.model, row.costMicros])).toEqual([
-      ['jobs_reading_jds', 'claude-haiku-5-5', costMicros('claude-haiku-5-5', {inputTokens: 2400, outputTokens: 40, cachedTokens: 0, cacheWriteTokens: 0})],
-      ['jobs_reading_jds', 'claude-haiku-5-5', costMicros('claude-haiku-5-5', {inputTokens: 1800, outputTokens: 260, cachedTokens: 0, cacheWriteTokens: 0})],
+      ['jobs_reading_jds', CLAUDE_MODELS.haiku.id, costMicros(CLAUDE_MODELS.haiku.id, {inputTokens: 2400, outputTokens: 40, cachedTokens: 0, cacheWriteTokens: 0})],
+      ['jobs_reading_jds', CLAUDE_MODELS.haiku.id, costMicros(CLAUDE_MODELS.haiku.id, {inputTokens: 1800, outputTokens: 260, cachedTokens: 0, cacheWriteTokens: 0})],
     ]);
   });
 
@@ -250,15 +250,15 @@ describe('confident', () => {
     // Workday: no platform to ask, so search. Sonnet's own verdict, so no check.
     expect(s.asked()).toEqual(['submit_posting_search', 'submit_posting_reading']);
     const search = s.models.requests[0]!;
-    expect(search.model).toBe('claude-sonnet-5-6');
+    expect(search.model).toBe(CLAUDE_MODELS.sonnet.id);
     expect(search.body).toMatchObject({tools: [{type: 'web_search_20260209', name: 'web_search', max_uses: 5}, {name: 'submit_posting_search'}], tool_choice: {type: 'auto'}});
     expect(s.web.asked()).toEqual(['fabrikam.example/careers/data-analyst-2291']);
     expect(applicationDetail(s.store, id).posting).toMatchObject({source: 'search', platform: null, link: 'https://fabrikam.example/careers/data-analyst-2291', workplace_detail: '2 days'});
     expect(s.posting(id)!.fullText).toMatch(/^## The role\n\nFabrikam's analytics team/);
     // Finding JDs: Sonnet's tokens and its two searches at $10 per 1,000.
     expect(s.ledger().map(row => [row.purpose, row.model, row.costMicros])).toEqual([
-      ['jobs_finding_jds', 'claude-sonnet-5-6', 5200 * 2 + 310 * 10 + 2 * 10_000],
-      ['jobs_reading_jds', 'claude-haiku-5-5', costMicros('claude-haiku-5-5', {inputTokens: 1800, outputTokens: 260, cachedTokens: 0, cacheWriteTokens: 0})],
+      ['jobs_finding_jds', CLAUDE_MODELS.sonnet.id, 5200 * 2 + 310 * 10 + 2 * 10_000],
+      ['jobs_reading_jds', CLAUDE_MODELS.haiku.id, costMicros(CLAUDE_MODELS.haiku.id, {inputTokens: 1800, outputTokens: 260, cachedTokens: 0, cacheWriteTokens: 0})],
     ]);
   });
 
@@ -536,7 +536,7 @@ describe('a search\'s candidates are opened before they\'re offered', () => {
     await s.drain();
     // Never promoted: Haiku's match isn't saved, and nothing reads it.
     expect(s.asked()).toEqual(['submit_posting_search', 'submit_posting_check']);
-    expect(s.models.requests[1]!.model).toBe('claude-haiku-5-5');
+    expect(s.models.requests[1]!.model).toBe(CLAUDE_MODELS.haiku.id);
     expect(s.models.requests[1]!.input).toContain('Candidate 1, on Fabrikam Careers: https://fabrikam.example/careers/jobs/1\nTitle: Data Analyst\nLocation: Atlanta, GA\nPosted: 2026-09-29');
     expect(s.posting(id)).toBeUndefined();
     expect(links(s, id)).toEqual([one(2).url, one(3).url]);
@@ -824,7 +824,7 @@ describe('the posting pasted in', () => {
     const before = liveEvents(s.w).length;
     s.w.advance(30_000);
     await s.drain();
-    expect(s.models.requests.at(-1)!.model).toBe('claude-haiku-5-5');
+    expect(s.models.requests.at(-1)!.model).toBe(CLAUDE_MODELS.haiku.id);
     expect(s.models.requests.at(-1)!.input).toContain('## About the role');
     expect(applicationDetail(s.store, id).posting).toMatchObject({
       summary: READ.summary, location: 'Atlanta, GA', workplace: 'hybrid', workplace_detail: '2 days', salary: '$70,000–$82,000', must_haves: ['SQL'], nice_to_haves: ['Python'],
