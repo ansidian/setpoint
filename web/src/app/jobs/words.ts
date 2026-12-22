@@ -390,7 +390,7 @@ export function historySetting(history: JobsHistoryOut, now: number, timeZone: s
 export const fromHistorySetting = (waiting: number) =>
   (waiting ? `${waiting.toLocaleString('en-US')} waiting in Needs you, what the pass wasn't sure of` : 'None waiting in Needs you');
 
-/** A model's name and how it runs: "Claude Sonnet 5.5 with web search". */
+/** A model's name and how it runs: "Claude Sonnet 5.6 with web search". */
 export const jobsModelWith = (label: string, search = false) => (search ? `${label} with web search` : label);
 
 /**

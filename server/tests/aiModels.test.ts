@@ -198,9 +198,9 @@ describe('a model saved while OpenAI was a provider', () => {
   test('reads as no choice: with the key, Claude\'s defaults', () => {
     const keys = {anthropic: true, openai: false};
     expect(chooseTriageModels(ai, keys)).toEqual({
-      cheap: {provider: 'anthropic', model: 'claude-sonnet-5-5'}, strong: {provider: 'anthropic', model: 'claude-opus-5-5'}, history: {provider: 'anthropic', model: 'claude-haiku-5-5'}, missing: null,
+      cheap: {provider: 'anthropic', model: 'claude-sonnet-5-6'}, strong: {provider: 'anthropic', model: 'claude-opus-5-6'}, history: {provider: 'anthropic', model: 'claude-haiku-5-5'}, missing: null,
     });
-    expect(chooseAlfredModel(ai, keys)).toEqual({choice: {provider: 'anthropic', model: 'claude-opus-5-5'}, missing: null});
+    expect(chooseAlfredModel(ai, keys)).toEqual({choice: {provider: 'anthropic', model: 'claude-opus-5-6'}, missing: null});
   });
 
   test('without the key, nothing to ask, and it asks for Anthropic\'s', () => {

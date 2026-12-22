@@ -8,7 +8,7 @@
 //   closed, whoever asks. Each lookup is its own `jobs_read` job on the sync engine, keyed
 //   `jobs_jd:<application>`, so one that fails waits out its own backoff.
 // - Where, in order: the email's own links, then Greenhouse, Lever and Ashby's public job APIs, or
-//   GovernmentJobs' site-wide search for an application through it. Then comes Sonnet 5.5 with
+//   GovernmentJobs' site-wide search for an application through it. Then comes Sonnet 5.6 with
 //   Claude's web search, only when those cleanly missed (./lookupRules.ts).
 // - The check: Haiku 5.5 weighs what a link or a platform found. Sonnet's search judges its own.
 //   Confident is saved silently. Unsure saves nothing and offers up to three candidates as a JD to

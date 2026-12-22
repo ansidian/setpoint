@@ -2,7 +2,7 @@
 // answers, leniently, as Jobs reads an email's (./prompt.ts):
 // - Haiku 5.5 checks the candidates the email's link or a platform found against the application
 //   (company, normalised title, location, date): each is the posting, might be, or isn't.
-// - Only when those miss, Sonnet 5.5 with Claude's web search searches. It judges what it finds
+// - Only when those miss, Sonnet 5.6 with Claude's web search searches. It judges what it finds
 //   itself, with the same three verdicts. Haiku then checks the pages of those it wasn't sure of,
 //   which can only drop one.
 // - Haiku 5.5 reads the saved JD: location and setting, salary if stated, must-haves, nice-to-haves

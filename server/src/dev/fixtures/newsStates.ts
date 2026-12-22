@@ -132,7 +132,7 @@ export function newsFirstRun({db}: OpenDatabase) {
 
 export function newsCapped({db}: OpenDatabase) {
   db.insert(t.aiUsage).values({
-    at: zoned('2026-10-07', '06:00'), provider: 'anthropic', model: 'claude-sonnet-5-5', purpose: 'news_stories', messageId: null,
+    at: zoned('2026-10-07', '06:00'), provider: 'anthropic', model: 'claude-sonnet-5-6', purpose: 'news_stories', messageId: null,
     inputTokens: 700_000, outputTokens: 70_000, costMicros: 22_000_000,
   }).run();
 }

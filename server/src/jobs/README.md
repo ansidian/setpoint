@@ -154,7 +154,7 @@ the lint rule still refuses an import of Jobs from triage.
   careers page; never a link about the account or the email, or an application's own page, by a
   whole path segment such as `candidates` or `apply`, unless a platform's posting id is in it, since
   that's read by its id), then Greenhouse, Lever and Ashby's public APIs by board name, or
-  GovernmentJobs' search in their place, then Sonnet 5.5 with web search only when those cleanly
+  GovernmentJobs' search in their place, then Sonnet 5.6 with web search only when those cleanly
   missed, on the platform the application names first, then the employer's careers site, then job
   boards. Haiku checks what a link or a platform found, and
   a page that isn't a posting is `no`, whatever company and role it names, as is one saying the

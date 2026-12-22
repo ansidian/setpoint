@@ -97,10 +97,10 @@ describe('Alfred answers the sample lease questions through its tools', () => {
     // Three model calls: search, read, answer. Each carried Setpoint's real tool results.
     expect(fake.requests).toHaveLength(3);
     const [opening, afterSearch, afterRead] = fake.requests;
-    expect(opening!.model).toBe('claude-opus-5-5');
+    expect(opening!.model).toBe('claude-opus-5-6');
     expect(opening!.body.tools.map((tool: {name: string}) => tool.name)).toEqual(['search_mail', 'get_email', 'read_attachment', 'list_items', 'search_calendar', 'propose_item', 'propose_change', 'complete_task', 'delete_item', 'mark_conversation', 'draft_email', 'revise_draft', 'write_body', 'set_check_in', 'answer']);
     expect(opening!.body.tool_choice).toEqual({type: 'auto'});
-    expect(opening!.body.thinking).toBeUndefined();
+    expect(opening!.body.thinking).toEqual({type: 'adaptive', block_binding: {prefix_mismatch_behavior: 'drop_block'}});
     expect(opening!.body.system[0].text).toContain('Today is 2026-10-07 (America/Los_Angeles)');
     const searched = JSON.parse(read(afterSearch!).results[0]!.output);
     expect(searched).toMatchObject({searched: 'lease renewal', total: 2});
@@ -124,7 +124,7 @@ describe('Alfred answers the sample lease questions through its tools', () => {
     expect(resent.at(-1)).toEqual({role: 'user', content: [{type: 'tool_result', tool_use_id: 'toolu_3_0', content: '{"shown":true}'}, {type: 'text', text: RENT_QUESTION}]});
 
     // Every call is in the ledger, as Alfred's.
-    expect(ledger(w).map(row => [row.purpose, row.provider, row.model])).toEqual(Array(4).fill(['alfred', 'anthropic', 'claude-opus-5-5']));
+    expect(ledger(w).map(row => [row.purpose, row.provider, row.model])).toEqual(Array(4).fill(['alfred', 'anthropic', 'claude-opus-5-6']));
     expect(ledger(w).every(row => row.costMicros > 0)).toBe(true);
     const thread = await c.send('GET', `/api/alfred/conversations/${first.body.conversation_id}`);
     expect(thread.body).toMatchObject({message_id: null, turns: [{answer: first.body.answer}, {answer: followUp.body.answer}]});
@@ -361,7 +361,7 @@ describe('Alfred\'s other paths', () => {
     updateSettings(w.store, {ai: {alfred_model: 'gpt-5.5'}});
     fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'Hello.', source_ids: []}}]}));
     expect((await ask(c, {question: 'Hi?'})).body.answer).toBe('Hello.');
-    expect(fake.requests.map(request => request.model)).toEqual(['claude-opus-5-5']);
+    expect(fake.requests.map(request => request.model)).toEqual(['claude-opus-5-6']);
     expect(getSettings(w.store).ai.alfred_model).toBe('gpt-5.5');
 
     const now = isoNow(w.store);

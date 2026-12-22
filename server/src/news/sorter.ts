@@ -9,7 +9,7 @@
 //    headline a day apart with the same count and place). Haiku confirms whether it's the same
 //    event, what facts it brings, and whether they change the story's headline or one line. No match
 //    starts a story.
-// 3. New stories, and stories whose new facts are headline news, are written (Claude Sonnet 5.5,
+// 3. New stories, and stories whose new facts are headline news, are written (Claude Sonnet 5.6,
 //    Haiku past the cap) from their window: the neutral headline, the one line, the summary, the
 //    lead article, the best image and how much the story matters, which becomes its importance.
 //    Facts that only add detail join the timeline and show as new, and wait for the next rewrite. A

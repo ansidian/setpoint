@@ -329,7 +329,7 @@ describe('what he did stays done', () => {
 
   test('a restart that cut an answer off keeps what it did as a failed turn of its own', async () => {
     const world = await pageWorld();
-    const conversationId = world.w.store.db.insert(t.alfredConversations).values({messageId: null, provider: 'anthropic', model: 'claude-sonnet-5-5', transcript: {items: [], pending: [], seen: []}, createdAt: '2026-10-07T17:00:00.000Z', touchedAt: '2026-10-07T17:00:00.000Z', name: null, readMail: false}).returning().get().id;
+    const conversationId = world.w.store.db.insert(t.alfredConversations).values({messageId: null, provider: 'anthropic', model: 'claude-sonnet-5-6', transcript: {items: [], pending: [], seen: []}, createdAt: '2026-10-07T17:00:00.000Z', touchedAt: '2026-10-07T17:00:00.000Z', name: null, readMail: false}).returning().get().id;
     const proposal = proposed(world);
     act(world.w.store, proposal, createInputOf(proposal, world.w.store.timeZone, [], null), 'Created ‘Dentist’ Tue at 3:00 PM', {conversationId, askId: 'ask-cut-0001', question: ADD_DENTIST});
     keepCutOff(world.w.store);

@@ -95,13 +95,13 @@ test('a dev run never starts it by itself, with the backfills done and a key set
 test('Settings › AI can choose the history pass\'s model', async () => {
   const {fake, world, history, finishBackfill} = await setup();
   fake.answer(() => reading({}));
-  updateSettings(world.store, {ai: {history_model: 'claude-sonnet-5-5'}});
+  updateSettings(world.store, {ai: {history_model: 'claude-sonnet-5-6'}});
   history('Your application for Data Engineer Intern');
   setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
   finishBackfill();
   world.advance(5 * 60_000);
   await world.drain();
-  expect(fake.requests.map(request => request.model)).toEqual(['claude-sonnet-5-5']);
+  expect(fake.requests.map(request => request.model)).toEqual(['claude-sonnet-5-6']);
 });
 
 test('it resumes after a restart and never charges for an email twice', async () => {

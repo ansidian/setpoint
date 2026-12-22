@@ -466,7 +466,7 @@ export const WRITE_GATE = 40;
 /** Whether a story waits unwritten under the gate. */
 export const belowWriteGate = (story: {writtenAt: string | null; importance: number}) => story.writtenAt === null && story.importance < WRITE_GATE;
 
-export const NEWS_MODELS = {articles: 'claude-haiku-5-5', stories: 'claude-sonnet-5-5'} as const;
+export const NEWS_MODELS = {articles: 'claude-haiku-5-5', stories: 'claude-sonnet-5-6'} as const;
 
 /** Which model writes stories and judges their importance: Sonnet, until this month's News spend reaches the cap. Then Haiku for the rest of the month. */
 export function summaryModel(spentUsd: number, capUsd: number): string {

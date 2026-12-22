@@ -169,9 +169,9 @@ describe('the intent check', () => {
     expect(question.pauses).toEqual([]);
     expect(out.drafts).toHaveLength(1);
     expect(world.fake.intents).toHaveLength(1);
-    expect(world.fake.intents[0]!.model).toBe('claude-sonnet-5-5');
+    expect(world.fake.intents[0]!.model).toBe('claude-sonnet-5-6');
     expect(world.fake.intents[0]!.body.tools.map((tool: {name: string}) => tool.name)).toEqual([INTENT_TOOL_NAME]);
-    expect(usage(world).filter(row => row.purpose === 'alfred_intent')).toMatchObject([{model: 'claude-sonnet-5-5', messageId: null}]);
+    expect(usage(world).filter(row => row.purpose === 'alfred_intent')).toMatchObject([{model: 'claude-sonnet-5-6', messageId: null}]);
   });
 
   test.each<[string, FakeAnswer]>([

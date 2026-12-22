@@ -270,7 +270,7 @@ export interface AiOut {
   // The model Alfred asks (`ai.alfred_model`, or the default for the key that's set). Null without a key.
   alfred: AiModelChoiceOut | null;
   // The model each setting's Default stands for with the keys that are set, whatever is chosen, so
-  // the picker can say "Default (Claude Sonnet 5.5)". Null without a key.
+  // the picker can say "Default (Claude Sonnet 5.6)". Null without a key.
   defaults: {triage_model: string | null; triage_strong_model: string | null; history_model: string | null; alfred_model: string | null};
   models: AiModelOut[];
   usage_30_days: {calls: number; input_tokens: number; output_tokens: number; cost_usd: number};
@@ -300,7 +300,7 @@ export interface AiUsageOut {
 
 /**
  * News's models and cost: Claude Haiku 5.5 reads each article and groups ("Articles and
- * grouping"), Claude Sonnet 5.5 writes stories and ranks them ("Stories and ranking"), on the
+ * grouping"), Claude Sonnet 5.6 writes stories and ranks them ("Stories and ranking"), on the
  * Anthropic key. Past the monthly cap (the `news.monthly_cap_usd` setting, $40 by default) story
  * summaries use Haiku for the rest of the month: `capped`, and `summaries_model` names what writes
  * them now.

@@ -1,6 +1,6 @@
 // Which models triage asks (bring your own key, Settings › AI). A chosen model id needs the Anthropic
-// key. With no choice, triage takes the built-in models. They're Claude Sonnet 5.5 cheap and Claude
-// Opus 5.5 strong (ids from the claude-api skill). The one-time history pass has
+// key. With no choice, triage takes the built-in models. They're Claude Sonnet 5.6 cheap and Claude
+// Opus 5.6 strong (ids from the claude-api skill). The one-time history pass has
 // its own choice, Claude Haiku 5.5 by default: a year of mail on Sonnet would cost about 20× as
 // much. A chosen strong model that can't be asked falls back to the cheap model, so escalation still
 // asks again rather than not at all.
@@ -8,7 +8,7 @@ import type {AiModelChoiceOut, AiProvider, Settings} from '@setpoint/shared';
 import {listSecrets, readSecret} from '../secrets/store.ts';
 import type {Store} from '../store.ts';
 
-export const DEFAULT_TRIAGE_MODELS = {cheap: 'claude-sonnet-5-5', strong: 'claude-opus-5-5', history: 'claude-haiku-5-5'};
+export const DEFAULT_TRIAGE_MODELS = {cheap: 'claude-sonnet-5-6', strong: 'claude-opus-5-6', history: 'claude-haiku-5-5'};
 
 const KEY_SECRET = 'anthropic_api_key';
 

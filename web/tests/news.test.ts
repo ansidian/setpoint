@@ -439,7 +439,7 @@ describe('Settings › AI\'s News group (30b)', () => {
     const label = (model: string) => (model === 'claude-haiku-5-5' ? 'Claude Haiku 5.5' : model);
     expect(cappedLine({capped: true, summaries_model: 'claude-haiku-5-5'}, '2026-10-01T07:00:00.000Z', zone, label)).toBe('Cap reached, summaries use Claude Haiku 5.5 until Nov 1');
     expect(cappedLine({capped: true, summaries_model: 'claude-haiku-5-5'}, '2026-12-01T08:00:00.000Z', zone, label)).toBe('Cap reached, summaries use Claude Haiku 5.5 until Jan 1');
-    expect(cappedLine({capped: false, summaries_model: 'claude-sonnet-5-5'}, '2026-10-01T07:00:00.000Z', zone, label)).toBeNull();
+    expect(cappedLine({capped: false, summaries_model: 'claude-sonnet-5-6'}, '2026-10-01T07:00:00.000Z', zone, label)).toBeNull();
   });
 });
 

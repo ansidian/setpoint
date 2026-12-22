@@ -476,7 +476,7 @@ export const SEED_APPLICATIONS: SeedApplication[] = [...TABLE, ...OLDER.map(olde
  */
 const JOBS_USAGE: {purpose: 'jobs_emails' | 'jobs_finding_jds' | 'jobs_reading_jds'; model: string; calls: number; dollars: number; input: number; output: number}[] = [
   {purpose: 'jobs_emails', model: 'claude-haiku-5-5', calls: 412, dollars: 0.62, input: 1100, output: 90},
-  {purpose: 'jobs_finding_jds', model: 'claude-sonnet-5-5', calls: 21, dollars: 2.71, input: 24_000, output: 900},
+  {purpose: 'jobs_finding_jds', model: 'claude-sonnet-5-6', calls: 21, dollars: 2.71, input: 24_000, output: 900},
   {purpose: 'jobs_reading_jds', model: 'claude-haiku-5-5', calls: 64, dollars: 0.52, input: 5200, output: 380},
 ];
 

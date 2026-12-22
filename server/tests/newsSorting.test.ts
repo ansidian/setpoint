@@ -398,7 +398,7 @@ describe('a recorded set of articles groups and ranks as expected', () => {
     const ledger = (purpose: string) => w.store.db.select().from(t.aiUsage).where(eq(t.aiUsage.purpose, purpose as 'news_articles')).all();
     expect([ledger('news_articles').length, ledger('news_grouping').length, ledger('news_stories').length, ledger('news_ranking').length]).toEqual([23, 7, 9, 0]);
     expect(ledger('news_articles').every(row => row.model === 'claude-haiku-5-5' && row.costMicros > 0)).toBe(true);
-    expect(ledger('news_stories').every(row => row.model === 'claude-sonnet-5-5')).toBe(true);
+    expect(ledger('news_stories').every(row => row.model === 'claude-sonnet-5-6')).toBe(true);
     expect(s.calls('submit_news_article').every(request => request.model === 'claude-haiku-5-5' && request.body.tool_choice.type === 'tool')).toBe(true);
     // The model is told the home area to a tenth of a degree, never where home is.
     expect(s.calls('submit_news_article')[0]!.input).toMatch(/^Home area: near -?\d+\.\d, -?\d+\.\d$/m);
@@ -541,27 +541,27 @@ describe('cost and the cap', () => {
     const s = await sortWorld();
     const {w} = s;
     // Last month's spend doesn't count.
-    w.store.db.insert(t.aiUsage).values({at: '2026-09-30T12:00:00.000Z', provider: 'anthropic', model: 'claude-sonnet-5-5', purpose: 'news_stories', inputTokens: 1, outputTokens: 1, costMicros: 90_000_000}).run();
+    w.store.db.insert(t.aiUsage).values({at: '2026-09-30T12:00:00.000Z', provider: 'anthropic', model: 'claude-sonnet-5-6', purpose: 'news_stories', inputTokens: 1, outputTokens: 1, costMicros: 90_000_000}).run();
     s.deliver([FIRST.find(article => article.source === 'verge' && article.headline.startsWith('Pixel'))!]);
     await s.drain();
-    expect(s.calls('submit_news_story').map(request => request.model)).toEqual(['claude-sonnet-5-5']);
+    expect(s.calls('submit_news_story').map(request => request.model)).toEqual(['claude-sonnet-5-6']);
 
     const api = await signedIn(w);
     let ai = (await api.send('GET', '/api/ai')).body;
-    expect(ai.news).toMatchObject({articles_model: 'claude-haiku-5-5', stories_model: 'claude-sonnet-5-5', summaries_model: 'claude-sonnet-5-5', capped: false, monthly_cap_usd: 40, missing: null});
+    expect(ai.news).toMatchObject({articles_model: 'claude-haiku-5-5', stories_model: 'claude-sonnet-5-6', summaries_model: 'claude-sonnet-5-6', capped: false, monthly_cap_usd: 40, missing: null});
     expect(ai.usage_this_month.news.articles.calls).toBe(1);
     expect(ai.usage_this_month.news.stories.calls).toBe(1);
     expect(ai.usage_this_month.since).toBe('2026-10-01T07:00:00.000Z');
 
     // This month's News spend reaches the cap.
-    w.store.db.insert(t.aiUsage).values({at: at(-1), provider: 'anthropic', model: 'claude-sonnet-5-5', purpose: 'news_stories', inputTokens: 1, outputTokens: 1, costMicros: 40_000_000}).run();
+    w.store.db.insert(t.aiUsage).values({at: at(-1), provider: 'anthropic', model: 'claude-sonnet-5-6', purpose: 'news_stories', inputTokens: 1, outputTokens: 1, costMicros: 40_000_000}).run();
     s.deliver([FIRST.find(article => article.source === 'anthropic')!]);
     await s.drain();
-    expect(s.calls('submit_news_story').map(request => request.model)).toEqual(['claude-sonnet-5-5', 'claude-haiku-5-5']);
+    expect(s.calls('submit_news_story').map(request => request.model)).toEqual(['claude-sonnet-5-6', 'claude-haiku-5-5']);
     // Nor does the hour's re-score: no model at all.
     w.advance(HOUR);
     await s.drain();
-    expect(s.fake.requests.filter(request => request.model === 'claude-sonnet-5-5')).toHaveLength(1);
+    expect(s.fake.requests.filter(request => request.model === 'claude-sonnet-5-6')).toHaveLength(1);
     ai = (await api.send('GET', '/api/ai')).body;
     expect(ai.news).toMatchObject({summaries_model: 'claude-haiku-5-5', capped: true});
     expect(ai.news.this_month_usd).toBeGreaterThan(40);
@@ -569,7 +569,7 @@ describe('cost and the cap', () => {
 
     // A higher cap in Settings brings Sonnet back.
     expect((await api.send('PATCH', '/api/settings', {body: {news: {monthly_cap_usd: 60}}})).status).toBe(200);
-    expect((await api.send('GET', '/api/ai')).body.news).toMatchObject({summaries_model: 'claude-sonnet-5-5', capped: false, monthly_cap_usd: 60});
+    expect((await api.send('GET', '/api/ai')).body.news).toMatchObject({summaries_model: 'claude-sonnet-5-6', capped: false, monthly_cap_usd: 60});
   });
 });
 

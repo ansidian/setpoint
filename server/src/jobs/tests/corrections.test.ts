@@ -47,7 +47,7 @@ const POSTING_READING = {
 /** Sonnet's answer with its web search, in the tool's real shape: a search, its results, then its answer's tool. */
 function searched(candidates: unknown[]): FakeAnswer {
   return {status: 200, body: {
-    id: 'msg_search', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'tool_use', stop_sequence: null,
+    id: 'msg_search', type: 'message', role: 'assistant', model: 'claude-sonnet-5-6', stop_reason: 'tool_use', stop_sequence: null,
     content: [
       {type: 'server_tool_use', id: 'srvtoolu_01', name: 'web_search', input: {query: 'careers posting'}},
       {type: 'web_search_tool_result', tool_use_id: 'srvtoolu_01', content: []},
