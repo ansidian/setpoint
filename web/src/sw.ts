@@ -5,8 +5,9 @@
 // app's every file. Installing keeps them in a cache named by that version. Routes follow
 // logic/workerRoute.ts: /api goes to the network (by static routing where the browser has it), and
 // the app's files and pages come from the cache, every page being index.html. A new version
-// installs and waits: no skipWaiting and no claim, so it takes over on the next fresh launch, once
-// no window of the old one is left, and the old one's cache stays until then. Activating deletes
+// installs and waits, so it takes over on the next fresh launch, once no window of the old one is
+// left, and the old one's cache stays until then. A page moving to a new release (api/release.ts)
+// asks it to take over sooner, or its reload would draw the old one again. Activating deletes
 // the other versions' caches. Sign-out deletes them all (api/auth.ts); the next launch's page then
 // fills the cache again. In development (Vite) there's no shell: it caches nothing, deletes what a
 // built run left, and every request goes to the network as before.
@@ -19,6 +20,7 @@
 //
 // It's bundled to one classic script (vite.config.ts). The web's tsconfig has the DOM library, not
 // WebWorker's (the two conflict), so the worker's own types are declared here.
+import type {TakeOver} from './logic/release.ts';
 import {WORKER_ROUTES, workerRoute} from './logic/workerRoute.ts';
 
 interface PushMessageLike {
@@ -56,6 +58,8 @@ interface WorkerScope {
   };
   addEventListener(type: 'install' | 'activate', listener: (event: InstallEventLike) => void): void;
   addEventListener(type: 'fetch', listener: (event: FetchEventLike) => void): void;
+  skipWaiting(): Promise<void>;
+  addEventListener(type: 'message', listener: (event: ExtendableEventLike & {data: unknown}) => void): void;
   addEventListener(type: 'push', listener: (event: PushEventLike) => void): void;
   addEventListener(type: 'notificationclick', listener: (event: NotificationClickEventLike) => void): void;
 }
@@ -93,6 +97,10 @@ worker.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const name of await caches.keys()) if (name.startsWith(SHELL_PREFIX) && name !== shellName) await caches.delete(name);
   })());
+});
+
+worker.addEventListener('message', event => {
+  if ((event.data as Partial<TakeOver> | null)?.type === 'take-over') event.waitUntil(worker.skipWaiting());
 });
 
 /** The page or file from this version's cache, else the network. A page whose cache is gone has it filled again meanwhile. */

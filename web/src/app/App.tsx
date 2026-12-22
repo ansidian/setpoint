@@ -41,6 +41,7 @@ import {openSettings} from './settings/store.ts';
 import {Sidebar} from './Sidebar.tsx';
 import {toggleSidebar, useRail} from './sidebarRail.ts';
 import {OverdueArrival} from './OverdueBanner.tsx';
+import {ReleaseLine} from './ReleaseLine.tsx';
 import {OfflinePill} from './states/States.tsx';
 import {Tip} from './Tip.tsx';
 import {flipTheme} from './theme.ts';
@@ -165,6 +166,7 @@ export function App({arrive = false}: {arrive?: boolean}) {
         {phone ? <PhoneAlfred route={route} /> : <AlfredWindow />}
         {phone && <PhoneSheets />}
         <OfflinePill />
+        <ReleaseLine />
         <CheckInSheetHost />
         <ToastPill />
         <HomeScreenTip />

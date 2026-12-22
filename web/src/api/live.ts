@@ -14,12 +14,13 @@
 // says when Setpoint last answered: at once with the browser's network down, else after the grace,
 // which a launch whose first ask was lost (a phone just woken) gets back inside (Root asks again).
 import {LIVE_EVENT_TYPES, OFFLINE_GRACE_MS, STREAM_RETRY_MS} from '@setpoint/shared';
-import type {LiveEvent} from '@setpoint/shared';
+import type {LiveEvent, ReadyOut} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import {pathsForEvent} from '../logic/live.ts';
 import {keepCalendar, serverNow} from './auth.ts';
 import {mountedPaths, OFFLINE_REFUSAL, refresh, refreshAll, refuseWrites} from './client.ts';
 import {flushQueue} from './queue.ts';
+import {noteServerBuild} from './release.ts';
 
 /** How long a refused stream, or a launch that found Setpoint unreachable (Root), waits to try again. */
 export const RECONNECT_MS = 5000;
@@ -86,6 +87,8 @@ function connect() {
   };
   stream.addEventListener('ready', event => {
     note(event);
+    // Before what's on screen is read again, so a page older than the server says so first.
+    noteServerBuild((JSON.parse(event.data as string) as Partial<ReadyOut>).build ?? null);
     setOffline(false);
     void keepCalendar();
   });

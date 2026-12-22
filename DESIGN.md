@@ -385,6 +385,11 @@ only, as the spinner's 900 ms turn is. What replaces it fades in over 120 ms. Sk
   hairline, and a finger swipes it away as the desktop's pointer does. It keeps 16 px from the screen's sides: a long
   line ends in an ellipsis, a failure wraps to two lines, and its action keeps its size. Send joins it: the server holds a sent email 6 seconds, and the toast reads
   "Sending" with Undo, which opens the composer again as it was.
+- **A new release** never changes a page in use. A page older than the server says "Setpoint updated"
+  with Reload until it's pressed: a row above Settings at the sidebar's foot (its `info` glyph alone on
+  the rail), and on the phone the toast's pill, lasting, at the top. The glyph is `accent`. A page left
+  in the background for a minute reloads itself, unless a draft, a dialog, typed words or a toast is
+  open.
 - **Asking first:** an ask sits where it was asked, in place of the control that asked it, never in
   the toast. Sign out at Settings' foot becomes "Sign out of Setpoint?" over a quiet Cancel (Esc)
   where Sign out was and a solid `ink` Sign out (↵), with the keys taken outside a field. ⌘K's Sign out

@@ -35,6 +35,7 @@ import {UnreadBadge} from './UnreadBadge.tsx';
 import {JobsNavItem} from './jobs/index.ts';
 import {offered} from './palette/commands.ts';
 import {currentRoute, goTo, navigate} from './router.ts';
+import {ReleaseRow} from './ReleaseLine.tsx';
 import {openSettings} from './settings/store.ts';
 import {toggleSidebar, useRail, useSidebarFoldable} from './sidebarRail.ts';
 import {toastFailure} from './toast.ts';
@@ -241,6 +242,7 @@ export function Sidebar({route}: {route: Route}) {
         <AlfredNav route={route} rail={rail} />
         {rail ? <TodayBlock rail /> : <>{route.page === 'calendar' && <CalendarSidebar route={route} />}<TodayBlock /></>}
         <div className="sb-foot">
+          <ReleaseRow rail={rail} />
           {/* Settings opens over the page (settings/store.ts). Its address still works in a new tab. */}
           <a className="nav" aria-label={named('Settings')} data-tip={named('Settings · ⌘,')} href={routePath({page: 'settings', section: 'accounts'})} onClick={event => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

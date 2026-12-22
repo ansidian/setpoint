@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {serveStatic} from '@hono/node-server/serve-static';
 import {
-  accountOrderInput, accountUpdateInput, gmailAuthorizeInput, icloudConnectInput, claimInput, commandListInput, credentialsInput, passkeyResponseInput, recoverInput, SECRET_NAMES, secretInput, settingsPatchInput, signInInput, signOutInput, pushSubscriptionInput, presenceInput, ATTACHMENTS_MAX_BYTES, STREAM_RETRY_MS,
+  accountOrderInput, accountUpdateInput, gmailAuthorizeInput, icloudConnectInput, claimInput, commandListInput, credentialsInput, passkeyResponseInput, recoverInput, SECRET_NAMES, secretInput, settingsPatchInput, signInInput, signOutInput, pushSubscriptionInput, presenceInput, ATTACHMENTS_MAX_BYTES, BUILD_META, STREAM_RETRY_MS,
 } from '@setpoint/shared';
 import type {
   ApiError, AccountOut, AuthStatusOut, GmailAuthorizeOut, HaStatusOut, ICloudConnectInput, MeOut, PresenceOut, PushDeviceOut, PushKeyOut, ReadyOut, RecoveryCodesOut, SecretName, SignInOut,
@@ -85,6 +85,18 @@ export interface MailConnectors {
   icloud?: {
     connect(input: ICloudConnectInput): Promise<Connected>;
   } | null;
+}
+
+const BUILD = new RegExp(`<meta name="${BUILD_META}" content="([0-9a-f]+)"`);
+
+/** The build of the web app in `webDir`, as its page says, or null without a built one. */
+function webBuild(webDir: string | null | undefined): string | null {
+  if (!webDir) return null;
+  try {
+    return BUILD.exec(fs.readFileSync(path.join(webDir, 'index.html'), 'utf8'))?.[1] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** The callback the Google client has registered, kept so its redirect URI still matches. */
@@ -585,7 +597,7 @@ export function createApp({store, webDir = null, publicUrl = null, production = 
       const missed = lastId === undefined ? [] : feed.since(lastId);
       if (missed === null) send({event: 'resync', id: feed.lastId, data: '{}', retry: STREAM_RETRY_MS});
       else for (const event of missed) send(toMessage(event));
-      send({event: 'ready', id: feed.lastId, data: JSON.stringify({last_id: feed.lastId} satisfies ReadyOut), retry: STREAM_RETRY_MS});
+      send({event: 'ready', id: feed.lastId, data: JSON.stringify({last_id: feed.lastId, build: webBuild(webDir)} satisfies ReadyOut), retry: STREAM_RETRY_MS});
       const timer = setInterval(() => {
         if (!alive()) return finish();
         send(': keep-alive\n\n');

@@ -76,7 +76,10 @@
      own banners do, and waits there. */
   .home-tip { top: calc(env(safe-area-inset-top) + 16px); bottom: auto; animation: ph-tip-in var(--dur-medium) var(--ease); padding-left: 12px; padding-right: 2px; gap: 6px; }
   @keyframes ph-tip-in { from { transform: translate(-50%, -8px); opacity: 0; } }
-  .home-tip .tone { color: var(--accent); }
+  .home-tip .tone, .release-line .tone { color: var(--accent); }
+  /* Setpoint updated (ReleaseLine.tsx) waits at the top as the tip does, in its place while it shows. */
+  .main:has(.release-line) .home-tip { display: none; }
+  .release-line { top: calc(env(safe-area-inset-top) + 12px); bottom: auto; animation: ph-tip-in var(--dur-medium) var(--ease); }
   .home-tip-open { display: flex; align-items: center; gap: 14px; min-width: 0; height: 100%; color: var(--ink); }
   .home-tip .ibtn { width: var(--ph-tap); height: var(--ph-tap); color: var(--ink3); }
   .home-tip.open { width: calc(100% - 32px); height: auto; min-height: var(--ph-tap); padding: 10px 6px 10px 12px; gap: 10px; border-radius: 20px; white-space: normal; align-items: center; }

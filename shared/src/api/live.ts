@@ -41,7 +41,13 @@ export const STREAM_EVENTS = ['ready', 'resync', 'ping'] as const;
 export const OFFLINE_GRACE_MS = 2000;
 export interface ReadyOut {
   last_id: string;
+  // The web app's build being served, from its page (BUILD_META), so an open page can tell it's of
+  // another release; null when the server has no built page.
+  build: string | null;
 }
+
+/** The page's `<meta>` holding its build: a hash of the web app's files, empty in development (web/vite.config.ts). */
+export const BUILD_META = 'setpoint-build';
 
 /**
  * How long a lost stream waits before it's tried again: the web's own wait, and the `retry` each

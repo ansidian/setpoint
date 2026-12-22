@@ -1,7 +1,10 @@
 // The API over the seed, as the web app uses it: the live stream, commands with Try again and Move
 // back, items, settings and accounts, search and Places.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {DEFAULT_SETTINGS, OFFLINE_GRACE_MS} from '@setpoint/shared';
-import {describe, expect, test} from 'vitest';
+import {describe, expect, onTestFinished, test} from 'vitest';
 import {and, eq} from 'drizzle-orm';
 import {failCommand} from '../src/commands/index.ts';
 import * as t from '../src/db/schema.ts';
@@ -24,6 +27,20 @@ describe('the live stream', () => {
     const events = await reading;
     expect(events[0]).toMatchObject({event: 'ready', data: {last_id: expect.stringMatching(/^[0-9a-f]{8}-\d+$/)}});
     expect(events.at(-1)).toMatchObject({event: 'mail', data: {type: 'mail', messages: [5], accounts: [4], commands: [opened.body.command.id]}});
+  });
+
+  test('ready names the build of the web app being served, so an open page can tell it is older', async () => {
+    const webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'setpoint-web-'));
+    onTestFinished(() => fs.rmSync(webDir, {recursive: true, force: true}));
+    const page = (build: string) => fs.writeFileSync(path.join(webDir, 'index.html'), `<!doctype html><meta name="setpoint-build" content="${build}" />`);
+    const w = world({seed: true});
+    const c = await signedIn(w, {webDir});
+    const ready = async () => (await readEvents(await c.app.request('/api/events', {headers: {cookie: c.cookie!}}), seen => seen.length >= 1))[0];
+    page('0123abcd');
+    expect(await ready()).toMatchObject({event: 'ready', data: {build: '0123abcd'}});
+    // A page Vite serves, or none.
+    page('');
+    expect(await ready()).toMatchObject({event: 'ready', data: {build: null}});
   });
 
   test('a reconnect with an id this process can\'t account for gets resync', async () => {
