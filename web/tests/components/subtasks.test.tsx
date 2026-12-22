@@ -4,8 +4,8 @@
 // show the new order at once. Without actions (the phone) the rings are marks and nothing moves. On
 // the grid the task's chip ends in the count, on its one line.
 import type {CalendarOut, ItemOut, SubtaskOut} from '@setpoint/shared';
-import {SEED_TIME_ZONE} from '@setpoint/shared';
-import {expect, test, vi} from 'vitest';
+import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
+import {afterEach, expect, test, vi} from 'vitest';
 import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import '../../src/app/calendar/calendar.css';
@@ -13,6 +13,10 @@ import '../../src/app/calendar/detail/detail.css';
 import {Chip} from '../../src/app/calendar/Chip.tsx';
 import {DetailContent} from '../../src/app/calendar/detail/DetailContent.tsx';
 import type {DetailActions} from '../../src/app/calendar/detail/DetailContent.tsx';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const TODOIST: CalendarOut = {id: 4, provider: 'todoist', account_id: null, name: 'Todoist', colour: null, position: 4, visible: true, listed: true, writable: true, event_colours: [], command: null};
 const sub = (id: number, title: string, done = false): SubtaskOut => ({id, title, done, command: null, parent_id: 7, due_date: null, due_at: null, reminders: []});
@@ -206,6 +210,8 @@ test('a subtask\'s own card has no add row, and no Copy; Clone stays', async () 
 });
 
 test('a dated subtask shows its date after its title, with the bell for reminders; its title opens it and a right-click its menu', async () => {
+  // The date's wording depends on today: within the coming week it's a weekday.
+  vi.useFakeTimers({toFake: ['Date'], now: Date.parse(SEED_NOW)});
   const offered = adding();
   const dated = {...CHECKLIST[2]!, due_date: '2026-12-24', due_at: null, reminders: [0]};
   await card(task({subtasks: CHECKLIST.map(one => (one.id === 23 ? dated : one))}), offered);
