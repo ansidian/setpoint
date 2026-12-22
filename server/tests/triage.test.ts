@@ -187,8 +187,8 @@ describe('once per email, history, the ledger', () => {
     await world.drain();
     const ledger = world.store.db.select().from(t.aiUsage).where(eq(t.aiUsage.messageId, id)).all();
     expect(ledger.map(entry => ({model: entry.model, input: entry.inputTokens, output: entry.outputTokens, cached: entry.cachedTokens, cost: entry.costMicros, purpose: entry.purpose}))).toEqual([
-      // Sonnet 5.5: $2 in, $0.20 cached, $10 out; Opus 5.5: $4 in, $20 out (per million).
-      {model: 'claude-sonnet-5-5', input: 3000, output: 100, cached: 2000, cost: 2000 + 400 + 1000, purpose: 'triage'},
+      // Sonnet 5.5: $2 in, $0.10 cached, $10 out; Opus 5.5: $4 in, $20 out (per million).
+      {model: 'claude-sonnet-5-5', input: 3000, output: 100, cached: 2000, cost: 2000 + 200 + 1000, purpose: 'triage'},
       {model: 'claude-opus-5-5', input: 1000, output: 100, cached: 0, cost: 4000 + 2000, purpose: 'triage'},
     ]);
   });

@@ -1,9 +1,8 @@
 // What a model call cost, for the AI usage ledger (Settings › AI). Standard text API rates in US
-// dollars per million tokens: input, cached input reads, output. Anthropic's rates are the claude-api
-// skill's pricing table, cached 2026-10-06, and for the 5.6 models Anthropic's pricing page, 2026-12.
-// Cache reads cost 0.1× input except where they state otherwise: Opus 5.6, Opus 5.5 and Sonnet 5.5
-// $0.20, Sonnet 5.6 $0.10, Fable 5.1 $0.25. Cache writes cost 1.25× input, for Anthropic's five
-// minutes.
+// dollars per million tokens: input, cached input reads, output. The rates are Anthropic's pricing
+// page's, checked 2026-12. Cache reads cost 0.1× input except where it states otherwise: Opus 5.6 and
+// 5.5 $0.20, Sonnet 5.6 and 5.5 $0.10, Fable 5.1 $0.25. Cache writes cost 1.25× input, for
+// Anthropic's five minutes.
 // Claude Haiku 5.5 bills a prompt over 100K tokens at 5× in every bucket. Dated snapshots price as
 // their model. A model not listed has no cost (null, and the ledger keeps its tokens and records 0)
 // rather than a guessed one.
@@ -20,7 +19,7 @@ const RATES: Record<string, Rate> = {
   'claude-sonnet-4-5': {input: 3, cached: 0.3, output: 15},
   'claude-sonnet-4-6': {input: 3, cached: 0.3, output: 15},
   'claude-sonnet-5': {input: 2, cached: 0.2, output: 10},
-  'claude-sonnet-5-5': {input: 2, cached: 0.2, output: 10},
+  'claude-sonnet-5-5': {input: 2, cached: 0.1, output: 10},
   'claude-sonnet-5-6': {input: 2, cached: 0.1, output: 10},
   'claude-opus-5-5': {input: 4, cached: 0.2, output: 20},
   'claude-opus-5-6': {input: 4, cached: 0.2, output: 20},

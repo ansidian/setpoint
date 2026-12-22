@@ -175,7 +175,7 @@ describe('costMicros', () => {
     ['Haiku 5.5: $0.10 in, $0.50 out per million', 'claude-haiku-5-5', [10_000, 2000, 0, 0], 1000 + 1000],
     ['Haiku 5.5 cache reads at $0.01', 'claude-haiku-5-5', [10_000, 0, 5000, 0], 500 + 50],
     ['Haiku 5.5 over 100K prompt tokens: 5× everything', 'claude-haiku-5-5', [200_000, 1000, 0, 0], (20_000 + 500) * 5],
-    ['Sonnet 5.5: $2 in, $0.20 cached, $10 out', 'claude-sonnet-5-5', [3000, 100, 1000, 0], 4000 + 200 + 1000],
+    ['Sonnet 5.5: $2 in, $0.10 cached, $10 out', 'claude-sonnet-5-5', [3000, 100, 1000, 0], 4000 + 100 + 1000],
     ['Sonnet 5.6: $2 in, $0.10 cached, $10 out', 'claude-sonnet-5-6', [3000, 100, 1000, 0], 4000 + 100 + 1000],
     ['Opus 5.6: $4 in, $0.20 cached, $20 out', 'claude-opus-5-6', [2000, 100, 1000, 0], 4000 + 200 + 2000],
     ['Opus 5.5: $4 in, $20 out', 'claude-opus-5-5', [1000, 100, 0, 0], 4000 + 2000],
