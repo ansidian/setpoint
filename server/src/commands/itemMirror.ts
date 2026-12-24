@@ -187,6 +187,14 @@ export interface ItemDeletion {
   occurrence_start: string | null;
 }
 
+/** One occurrence of a series as a cancelled exception: the row a sync already brought for it, or a new one. */
+function cancelOccurrence(store: Store, master: ItemRow, originalStart: string) {
+  const there = store.db.update(t.items).set({cancelled: true}).where(and(eq(t.items.recurringItemId, master.id), eq(t.items.originalStart, originalStart))).run();
+  if (there.changes) return;
+  const {id: _id, ...base} = master;
+  newRow(store, {...base, ...occurrenceOf(master, originalStart), recurrence: null, providerId: localProviderId(), recurringItemId: master.id, originalStart, cancelled: true});
+}
+
 /** Deletes in the mirror, once the provider confirms: an occurrence, it and the ones after, or the series. */
 export function deleteItemInMirror(store: Store, deletion: ItemDeletion) {
   const item = store.db.select().from(t.items).where(eq(t.items.id, deletion.item_id)).get();
@@ -202,8 +210,7 @@ export function deleteItemInMirror(store: Store, deletion: ItemDeletion) {
   if (!item.recurrence || deletion.scope === 'all' || !deletion.occurrence_start || deletion.occurrence_start === item.startsAt) {
     if (item.recurrence && deletion.scope === 'this' && deletion.occurrence_start) {
       // The first occurrence alone.
-      const {id: _id, ...base} = item;
-      newRow(store, {...base, ...occurrenceOf(item, deletion.occurrence_start), recurrence: null, providerId: localProviderId(), recurringItemId: item.id, originalStart: deletion.occurrence_start, cancelled: true});
+      cancelOccurrence(store, item, deletion.occurrence_start);
       return;
     }
     store.db.delete(t.items).where(eq(t.items.id, item.id)).run();
@@ -213,8 +220,7 @@ export function deleteItemInMirror(store: Store, deletion: ItemDeletion) {
     store.db.update(t.items).set({recurrence: endRuleBefore(item.recurrence, deletion.occurrence_start)}).where(eq(t.items.id, item.id)).run();
     return;
   }
-  const {id: _id, ...base} = item;
-  newRow(store, {...base, ...occurrenceOf(item, deletion.occurrence_start), recurrence: null, providerId: localProviderId(), recurringItemId: item.id, originalStart: deletion.occurrence_start, cancelled: true});
+  cancelOccurrence(store, item, deletion.occurrence_start);
 }
 
 /** Gives a mirror row the provider's id, taking it from a row a racing sync made for the same event. */

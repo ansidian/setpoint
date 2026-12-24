@@ -452,6 +452,47 @@ describe('changes through the command layer', () => {
     expect(occurrences(w, item('gym').id)).toHaveLength(1);
   });
 
+  const lostAnswer = {status: 503, body: {error: {code: 503, message: 'Backend Error', errors: [{reason: 'backendError'}]}}};
+  test.each([
+    ['the first occurrence alone', '2026-08-31', 'gym_20260831T140000Z'],
+    ['a later one', '2026-10-09', 'gym_20261009T140000Z'],
+  ])('a delete whose answer was lost, %s: a sync brings the cancelled instance before the retry, which confirms it on that row', async (_, day, instanceId) => {
+    const {w, google, run, item, command, source, engine} = await calendarWorld();
+    await run();
+    google.fault({method: 'PATCH', path: /\/events\/gym_/, response: lostAnswer});
+    const one = deleteItem(w.store, item('gym').id, itemScopeInput.parse({scope: 'this', occurrence_start: zoned(day, '07:00')}));
+    await run();
+    expect(command(one.id).state).toBe('pending');
+    // Google had cancelled it before its answer was lost, and its push starts a sync.
+    google.put(PERSONAL, {id: instanceId, recurringEventId: 'gym', originalStartTime: {dateTime: zoned(day, '07:00')}, status: 'cancelled'});
+    engine.pushed(source.id);
+    await run();
+    const [synced] = occurrences(w, item('gym').id);
+    expect(synced).toMatchObject({providerId: instanceId, cancelled: true});
+    w.advance(30_000);
+    await run();
+    expect(command(one.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(occurrences(w, item('gym').id)).toEqual([synced]);
+  });
+
+  test('a delete whose answer was lost, of an occurrence already changed on its own: the retry finds it cancelled and is done', async () => {
+    const {w, google, run, item, command} = await calendarWorld();
+    google.put(PERSONAL, {
+      id: 'gym_20261009T140000Z', recurringEventId: 'gym', summary: 'Gym', originalStartTime: {dateTime: zoned('2026-10-09', '07:00')},
+      start: {dateTime: zoned('2026-10-09', '09:00')}, end: {dateTime: zoned('2026-10-09', '10:00')},
+    });
+    await run();
+    google.fault({method: 'PATCH', path: /\/events\/gym_/, response: lostAnswer});
+    const one = deleteItem(w.store, item('gym_20261009T140000Z').id, itemScopeInput.parse({scope: 'this'}));
+    await run();
+    expect(command(one.id).state).toBe('pending');
+    google.put(PERSONAL, {...google.event(PERSONAL, 'gym_20261009T140000Z')!, status: 'cancelled'});
+    w.advance(30_000);
+    await run();
+    expect(command(one.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(occurrences(w, item('gym').id)).toMatchObject([{providerId: 'gym_20261009T140000Z', cancelled: true}]);
+  });
+
   test('occurrences left on Setpoint\'s own ids all take Google\'s in one sync, deleted and changed alike', async () => {
     const {w, google, run, item, titles, source} = await calendarWorld();
     await run();

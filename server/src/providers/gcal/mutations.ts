@@ -265,13 +265,27 @@ async function remove(store: Store, api: GoogleCalendarApi, command: CommandRow)
 
   // An exception: this one alone is cancelled. With following or all, its series is.
   if (row.recurringItemId !== null) {
-    if (payload.scope === 'this') return gone(api.patchEvent(calendarId, row.providerId, {status: 'cancelled'}, row.etag));
+    if (payload.scope === 'this') return cancelInstance(api, calendarId, row.providerId, row.etag);
     const master = itemRow(store, row.recurringItemId);
     if (!master) return;
     return removeSeries(store, api, calendarId, master, payload.scope, row.originalStart);
   }
   if (!row.recurrence) return gone(api.deleteEvent(calendarId, row.providerId, row.etag));
   return removeSeries(store, api, calendarId, row, payload.scope, payload.occurrence_start);
+}
+
+/**
+ * Cancels one occurrence at Google. One already gone, or already cancelled (a first try whose answer
+ * was lost moved its etag on, so the retry is refused with a 412), is done.
+ */
+async function cancelInstance(api: GoogleCalendarApi, calendarId: string, id: string, etag: string | null | undefined) {
+  try {
+    await api.patchEvent(calendarId, id, {status: 'cancelled'}, etag);
+  } catch (error) {
+    if (isNotFound(error)) return;
+    if (!(error instanceof ProviderError && error.status === 412)) throw error;
+    if ((await api.getEvent(calendarId, id)).status !== 'cancelled') throw error;
+  }
 }
 
 async function removeSeries(store: Store, api: GoogleCalendarApi, calendarId: string, master: ItemRow, scope: RecurringScope, occurrenceStart: string | null) {
@@ -286,7 +300,8 @@ async function removeSeries(store: Store, api: GoogleCalendarApi, calendarId: st
   }
   if (scope === 'this') {
     const instance = await instanceOf(api, calendarId, master, occurrenceStart!);
-    await api.patchEvent(calendarId, instance.id, {status: 'cancelled'}, instance.etag);
+    // Cancelled already, by a first try whose answer was lost or by someone in Google.
+    if (instance.status !== 'cancelled') await cancelInstance(api, calendarId, instance.id, instance.etag);
     return;
   }
   const current = await api.getEvent(calendarId, master.providerId);
