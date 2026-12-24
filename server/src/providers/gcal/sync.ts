@@ -223,15 +223,21 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
     const seen = new Set<number>();
     const touched = new Set<number>();
 
+    // An occurrence Setpoint changed or deleted itself has a row before Google's id for it is known:
+    // the series and the start it replaces say it's the same one.
+    const occurrenceRow = ({recurringItemId, originalStart}: Partial<ItemRow>) => (recurringItemId && originalStart
+      ? store.db.select().from(t.items).where(and(eq(t.items.recurringItemId, recurringItemId), eq(t.items.originalStart, originalStart))).get()
+      : undefined);
     const upsert = (providerId: string, values: Partial<ItemRow>): ItemRow | null => {
-      const found = byProviderId.get(providerId);
+      const found = byProviderId.get(providerId) ?? occurrenceRow(values);
       if (found) {
         seen.add(found.id);
         if (held.has(found.id)) return found;
         // A sync from Google keeps Setpoint's after-reminders.
         const set = values.reminders ? {...values, reminders: withOwnAfter(values.reminders, found)} : values;
-        const updated = store.db.update(t.items).set(set).where(eq(t.items.id, found.id)).returning().get()!;
+        const updated = store.db.update(t.items).set({...set, providerId}).where(eq(t.items.id, found.id)).returning().get()!;
         if (JSON.stringify({...found}) !== JSON.stringify({...updated})) touched.add(found.id);
+        byProviderId.delete(found.providerId);
         byProviderId.set(providerId, updated);
         return updated;
       }

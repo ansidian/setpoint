@@ -429,6 +429,78 @@ describe('changes through the command layer', () => {
     expect(titles('2026-10-12')).toEqual(['Columbus Day']);
   });
 
+  // The Gym series' own rows for single occurrences.
+  const occurrences = (w: Awaited<ReturnType<typeof calendarWorld>>['w'], seriesId: number) =>
+    w.store.db.select().from(t.items).where(eq(t.items.recurringItemId, seriesId)).all().sort((a, b) => a.originalStart!.localeCompare(b.originalStart!));
+
+  test('one occurrence deleted: the next syncs match Google\'s cancelled instance to it, and later changes in Google still arrive', async () => {
+    const {w, google, run, item, titles, command, source} = await calendarWorld();
+    await run();
+    const one = deleteItem(w.store, item('gym').id, itemScopeInput.parse({scope: 'this', occurrence_start: zoned('2026-10-09', '07:00')}));
+    await run();
+    expect(command(one.id).state).toBe('confirmed');
+    google.put(PERSONAL, {id: 'lunch', summary: 'Lunch', start: {dateTime: zoned('2026-10-09', '12:00')}, end: {dateTime: zoned('2026-10-09', '13:00')}});
+    w.advance(3600_000);
+    await run();
+    expect(sourceList(w.store).find(row => row.id === source.id)!.health).toMatchObject({state: 'healthy', reason: null});
+    expect(occurrences(w, item('gym').id)).toMatchObject([{providerId: 'gym_20261009T140000Z', cancelled: true, etag: google.event(PERSONAL, 'gym_20261009T140000Z')!.etag}]);
+    expect(titles('2026-10-09')).toEqual(['Lunch 12:00 PM', 'Dinner with Sam 7:00 PM']);
+    // The daily full read too.
+    w.advance(25 * 3600_000);
+    await run();
+    expect(sourceList(w.store).find(row => row.id === source.id)!.health.state).toBe('healthy');
+    expect(occurrences(w, item('gym').id)).toHaveLength(1);
+  });
+
+  test('occurrences left on Setpoint\'s own ids all take Google\'s in one sync, deleted and changed alike', async () => {
+    const {w, google, run, item, titles, source} = await calendarWorld();
+    await run();
+    const gym = item('gym');
+    const {id: _id, ...base} = gym;
+    // As an earlier build left them: two deleted here and one moved, none with Google's id, and the
+    // source failing since.
+    const own = (day: string, cancelled: boolean) => w.store.db.insert(t.items).values({
+      ...base, providerId: `local-${day}`, recurrence: null, recurringItemId: gym.id, originalStart: zoned(day, '07:00'),
+      startsAt: zoned(day, '07:00'), endsAt: zoned(day, '08:00'), cancelled,
+    }).returning().get().id;
+    const ids = [own('2026-10-07', true), own('2026-10-09', true), own('2026-10-12', false)];
+    w.store.db.update(t.sources).set({lastErrorAt: w.store.now().toISOString(), lastSuccessAt: null, lastError: 'UNIQUE constraint failed: items.recurring_item_id, items.original_start'}).where(eq(t.sources.id, source.id)).run();
+    const instance = (day: string, stamp: string) => ({id: `gym_${stamp}`, recurringEventId: 'gym', originalStartTime: {dateTime: zoned(day, '07:00')}});
+    google.put(PERSONAL, {...instance('2026-10-07', '20261007T140000Z'), status: 'cancelled'});
+    google.put(PERSONAL, {...instance('2026-10-09', '20261009T140000Z'), status: 'cancelled'});
+    google.put(PERSONAL, {...instance('2026-10-12', '20261012T140000Z'), summary: 'Gym', start: {dateTime: zoned('2026-10-13', '09:00')}, end: {dateTime: zoned('2026-10-13', '10:00')}});
+    w.advance(3600_000);
+    await run();
+    expect(sourceList(w.store).find(row => row.id === source.id)!.health.state).toBe('healthy');
+    expect(occurrences(w, gym.id).map(row => [row.id, row.providerId, row.cancelled])).toEqual([
+      [ids[0], 'gym_20261007T140000Z', true], [ids[1], 'gym_20261009T140000Z', true], [ids[2], 'gym_20261012T140000Z', false],
+    ]);
+    expect(titles('2026-10-07')).toEqual([]);
+    expect(titles('2026-10-13')).toEqual(['Gym 9:00 AM']);
+  });
+
+  test('an occurrence a failed change holds keeps its place and its id when Google sends its own, through a full read too', async () => {
+    const {w, google, run, item, titles, command, source} = await calendarWorld();
+    await run();
+    // Refused before Google's id for the occurrence was known.
+    google.fault({method: 'GET', path: /\/events\/gym\/instances/, response: conflict});
+    const moved = updateItem(w.store, item('gym').id, itemUpdateInput.parse({
+      changes: {starts_at: zoned('2026-10-08', '07:00'), ends_at: zoned('2026-10-08', '08:00')}, scope: 'this', occurrence_start: zoned('2026-10-07', '07:00'),
+    }));
+    await run();
+    expect(command(moved.id).state).toBe('failed');
+    const [before] = occurrences(w, item('gym').id);
+    expect(before!.providerId).toMatch(/^local-/);
+    google.put(PERSONAL, {id: 'gym_20261007T140000Z', recurringEventId: 'gym', originalStartTime: {dateTime: zoned('2026-10-07', '07:00')}, status: 'cancelled'});
+    for (const wait of [3600_000, 25 * 3600_000]) {
+      w.advance(wait);
+      await run();
+      expect(sourceList(w.store).find(row => row.id === source.id)!.health.state).toBe('healthy');
+      expect(occurrences(w, item('gym').id)).toEqual([before]);
+      expect(titles('2026-10-08')).toEqual(['Gym 7:00 AM']);
+    }
+  });
+
   test('Google\'s own kinds of event are shown, never written', async () => {
     const {w, google, run, item} = await calendarWorld();
     google.put(PERSONAL, {id: 'birthday1', summary: 'Sam\'s birthday', eventType: 'birthday', start: {date: '2026-10-20'}, end: {date: '2026-10-21'}, recurrence: ['RRULE:FREQ=YEARLY']});
