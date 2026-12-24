@@ -14,7 +14,7 @@ import {sourceList} from '../src/queries/sources.ts';
 import {writeSourceCredentials} from '../src/secrets/store.ts';
 import type {AdapterContext, SourceAdapter} from '../src/sync/adapter.ts';
 import {SyncEngine} from '../src/sync/engine.ts';
-import {ProviderError} from '../src/sync/errors.ts';
+import {ProviderError, sourceFailure} from '../src/sync/errors.ts';
 import {Adapters} from '../src/sync/registry.ts';
 import {itemUpdateInput} from '@setpoint/shared';
 import {pushedDevice} from './fakePush.ts';
@@ -25,7 +25,7 @@ const SECOND = 1000;
 
 /** A fake adapter whose next check does what the test says: succeed, fail, or hang until released. */
 function fakeAdapter() {
-  type Next = {ok: true} | {error: ProviderError} | {hang: true};
+  type Next = {ok: true} | {error: Error} | {hang: true};
   let next: Next = {ok: true};
   let release: ((error?: ProviderError) => void) | null = null;
   const calls: {kind: string; cursor?: string | null; credentials: unknown}[] = [];
@@ -50,7 +50,7 @@ function fakeAdapter() {
   return {
     adapter, calls,
     succeed: () => (next = {ok: true}),
-    fail: (error: ProviderError) => (next = {error}),
+    fail: (error: Error) => (next = {error}),
     hang: () => (next = {hang: true}),
     release: (error?: ProviderError) => release?.(error),
   };
@@ -94,7 +94,7 @@ describe('a fake adapter through the four health states', () => {
     await engine.tick();
     await engine.settled();
     expect(fake.calls[1]).toMatchObject({kind: 'sync', cursor: 'history-1'});
-    expect(health(w, id)).toEqual({state: 'failing', as_of: lastSuccess, reason: 'IMAP: Too many simultaneous connections', last_check_at: w.store.now().toISOString()});
+    expect(health(w, id)).toEqual({state: 'failing', as_of: lastSuccess, reason: 'IMAP: Too many simultaneous connections', detail: null, last_check_at: w.store.now().toISOString()});
     // The retry policy brings it back in 30 seconds, not before.
     w.advance(29 * SECOND);
     await engine.tick();
@@ -338,6 +338,50 @@ describe('commands through the engine', () => {
     await engine.tick();
     await engine.settled();
     expect(state()).toMatchObject({state: 'failed', providerMessage: 'Requested entity was not found.'});
+  });
+
+  test('a fault of Setpoint\'s own says so in plain words, on the source and on the change, with the raw error kept for the tooltip and the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const w = world({seed: true});
+    const fake = fakeAdapter();
+    w.store.db.update(t.sources).set({dev: false, lastCheckAt: null}).run();
+    const engine = new SyncEngine({store: w.store, adapters: new Adapters({gmail: fake.adapter})});
+    const statement = w.store.db.select().from(t.messages).where(eq(t.messages.subject, 'Statement ready')).get()!;
+    const source = w.store.db.select().from(t.sources).where(eq(t.sources.accountId, statement.accountId)).all().find(row => row.provider === 'gmail')!;
+    const raw = new Error('UNIQUE constraint failed: messages.id');
+    fake.fail(raw);
+    const command = openMessage(w.store, statement.id)!;
+    const state = () => w.store.db.select().from(t.commands).where(eq(t.commands.id, command.id)).get()!;
+    await engine.tick();
+    await engine.settled();
+    expect(health(w, source.id)).toMatchObject({state: 'failing', reason: 'Setpoint couldn\'t read Gmail.', detail: 'UNIQUE constraint failed: messages.id'});
+    expect(state()).toMatchObject({state: 'pending', providerMessage: 'Setpoint couldn\'t send this change.'});
+    expect(logged.mock.calls.filter(call => call.includes(raw)).length).toBeGreaterThanOrEqual(2);
+    // Tried again until the retries run out, it fails in place with the same words.
+    for (let tries = 0; tries < 20 && state().state === 'pending'; tries += 1) {
+      w.advance(3600 * SECOND);
+      await engine.tick();
+      await engine.settled();
+    }
+    expect(state()).toMatchObject({state: 'failed', providerMessage: 'Setpoint couldn\'t send this change.'});
+    // The provider's own error next: its words, and no detail left from before.
+    fake.fail(new ProviderError('transient', 'Backend Error (503 Service Unavailable)', {status: 503}));
+    w.advance(3600 * SECOND);
+    await engine.tick();
+    await engine.settled();
+    expect(health(w, source.id)).toMatchObject({state: 'failing', reason: 'Backend Error (503 Service Unavailable)', detail: null});
+  });
+
+  test.each([
+    ['a request that never got there', new TypeError('fetch failed', {cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), {code: 'ENOTFOUND'})}), 'Couldn\'t reach Gmail (ENOTFOUND).', null],
+    ['an answer cut off', new TypeError('terminated'), 'Couldn\'t reach Gmail.', null],
+    ['no answer in time', new DOMException('The operation was aborted due to timeout', 'TimeoutError'), 'The provider didn\'t answer in time.', null],
+    ['a provider\'s refusal', new ProviderError('permanent', 'Not Found (404 Not Found)', {status: 404}), 'Not Found (404 Not Found)', null],
+    ['a bug', new TypeError('x is not a function'), 'Setpoint couldn\'t read Gmail.', 'x is not a function'],
+  ])('what a source failed on: %s', (_, caught, message, detail) => {
+    const failure = sourceFailure(caught, 'Gmail', 'Setpoint couldn\'t read Gmail.');
+    expect([failure.error.message, failure.detail]).toEqual([message, detail]);
   });
 
   test('a change that retried and then went through settles with no words', async () => {

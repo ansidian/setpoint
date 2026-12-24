@@ -644,11 +644,12 @@ export const sources = sqliteTable('sources', {
   intervalSeconds: integer('interval_seconds').notNull(),
   pushRenewsAt: text('push_renews_at'),
   // The heartbeat: when a check last finished, last succeeded and last failed (with the provider's
-  // words).
+  // words). A fault of Setpoint's own keeps its raw error beside the sentence that says so.
   lastCheckAt: text('last_check_at'),
   lastSuccessAt: text('last_success_at'),
   lastErrorAt: text('last_error_at'),
   lastError: text('last_error'),
+  lastErrorDetail: text('last_error_detail'),
   // The provider refused the credentials (revoked, expired). The source needs reconnect until new
   // ones arrive.
   needsReconnectAt: text('needs_reconnect_at'),

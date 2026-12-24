@@ -4,7 +4,7 @@
 // source's state on its row, and the calendar's right pane has its own sources' lines.
 import type {AccountOut, HealthOut, SourceOut, TriageStatusOut} from '@setpoint/shared';
 import {clockTime, readerTime} from './format.ts';
-import {troubleLine, troubleWords, withCode} from './providerWords.ts';
+import {troubleLine, troubleWords, withCode, withDetail} from './providerWords.ts';
 import {mergeSources} from './settings.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -39,7 +39,8 @@ export function reconnectTarget(accounts: Pick<AccountOut, 'id' | 'provider' | '
 export interface HealthLine {
   state: 'stale' | 'failing';
   text: string;
-  // The line's tooltip, with the provider's code when it gave one.
+  // The line's tooltip, with the provider's code when it gave one, or the raw error behind a fault
+  // of Setpoint's own.
   tip: string;
 }
 
@@ -59,7 +60,7 @@ export function healthLine(name: string, health: HealthOut, now: number, timeZon
   const since = health.as_of ? ` as of ${asOf(health.as_of, now, timeZone)}` : '';
   const lead = health.state === 'failing' && health.reason ? failingLead(name, health.reason) : health.as_of ? name : `${name} not checked yet`;
   const text = `${lead}${since}`;
-  return {state: health.state, text, tip: withCode(text, health.state === 'failing' ? health.reason : null)};
+  return {state: health.state, text, tip: health.state === 'failing' ? withDetail(withCode(text, health.reason), health.detail) : text};
 }
 
 /**

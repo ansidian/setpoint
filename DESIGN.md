@@ -428,10 +428,11 @@ stale reads "Todoist as of 9:14 PM"; a Settings row, which names its source, "Do
 maintenance) since 6:02 AM". The status code goes in the tooltip, except on a proposal whose
 prefill failed: its line in the card's head ends with Anthropic's status ("Failed to prefill, Claude
 didn't answer (529)"), and its tooltip says what the status means. A refusal shown beside what failed
-says only why. Any other failure line reads "Failed to <verb>, <reason>": "Failed to pin, can't
-reach Setpoint", naming what failed only where it says which or arrives later ("Failed to send
-"Lunch Friday", …", "Failed to mark 3 read, …"); the reason loses its last full stop and its first
-capital, unless it starts with a name.
+says only why. A fault of Setpoint's own is said as its own, never as the provider's, with the raw
+error only in the tooltip: "Setpoint couldn't read Google Calendar as of 9:57 PM". Any other failure
+line reads "Failed to <verb>, <reason>": "Failed to pin, can't reach Setpoint", naming what failed
+only where it says which or arrives later ("Failed to send "Lunch Friday", …", "Failed to mark 3
+read, …"); the reason loses its last full stop and its first capital, unless it starts with a name.
 
 What would be refused isn't offered. An action that never applies to an item is hidden (a
 repeating task's done occurrence has no Edit or Delete). A choice that's wrong only as the item

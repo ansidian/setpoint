@@ -14,7 +14,7 @@ export function sourceHealth(source: SourceRow, now: string): HealthOut {
     now, intervalSeconds: source.intervalSeconds, createdAt: source.createdAt, lastCheckAt: source.lastCheckAt,
     lastSuccessAt: source.lastSuccessAt, lastErrorAt: source.lastErrorAt, lastError: source.lastError, needsReconnectAt: source.needsReconnectAt,
   });
-  return {state: health.state, as_of: health.asOf, reason: health.reason, last_check_at: source.lastCheckAt};
+  return {state: health.state, as_of: health.asOf, reason: health.reason, detail: health.state === 'failing' ? source.lastErrorDetail : null, last_check_at: source.lastCheckAt};
 }
 
 /** A check finished and the provider answered. */
@@ -25,16 +25,17 @@ export function recordSuccess(store: Store, sourceId: number) {
 
 /**
  * A check finished and the provider refused. Refused credentials mean needs reconnect, which only
- * new credentials clear. Returns true when that just began.
+ * new credentials clear. `detail` is the raw error behind a fault of Setpoint's own. Returns true when
+ * needing to reconnect just began.
  */
-export function recordFailure(store: Store, sourceId: number, error: ProviderError): boolean {
+export function recordFailure(store: Store, sourceId: number, error: ProviderError, detail: string | null = null): boolean {
   const now = isoNow(store);
   return transaction(store, () => {
     const source = store.db.select().from(t.sources).where(eq(t.sources.id, sourceId)).get();
     if (!source) return false;
     const beganReconnect = error.kind === 'auth' && !source.needsReconnectAt;
     store.db.update(t.sources).set({
-      lastCheckAt: now, lastErrorAt: now, lastError: error.message, ...(error.kind === 'auth' && !source.needsReconnectAt ? {needsReconnectAt: now} : {}),
+      lastCheckAt: now, lastErrorAt: now, lastError: error.message, lastErrorDetail: detail, ...(error.kind === 'auth' && !source.needsReconnectAt ? {needsReconnectAt: now} : {}),
     }).where(eq(t.sources.id, sourceId)).run();
     return beganReconnect;
   });

@@ -114,6 +114,10 @@ export function imapError(error: unknown): ProviderError {
   return new ProviderError('transient', `iCloud: ${said}`);
 }
 
+/** A fault of Setpoint's own thrown while it used the mailbox: its database's, or its code's. */
+const isOwnFault = (error: unknown) => error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError || error instanceof SyntaxError
+  || (error instanceof Error && String((error as NodeJS.ErrnoException).code ?? '').startsWith('SQLITE_'));
+
 /**
  * An SMTP refusal as a ProviderError, in iCloud's words. A refused login is needs-reconnect. A 4xx
  * reply and a dropped connection are transient, a 5xx permanent ("550 5.1.1 … Recipient address
@@ -348,8 +352,9 @@ export class ICloudAdapter implements SourceAdapter {
         lock.release();
       }
     } catch (error) {
-      const failure = imapError(error);
-      if (failure.kind === 'transient') this.pool.drop(context.source.id);
+      const own = isOwnFault(error);
+      const failure = own ? error : imapError(error);
+      if (own || (failure as ProviderError).kind === 'transient') this.pool.drop(context.source.id);
       throw failure;
     } finally {
       context.signal.removeEventListener('abort', abort);

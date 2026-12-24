@@ -16,7 +16,7 @@ import {readSourceCredentials} from '../secrets/store.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import type {AdapterContext, AdapterRegistry, AttachmentBytes, OutgoingMail, SentMail, SentQuery, SourceAdapter, SourceRow} from './adapter.ts';
-import {asProviderError, ProviderError} from './errors.ts';
+import {asProviderError, ProviderError, sourceFailure} from './errors.ts';
 import {recordFailure, recordSuccess, sourceHealth} from './health.ts';
 import {claimDueJobs, enqueueJob, failJob, finishJob, hasActiveJob, pruneJobs, requeueRunningJobs, wakeSync} from './jobs.ts';
 import type {Job} from './jobs.ts';
@@ -248,11 +248,14 @@ export class SyncEngine {
         if (again) enqueueJob(this.store, {kind: 'sync', key: job.key, sourceId: source.id, runAt: again});
       });
     } catch (caught) {
-      const error = asProviderError(caught);
+      const name = PROVIDER_NAMES[source.provider];
+      const {error, detail} = sourceFailure(caught, name, `Setpoint couldn't read ${source.provider === 'weather' ? 'the weather' : name}.`);
+      if (detail !== null) console.error(`Job ${job.id} (${job.key})`, caught);
       const beganReconnect = transaction(this.store, () => {
-        const began = recordFailure(this.store, source.id, error);
+        const began = recordFailure(this.store, source.id, error, detail);
         // The retry policy ends the job on refused credentials, because only new ones fix that.
-        failJob(this.store, job, error);
+        // The job keeps the raw error.
+        failJob(this.store, job, asProviderError(caught));
         return began;
       });
       if (beganReconnect) await this.alertReconnect(source);
@@ -279,12 +282,13 @@ export class SyncEngine {
         finishJob(this.store, job.id);
       });
     } catch (caught) {
-      const error = asProviderError(caught);
+      const {error, detail} = sourceFailure(caught, PROVIDER_NAMES[found.source.provider], 'Setpoint couldn\'t send this change.');
+      if (detail !== null) console.error(`Job ${job.id} (${job.key})`, caught);
       let beganReconnect = false;
       transaction(this.store, () => {
         if (error.kind === 'auth') beganReconnect = recordFailure(this.store, found.source.id, error);
-        const retrying = failJob(this.store, job, error);
-        // A retry keeps it pending, with the provider's words. Otherwise it fails in place with them.
+        const retrying = failJob(this.store, job, asProviderError(caught));
+        // A retry keeps it pending, with the provider's words (or Setpoint's, for its own fault). Otherwise it fails in place with them.
         if (retrying) noteRetrying(this.store, command.id, error.message);
         else if (getCommand(this.store, command.id).state === 'pending') failCommand(this.store, command.id, error.message);
       });

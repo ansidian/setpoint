@@ -8,7 +8,7 @@ import {
   presenceLine, shifts, splitRules, stateTip, taskTime, typedDraft, typedStep, waitingChoices, waitingTitle, withPatch, withSender,
 } from '../src/logic/settings.ts';
 
-const health = (fields: Partial<HealthOut>): HealthOut => ({state: 'healthy', as_of: null, reason: null, last_check_at: null, ...fields});
+const health = (fields: Partial<HealthOut>): HealthOut => ({state: 'healthy', as_of: null, reason: null, detail: null, last_check_at: null, ...fields});
 const source = (id: number, fields: Partial<HealthOut>): SourceOut => ({
   id, provider: 'google_calendar', account_id: id, name: `Google Calendar · ${id}`, has_credentials: false, dev: true,
   sync: {mode: 'push', interval_seconds: 900, push_renews_at: null}, health: health(fields),

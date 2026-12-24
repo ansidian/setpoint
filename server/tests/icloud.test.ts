@@ -3,8 +3,8 @@
 // in one STORE, trash with undo (Deleted Messages and back), moved away in Apple Mail, a new
 // UIDVALIDITY, a dropped connection, and a revoked app password.
 import {SEED_NOW} from '@setpoint/shared';
-import {and, eq, lte} from 'drizzle-orm';
-import {describe, expect, test, vi} from 'vitest';
+import {and, eq, lte, sql} from 'drizzle-orm';
+import {describe, expect, onTestFinished, test, vi} from 'vitest';
 import {ruleActions} from '../src/commands/mail.ts';
 import * as t from '../src/db/schema.ts';
 import {Notifier} from '../src/notify/index.ts';
@@ -259,6 +259,24 @@ describe('iCloud: recovery', () => {
     await env.poll();
     expect(sourceList(w.store).find(row => row.id === source.id)!.health.state).toBe('healthy');
     expect(bySubject(w, 'After the drop')).toBeDefined();
+    await env.adapter.close();
+  });
+
+  test('a database error while storing iCloud\'s mail is Setpoint\'s own fault, not iCloud\'s', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const env = await connected();
+    const {w, imap} = env;
+    w.store.db.run(sql`create trigger refuse_mail before insert on messages begin select raise(abort, 'no room'); end`);
+    deliver(imap, 'Refused once', ago(MINUTE));
+    await env.poll();
+    const health = () => sourceList(w.store).find(row => row.id === icloudSource(w).id)!.health;
+    expect(health()).toMatchObject({state: 'failing', reason: 'Setpoint couldn\'t read iCloud.', detail: 'no room'});
+    w.store.db.run(sql`drop trigger refuse_mail`);
+    w.advance(30_000);
+    await env.poll();
+    expect(health()).toMatchObject({state: 'healthy', reason: null, detail: null});
+    expect(bySubject(w, 'Refused once')).toBeDefined();
     await env.adapter.close();
   });
 

@@ -67,6 +67,9 @@ export function withCode(line: string, message: string | null | undefined): stri
   return code ? `${line} · ${code}` : line;
 }
 
+/** A tooltip, then the raw error behind a fault of Setpoint's own. */
+export const withDetail = (tip: string, detail: string | null | undefined) => (detail ? `${tip} · ${detail}` : tip);
+
 // Names a reason may start with, which keep their case: providers, and the devices push reaches
 // ("iPhone · Safari: …", as push's words name the device a message didn't reach).
 const NAMES = /^(Setpoint|Alfred|Anthropic|Gmail|iCloud|Google|Todoist|Weather|Pirate Weather|iPhone|iPad|Android|Mac|Windows|Chromebook|Linux|Browser)\b/;

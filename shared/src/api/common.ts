@@ -18,12 +18,14 @@ export const standalone = (sentence: string) => (STANDALONE_SENTENCES.add(senten
 
 /**
  * A source's health. `as_of` is the last successful check, for "Personal, as of 9:14 PM".
- * `reason` is the provider's error while failing.
+ * `reason` is the provider's error while failing, or Setpoint's own sentence when the fault is its
+ * own, whose raw error is then `detail`, for the tooltip.
  */
 export interface HealthOut {
   state: HealthState;
   as_of: string | null;
   reason: string | null;
+  detail: string | null;
   last_check_at: string | null;
 }
 

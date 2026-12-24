@@ -4,10 +4,12 @@ import type {HealthOut, SourceOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {asOf, calendarHealthLines, healthLine, inboxHealthLines, listOf, reconnectLine, reconnectTarget, sourceState, syncLine, triageNote} from '../src/logic/health.ts';
+import {withDetail} from '../src/logic/providerWords.ts';
+import {stateTip} from '../src/logic/settings.ts';
 
 const now = Date.parse(SEED_NOW);
 const zone = SEED_TIME_ZONE;
-const health = (fields: Partial<HealthOut>): HealthOut => ({state: 'healthy', as_of: null, reason: null, last_check_at: null, ...fields});
+const health = (fields: Partial<HealthOut>): HealthOut => ({state: 'healthy', as_of: null, reason: null, detail: null, last_check_at: null, ...fields});
 const YESTERDAY_914 = '2026-10-07T04:14:00.000Z';
 const TODAY_840 = '2026-10-07T15:40:00.000Z';
 
@@ -44,6 +46,8 @@ describe('health and states', () => {
       {state: 'failing', text: 'Couldn\'t reach Gmail for Personal as of 8:40 AM', tip: 'Couldn\'t reach Gmail for Personal as of 8:40 AM · ENOTFOUND'}],
     ['failing, a sentence that names it', health({state: 'failing', as_of: TODAY_840, reason: 'Personal\'s mailbox is full.'}),
       {state: 'failing', text: 'Personal\'s mailbox is full as of 8:40 AM', tip: 'Personal\'s mailbox is full as of 8:40 AM'}],
+    ['failing on Setpoint\'s own fault', health({state: 'failing', as_of: TODAY_840, reason: 'Setpoint couldn\'t read Gmail.', detail: 'UNIQUE constraint failed: messages.id'}),
+      {state: 'failing', text: 'Setpoint couldn\'t read Gmail for Personal as of 8:40 AM', tip: 'Setpoint couldn\'t read Gmail for Personal as of 8:40 AM · UNIQUE constraint failed: messages.id'}],
   ] as const)('the line for %s', (_, value, line) => expect(healthLine('Personal', value, now, zone)).toEqual(line));
 
   test('the Inbox lists each stale or failing account in order, keyed by its name, with the source Check now checks', () => {
@@ -76,6 +80,20 @@ describe('health and states', () => {
   test('a calendar line is keyed by its source\'s name and checks that source; Google Calendar\'s worst account', () => {
     const lines = calendarHealthLines([source(1, 'google_calendar', {}), source(4, 'google_calendar', {state: 'stale', as_of: TODAY_840}), source(3, 'weather', {state: 'failing', as_of: TODAY_840})], now, zone);
     expect(lines.map(line => [line.key, line.source])).toEqual([['Google Calendar', 4], ['Weather', 3]]);
+  });
+
+  test('Setpoint\'s own fault with Google Calendar: the pane\'s line with the raw error in its tip, and the Settings row', () => {
+    const failing = source(1, 'google_calendar', {state: 'failing', as_of: TODAY_840, reason: 'Setpoint couldn\'t read Google Calendar.', detail: 'UNIQUE constraint failed: items.original_start'});
+    expect(calendarHealthLines([failing], now, zone)).toMatchObject([{
+      text: 'Setpoint couldn\'t read Google Calendar as of 8:40 AM', tip: 'Setpoint couldn\'t read Google Calendar as of 8:40 AM · UNIQUE constraint failed: items.original_start',
+    }]);
+    const state = sourceState(failing.health, now, zone);
+    expect(state).toMatchObject({tone: 'caution', text: 'Setpoint couldn\'t read Google Calendar'});
+    expect(withDetail(stateTip(state.text, failing.health.reason), failing.health.detail)).toBe('Setpoint couldn\'t read Google Calendar · UNIQUE constraint failed: items.original_start');
+  });
+
+  test('Setpoint\'s own fault with the weather names it once', () => {
+    expect(calendarHealthLines([source(3, 'weather', {state: 'failing', as_of: TODAY_840, reason: 'Setpoint couldn\'t read the weather.'})], now, zone)[0]!.text).toBe('Setpoint couldn\'t read the weather as of 8:40 AM');
   });
 
   test.each([

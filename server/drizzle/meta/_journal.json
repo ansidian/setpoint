@@ -659,6 +659,13 @@
       "when": 1796693132780,
       "tag": "0093_calendar_sets",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "6",
+      "when": 1798082312356,
+      "tag": "0094_source_error_detail",
+      "breakpoints": true
     }
   ]
 }
