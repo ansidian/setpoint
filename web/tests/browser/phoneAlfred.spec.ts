@@ -305,7 +305,10 @@ test('phone Alfred with Create events and tasks on Ask: ten asked for together a
 
     await asks.getByRole('button', {name: 'Deny'}).tap();
     await sheet(page).locator('.ans', {hasText: 'Your errands are in.'}).waitFor();
-    assert.equal(await sheet(page).getByRole('region', {name: /^Proposal: /}).count(), 10, 'all ten proposed');
+    // His words come before the proposals under them: read once the last has come.
+    const proposals = sheet(page).getByRole('region', {name: /^Proposal: /});
+    await proposals.nth(9).waitFor();
+    assert.equal(await proposals.count(), 10, 'all ten proposed');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await stop();
