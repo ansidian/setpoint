@@ -89,7 +89,7 @@
 .dn { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--ink2); min-width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: 999px; }
 /* Today is a disc in the now-line's `alert`, in the month, the week's heads and the mini-month. */
 .dn.today { background: var(--alert); color: var(--onAlert); font-weight: 600; }
-.dn.month { width: auto; padding: 0 6px; font-weight: 500; }
+.dn.month { width: auto; padding: 0 6px; font-weight: 500; white-space: nowrap; flex: none; }
 .dn.month:not(.today) { color: var(--ink); }
 .cell.out .dn.month:not(.today) { color: var(--ink2); }
 .wx { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
@@ -100,6 +100,10 @@
 /* Narrow cells keep the icon and drop the high / low. */
 .cell { container-type: inline-size; }
 @container (max-width: 124px) { .wx .temps { display: none; } }
+/* A 1st's label ("May 1" is the widest) is never what gives. With weather, the + goes first, then
+   the high / low, each just before three-digit temperatures (102° / 78°) would no longer fit. */
+@container (max-width: 156px) { .dn.month + .dadd:has(+ .wx) { display: none; } }
+@container (max-width: 132px) { .dn.month ~ .wx .temps { display: none; } }
 .wx.sun { color: var(--sunGlyph); }
 .wx.cloud { color: var(--ink2); }
 .wx.rain { color: var(--cool); }

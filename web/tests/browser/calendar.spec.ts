@@ -12,7 +12,7 @@ import type {CalendarOut, CalendarSetOut, ItemsOut, TodoistProjectOut} from '@se
 import type {Page} from 'playwright-core';
 import {monthTopRow} from '../../src/logic/calendar.ts';
 import {layout} from '../../src/tokens.ts';
-import {cleanUp, holdToast, pauseClock, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, holdToast, pauseClock, rested, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
 after(cleanUp);
@@ -632,6 +632,46 @@ test('a day\'s + makes an event on that day, and an empty day\'s ghost rows, New
     await ghosts.nth(1).click();
     await page.getByRole('form', {name: 'New task'}).waitFor();
     assert.equal(await page.getByLabel('Due date', {exact: true}).inputValue(), 'Sat, Oct 24');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a 1st\'s label stays on one line in a narrow day, clear of its +, its weather and the first item', async () => {
+  const setpoint = await startSetpoint();
+  try {
+    // A hot Thu, Oct 1, which has a lecture: the seed's forecasts start on the 7th.
+    const database = new DatabaseSync(path.join(setpoint.dataDir, 'setpoint.sqlite'));
+    try {
+      database.exec('PRAGMA busy_timeout = 5000');
+      database.prepare('INSERT INTO weather_days (date, condition, high_f, low_f, fetched_at) VALUES (?, ?, ?, ?, ?)').run('2026-10-01', 'rain', 102, 78, '2026-10-01T16:00:00.000Z');
+    } finally {
+      database.close();
+    }
+    // The narrowest days beside the pane, with room for the icon alone, then days with room for the temperatures too.
+    for (const {width, temperatures} of [{width: 1100, temperatures: false}, {width: 1920, temperatures: true}]) {
+      const page = await setpoint.page({width, height: 1000});
+      await page.goto(`${setpoint.base}/calendar`);
+      const cell = page.locator('.cell[data-date="2026-10-01"]');
+      await cell.locator('.wx .icon').waitFor();
+      await cell.locator('.ev').first().waitFor();
+      assert.equal(await cell.locator('.temps').isVisible(), temperatures, `the high and low at ${width}`);
+      const {lines, covering} = await rested(() => cell.evaluate(element => {
+        const label = element.querySelector('.dn')!;
+        const words = document.createRange();
+        words.selectNodeContents(label);
+        const at = label.getBoundingClientRect();
+        // What isn't drawn has an empty box, which covers nothing.
+        const covering = ['.dadd', '.temps', '.wx .icon', '.ev'].filter(selector => {
+          const box = element.querySelector(selector)!.getBoundingClientRect();
+          return box.width > 0 && box.left < at.right && box.right > at.left && box.top < at.bottom && box.bottom > at.top;
+        });
+        return {lines: new Set([...words.getClientRects()].map(rect => rect.top)).size, covering};
+      }));
+      assert.equal(lines, 1, `"Oct 1" is on one line at ${width}`);
+      assert.deepEqual(covering, [], `nothing lies over "Oct 1" at ${width}`);
+    }
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();
