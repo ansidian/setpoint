@@ -153,7 +153,7 @@ export const SETTINGS_PATH = '/settings';
 export const TODOIST_PROJECTS_PATH = '/todoist/projects';
 export const TODOIST_LABELS_PATH = '/todoist/labels';
 
-/** A Todoist project's colour, written to Todoist as a calendar's is to Google. */
+/** A Todoist project's colour, written to Todoist as a calendar's is to Google. The Inbox's is Setpoint's own. */
 export async function setProjectColour(id: string, colour: TodoistColour): Promise<void> {
   updateCached<TodoistProjectOut[]>(TODOIST_PROJECTS_PATH, list => list.map(one => (one.id === id ? {...one, colour} : one)));
   try {

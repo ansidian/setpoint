@@ -13,7 +13,7 @@
 //   GET    /api/places?query=&session_token=                  PlaceSuggestionOut[]
 //   GET    /api/places/:place_id?session_token=               PlaceOut (Settings › Places' Home, with its coordinates)
 //   GET    /api/todoist/projects                              TodoistProjectOut[]
-//   PATCH  /api/todoist/projects/:id   TodoistProjectUpdateInput TodoistProjectOut (a colour, a command to Todoist; shown or hidden, Setpoint's own)
+//   PATCH  /api/todoist/projects/:id   TodoistProjectUpdateInput TodoistProjectOut (a colour, a command to Todoist; the Inbox's colour, and shown or hidden, Setpoint's own)
 //   GET    /api/todoist/labels                                TodoistLabelOut[]
 //   POST   /api/todoist/connect                               TodoistConnectOut: Todoist's consent page
 //   GET    /api/ea/accounts/todoist/callback?code=&state=     Todoist's redirect back (no session; the state is)
@@ -329,7 +329,7 @@ export interface TodoistProjectOut {
   id: string;
   name: string;
   inbox: boolean;
-  // Null when Todoist named a colour Setpoint doesn't know.
+  // Todoist's, or the Inbox's as picked in Setpoint. Null when Todoist named one Setpoint doesn't know.
   colour: TodoistColour | null;
   // Calendars' Todoist row's checkbox for it: false, its tasks leave Calendar as a hidden calendar's
   // items do. Setpoint's own, never written to Todoist.
@@ -337,7 +337,7 @@ export interface TodoistProjectOut {
   // The colour change waiting for Todoist, or failed in place with its words. Null otherwise.
   command: CommandOut | null;
 }
-/** Pick a project's colour, written to Todoist, or show or hide its tasks in Calendar (Setpoint's own). */
+/** Pick a project's colour, written to Todoist (the Inbox's is Setpoint's own), or show or hide its tasks in Calendar (Setpoint's own). */
 export const todoistProjectUpdateInput = z.strictObject({colour: z.enum(TODOIST_COLOUR_NAMES).optional(), visible: z.boolean().optional()})
   .refine(input => input.colour !== undefined || input.visible !== undefined, 'Nothing to change.');
 export type TodoistProjectUpdateInput = z.infer<typeof todoistProjectUpdateInput>;

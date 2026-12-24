@@ -13,7 +13,7 @@ import {bySiblingOrder, orderKeyBetween, singleMove} from '../domain/orderKey.ts
 import {itemProblem} from '../domain/itemChecks.ts';
 import {conflict, invalid, notFound} from '../errors.ts';
 import {getSettings} from '../settings.ts';
-import {isoNow, transaction} from '../store.ts';
+import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
 import {activeCommand, cancelCommand, createCommand} from './index.ts';
 import type {CommandRow} from './index.ts';
@@ -349,14 +349,20 @@ export function writeCalendarColour(store: Store, calendarId: number, colour: Go
 
 /**
  * A Todoist project's colour, picked from Todoist's own and written to Todoist, so its
- * apps match. Its tasks' rings take it. It shows at once, pending until Todoist confirms.
+ * apps match. Its tasks' rings take it. It shows at once, pending until Todoist confirms. The
+ * Inbox's is Setpoint's own, as Todoist refuses changes to it: kept here, with no command (null).
  */
-export function setProjectColour(store: Store, providerId: string, colour: TodoistColour): CommandRow {
+export function setProjectColour(store: Store, providerId: string, colour: TodoistColour): CommandRow | null {
   const row = store.db.select().from(t.todoistProjects).where(eq(t.todoistProjects.providerId, providerId)).get();
   if (!row) throw notFound('No such Todoist project.');
-  if (row.colour === colour) throw conflict('unchanged', 'That project already has that colour.');
+  if ((row.ownColour ?? row.colour) === colour) throw conflict('unchanged', 'That project already has that colour.');
   // Todoist's calendar row stands for its tasks in the live event, so the rings redraw.
   const calendarId = todoistCalendar(store).id;
+  if (row.inbox) {
+    store.db.update(t.todoistProjects).set({ownColour: colour}).where(eq(t.todoistProjects.id, row.id)).run();
+    noteLive(store, {type: 'items', items: [], calendars: [calendarId], commands: []});
+    return null;
+  }
   return createCommand(store, {
     target: 'project', kind: 'project_colour', sourceId: calendarSourceId(store, calendarId), payload: {colour},
     prepare: () => {

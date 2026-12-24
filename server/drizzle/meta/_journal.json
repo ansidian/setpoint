@@ -666,6 +666,13 @@
       "when": 1798082312356,
       "tag": "0094_source_error_detail",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "6",
+      "when": 1798083499834,
+      "tag": "0095_todoist_inbox_colour",
+      "breakpoints": true
     }
   ]
 }

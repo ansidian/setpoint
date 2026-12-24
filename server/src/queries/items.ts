@@ -216,7 +216,10 @@ export function todoistProjects(store: Store): TodoistProjectOut[] {
   const presentCommand = commandPresenter(store);
   const commands = new Map(activeCommands(store, 'project').map(row => [row.targetId, presentCommand(row)]));
   return store.db.select().from(t.todoistProjects).orderBy(asc(t.todoistProjects.position)).all()
-    .map(row => ({id: row.providerId, name: row.name, inbox: row.inbox, colour: isTodoistColour(row.colour) ? row.colour : null, visible: row.visible, command: commands.get(row.id) ?? null}));
+    .map(row => {
+      const colour = row.ownColour ?? row.colour;
+      return {id: row.providerId, name: row.name, inbox: row.inbox, colour: isTodoistColour(colour) ? colour : null, visible: row.visible, command: commands.get(row.id) ?? null};
+    });
 }
 
 /** Shows or hides a Todoist project's tasks in Calendar: Setpoint's own, not a change to Todoist. */

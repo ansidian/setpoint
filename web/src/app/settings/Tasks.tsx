@@ -1,8 +1,9 @@
 // Settings › Tasks (not drawn): Todoist, whether its tasks show, its projects under it with their
-// colours (written to Todoist) and the default project for a task with none. Its connection is
-// Accounts › Sources' row, and a task's reminder time is Notifications'. Then Overdue: how many
-// days back the banner, the sidebar and the phone look (1 to 30), and the banner's pause after it
-// was last on screen, in 5 min steps from 0 to 120 min. Each can be typed, kept in range.
+// colours (written to Todoist, but for the Inbox's) and the default project for a task with none.
+// Its connection is Accounts › Sources' row, and a task's reminder time is Notifications'. Then
+// Overdue: how many days back the banner, the sidebar and the phone look (1 to 30), and the
+// banner's pause after it was last on screen, in 5 min steps from 0 to 120 min. Each can be typed,
+// kept in range.
 import type {CalendarOut, Settings, SourceOut, TodoistColour, TodoistProjectOut} from '@setpoint/shared';
 import {OVERDUE_MAX_COOLDOWN, OVERDUE_MAX_DAYS, TODOIST_COLOURS, TODOIST_COLOUR_NAMES} from '@setpoint/shared';
 import type {CSSProperties} from 'react';
@@ -97,7 +98,7 @@ const swatch = (colour: TodoistColour | null) => ({'--c': colour ? TODOIST_COLOU
  * A project's row, as Settings › Calendar's calendar rows: its colour, picked from
  * Todoist's own 20 and written to Todoist, so its apps match and its tasks' rings take it. Waiting
  * for Todoist it shows at .5 with the spinner. One Todoist refused stays, with Todoist's words, Try
- * again and Change back.
+ * again and Change back. The Inbox's is Setpoint's own, so it applies at once.
  */
 function ProjectRow({project, nested}: {project: TodoistProjectOut; nested?: boolean}) {
   const pick = useAttempt();

@@ -62,8 +62,9 @@ export function calendarApi(store: Store, {cookies, providers}: CalendarApiOptio
     return c.json({url: begun.url} satisfies TodoistConnectOut);
   });
   api.get('/todoist/projects', c => c.json(todoistProjects(store)));
-  // A project's colour is a command to Todoist. The project answers with it pending. Shown or
-  // hidden is Setpoint's own, and Todoist's calendar stands for its tasks in the live event.
+  // A project's colour is a command to Todoist. The project answers with it pending. The Inbox's
+  // colour, and shown or hidden, are Setpoint's own, and Todoist's calendar stands for its tasks in
+  // the live event.
   api.patch('/todoist/projects/:id', async c => {
     const providerId = c.req.param('id');
     const input = parse(todoistProjectUpdateInput, await body(c));

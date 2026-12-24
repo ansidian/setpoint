@@ -7,7 +7,7 @@ import {calendarSearchInput, itemCreateInput, itemScopeInput, itemUpdateInput} f
 import {readFileSync} from 'node:fs';
 import {and, eq, isNull} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
-import {moveBackCommand, retryCommand} from '../src/commands/index.ts';
+import {createCommand, moveBackCommand, retryCommand} from '../src/commands/index.ts';
 import {completeItem, createItem, deleteItem, reorderSubtasks, setProjectColour, updateItem} from '../src/commands/items.ts';
 import {runTool} from '../src/alfred/tools.ts';
 import * as t from '../src/db/schema.ts';
@@ -21,7 +21,7 @@ import {readSourceCredentials, writeSourceCredentials} from '../src/secrets/stor
 import {SyncEngine} from '../src/sync/engine.ts';
 import {Adapters} from '../src/sync/registry.ts';
 import {fakeTodoist} from './fakes/todoist.ts';
-import {client, signedIn, world} from './helpers.ts';
+import {client, liveEvents, signedIn, world} from './helpers.ts';
 import type {World} from './helpers.ts';
 
 const ZONE = 'America/Los_Angeles';
@@ -1015,7 +1015,7 @@ describe('a project\'s colour, written to Todoist', () => {
   test('picked in Settings: shown at once, pending until Todoist confirms, and written as Todoist\'s colour name', async () => {
     const world = await colourWorld();
     await world.run();
-    const picked = setProjectColour(world.w.store, 'p-home', 'teal');
+    const picked = setProjectColour(world.w.store, 'p-home', 'teal')!;
     expect(world.colours()).toContainEqual(['Home', 'teal', 'pending']);
     expect(todoistProjects(world.w.store).find(project => project.name === 'Home')!.command).toMatchObject({kind: 'project_colour', target: 'project', provider: 'todoist'});
     expect(() => setProjectColour(world.w.store, 'p-home', 'red')).toThrow(/still waiting/);
@@ -1036,7 +1036,7 @@ describe('a project\'s colour, written to Todoist', () => {
     await world.run();
     // A 400, not a 401 or 403: those mark the connection as needing reconnect, which stops its syncs.
     world.todoist.fault({method: 'POST', path: /\/projects\/p-home$/, response: {status: 400, body: {error: 'Invalid argument value', error_code: 400, http_code: 400}}});
-    const picked = setProjectColour(world.w.store, 'p-home', 'grape');
+    const picked = setProjectColour(world.w.store, 'p-home', 'grape')!;
     await world.run();
     expect(world.command(picked.id)).toMatchObject({state: 'failed', providerMessage: 'Invalid argument value (400 Bad Request)'});
     // The sync runs and names both projects. School's new colour arrives, while Home keeps the failed grape over Todoist's orange.
@@ -1048,7 +1048,7 @@ describe('a project\'s colour, written to Todoist', () => {
     moveBackCommand(world.w.store, picked.id);
     expect(world.colours()).toContainEqual(['Home', 'orange', null]);
     world.todoist.fault({method: 'POST', path: /\/projects\/p-home$/, response: {status: 404, body: {error: 'Project not found', error_code: 404, http_code: 404}}});
-    const again = setProjectColour(world.w.store, 'p-home', 'grape');
+    const again = setProjectColour(world.w.store, 'p-home', 'grape')!;
     await world.run();
     expect(world.command(again.id).state).toBe('failed');
     retryCommand(world.w.store, again.id);
@@ -1064,7 +1064,7 @@ describe('a project\'s colour, written to Todoist', () => {
       world.todoist.addProject({id: 'p-home', name: 'Home', child_order: 1, color: 'orange'});
       await world.run();
       world.todoist.fault({method: 'POST', path: /\/projects\/p-home$/, response: {status: 400, body: {error: 'Invalid argument value', error_code: 400, http_code: 400}}});
-      const picked = setProjectColour(world.w.store, 'p-home', 'grape');
+      const picked = setProjectColour(world.w.store, 'p-home', 'grape')!;
       await world.run();
       expect(world.command(picked.id).state).toBe('failed');
       return {...world, picked};
@@ -1098,6 +1098,105 @@ describe('a project\'s colour, written to Todoist', () => {
       await run();
       expect(colours()).toContainEqual(['Home', 'sky_blue', null]);
     });
+  });
+});
+
+describe('the Inbox\'s colour, Setpoint\'s own', () => {
+  async function inboxWorld() {
+    const world = await todoistWorld();
+    const {w, todoist, source} = world;
+    const grey = () => todoist.addProject({id: 'inbox', name: 'Inbox', inbox_project: true, child_order: 0, color: 'grey'});
+    grey();
+    await world.run();
+    return {
+      ...world, grey,
+      inbox: () => todoistProjects(w.store).find(project => project.inbox)!,
+      projectCommands: () => w.store.db.select().from(t.commands).where(eq(t.commands.target, 'project')).all(),
+      written: () => todoist.requests.filter(request => request.method === 'POST' && request.path.startsWith('/api/v1/projects/')).map(request => request.path),
+      fullSyncs: () => todoist.requests.filter(request => request.path === '/api/v1/sync' && request.body.sync_token === '*').length,
+      cursor: () => w.store.db.select().from(t.syncCursors).where(and(eq(t.syncCursors.sourceId, source.id), eq(t.syncCursors.scope, ''))).get()!.cursor,
+      poll: async () => {
+        w.advance(5 * 60_000);
+        await world.run();
+      },
+    };
+  }
+
+  test('Todoist\'s until one is picked; a pick applies at once, asks Todoist nothing, and holds through an incremental and a full sync that say grey', async () => {
+    const {w, source, grey, inbox, projectCommands, written, fullSyncs, poll, calendarId} = await inboxWorld();
+    expect(inbox()).toMatchObject({colour: 'grey', command: null});
+    const before = liveEvents(w).length;
+    expect(setProjectColour(w.store, 'inbox', 'grape')).toBeNull();
+    expect(inbox()).toMatchObject({colour: 'grape', command: null});
+    // Other open pages redraw.
+    expect(liveEvents(w).slice(before)).toEqual([{type: 'items', items: [], calendars: [calendarId()], commands: []}]);
+    expect(() => setProjectColour(w.store, 'inbox', 'grape')).toThrow(/already has that colour/);
+
+    const full = fullSyncs();
+    grey();
+    await poll();
+    expect(fullSyncs()).toBe(full);
+    expect(inbox()).toMatchObject({colour: 'grape', command: null});
+    w.store.db.update(t.syncCursors).set({cursor: 'not-a-token'}).where(and(eq(t.syncCursors.sourceId, source.id), eq(t.syncCursors.scope, ''))).run();
+    await poll();
+    expect(fullSyncs()).toBe(full + 1);
+    expect(inbox()).toMatchObject({colour: 'grape', command: null});
+    expect(projectCommands()).toEqual([]);
+
+    // Todoist's own colour is a pick like any other, and another project's still goes to Todoist.
+    setProjectColour(w.store, 'inbox', 'grey');
+    expect(inbox().colour).toBe('grey');
+    setProjectColour(w.store, 'p-home', 'teal');
+    await poll();
+    expect(written()).toEqual(['/api/v1/projects/p-home']);
+  });
+
+  test.each(['failed', 'waiting'] as const)('the migration settles an Inbox change still %s: its colour becomes the Inbox\'s own, and the sync it held moves on', async state => {
+    const {w, todoist, run, source, grey, inbox, command, written, cursor, poll, calendarId} = await inboxWorld();
+    /** A colour sent to Todoist as a command, as an earlier Setpoint did for the Inbox too. */
+    const send = (providerId: string, colour: 'grape' | 'teal') => {
+      const row = w.store.db.select().from(t.todoistProjects).where(eq(t.todoistProjects.providerId, providerId)).get()!;
+      return createCommand(w.store, {
+        target: 'project', kind: 'project_colour', sourceId: source.id, payload: {colour},
+        prepare: () => {
+          w.store.db.update(t.todoistProjects).set({colour}).where(eq(t.todoistProjects.id, row.id)).run();
+          return {targetId: row.id, previous: {projects: [{id: row.id, colour: row.colour as 'grey' | null}]}, touched: {calendars: [calendarId()]}};
+        },
+      });
+    };
+    todoist.fault({method: 'POST', path: /\/projects\/inbox$/, response: {status: 400, body: {error: 'cannot delete or update fields of protected project (e.g. inbox)', error_code: 400, http_code: 400}}});
+    const sent = send('inbox', 'grape');
+    const later = new Date(w.store.now().getTime() + 12 * 60_000).toISOString();
+    const jobOf = (id: number) => w.store.db.select().from(t.jobs).where(eq(t.jobs.commandId, id)).get();
+    if (state === 'waiting') w.store.db.update(t.jobs).set({runAt: later}).where(eq(t.jobs.commandId, sent.id)).run();
+    await run();
+    expect(command(sent.id).state).toBe(state === 'waiting' ? 'pending' : 'failed');
+    const held = cursor();
+    grey();
+    await poll();
+    expect(cursor()).toBe(held);
+    // Another project's change is left waiting.
+    const home = send('p-home', 'teal');
+    w.store.db.update(t.jobs).set({runAt: later}).where(eq(t.jobs.commandId, home.id)).run();
+    const asked = written().length;
+
+    const [, ...statements] = readFileSync(new URL('../drizzle/0095_todoist_inbox_colour.sql', import.meta.url), 'utf8').split('--> statement-breakpoint');
+    for (const statement of statements) w.store.sqlite.exec(statement);
+    expect(inbox()).toMatchObject({colour: 'grape', command: null});
+    expect(command(sent.id)).toMatchObject({state: 'reverted', settledAt: expect.any(String)});
+    expect(jobOf(sent.id)?.state ?? 'done').not.toMatch(/queued|running/);
+    expect(command(home.id).state).toBe('pending');
+    expect(jobOf(home.id)!.state).toBe('queued');
+
+    // Once Home's change is through too, nothing holds the sync.
+    await poll();
+    await poll();
+    await poll();
+    expect(command(home.id).state).toBe('confirmed');
+    expect(written().slice(asked)).toEqual(['/api/v1/projects/p-home']);
+    expect(cursor()).not.toBe(held);
+    expect(inbox()).toMatchObject({colour: 'grape', command: null});
+    expect(w.store.db.select().from(t.todoistProjects).where(eq(t.todoistProjects.inbox, true)).get()).toMatchObject({colour: 'grey', ownColour: 'grape'});
   });
 });
 
