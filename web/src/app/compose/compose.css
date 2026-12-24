@@ -139,11 +139,14 @@
 .composer .cmp-send-group .snooze-menu > .pop { left: 0; right: auto; transform-origin: top left; }
 .composer .cmp-send-group .snooze-menu > .pop[data-up] { transform-origin: bottom left; }
 /* Under the pointer a half turns a clearly different blue (brighter, much more chroma, the hue turned
-   25° toward indigo, in both themes) and the pair grows a little; pressed, a step darker and smaller. */
+   25° toward indigo, in both themes) and the pair grows a little; pressed, a step darker and smaller.
+   Only its own two buttons size it, never the menu's, which is drawn inside it, and while the menu is
+   open nothing does, so the menu stays still: the pair answers in colour alone. */
 .composer :is(.cmp-send, .cmp-later) { transition: background var(--dur-fast) var(--ease); }
 .composer .cmp-send-group { transition: transform var(--dur-fast) var(--ease); }
-@media (hover: hover) { .composer .cmp-send-group:has(.btn:enabled:hover) { transform: scale(1.05); } }
-.composer .cmp-send-group:has(.btn:enabled:is(:active, [data-echo])) { transform: scale(.97); transition-duration: 80ms; }
+@media (hover: hover) { .composer .cmp-send-group:not(:has(> .snooze-menu > .cmp-later[aria-expanded="true"])):has(> .cmp-send:enabled:hover, > .snooze-menu > .cmp-later:enabled:hover) { transform: scale(1.05); } }
+.composer .cmp-send-group:not(:has(> .snooze-menu > .cmp-later[aria-expanded="true"])):has(> .cmp-send:enabled:is(:active, [data-echo]), > .snooze-menu > .cmp-later:enabled:is(:active, [data-echo])) { transform: scale(.97); transition-duration: 80ms; }
+.composer .cmp-send-group:has(> .snooze-menu > .cmp-later[aria-expanded="true"]) :is(.cmp-send, .cmp-later) { transform: none; }
 @media (hover: hover) { .composer .btn:is(.cmp-send, .cmp-later):enabled:hover { background: oklch(from var(--accent) calc(l + .05) calc(c + .1) calc(h + 25)); } }
 .composer .btn:is(.cmp-send, .cmp-later):enabled:is(:active, [data-echo]) { background: oklch(from var(--accent) calc(l - .04) calc(c + .1) calc(h + 25)); }
 
