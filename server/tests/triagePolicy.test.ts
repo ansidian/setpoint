@@ -84,7 +84,10 @@ describe('settle: the policy, in order', () => {
     ['protected words beat a code: no code row that could expire out of Attention', {lane: 'fyi', code: CODE, textProtected: 'password_changed'}, {lane: 'attention', protected: true, code: null, type: 'alert'}],
     // Noise has no kind.
     ['Noise loses its kind', {lane: 'noise', reading: reading({kind: 'updates'})}, {lane: 'noise', kind: null}],
-    ['incomplete evidence can\'t make it Noise', {lane: 'noise', incomplete: true}, {lane: 'fyi', kind: 'other'}],
+    ['a model\'s Noise on incomplete evidence is FYI', {lane: 'noise', incomplete: true}, {lane: 'fyi', kind: 'other'}],
+    ['a rule\'s Noise stands on incomplete evidence', {lane: 'noise', byRule: true, incomplete: true}, {lane: 'noise', kind: null}],
+    ['a protected email a rule sent to Noise, cut short, is still Attention', {lane: 'noise', byRule: true, incomplete: true, textProtected: 'password_changed'}, {lane: 'attention', protected: true, kind: 'security'}],
+    ['a code a rule sent to Noise, cut short, is still in Security', {lane: 'noise', byRule: true, incomplete: true, code: CODE}, {lane: 'fyi', code: '482913', kind: 'security'}],
     ['a rule\'s kind and type win', {lane: 'fyi', kind: 'money', type: 'statement', reading: reading()}, {lane: 'fyi', kind: 'money', type: 'statement'}],
     // Backfilled history never enters Attention, protected or not.
     ['history: protected stays protected, in FYI', {lane: null, history: true, textProtected: 'password_changed'}, {lane: 'fyi', protected: true, kind: 'security', type: 'alert'}],

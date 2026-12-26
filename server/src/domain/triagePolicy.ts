@@ -95,6 +95,8 @@ export function protectedFromText(subject: string, body: string): ProtectedReaso
 export interface SettleInput {
   // The lane a rule or a sure model decided. Null when nothing was sure (FYI).
   lane: Lane | null;
+  // A rule decided it: built in, the user's own or learned.
+  byRule?: boolean;
   // A rule's kind and type, which win over the reading's.
   kind?: Kind | null;
   type?: MessageType | null;
@@ -103,8 +105,8 @@ export interface SettleInput {
   code: DetectedCode | null;
   // From protectedFromText.
   textProtected: ProtectedReason | null;
-  // The body was cut short for the model. What it couldn't see can't make it Noise (incomplete
-  // evidence can't establish an email needs nothing).
+  // The body was cut short for the model, whose Noise then doesn't stand (incomplete evidence can't
+  // establish an email needs nothing). A rule's does: what it matches is enough for it.
   incomplete?: boolean;
   // Backfilled history. Never Attention.
   history?: boolean;
@@ -159,7 +161,7 @@ export function settle(input: SettleInput): Settled {
     lane = 'fyi';
     kind = 'security';
     type = 'verification_code';
-  } else if (lane === 'noise' && input.incomplete) {
+  } else if (lane === 'noise' && input.incomplete && !input.byRule) {
     lane = 'fyi';
   }
   if (input.history && lane === 'attention') lane = 'fyi';

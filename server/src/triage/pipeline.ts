@@ -119,7 +119,7 @@ export async function triageEmail(context: PipelineContext, email: TriageEmail, 
     source = lane ? 'cheap_model' : 'unsure';
   }
   return {
-    settled: settle({lane, kind, type, reading, code, textProtected, incomplete}),
+    settled: settle({lane, byRule: rule !== null, kind, type, reading, code, textProtected, incomplete}),
     source, ruleId: rule?.id ?? null, tiers, actions: rule?.actions ?? null,
   };
 }
@@ -136,7 +136,7 @@ export function triageHistory(context: Pick<PipelineContext, 'rules' | 'codeExpi
   const rule = decidingRule({...context, ask: null}, email, reading, hasHardRisk(email));
   return {
     settled: settle({
-      lane: rule ? rule.lane : reading.lane, kind: rule?.kind, type: rule?.type, reading, code,
+      lane: rule ? rule.lane : reading.lane, byRule: rule !== null, kind: rule?.kind, type: rule?.type, reading, code,
       textProtected: protectedFromText(email.subject, email.bodyText), history: true,
     }),
     source: rule ? sourceOfRule(rule) : 'history', ruleId: rule?.id ?? null, tiers: [],
