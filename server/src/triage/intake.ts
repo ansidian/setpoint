@@ -41,17 +41,32 @@ export function triageEmailOf(store: Store, message: MessageRow): TriageEmail {
  * the code is still live, is due for the trash at its expiry. A rule's earlier delay wins.
  * If the email already has a change of its own waiting, the actions can't queue: the whole decision
  * is refused and the job retries.
+ *
+ * An Unsorted email that has `triagedAt` was sorted before and is being sorted again (bodies.ts).
+ * Only triage's own fields change then: no rule acts on it, no code sets a trash, it keeps the time
+ * it was first sorted, and history keeps what the history model read.
  */
 export function applyOutcome(store: Store, messageId: number, outcome: Outcome): boolean {
   return transaction(store, () => {
     const {settled} = outcome;
+    const was = store.db.select({triagedAt: t.messages.triagedAt, extractedAt: t.messages.extractedAt, organisation: t.messages.organisation, via: t.messages.via,
+      type: t.messages.type, summary: t.messages.summary, keyDate: t.messages.keyDate}).from(t.messages).where(eq(t.messages.id, messageId)).get();
+    const again = was !== undefined && was.triagedAt !== null;
     const updated = store.db.update(t.messages).set({
       lane: settled.lane, kind: settled.kind, type: settled.type, organisation: settled.organisation, via: settled.via,
       summary: settled.summary, keyDate: settled.keyDate, securityFacts: settled.securityFacts, protected: settled.protected,
       code: settled.code, codeExpiresAt: settled.codeExpiresAt,
-      triageSource: outcome.source, triageRuleId: outcome.ruleId, triagedAt: isoNow(store),
+      triageSource: outcome.source, triageRuleId: outcome.ruleId, triagedAt: was?.triagedAt ?? isoNow(store),
+      ...(again && was.extractedAt ? {
+        organisation: was.organisation, via: was.via, summary: was.summary, keyDate: was.keyDate,
+        ...(settled.code || settled.protected ? {} : {type: was.type}),
+      } : {}),
     }).where(and(eq(t.messages.id, messageId), isNull(t.messages.lane), eq(t.messages.received, true))).returning().get();
     if (!updated) return false;
+    if (again) {
+      noteLive(store, {type: 'mail', messages: [messageId], accounts: [updated.accountId], commands: []});
+      return true;
+    }
     // A protected email never has a code row. History and a code that expired before triage sorted
     // it (its row was never in the Inbox to be seen) are left as they were.
     if (updated.codeExpiresAt !== null && !updated.backfill && updated.codeExpiresAt > isoNow(store)) {

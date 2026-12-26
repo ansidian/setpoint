@@ -16,6 +16,8 @@
 //   npm run cli -- codes            which sorted emails' verification codes reading again would change,
 //                                   and the code emails still without one
 //   npm run cli -- codes --apply    write those changes
+//   npm run cli -- bodies           the emails whose text was cut when links counted toward its length;
+//                                   --apply rebuilds it from their HTML and sorts again those in FYI · Other
 //
 // It uses the same SETPOINT_DATA_DIR as the server (data/dev by default).
 import {loadConfig} from './config.ts';
@@ -29,6 +31,7 @@ import {sourceList} from './queries/sources.ts';
 import {searchTermsProgress, startSearchTermsPass} from './search/terms.ts';
 import {loadKeyring} from './secrets/crypto.ts';
 import type {Store} from './store.ts';
+import {rebuildBodies} from './triage/bodies.ts';
 import {rereadCodes} from './triage/codes.ts';
 import type {CodeEmail} from './triage/codes.ts';
 import {startHistoryExtraction} from './triage/history.ts';
@@ -46,12 +49,13 @@ const USAGE = `Usage:
   triage-history  start or resume the model pass over backfilled history (needs an AI key; the server runs it)
   search-terms [--apply]   how much mail has search terms; --apply gives the go-ahead to read the rest (the server does)
   codes           list sorted emails whose verification code reading again would change, and code emails with none
-  codes --apply   write those changes`;
+  codes --apply   write those changes
+  bodies [--apply]   the emails whose text was cut when links counted; --apply rebuilds it from their HTML and sorts again those in FYI · Other (the server does)`;
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   const valid = ((command === 'ha-token' || command === 'jobs-token') && (rest.length === 0 || (rest.length === 1 && rest[0] === '--revoke')))
-    || ((command === 'codes' || command === 'search-terms' || command === 'jobs-reread' || command === 'jobs-repair-facts' || command === 'jobs-repair-postings') && (rest.length === 0 || (rest.length === 1 && rest[0] === '--apply')))
+    || ((command === 'codes' || command === 'bodies' || command === 'search-terms' || command === 'jobs-reread' || command === 'jobs-repair-facts' || command === 'jobs-repair-postings') && (rest.length === 0 || (rest.length === 1 && rest[0] === '--apply')))
     || (['setup-token', 'status', 'triage-history'].includes(command ?? '') && rest.length === 0);
   if (!command || !valid) {
     console.log(USAGE);
@@ -148,6 +152,20 @@ async function main(argv: string[]): Promise<number> {
       for (const change of changes) console.log(`${line(change)}\t${change.before ?? 'none'} → ${change.after ?? 'none'}`);
       console.log(missing.length ? `\n${missing.length} code ${missing.length === 1 ? 'email has' : 'emails have'} no code:` : '\nEvery code email has a code.');
       for (const email of missing) console.log(line(email));
+      return 0;
+    }
+    if (command === 'bodies') {
+      const apply = rest[0] === '--apply';
+      const emails = rebuildBodies(store, {apply});
+      const states = {rebuild: apply ? 'rebuilt' : 'can be rebuilt', unchanged: 'nothing more to keep', cant_rebuild: 'can\'t rebuild'};
+      console.log(`${emails.length} email${emails.length === 1 ? '' : 's'} with text that was cut.`);
+      for (const email of emails) {
+        const lane = email.lane === null ? 'Unsorted' : [email.lane, email.kind].filter(Boolean).join(' · ');
+        console.log(`  #${email.id}\t${lane}\t${states[email.text]}${email.sortAgain ? `, ${apply ? 'sorted again' : 'would be sorted again'}` : ''}\t${email.fromName} <${email.fromAddress}>\t${email.subject}`);
+      }
+      const again = emails.filter(email => email.sortAgain).length;
+      console.log(`${emails.filter(email => email.text === 'rebuild').length} ${apply ? 'rebuilt' : 'to rebuild'}, ${again} to sort again.`);
+      console.log(apply ? 'History is sorted already. The server sorts the rest as it comes to them, and they wait in Unsorted until then.' : 'Nothing changed. Run with --apply to do it.');
       return 0;
     }
     const owner = getOwner(store);

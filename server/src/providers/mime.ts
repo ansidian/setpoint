@@ -115,6 +115,9 @@ function storedText(text: string): {text: string; snippet: string} {
   };
 }
 
+/** The text the record keeps of an email read from its HTML. Empty when the HTML shows none. */
+export const textFromHtml = (html: string): string => storedText(htmlText(html)).text;
+
 /**
  * The fallback for a message the parser can't take: the header block read line by line and the
  * rest kept as text, so one malformed email still lands in the record rather than stopping sync.
