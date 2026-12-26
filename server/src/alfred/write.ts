@@ -20,6 +20,7 @@ import {and, desc, eq, isNull, ne, or, sql} from 'drizzle-orm';
 import {withBodies, withBody} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
 import {costMicros} from '../domain/aiCost.ts';
+import {forModels} from '../domain/searchBody.ts';
 import {localDay} from '../domain/time.ts';
 import {SetpointError} from '../errors.ts';
 import {AI_ENDPOINTS, anthropicConversation} from '../providers/ai/index.ts';
@@ -151,7 +152,7 @@ export function draftEvidence(store: Store, draft: DraftRow): Evidence {
     `Date: ${localDay(email.receivedAt, zone)}`,
     `Subject: ${email.subject}`,
     '',
-    cut(email.bodyText, EMAIL_LIMIT),
+    cut(forModels(email.bodyText), EMAIL_LIMIT),
   ].join('\n')) : null;
   if (!to) return {to, email: shownEmail, history: [], history_ids: []};
   const address = to.address.toLowerCase();
@@ -175,7 +176,7 @@ export function draftEvidence(store: Store, draft: DraftRow): Evidence {
       `Date: ${localDay(row.receivedAt, zone)}`,
       `Subject: ${row.subject}`,
       '',
-      cut(withoutQuote(row.bodyText), HISTORY_LIMIT),
+      cut(forModels(withoutQuote(row.bodyText)), HISTORY_LIMIT),
     ].join('\n'))),
   };
 }

@@ -6,9 +6,11 @@
 import {KINDS, LANES, MESSAGE_TYPES, PROTECTED_REASONS, securityFactsSchema} from '@setpoint/shared';
 import type {Kind, Lane, MessageType, ProtectedReason, SecurityFacts} from '@setpoint/shared';
 import type {Reading} from '../domain/triagePolicy.ts';
+import {forModels, textLength} from '../domain/searchBody.ts';
+import {BODY_TEXT_CEILING_CHARS} from '../providers/mime.ts';
 import type {ToolSpec} from '../providers/ai/index.ts';
 
-/** The evidence bound: a longer body is cut, and what was cut can't make the email Noise. */
+/** The evidence bound, outside links: a longer body is cut, and a model can't make what was cut Noise. */
 export const EVIDENCE_LIMIT = 20_000;
 
 export const MAX_OUTPUT_TOKENS = 1400;
@@ -82,10 +84,11 @@ export interface PromptEmail {
   snippet: string;
 }
 
-/** The email as the model reads it, and whether its body was cut short. */
+/** The email as the model reads it, each link as its domain, and whether its body was cut short (here, or when it was stored). */
 export function promptInput(email: PromptEmail): {input: string; incomplete: boolean} {
   const body = email.bodyText.trim() || email.snippet.trim();
-  const incomplete = body.length > EVIDENCE_LIMIT;
+  const incomplete = textLength(body) > EVIDENCE_LIMIT || body.length > BODY_TEXT_CEILING_CHARS;
+  const read = forModels(body);
   return {
     incomplete,
     input: [
@@ -95,7 +98,7 @@ export function promptInput(email: PromptEmail): {input: string; incomplete: boo
       `Date: ${email.receivedAt}`,
       '',
       'Body:',
-      incomplete ? `${body.slice(0, EVIDENCE_LIMIT)}\n\n[The body was cut short here; the rest wasn't sent.]` : body,
+      incomplete ? `${read.slice(0, EVIDENCE_LIMIT)}\n\n[The body was cut short here; the rest wasn't sent.]` : read,
     ].join('\n'),
   };
 }

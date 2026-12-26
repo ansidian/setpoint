@@ -110,6 +110,7 @@ import type {AlfredPermission} from './permissions.ts';
 import {PAUSE_WINDOW_MS, pausesOfChat, raisePause} from './pauses.ts';
 import type {PauseOutcome} from './pauses.ts';
 import {answeringEnded, dropIfUnanswered, pauseEnded, pauseShown, trailTaken} from './answering.ts';
+import {forModels} from '../domain/searchBody.ts';
 import {checkInDue} from '../domain/checkInTime.ts';
 import {sheetMoment} from '../domain/checkInSheet.ts';
 import {enabledRegistrations, fixingOf, MAX_FIXES, offeredRegistrations} from './registered.ts';
@@ -296,7 +297,8 @@ const BODY_LIMIT = 20_000;
 function aboutEmail(store: Store, messageId: number, question: string): string {
   const row = withBody(store.db, store.db.select().from(t.messages).where(eq(t.messages.id, messageId)).get()!);
   const account = store.db.select({label: t.accounts.label}).from(t.accounts).where(eq(t.accounts.id, row.accountId)).get();
-  const body = row.bodyText.length > BODY_LIMIT ? `${row.bodyText.slice(0, BODY_LIMIT)}\n[…the rest of this email was cut]` : row.bodyText;
+  const read = forModels(row.bodyText);
+  const body = read.length > BODY_LIMIT ? `${read.slice(0, BODY_LIMIT)}\n[…the rest of this email was cut]` : read;
   return [
     `The user is reading this email (message_id ${row.id}, ${account?.label ?? 'an account'}, ${localDay(row.receivedAt, store.timeZone)} ${localTime(row.receivedAt, store.timeZone)}) and asks about it.`,
     fenced(row.id, [`From: ${row.fromName} <${row.fromAddress}>${row.organisation ? ` (${row.organisation})` : ''}`, `Subject: ${row.subject}`, `Key date: ${row.keyDate ?? 'none'}`, '', body].join('\n')),

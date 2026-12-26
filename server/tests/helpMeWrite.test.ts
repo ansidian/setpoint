@@ -87,6 +87,18 @@ describe('What a draft reads', () => {
     expect(evidence.history[0]).toContain('[…the rest of this email was cut]');
   });
 
+  test('a link in the email or the history is its domain, and doesn\'t count toward the cut', async () => {
+    const {w, start} = await setup();
+    const draft = await start('reply', THEO);
+    const [newest] = draftEvidence(w.store, getDraftRow(w.store, draft.id)).history_ids;
+    const link = `https://click.contoso.example/${'x'.repeat(EMAIL_LIMIT)}`;
+    setBody(w, THEO, `The cabin [${link}] is ours.`);
+    setBody(w, newest!, `See ${link} for the map.`);
+    const evidence = draftEvidence(w.store, getDraftRow(w.store, draft.id));
+    expect(evidence.email).toContain('The cabin contoso is ours.');
+    expect(evidence.history[0]).toContain('See contoso for the map.');
+  });
+
   test('mail the user sent with the person in Cc counts; an answered email in the trash isn\'t shown', async () => {
     const {w, start} = await setup();
     const draft = await start('reply', THEO);

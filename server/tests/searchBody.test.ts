@@ -1,7 +1,7 @@
 // What search indexes of a body. Links become their domain, once. Plain boilerplate near the end
 // goes. Everything else stays as it was written.
 import {describe, expect, test} from 'vitest';
-import {searchBody, withoutLinks} from '../src/domain/searchBody.ts';
+import {cutOutsideLinks, forModels, searchBody, textLength, withoutLinks} from '../src/domain/searchBody.ts';
 
 const lines = (count: number, word = 'Line') => Array.from({length: count}, (_, at) => `${word} ${at + 1}.`).join('\n');
 
@@ -36,6 +36,62 @@ describe('links', () => {
 
 test('withoutLinks leaves what the email says itself, and no domain', () => {
   expect(withoutLinks('Pay at https://fhwbilling.example/pay/8842 today.\nContoso (https://contoso.example/a) wrote.')).toBe('Pay at  today.\nContoso  wrote.');
+});
+
+describe('what models read', () => {
+  const ZOOM = 'https://contoso.zoom.us/j/123456?pwd=a1';
+  test.each([
+    ['a link is its domain', 'Pay at https://fhwbilling.example/pay/8842?token=a1b2 today.', 'Pay at fhwbilling today.'],
+    ['a bracket that wraps a link goes with it', 'Shop now [https://click.contoso.example/x]', 'Shop now contoso'],
+    ['each time it appears', 'One https://contoso.example/1 two https://contoso.example/2', 'One contoso two contoso'],
+    ['a footer stays, its link as its domain', 'Hello.\n\nUnsubscribe [https://contoso.example/u/1]\n© 2026 Contoso Ltd.', 'Hello.\n\nUnsubscribe contoso\n© 2026 Contoso Ltd.'],
+    ['a mailto address stays as it is', 'Write to <mailto:help@contoso.example>', 'Write to <mailto:help@contoso.example>'],
+    ['a meeting link is its domain too', `Join [${ZOOM}]`, 'Join contoso zoom'],
+  ])('%s', (_, body, expected) => {
+    expect(forModels(body)).toBe(expected);
+  });
+
+  test.each([
+    ['a Zoom subdomain', ZOOM, true],
+    ['Zoom itself', 'https://zoom.us/j/1', true],
+    ['Google Meet', 'https://meet.google.com/abc-defg-hij', true],
+    ['Teams', 'https://teams.microsoft.com/l/meetup-join/1', true],
+    ['Teams for home', 'https://teams.live.com/meet/1', true],
+    ['a Webex subdomain', 'https://contoso.webex.com/meet/sam', true],
+    ['upper case', 'HTTPS://Contoso.Zoom.US/j/1', true],
+    ['another Google site', 'https://docs.google.com/d/1', false],
+    ['a lookalike', 'https://notzoom.us/j/1', false],
+    ['a meeting host in the path', 'https://click.contoso.example/zoom.us/j/1', false],
+    ['a meeting host as the login', 'https://zoom.us@contoso.example/j/1', false],
+  ])('meeting links kept when asked: %s', (_, url, kept) => {
+    const read = forModels(`Join [${url}], then https://click.contoso.example/x.`, {keepMeetingLinks: true});
+    if (kept) expect(read).toBe(`Join ${url}, then contoso.`);
+    else expect(read).not.toContain('://');
+  });
+});
+
+describe('the length outside links', () => {
+  test.each([
+    ['no links', 'Hello.', 6],
+    ['a link counts nothing', 'Pay https://contoso.example/a today', 10],
+    ['nor the bracket that wraps it', 'Pay [https://contoso.example/a]', 4],
+    ['the punctuation after it does', 'See https://contoso.example/a.', 5],
+    ['only a link', 'https://contoso.example/a', 0],
+  ])('%s', (_, body, length) => {
+    expect(textLength(body)).toBe(length);
+  });
+
+  test.each([
+    ['one that fits is whole', 'Pay https://contoso.example/a today', 10, 'Pay https://contoso.example/a today'],
+    ['a cut after a link keeps the link whole', 'Pay https://contoso.example/a today', 7, 'Pay https://contoso.example/a to…'],
+    ['a cut before a link leaves it out', 'Pay https://contoso.example/a today', 4, 'Pay …'],
+    ['a cut in the punctuation after a link keeps the … out of the link', 'See https://contoso.example/a. Bye', 5, 'See https://contoso.example/a. …'],
+  ])('cut: %s', (_, body, max, expected) => {
+    const cut = cutOutsideLinks(body, max);
+    expect(cut).toBe(expected);
+    // What was cut always reads as longer than the limit.
+    if (cut !== body) expect(textLength(cut)).toBeGreaterThan(max);
+  });
 });
 
 describe('footers', () => {

@@ -1,6 +1,7 @@
 // Alfred's tools, run for the model (the same queries and commands the UI uses).
 // search_mail is the search field's own query (unlogged), sent mail included. get_email is the reader's record,
-// with the other emails of its thread (the reader's conversation), which it may then read and cite.
+// each link as its domain, with the other emails of its thread (the reader's conversation), which it
+// may then read and cite.
 // list_items is the calendar's range read (an event's place and address as one location, the line
 // Google keeps). search_calendar is Calendar's own search, with undated Todoist tasks too.
 // propose_item builds the same proposal as Add to calendar / Add as task, from an email or from the
@@ -22,6 +23,7 @@ import {calendarSearchInput, LEAVE_BUFFER_MAX, RECURRING_SCOPES, REMINDER_LIMIT_
 import {and, asc, eq} from 'drizzle-orm';
 import {bodyOf} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
+import {forModels} from '../domain/searchBody.ts';
 import {chipWords} from '../domain/searchChips.ts';
 import {addDays, daysBetween, localDay, localTime} from '../domain/time.ts';
 import {joinLocation} from '../providers/gcal/normalize.ts';
@@ -136,8 +138,8 @@ function emailTool(context: ToolContext, input: Record<string, unknown>): ToolOu
   const zone = context.store.timeZone;
   const thread = conversationOf(context.store, row);
   for (const other of thread) context.seen.add(other.id);
-  const {bodyText} = bodyOf(context.store.db, row.id);
-  const body = bodyText.length > BODY_LIMIT ? `${bodyText.slice(0, BODY_LIMIT)}\n[…the rest of this email was cut]` : bodyText;
+  const read = forModels(bodyOf(context.store.db, row.id).bodyText);
+  const body = read.length > BODY_LIMIT ? `${read.slice(0, BODY_LIMIT)}\n[…the rest of this email was cut]` : read;
   return ok({
     message_id: row.id,
     account: accountLabels(context.store).get(row.accountId) ?? null,

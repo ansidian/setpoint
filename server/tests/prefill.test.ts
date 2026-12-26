@@ -89,6 +89,13 @@ test('the email as the model reads it: when it came in the user\'s zone, who fro
   expect(body.join('\n')).toHaveLength(4000);
 });
 
+test('the model reads a tracking link as its domain and a meeting link whole, the cap counting neither\'s lost address', () => {
+  const zoom = 'https://contoso.zoom.us/j/123456?pwd=a1b2';
+  const input = prefillInput({receivedAt: '2026-10-05T17:05:00.000Z', fromName: 'Sam Lee', organisation: null, subject: 'Study group',
+    bodyText: `Details [https://click.contoso.example/${'x'.repeat(5000)}]\nJoin [${zoom}]`}, 'America/Los_Angeles');
+  expect(input.split('\n').slice(4)).toEqual(['Details contoso', `Join ${zoom}`]);
+});
+
 const EXAM = 'Final exam schedule · CS 101';
 const idOf = (w: World, subject: string) => w.store.db.select().from(t.messages).where(eq(t.messages.subject, subject)).get()!.id;
 const calendarId = (w: World, name: string) => w.store.db.select().from(t.calendars).where(eq(t.calendars.name, name)).get()!.id;

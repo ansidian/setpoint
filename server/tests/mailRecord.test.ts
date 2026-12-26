@@ -7,6 +7,7 @@ import {describe, expect, test} from 'vitest';
 import {openMessage, setDone} from '../src/commands/mail.ts';
 import * as t from '../src/db/schema.ts';
 import {remoteContent, trustDomainOf} from '../src/domain/remoteContent.ts';
+import {textLength} from '../src/domain/searchBody.ts';
 import type {SenderAuthentication} from '../src/domain/senderAuthentication.ts';
 import type {RemoteContentInput} from '../src/domain/remoteContent.ts';
 import {fetchedMessage, parseEmail} from '../src/providers/mime.ts';
@@ -281,6 +282,34 @@ describe('MIME parsing', () => {
     ].join('\r\n')));
     expect(email.text).toBe('Ethiopia is back\n\nBeans');
     expect(email.snippet).toBe('Ethiopia is back Beans');
+  });
+});
+
+describe('how much of a body\'s text is kept', () => {
+  const read = async (html: string) => (await parseEmail(Buffer.from([
+    'From: news@contosocoffee.example', 'Subject: Roasts', 'Date: Wed, 07 Oct 2026 15:00:00 +0000', 'Content-Type: text/html; charset=utf-8', '', html, '',
+  ].join('\r\n')))).text;
+  const links = (count: number, length: number) => Array.from({length: count}, (_, at) => `<p><a href="https://click.contosocoffee.example/${at}/${'x'.repeat(length)}">Roast ${at}</a></p>`).join('\n');
+
+  test('one that is mostly links is stored whole, its links with it', async () => {
+    const text = await read(`${links(150, 300)}<p>The end.</p>`);
+    expect(text.length).toBeGreaterThan(20_000);
+    expect(text).toContain('https://click.contosocoffee.example/149/');
+    expect(text.endsWith('The end.')).toBe(true);
+  });
+
+  test('one past 20,000 characters outside links is cut, ending in "…"', async () => {
+    const text = await read(`${links(50, 300)}<p>${'Beans and more. '.repeat(1500)}</p>`);
+    expect(text.endsWith('…')).toBe(true);
+    expect(textLength(text)).toBe(20_001);
+    expect(await read(`<p>${'x'.repeat(20_000)}</p>`)).toBe('x'.repeat(20_000));
+    expect(await read(`<p>${'x'.repeat(20_001)}</p>`)).toBe(`${'x'.repeat(20_000)}…`);
+  });
+
+  test('none is longer than 200,000 characters, links and all', async () => {
+    const text = await read(links(500, 900));
+    expect(text).toHaveLength(200_001);
+    expect(text.endsWith('…')).toBe(true);
   });
 });
 

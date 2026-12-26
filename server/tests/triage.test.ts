@@ -23,6 +23,7 @@ import {getSettings, updateSettings} from '../src/settings.ts';
 import {isoNow} from '../src/store.ts';
 import {upsertMessages} from '../src/sync/mailMirror.ts';
 import {rereadCodes} from '../src/triage/codes.ts';
+import {promptInput} from '../src/triage/prompt.ts';
 import {aiOverview, answerPrompt, createRule, currentPrompts, deleteRule, listRules, updateRule} from '../src/triage/learning.ts';
 import {FAKE_KEYS, fakeModels} from './fakeModels.ts';
 import {pushedDevice} from './fakePush.ts';
@@ -248,6 +249,53 @@ describe('which model reads an email', () => {
     await world.drain();
     expect(fake.requests.map(request => request.model)).toEqual([CLAUDE_MODELS.sonnet.id]);
     expect(world.message(id).triageSource).toBe(source);
+  });
+});
+
+describe('a long body', () => {
+  const PROMO = {fromName: 'Tailspin Toys', fromAddress: 'deals@tailspintoys.example', subject: 'Kites: 40% off'};
+  const link = (at: number) => `https://click.tailspintoys.example/${String(at).padStart(4, '0')}/${'a1b2c3d4'.repeat(30)}`;
+  const linkHeavy = Array.from({length: 120}, (_, at) => `Shop kite ${at + 1} [${link(at)}]`).join('\n');
+  const tooLong = 'Kites for every wind. '.repeat(1000);
+
+  test('a promo that is mostly tracking links is read whole, each link as its domain, and settles to Noise', async () => {
+    const {fake, world, deliver} = await setup();
+    setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
+    fake.answer(() => decision({lane: 'noise', kind: null}));
+    expect(linkHeavy.length).toBeGreaterThan(20_000);
+    const ruled = deliver({...PROMO, bodyText: linkHeavy});
+    const unruled = deliver({...PROMO, subject: 'Kites are here', bodyText: linkHeavy});
+    await world.drain();
+    expect(world.message(ruled)).toMatchObject({lane: 'noise', kind: null, triageSource: 'rule'});
+    expect(world.message(unruled)).toMatchObject({lane: 'noise', kind: null, triageSource: 'cheap_model'});
+    expect(fake.requests).toHaveLength(2);
+    for (const {input} of fake.requests) {
+      expect(input).not.toContain('https://');
+      expect(input).toContain('Shop kite 1 tailspintoys\nShop kite 2 tailspintoys\n');
+      expect(input).toContain('Shop kite 120 tailspintoys');
+      expect(input).not.toContain('The body was cut short');
+    }
+  });
+
+  test('a body cut short: a rule\'s Noise stands, built-in or the user\'s own, and a model\'s is FYI', async () => {
+    const {fake, world, deliver} = await setup();
+    setSecret(world.store, 'anthropic_api_key', FAKE_KEYS.anthropic);
+    createRule(world.store, {match: {from_domains: ['fabrikam.example']}, lane: 'noise', kind: null, enabled: true, mark_read: false, trash: 'never'});
+    fake.answer(() => decision({lane: 'noise', kind: null}));
+    const builtIn = deliver({...PROMO, bodyText: tooLong});
+    const own = deliver({...PROMO, fromAddress: 'news@fabrikam.example', subject: 'Kites are here', bodyText: tooLong});
+    const model = deliver({...PROMO, subject: 'Kites are here', bodyText: tooLong});
+    await world.drain();
+    expect([builtIn, own, model].map(id => world.message(id).lane)).toEqual(['noise', 'noise', 'fyi']);
+    expect(world.message(model).kind).toBe('other');
+    for (const {input} of fake.requests) expect(input).toContain('[The body was cut short here; the rest wasn\'t sent.]');
+  });
+
+  test('a body cut at the stored ceiling is cut short too, however little of it is outside links', () => {
+    const email = {accountLabel: null, ...PROMO, receivedAt: '2026-10-07T16:00:00.000Z', snippet: ''};
+    const body = `Kites ${link(1)}\n`.repeat(1000).slice(0, 200_000);
+    expect(promptInput({...email, bodyText: body}).incomplete).toBe(false);
+    expect(promptInput({...email, bodyText: `${body}…`}).incomplete).toBe(true);
   });
 });
 

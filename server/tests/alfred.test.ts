@@ -1022,6 +1022,19 @@ describe('the tools on their own', () => {
     for (const other of thread) expect([other.date, other.time]).toEqual(at(other.message_id));
   });
 
+  test('Alfred reads a link as its domain, in get_email and in the email a question is about, and it doesn\'t count toward the cut', async () => {
+    const {w, fake, c} = await alfredWorld();
+    const id = w.store.db.select().from(t.messages).where(eq(t.messages.subject, 'Lease renewal terms')).get()!.id;
+    w.store.db.update(t.messageBodies).set({bodyText: `Sign here [https://click.parkside.example/${'x'.repeat(25_000)}] by Friday.`}).where(eq(t.messageBodies.messageId, id)).run();
+    const context = {store: w.store, seen: new Set<number>(), read: [], searched: [], questions: ['Hi'], proposals: []};
+    expect(JSON.parse(runTool(context, 'get_email', {message_id: id}).output).email).toContain('\n\nSign here parkside by Friday.');
+    fake.answer(() => ({calls: [{name: 'answer', input: {found: true, text: 'By Friday.', source_ids: [id]}}]}));
+    await ask(c, {question: 'When is it due?', message_id: id});
+    const asked = JSON.stringify(fake.requests[0]!.body.messages);
+    expect(asked).toContain('Sign here parkside by Friday.');
+    expect(asked).not.toContain('https://click.');
+  });
+
   test('a failed tool tells the model why, without throwing', () => {
     const w = world({seed: true});
     const context = {store: w.store, seen: new Set<number>(), read: [], searched: [], questions: ['Hi'], proposals: []};

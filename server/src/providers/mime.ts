@@ -13,6 +13,7 @@ import type {Recipient} from '@setpoint/shared';
 import {unsubscribeUrl} from '../domain/listUnsubscribe.ts';
 import {evaluateGmailSenderAuthentication, evaluateICloudSenderAuthentication} from '../domain/senderAuthentication.ts';
 import type {AuthenticationHeader, MailProvider} from '../domain/senderAuthentication.ts';
+import {cutOutsideLinks} from '../domain/searchBody.ts';
 import {cidLinks} from '../domain/inlineImages.ts';
 import type {InlineImage} from '../domain/inlineImages.ts';
 import {artworkCount, bareCid, KEPT_TYPES, pieceSources, statedPieces} from '../domain/mailpieces.ts';
@@ -20,8 +21,10 @@ import type {ReadDigest, Scan} from '../domain/mailpieces.ts';
 import type {AttachmentBytes} from '../sync/adapter.ts';
 import type {FetchedAttachment, FetchedMessage, MessageHeaders, ProviderState} from '../sync/mailMirror.ts';
 
-// What the record and its index keep of a body. The reader shows the HTML.
+// What the record and its index keep of a body: this much outside its links, which a mailing's text
+// is mostly made of, and never more than the ceiling, links and all. The reader shows the HTML.
 export const BODY_TEXT_MAX_CHARS = 20_000;
+export const BODY_TEXT_CEILING_CHARS = 200_000;
 export const BODY_HTML_MAX_CHARS = 2_000_000;
 const SNIPPET_CHARS = 140;
 
@@ -102,11 +105,12 @@ function htmlText(html: string): string {
   }
 }
 
-/** What the record keeps of a body's text: its first 20,000 characters, and the snippet. */
+/** What the record keeps of a body's text: its first 20,000 characters outside links, and the snippet. */
 function storedText(text: string): {text: string; snippet: string} {
   const trimmed = text.trim();
+  const capped = cutOutsideLinks(trimmed, BODY_TEXT_MAX_CHARS);
   return {
-    text: trimmed.length > BODY_TEXT_MAX_CHARS ? `${trimmed.slice(0, BODY_TEXT_MAX_CHARS)}…` : trimmed,
+    text: capped.length > BODY_TEXT_CEILING_CHARS ? `${capped.slice(0, BODY_TEXT_CEILING_CHARS)}…` : capped,
     snippet: squash(trimmed).slice(0, SNIPPET_CHARS),
   };
 }

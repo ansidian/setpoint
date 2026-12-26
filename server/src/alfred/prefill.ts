@@ -21,6 +21,7 @@ import {bodyOf} from '../db/bodies.ts';
 import * as t from '../db/schema.ts';
 import {prefillOverrides} from '../domain/prefill.ts';
 import type {PrefillAnswer} from '../domain/prefill.ts';
+import {forModels} from '../domain/searchBody.ts';
 import {localDay, localTime} from '../domain/time.ts';
 import {notFound, SetpointError} from '../errors.ts';
 import {AI_ENDPOINTS, anthropicClient} from '../providers/ai/index.ts';
@@ -89,12 +90,12 @@ export const PREFILL_TOOLS: Record<ItemKind, ToolSpec> = {
   },
 };
 
-/** The email as the model reads it: when it came, who from, its subject and its text, blank runs collapsed and capped. */
+/** The email as the model reads it: when it came, who from, its subject and its text, blank runs collapsed and capped. A link is its domain, except a meeting's, which can be the place. */
 export function prefillInput(email: {receivedAt: string; fromName: string; organisation: string | null; subject: string; bodyText: string}, timeZone: string): string {
   const day = localDay(email.receivedAt, timeZone);
   const weekday = new Intl.DateTimeFormat('en-US', {weekday: 'long', timeZone}).format(new Date(email.receivedAt));
   const from = email.organisation && email.organisation !== email.fromName ? `${email.fromName} (${email.organisation})` : email.fromName;
-  const body = email.bodyText.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, BODY_MAX);
+  const body = forModels(email.bodyText, {keepMeetingLinks: true}).replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, BODY_MAX);
   return [`Received: ${weekday} ${day} ${localTime(email.receivedAt, timeZone)} (${timeZone})`, `From: ${from}`, `Subject: ${email.subject}`, '', body].join('\n');
 }
 

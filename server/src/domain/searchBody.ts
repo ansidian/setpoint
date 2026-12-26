@@ -2,7 +2,11 @@
 // what's in a marketing email's text is tracking links, so a word in a URL's path or query matched
 // as if the email had said it. A link leaves its domain behind as a word, once per email, because a
 // sender can be findable only through the site its links go to. `body_text` itself stays as it is,
-// because the reader, triage, Alfred and Jobs read it.
+// because the reader, quoting, triage's rules and Jobs read it.
+//
+// The models read `forModels` instead: every link as its domain, each time, and the footers kept, as
+// an "unsubscribe" line says it's a mailing. `textLength` is how long a body is by its own words,
+// which is what the caps on it count.
 //
 // A footer here is a line that's plainly the mailing's own boilerplate, near the end of the email:
 // an unsubscribe or preferences line, why you're getting this, a copyright line. Losing a footer
@@ -94,6 +98,32 @@ function footerLines(lines: string[]): Set<number> {
 
 /** The body with nothing a link left, footers and all: the words the email says itself. */
 export const withoutLinks = (body: string) => body.split(/\r?\n/).map(line => replaceLinks(line, () => '')).join('\n');
+
+// Where a meeting happens, for the prefill's place: these hosts, and any subdomain of the last two.
+const MEETING_HOST = /^(?:meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|(?:.+\.)?(?:zoom\.us|webex\.com))$/i;
+
+/** The body as a model reads it: each link as its domain, every time. Asked to, a meeting link stays whole. */
+export const forModels = (body: string, {keepMeetingLinks = false}: {keepMeetingLinks?: boolean} = {}) =>
+  replaceLinks(body, url => (keepMeetingLinks && MEETING_HOST.test(HOST.exec(url)?.[1] ?? '') ? url : hostWords(url).join(' ')));
+
+/** How many of the body's characters are outside its links (a bracket that wraps one is the link's). */
+export const textLength = (body: string) => replaceLinks(body, () => '').length;
+
+/** The body cut to `max` characters outside its links and ending in "…", or as it is when it fits. A link is kept whole or left out. */
+export function cutOutsideLinks(body: string, max: number): string {
+  if (textLength(body) <= max) return body;
+  let left = max;
+  let at = 0;
+  for (const link of body.matchAll(LINK)) {
+    const before = link.index - at;
+    if (before >= left) break;
+    left -= before + textLength(link[0]);
+    at = link.index + link[0].length;
+    // The space keeps the "…" from reading as part of the link.
+    if (left <= 0) return `${body.slice(0, at)} …`;
+  }
+  return `${body.slice(0, at + left)}…`;
+}
 
 /** The body as search indexes it: no links or footers, and each link's domain kept once as a word. */
 export function searchBody(body: string): string {
