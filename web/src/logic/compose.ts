@@ -1003,8 +1003,22 @@ export function describeRule(rule: string | null, date: string): string {
   return count > 0 ? `${said}, ${count === 1 ? 'once' : `${count} times`}` : said;
 }
 
+/** Whether a rule from another calendar says more than these words can ("the 1st and 15th", "the second Tuesday" by BYSETPOS). */
+function unsaid(parts: Map<string, string>, date: string): boolean {
+  const freq = parts.get('FREQ');
+  const days = parts.get('BYDAY');
+  const words = ['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'WKST'];
+  if (freq === 'WEEKLY' || freq === 'MONTHLY') words.push('BYDAY');
+  // The day itself, spelled out, is what a plain monthly or yearly rule means.
+  if ((freq === 'MONTHLY' || freq === 'YEARLY') && Number(parts.get('BYMONTHDAY')) === Number(date.slice(8))) words.push('BYMONTHDAY');
+  if (freq === 'YEARLY' && Number(parts.get('BYMONTH')) === Number(date.slice(5, 7))) words.push('BYMONTH');
+  if ([...parts.keys()].some(part => !words.includes(part))) return true;
+  return freq === 'MONTHLY' && days !== undefined && (parts.has('BYMONTHDAY') || !/^(?:[1-4]|-1)[A-Z]{2}$/.test(days));
+}
+
 function describeRepeat(rule: string, date: string): string {
   const parts = ruleParts(rule);
+  if (unsaid(parts, date)) return 'Custom repeat';
   const interval = Number(parts.get('INTERVAL') ?? 1);
   const days = parts.get('BYDAY');
   const every = (one: string, many: string) => (interval > 1 ? `Every ${interval} ${many}` : one);

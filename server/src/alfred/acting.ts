@@ -260,7 +260,8 @@ function opened(store: Store, row: ActionRow): AnswerItemOut | null {
   try {
     // An item of its own (an occurrence changed alone is one), else the series' occurrence by its start.
     const item = itemDetail(store, row.itemId!);
-    if (!row.occurrenceStart || !item.recurrence) return answerItemOf(item, store.timeZone);
+    const own = store.db.select({series: t.items.recurringItemId}).from(t.items).where(eq(t.items.id, item.id)).get()!.series !== null;
+    if (!row.occurrenceStart || own || !item.recurrence) return answerItemOf(item, store.timeZone);
     const day = localDay(row.occurrenceStart, store.timeZone);
     const occurrence = itemsInRange(store, addDays(day, -1), addDays(day, 2)).items.find(one => one.id === row.itemId && one.occurrence_start === row.occurrenceStart);
     return occurrence ? answerItemOf(occurrence, store.timeZone) : null;

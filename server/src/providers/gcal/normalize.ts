@@ -8,7 +8,7 @@ import {LEAVE_BUFFER_MAX} from '@setpoint/shared';
 import {eventColourOf} from '../../domain/colours.ts';
 import type {EventLabels} from '../../domain/colours.ts';
 import {parseRule} from '../../domain/recurrence.ts';
-import {addDays, localDay} from '../../domain/time.ts';
+import {addDays, daysBetween, localDay, localTime, zonedInstant} from '../../domain/time.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
 import type {EventTime, GoogleEvent} from './api.ts';
 
@@ -63,9 +63,13 @@ export function recurrenceOf(lines: string[] | undefined, allDay: boolean): {rec
   if (!lines?.length) return {recurrence: null, expanded: false};
   const rules = lines.filter(line => line.startsWith('RRULE:'));
   const rule = rules[0] ?? null;
-  // EXDATE, RDATE, several rules, an all-day series or a rule the expander doesn't cover: Google's
-  // instances become rows (src/providers/gcal/sync.ts).
-  const simple = rule !== null && rules.length === 1 && lines.length === 1 && !allDay && parseRule(rule, until => until.slice(0, 10)) !== null;
+  const parsed = rule === null ? null : parseRule(rule, until => until.slice(0, 10));
+  // UNTIL has its start's value type (RFC 5545, 3.3.10), so a date on a timed series means what
+  // Google takes it to mean: it leaves that day out.
+  const dateOnTimed = !allDay && parsed !== null && parsed.untilDate !== null && parsed.untilAt === null;
+  // EXDATE, RDATE, several rules, an all-day series, that UNTIL or a rule the expander doesn't
+  // cover: Google's instances become rows (src/providers/gcal/sync.ts).
+  const simple = parsed !== null && lines.length === 1 && !allDay && !dateOnTimed;
   return {recurrence: rule, expanded: !simple};
 }
 
@@ -166,10 +170,10 @@ export function eventBody(item: ItemRow, fallbackZone: string): Partial<GoogleEv
   };
 }
 
-/** Replaces the RRULE line among a master's lines, keeping its EXDATE and RDATE lines. */
+/** Puts `rule` in place of a master's first RRULE, the one the mirror holds, keeping every other line as it is. */
 export function withRule(lines: string[] | undefined, rule: string): string[] {
-  const others = (lines ?? []).filter(line => !line.startsWith('RRULE:'));
-  return [...others, rule];
+  const at = (lines ?? []).findIndex(line => line.startsWith('RRULE:'));
+  return at < 0 ? [...(lines ?? []), rule] : lines!.with(at, rule);
 }
 
 /**
@@ -182,6 +186,69 @@ export function ruleEndingBefore(rule: string, originalStart: string): string {
     ? new Date(Date.parse(originalStart) - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
     : addDays(originalStart, -1).replace(/-/g, '');
   return `RRULE:${[...parts, `UNTIL=${until}`].join(';')}`;
+}
+
+/** A master's lines ended before a timed occurrence: every rule that runs past it. One already over stays, as do the dates. */
+export function linesEndingBefore(lines: string[], originalStart: string): string[] {
+  return lines.map(line => {
+    if (!line.startsWith('RRULE:')) return line;
+    const ended = ruleEndingBefore(line, originalStart);
+    const until = (rule: string) => /UNTIL=([^;]+)/.exec(rule)?.[1];
+    const own = until(line);
+    return own !== undefined && own <= until(ended)! ? line : ended;
+  });
+}
+
+const LINE_DATE = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})\d{2}(Z)?)?$/;
+
+/** Keeps, or changes, the dates of an EXDATE or RDATE line. Null when none is left. */
+function mapDates(line: string, change: (date: string, zone: string | null) => string | null): string | null {
+  const colon = line.indexOf(':');
+  const zone = /;TZID="?([^";:]+)/.exec(line.slice(0, colon))?.[1] ?? null;
+  const dates = line.slice(colon + 1).split(',').map(date => change(date, zone)).filter(date => date !== null);
+  return dates.length ? `${line.slice(0, colon)}:${dates.join(',')}` : null;
+}
+
+const holdsDates = (line: string) => /^(EXDATE|RDATE)[;:]/.test(line);
+
+/** Whether a line's date is at or after an occurrence. One this can't read counts as after it. */
+function fromThen(date: string, zone: string, originalStart: string): boolean {
+  const match = LINE_DATE.exec(date.split('/')[0]!);
+  if (!match) return true;
+  const [, y, m, d, hh, mm, utc] = match;
+  if (hh === undefined) return `${y}-${m}-${d}` >= localDay(originalStart, zone);
+  return Date.parse(utc ? `${y}-${m}-${d}T${hh}:${mm}:00.000Z` : zonedInstant(`${y}-${m}-${d}`, `${hh}:${mm}`, zone)) >= Date.parse(originalStart);
+}
+
+/** A master's lines without the extra dates (RDATE) from an occurrence on, which a new series from it has now. */
+export function withoutDatesFrom(lines: string[], originalStart: string, zone: string): string[] {
+  return lines.flatMap(line => (line.startsWith('RDATE') ? mapDates(line, (date, own) => (fromThen(date, own ?? zone, originalStart) ? null : date)) ?? [] : [line]));
+}
+
+/**
+ * The lines a new series from an occurrence on (This and following) takes from the one it splits,
+ * beside its own rule: the days left out and added from then on, moved as the occurrence moved
+ * (`newStart`) by the clock on the wall, and any second rule, its COUNT aside.
+ */
+export function linesFrom(lines: string[], originalStart: string, newStart: string, zone: string): string[] {
+  const first = lines.findIndex(line => line.startsWith('RRULE:'));
+  const wall = (instant: string) => Date.parse(`${localDay(instant, zone)}T${localTime(instant, zone)}:00.000Z`);
+  const shift = wall(newStart) - wall(originalStart);
+  const basic = (instant: number) => new Date(instant).toISOString().replace(/[-:]|\.\d{3}/g, '');
+  const moved = (date: string): string => {
+    const match = LINE_DATE.exec(date);
+    if (!match || !shift) return date;
+    const [, y, m, d, hh, mm, utc] = match;
+    if (hh === undefined) return basic(Date.parse(`${y}-${m}-${d}T00:00:00.000Z`) + daysBetween(localDay(originalStart, zone), localDay(newStart, zone)) * 86_400_000).slice(0, 8);
+    const local = utc ? wall(`${y}-${m}-${d}T${hh}:${mm}:00.000Z`) : Date.parse(`${y}-${m}-${d}T${hh}:${mm}:00.000Z`);
+    const after = new Date(local + shift).toISOString();
+    return utc ? basic(Date.parse(zonedInstant(after.slice(0, 10), after.slice(11, 16), zone))) : basic(local + shift).slice(0, -1);
+  };
+  return lines.flatMap((line, at) => {
+    if (at === first) return [];
+    if (!holdsDates(line)) return [line.replace(/;?COUNT=\d+/, '')];
+    return mapDates(line, (date, own) => (fromThen(date, own ?? zone, originalStart) ? date.split('/').map(moved).join('/') : null)) ?? [];
+  });
 }
 
 /** Whether an occurrence is a series' first: instants by time, dates by day. */

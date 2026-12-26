@@ -9,7 +9,8 @@
 // - Deleting one occurrence cancels it. Deleting an event Google has already deleted is done.
 // - Google's own kinds of event (birthdays…) are never written.
 // A split creates the new series first with a chosen id, then trims the old one, so a retry can't
-// lose half. The trim keeps EXDATE lines. "All events" shifts the series by the moved occurrence's
+// lose half. The trim keeps EXDATE lines, and the new
+// series takes the EXDATEs and RDATEs from its start on. "All events" shifts the series by the moved occurrence's
 // change instead of moving its start to that occurrence. Times are written in the event's own zone.
 import {createHash} from 'node:crypto';
 import {colourShade, googleColourLabel, isGoogleColour} from '@setpoint/shared';
@@ -24,7 +25,7 @@ import type {Store} from '../../store.ts';
 import {ProviderError} from '../../sync/errors.ts';
 import {isAlreadyThere, isNotFound} from './api.ts';
 import type {GoogleCalendarApi, GoogleEvent} from './api.ts';
-import {descriptionOf, eventBody, isFirstOccurrence, joinLocation, ruleEndingBefore, withRule} from './normalize.ts';
+import {descriptionOf, eventBody, isFirstOccurrence, joinLocation, linesEndingBefore, linesFrom, withoutDatesFrom, withRule} from './normalize.ts';
 import {claimProviderId} from '../../commands/itemMirror.ts';
 import {importOf} from '../../calendar/icsImport.ts';
 import {wakeSync} from '../../sync/jobs.ts';
@@ -217,7 +218,7 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
     }
     const body: Partial<GoogleEvent> = {...eventBody(target, store.timeZone), ...colour.body, ...description};
     if (target.recurrence) {
-      // Keep the series' other lines (EXDATE, RDATE) and put the mirror's rule in place of its RRULE.
+      // Keep the series' other lines (EXDATE, RDATE, a second rule) and put the mirror's rule in place of its RRULE.
       const current = await api.getEvent(calendarId, target.providerId);
       body.recurrence = withRule(current.recurrence, target.recurrence);
     }
@@ -233,19 +234,27 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   const series = itemRow(store, created[0]!);
   if (!series) return;
   const current = await api.getEvent(calendarId, target.providerId);
-  const rule = current.recurrence?.find(line => line.startsWith('RRULE:')) ?? target.recurrence;
-  const trimmedRule = ruleEndingBefore(rule, occurrenceStart);
-  if (rule !== trimmedRule) {
-    const patched = await api.patchEvent(calendarId, target.providerId, {recurrence: withRule(current.recurrence, trimmedRule)}, target.etag ?? current.etag);
-    claimProviderId(store, target.id, patched.id, patched.etag ?? null);
+  const lines = current.recurrence ?? [target.recurrence];
+  const trimmed = linesEndingBefore(lines, occurrenceStart);
+  let etag = current.etag;
+  if (trimmed.some((line, at) => line !== lines[at])) {
+    const patched = await api.patchEvent(calendarId, target.providerId, {recurrence: trimmed}, target.etag ?? current.etag);
+    etag = patched.etag;
+    claimProviderId(store, target.id, patched.id, etag ?? null);
   }
   const newId = series.providerId.startsWith('local-') ? chosenEventId(command, series.id) : series.providerId;
   claimProviderId(store, series.id, newId);
   // The new series goes in its own calendar: another one when it moves there from this occurrence on.
   const home = calendarOf(store, series);
+  const zone = target.timeZone ?? store.timeZone;
   const seriesColour = series.colour ? await colourOf(store, api, home, series.colour, {lenient: home.id !== calendar.id}) : NO_COLOUR;
-  const inserted = await insertOnce(api, home.providerId, newId, {...eventBody(series, store.timeZone), ...descriptionOf(series), ...seriesColour.body, recurrence: [series.recurrence!]}, seriesColour.labelled);
+  const inserted = await insertOnce(api, home.providerId, newId, {...eventBody(series, store.timeZone), ...descriptionOf(series), ...seriesColour.body, recurrence: [series.recurrence!, ...linesFrom(lines, occurrenceStart, series.startsAt!, zone)]}, seriesColour.labelled);
   claimProviderId(store, series.id, inserted.id, inserted.etag ?? null);
+  // The extra dates (RDATE) the new series took leave the old one last, so a retry still finds them.
+  const kept = withoutDatesFrom(trimmed, occurrenceStart, zone);
+  if (kept.join() === trimmed.join()) return;
+  const patched = await api.patchEvent(calendarId, target.providerId, {recurrence: kept}, etag);
+  claimProviderId(store, target.id, patched.id, patched.etag ?? null);
 }
 
 async function remove(store: Store, api: GoogleCalendarApi, command: CommandRow) {
@@ -305,8 +314,7 @@ async function removeSeries(store: Store, api: GoogleCalendarApi, calendarId: st
     return;
   }
   const current = await api.getEvent(calendarId, master.providerId);
-  const rule = current.recurrence?.find(line => line.startsWith('RRULE:')) ?? master.recurrence!;
-  const patched = await api.patchEvent(calendarId, master.providerId, {recurrence: withRule(current.recurrence, ruleEndingBefore(rule, occurrenceStart!))}, master.etag ?? current.etag);
+  const patched = await api.patchEvent(calendarId, master.providerId, {recurrence: linesEndingBefore(current.recurrence ?? [master.recurrence!], occurrenceStart!)}, master.etag ?? current.etag);
   // Setpoint's own write moved the etag on: keep it, or the next change would look stale.
   claimProviderId(store, master.id, patched.id, patched.etag ?? null);
 }

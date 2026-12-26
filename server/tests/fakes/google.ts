@@ -138,6 +138,8 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
     for (const date of occurrenceDates(rule, firstDay, localDay(timeMin, zone), localDay(timeMax, zone))) {
       const originalStart = allDay ? date : zonedInstant(date, localTime(master.start!.dateTime!, zone), zone);
       if (rule.untilAt && originalStart > rule.untilAt) continue;
+      // A date-only UNTIL on a timed series leaves its own day out.
+      if (!allDay && !rule.untilAt && rule.untilDate && date >= rule.untilDate) continue;
       // An EXDATE in the series' zone or in UTC (an .ics import's).
       if (exdates.has(allDay ? date.replace(/-/g, '') : `${date.replace(/-/g, '')}T${localTime(master.start!.dateTime!, zone).replace(':', '')}00`) || exdates.has(compact(originalStart))) continue;
       const id = `${master.id}_${compact(originalStart)}`;

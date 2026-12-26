@@ -238,6 +238,10 @@ describe('a change', () => {
     expect(opened.id).not.toBe(gym.id);
     const listed = (await world.c.send('GET', '/api/items?from=2026-10-09&to=2026-10-10')).body.items.map((item: {key: string}) => item.key);
     expect(listed).toContain(opened.key);
+    // The series later has a day off added in Google, which then expands it: the line opens it still.
+    world.w.store.db.update(t.items).set({expanded: true}).where(eq(t.items.id, gym.id)).run();
+    const later = (await world.c.send('GET', `/api/alfred/conversations/${out.conversation_id}`)).body.turns.at(-1).actions[0];
+    expect(later.item).toMatchObject({id: opened.id, date: '2026-10-09'});
   });
 });
 

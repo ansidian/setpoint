@@ -9,12 +9,12 @@ import {moveBackCommand, retryCommand} from '../src/commands/index.ts';
 import {createItem, deleteItem, setCalendarColour, updateItem} from '../src/commands/items.ts';
 import * as t from '../src/db/schema.ts';
 import {zoned} from '../src/dev/sample.ts';
-import {calendarList} from '../src/queries/items.ts';
+import {calendarList, itemDetail} from '../src/queries/items.ts';
 import {sourceList} from '../src/queries/sources.ts';
 import {DEFAULT_SCHEDULES} from '../src/domain/sources.ts';
 import {connectMailAccount} from '../src/sync/connect.ts';
 import {readSourceCredentials} from '../src/secrets/store.ts';
-import {joinLocation, splitLocation} from '../src/providers/gcal/normalize.ts';
+import {joinLocation, linesEndingBefore, linesFrom, recurrenceOf, splitLocation, withRule} from '../src/providers/gcal/normalize.ts';
 import {calendarWorld, connectPersonal, HOLIDAYS, PERSONAL} from './calendarWorld.ts';
 
 const CLASSES = 'classes@group.calendar.google.com';
@@ -40,6 +40,39 @@ describe('an event\'s location line', () => {
   test('a street address reads back as the address in full', () => {
     expect(splitLocation(joinLocation('1420 Elm St', '1420 Elm St, Los Angeles, CA 90026, USA'))).toEqual({place: null, address: '1420 Elm St, Los Angeles, CA 90026, USA'});
   });
+});
+
+describe('a series\' lines', () => {
+  // An UNTIL takes its start's value type (RFC 5545, 3.3.10). A date on a timed series is neither
+  // here nor there, and Google leaves that day out, so the days are Google's to say.
+  test.each([
+    ['a plain rule', ['RRULE:FREQ=DAILY'], false, false],
+    ['a timed UNTIL on a timed series', ['RRULE:FREQ=DAILY;UNTIL=20261211T075959Z'], false, false],
+    ['a date-only UNTIL on a timed series', ['RRULE:FREQ=DAILY;UNTIL=20261211'], false, true],
+    ['a date-only UNTIL on an all-day series', ['RRULE:FREQ=DAILY;UNTIL=20261211'], true, true],
+    ['an EXDATE', ['RRULE:FREQ=DAILY', 'EXDATE:20261209T150000Z'], false, true],
+  ])('%s: whether Google expands it', (_, lines, allDay, expanded) => expect(recurrenceOf(lines, allDay)).toEqual({recurrence: lines[0], expanded}));
+
+  test.each([
+    ['its EXDATE and RDATE stay', ['EXDATE:20261209T150000Z', 'RRULE:FREQ=DAILY', 'RDATE:20261220T150000Z'], ['EXDATE:20261209T150000Z', 'RRULE:FREQ=WEEKLY', 'RDATE:20261220T150000Z']],
+    ['its second rule stays', ['RRULE:FREQ=DAILY', 'RRULE:FREQ=YEARLY'], ['RRULE:FREQ=WEEKLY', 'RRULE:FREQ=YEARLY']],
+    ['none before', undefined, ['RRULE:FREQ=WEEKLY']],
+  ])('a new rule: %s', (_, lines, after) => expect(withRule(lines, 'RRULE:FREQ=WEEKLY')).toEqual(after));
+
+  test('ended before an occurrence: every rule still running then ends, and one already over stays', () => {
+    expect(linesEndingBefore(['RRULE:FREQ=DAILY;COUNT=90', 'EXDATE:20261209T150000Z', 'RRULE:FREQ=YEARLY', 'RRULE:FREQ=WEEKLY;UNTIL=20261101T150000Z'], '2026-12-10T15:00:00.000Z')).toEqual([
+      'RRULE:FREQ=DAILY;UNTIL=20261210T145959Z', 'EXDATE:20261209T150000Z', 'RRULE:FREQ=YEARLY;UNTIL=20261210T145959Z', 'RRULE:FREQ=WEEKLY;UNTIL=20261101T150000Z',
+    ]);
+  });
+
+  const DEC_10 = '2026-12-10T15:00:00.000Z';
+  test.each([
+    ['its dates from then on', ['EXDATE;TZID=America/Los_Angeles:20261209T070000,20261210T070000,20261225T070000', 'RDATE:20261201T150000Z'], DEC_10, ['EXDATE;TZID=America/Los_Angeles:20261210T070000,20261225T070000']],
+    ['dates in UTC', ['EXDATE:20261209T150000Z,20261225T150000Z'], DEC_10, ['EXDATE:20261225T150000Z']],
+    ['dates alone', ['EXDATE;VALUE=DATE:20261209,20261225'], DEC_10, ['EXDATE;VALUE=DATE:20261225']],
+    ['moved an hour later, its dates too', ['EXDATE;TZID=America/Los_Angeles:20261225T070000', 'EXDATE:20270401T140000Z'], '2026-12-10T16:00:00.000Z', ['EXDATE;TZID=America/Los_Angeles:20261225T080000', 'EXDATE:20270401T150000Z']],
+    ['the rule it splits is the caller\'s; another stays, its count aside', ['RRULE:FREQ=DAILY', 'RRULE:FREQ=YEARLY;COUNT=3'], DEC_10, ['RRULE:FREQ=YEARLY']],
+  ])('from an occurrence on: %s', (_, lines, newStart, after) => expect(linesFrom(lines, DEC_10, newStart, 'America/Los_Angeles')).toEqual(after));
 });
 
 describe('the mirror', () => {
@@ -340,6 +373,91 @@ describe('changes through the command layer', () => {
     expect(() => updateItem(w.store, anniversary().id, itemUpdateInput.parse({
       changes: {start_date: '2026-10-11', end_date: '2026-10-12'}, scope: 'all', occurrence_start: anniversary().occurrence_start,
     }))).toThrow('Moving the days of a repeating all-day event isn\'t supported yet.');
+  });
+
+  // A weekday series with days off, which Google expands: its occurrences are rows of their own.
+  const OFF = 'EXDATE;TZID=America/Los_Angeles:20261001T090000,20261012T090000,20261126T090000';
+  const WEEKDAYS = 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
+  const TUE_THU = 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH';
+  const shiftWorld = async (extra: string[] = []) => {
+    const world = await calendarWorld();
+    world.google.put(PERSONAL, {
+      id: 'shift', summary: 'Shift', start: {dateTime: zoned('2026-09-28', '09:00'), timeZone: 'America/Los_Angeles'}, end: {dateTime: zoned('2026-09-28', '17:00'), timeZone: 'America/Los_Angeles'},
+      recurrence: [OFF, WEEKDAYS, ...extra],
+    });
+    await world.run();
+    const shift = (date: string) => world.day(date).find(entry => entry.title === 'Shift');
+    return {...world, shift};
+  };
+
+  test('an occurrence of a series Google expands has its series\' rule, and is still one row on its day', async () => {
+    const {w, google, run, shift, day} = await shiftWorld();
+    expect(shift('2026-10-08')).toMatchObject({recurring: true, recurrence: WEEKDAYS, occurrence_start: null});
+    expect(itemDetail(w.store, shift('2026-10-08')!.id).recurrence).toBe(WEEKDAYS);
+    expect(day('2026-10-08').filter(entry => entry.title === 'Shift')).toHaveLength(1);
+    expect(shift('2026-10-12')).toBeUndefined();
+    google.put(PERSONAL, {id: 'bins', summary: 'Bins out', start: {date: '2026-10-05'}, end: {date: '2026-10-06'}, recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO']});
+    w.advance(25 * 3600_000);
+    await run();
+    expect(day('2026-10-19').find(entry => entry.title === 'Bins out')).toMatchObject({all_day: true, recurring: true, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=MO'});
+  });
+
+  test('one occurrence of it changed alone: no rule is stored on it or sent', async () => {
+    const {w, google, run, shift, command} = await shiftWorld();
+    const id = shift('2026-10-08')!.id;
+    const changed = updateItem(w.store, id, itemUpdateInput.parse({changes: {title: 'Shift (late)'}, scope: 'this'}));
+    await run();
+    expect(command(changed.id).state).toBe('confirmed');
+    expect(google.patches.at(-1)).not.toHaveProperty('recurrence');
+    expect(w.store.db.select().from(t.items).where(eq(t.items.id, id)).get()).toMatchObject({recurrence: null, expanded: false});
+    expect(google.event(PERSONAL, 'shift')!.recurrence).toEqual([OFF, WEEKDAYS]);
+    expect(itemDetail(w.store, id)).toMatchObject({title: 'Shift (late)', recurrence: WEEKDAYS});
+  });
+
+  test('its rule changed from an occurrence, All events: the series keeps its EXDATE and RDATE', async () => {
+    const extra = 'RDATE;TZID=America/Los_Angeles:20261017T090000';
+    const {w, google, run, shift, command} = await shiftWorld([extra]);
+    const changed = updateItem(w.store, shift('2026-10-08')!.id, itemUpdateInput.parse({changes: {recurrence: TUE_THU}, scope: 'all'}));
+    await run();
+    expect(command(changed.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(google.event(PERSONAL, 'shift')).toMatchObject({recurrence: [OFF, TUE_THU, extra], start: {dateTime: zoned('2026-09-28', '09:00')}});
+  });
+
+  test('its rule changed from an occurrence, This and following: each side keeps the days off and extra days that are its own, a lost answer or not', async () => {
+    const {w, google, run, shift, command} = await shiftWorld(['RDATE;TZID=America/Los_Angeles:20261003T090000,20261017T090000']);
+    google.fault({method: 'POST', path: /\/events$/, response: lostAnswer});
+    const changed = updateItem(w.store, shift('2026-10-08')!.id, itemUpdateInput.parse({changes: {recurrence: TUE_THU}, scope: 'following'}));
+    await run();
+    expect(command(changed.id).state).toBe('pending');
+    w.advance(30_000);
+    await run();
+    expect(command(changed.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(google.event(PERSONAL, 'shift')!.recurrence).toEqual([OFF, `${WEEKDAYS};UNTIL=20261008T155959Z`, 'RDATE;TZID=America/Los_Angeles:20261003T090000']);
+    const series = google.events(PERSONAL).filter(event => event.summary === 'Shift' && event.recurrence && event.id !== 'shift');
+    expect(series.map(event => event.recurrence)).toEqual([[TUE_THU, 'EXDATE;TZID=America/Los_Angeles:20261012T090000,20261126T090000', 'RDATE;TZID=America/Los_Angeles:20261017T090000']]);
+  });
+
+  test('a repeating all-day event\'s rule can\'t be changed, and a change of its title alone still saves', async () => {
+    const {w, google, run, day, command} = await calendarWorld();
+    google.put(PERSONAL, {id: 'bins', summary: 'Bins out', start: {date: '2026-10-05'}, end: {date: '2026-10-06'}, recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO']});
+    await run();
+    const bins = day('2026-10-19').find(entry => entry.title === 'Bins out')!;
+    expect(() => updateItem(w.store, bins.id, itemUpdateInput.parse({changes: {recurrence: 'RRULE:FREQ=DAILY'}, scope: 'all'}))).toThrow('Moving the days of a repeating all-day event isn\'t supported yet.');
+    const changed = updateItem(w.store, bins.id, itemUpdateInput.parse({changes: {title: 'Bins and recycling'}, scope: 'all'}));
+    await run();
+    expect(command(changed.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(google.event(PERSONAL, 'bins')!.recurrence).toEqual(['RRULE:FREQ=WEEKLY;BYDAY=MO']);
+  });
+
+  test('a timed series that ends on a date alone shows the days Google gives it', async () => {
+    const {google, run, titles} = await calendarWorld();
+    google.put(PERSONAL, {
+      id: 'camp', summary: 'Camp', start: {dateTime: zoned('2026-10-13', '18:00'), timeZone: 'America/Los_Angeles'}, end: {dateTime: zoned('2026-10-13', '19:00'), timeZone: 'America/Los_Angeles'},
+      recurrence: ['RRULE:FREQ=DAILY;UNTIL=20261016'],
+    });
+    await run();
+    expect(titles('2026-10-15')).toEqual(['Camp 6:00 PM']);
+    expect(titles('2026-10-16')).toEqual(['Gym 7:00 AM']);
   });
 
   test('board 19b: a 409 fails in place with Google\'s words; Try again sends it again; Move back restores it', async () => {

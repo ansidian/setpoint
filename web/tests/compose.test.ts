@@ -286,7 +286,15 @@ describe('the repeat field', () => {
     ['RRULE:FREQ=MONTHLY;BYDAY=1MO', 'Monthly on the first Monday'],
     ['RRULE:FREQ=MONTHLY;BYDAY=-1FR', 'Monthly on the last Friday'],
     ['RRULE:FREQ=YEARLY', 'Yearly on Oct 7'],
+    ['RRULE:FREQ=MONTHLY;BYMONTHDAY=7', 'Monthly on day 7'],
+    ['RRULE:FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=7', 'Yearly on Oct 7'],
     ['RRULE:FREQ=HOURLY', 'Custom repeat'],
+    // Rules another calendar wrote that these words would get wrong.
+    ['RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR', 'Custom repeat'],
+    ['RRULE:FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2', 'Custom repeat'],
+    ['RRULE:FREQ=MONTHLY;BYDAY=5FR', 'Custom repeat'],
+    ['RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15', 'Custom repeat'],
+    ['RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=4TH', 'Custom repeat'],
   ])('%s', (rule, label) => expect(describeRule(rule, TODAY)).toBe(label));
   test('choices for Wed, Oct 7 keep the event\'s own rule', () => {
     expect(repeatChoices(TODAY, 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR').map(choice => choice.label)).toEqual([

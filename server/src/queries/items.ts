@@ -56,16 +56,24 @@ function subtasksByParent(rows: ItemRow[], commands: Map<number, CommandOut>): S
   return {byParent, taskIds};
 }
 
+/**
+ * The rules of the series Google expands, by the series' id. Their occurrences are rows with no rule
+ * of their own, and are presented with their series'.
+ */
+type SeriesRules = Map<number, string>;
+const rulesOf = (rows: Pick<ItemRow, 'id' | 'expanded' | 'recurrence'>[]): SeriesRules => new Map(rows.flatMap(row => (row.expanded && row.recurrence !== null ? [[row.id, row.recurrence]] : [])));
+const seriesRules = (store: Store): SeriesRules => rulesOf(store.db.select({id: t.items.id, expanded: t.items.expanded, recurrence: t.items.recurrence}).from(t.items).where(eq(t.items.expanded, true)).all());
+
 const todoistTasks = (store: Store) => store.db.select().from(t.items).where(eq(t.items.kind, 'task')).all();
 
-function present(row: ItemRow, command: CommandOut | null, locked: Set<number>, reopenable: Set<number>, subtasks: SubtaskIndex, push: PushSettings, occurrence?: {start: string; end: string}, leave: Map<string, TimeToLeaveOut> = new Map()): ItemOut {
+function present(row: ItemRow, command: CommandOut | null, locked: Set<number>, reopenable: Set<number>, subtasks: SubtaskIndex, push: PushSettings, rules: SeriesRules, occurrence?: {start: string; end: string}, leave: Map<string, TimeToLeaveOut> = new Map()): ItemOut {
   const start = occurrence?.start ?? row.startsAt;
   const item: Omit<ItemOut, 'push'> = {
     key: occurrence ? `${row.id}@${occurrence.start}` : String(row.id),
     id: row.id, calendar_id: row.calendarId, kind: row.kind, title: row.title,
     all_day: row.allDay, starts_at: occurrence?.start ?? row.startsAt, ends_at: occurrence?.end ?? row.endsAt,
     start_date: row.startDate, end_date: row.endDate, due_date: row.dueDate, due_at: row.dueAt,
-    time_zone: row.timeZone, recurring: row.recurrence !== null || row.recurringItemId !== null || row.dueRecurring, recurrence: row.recurrence,
+    time_zone: row.timeZone, recurring: row.recurrence !== null || row.recurringItemId !== null || row.dueRecurring, recurrence: (row.recurringItemId !== null && rules.get(row.recurringItemId)) || row.recurrence,
     occurrence_start: occurrence?.start ?? null,
     place: row.place, address: row.address, attendees: row.attendees ?? [], reminders: row.reminders ?? [], leave_reminder: row.leaveReminder, leave_buffer: row.leaveBuffer, project: row.project,
     done: row.doneAt !== null, done_at: row.doneAt, command,
@@ -144,6 +152,7 @@ export function itemsInRange(store: Store, from: string, to: string): ItemsOut {
   const items: ItemOut[] = [];
   const leave = leaveTimes(store);
   const push = pushSettings(store);
+  const rules = rulesOf(rows);
   for (const row of rows) {
     if (row.cancelled) continue;
     const command = commands.get(row.id) ?? null;
@@ -153,16 +162,16 @@ export function itemsInRange(store: Store, from: string, to: string): ItemsOut {
       if (row.dueDate === null) continue;
       // A repeating task done on this day is its completed occurrence's row, not the task's.
       const doneHere = row.recurringItemId === null && replaced.get(row.id)?.has(row.dueDate!);
-      if (row.dueDate >= from && row.dueDate < to && !doneHere) items.push(present(row, command, locked, reopenable, subtasks, push));
+      if (row.dueDate >= from && row.dueDate < to && !doneHere) items.push(present(row, command, locked, reopenable, subtasks, push, rules));
     } else if (row.expanded && row.recurringItemId === null) {
       // Google expands this series, so its occurrences are rows.
       continue;
     } else if (row.allDay) {
-      if (row.startDate! < to && row.endDate! > from) items.push(present(row, command, locked, reopenable, subtasks, push));
+      if (row.startDate! < to && row.endDate! > from) items.push(present(row, command, locked, reopenable, subtasks, push, rules));
     } else if (row.recurrence && row.recurringItemId === null) {
-      for (const occurrence of occurrences(row, from, to, fromAt, toAt, replaced.get(row.id) ?? new Set(), store.timeZone)) items.push(present(row, command, locked, reopenable, subtasks, push, occurrence, leave));
+      for (const occurrence of occurrences(row, from, to, fromAt, toAt, replaced.get(row.id) ?? new Set(), store.timeZone)) items.push(present(row, command, locked, reopenable, subtasks, push, rules, occurrence, leave));
     } else if (row.startsAt! < toAt && row.endsAt! > fromAt) {
-      items.push(present(row, command, locked, reopenable, subtasks, push, undefined, leave));
+      items.push(present(row, command, locked, reopenable, subtasks, push, rules, undefined, leave));
     }
   }
   const when = (item: ItemOut) => item.starts_at ?? zonedInstant(item.start_date ?? item.due_date!, '00:00', store.timeZone);
@@ -179,14 +188,15 @@ export function itemPresenter(store: Store): (row: ItemRow, occurrence?: {start:
   const reopenable = reopenableOccurrences(store);
   const subtasks = subtasksByParent(todoistTasks(store), commands);
   const push = pushSettings(store);
-  return (row, occurrence) => present(row, commands.get(row.id) ?? null, locked, reopenable, subtasks, push, occurrence, leave);
+  const rules = seriesRules(store);
+  return (row, occurrence) => present(row, commands.get(row.id) ?? null, locked, reopenable, subtasks, push, rules, occurrence, leave);
 }
 
 export function itemDetail(store: Store, itemId: number): ItemOut {
   const row = store.db.select().from(t.items).where(eq(t.items.id, itemId)).get();
   if (!row || row.cancelled) throw notFound('No such item.');
   const commands = itemCommands(store);
-  return present(row, commands.get(row.id) ?? null, readOnlyCalendars(store), reopenableOccurrences(store), subtasksByParent(todoistTasks(store), commands), pushSettings(store));
+  return present(row, commands.get(row.id) ?? null, readOnlyCalendars(store), reopenableOccurrences(store), subtasksByParent(todoistTasks(store), commands), pushSettings(store), seriesRules(store));
 }
 
 export function calendarList(store: Store): CalendarOut[] {

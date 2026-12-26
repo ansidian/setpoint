@@ -40,6 +40,7 @@ export interface ItemOut extends ItemWhen {
   title: string;
   time_zone: string | null;
   recurring: boolean;
+  // An event's rule. An occurrence of a series Google expands, an item of its own, has its series'.
   recurrence: string | null;
   occurrence_start: string | null;
   place: string | null;
