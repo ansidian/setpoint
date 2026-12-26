@@ -615,6 +615,12 @@ describe('a span of days, events only', () => {
     expect(parse('Lunch fri').days).toBeNull();
     expect(parseDay('fri to sun', TODAY)).toBeNull();
   });
+  test('the Repeat row says the last day of a rule that ends as a day does, and leaves any other time unsaid', () => {
+    const zone = 'America/Los_Angeles';
+    expect(describeRule('RRULE:FREQ=DAILY;UNTIL=20261031T065959Z', '2026-10-26', zone)).toBe('Daily, until Fri, Oct 30');
+    expect(describeRule('RRULE:FREQ=DAILY;UNTIL=20261031T065959Z', '2026-10-26', 'Asia/Tokyo')).toBe('Daily');
+    expect(describeRule('RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20261007T135959Z', '2026-10-05', zone)).toBe('Weekly on Mon, Wed, Fri');
+  });
   test('the Repeat row says the last day', () => {
     expect(describeRule('RRULE:FREQ=DAILY;UNTIL=20261025', '2026-10-23')).toBe('Daily, until Sun, Oct 25');
     expect(describeRule('RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261130', '2026-11-02')).toBe('Weekly on Monday, until Mon, Nov 30');

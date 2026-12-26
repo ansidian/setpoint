@@ -570,7 +570,7 @@ export function calendarResultLine(result: Pick<CalendarSearchResultOut, 'item' 
   const {item} = result;
   const parts = item.kind === 'task'
     ? [item.due_at ? clockTime(item.due_at, timeZone) : null, item.repeat ? describeTaskRepeat(item.repeat) : null, item.project]
-    : [timeRange(item, timeZone), result.rule ? describeRule(result.rule, result.date) : null, placeName(item) ?? calendar];
+    : [timeRange(item, timeZone), result.rule ? describeRule(result.rule, result.date, timeZone) : null, placeName(item) ?? calendar];
   return parts.filter(Boolean).join(' · ');
 }
 
@@ -609,7 +609,7 @@ type Summed = Pick<ProposalItemOut, 'kind' | 'start_date' | 'starts_at' | 'due_d
 /** One item's summary parts for the fields asked: its repeat, reminders and Time to Leave. */
 function summaryParts(item: Summed, fields: {repeat: boolean; reminders: boolean; leave: boolean}, timeZone: string): string[] {
   const parts: string[] = [];
-  if (fields.repeat) parts.push(item.kind === 'event' ? describeRule(item.recurrence ?? null, repeatDay(item, timeZone)) : describeTaskRepeat(item.repeat ?? null));
+  if (fields.repeat) parts.push(item.kind === 'event' ? describeRule(item.recurrence ?? null, repeatDay(item, timeZone), timeZone) : describeTaskRepeat(item.repeat ?? null));
   if (fields.reminders) {
     const lines = reminderLines(item.reminders ?? [], null, timeZone).map(line => line.text);
     parts.push(lines.length ? lines.join(', ') : 'No reminders');

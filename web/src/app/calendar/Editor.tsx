@@ -962,7 +962,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
             </>
           )}
 
-          {kind === 'event' && editing && <RepeatRow draft={draft} mark={mark('repeat')} open={menu === 'repeat'} menuRef={menuRef} onToggle={() => setMenu(menu === 'repeat' ? null : 'repeat')} onPick={recurrence => {
+          {kind === 'event' && editing && <RepeatRow draft={draft} timeZone={timeZone} mark={mark('repeat')} open={menu === 'repeat'} menuRef={menuRef} onToggle={() => setMenu(menu === 'repeat' ? null : 'repeat')} onPick={recurrence => {
             change({recurrence}, ['recurrence']);
             setMenu(null);
           }} />}
@@ -1173,7 +1173,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
               }}><Icon name="directions_car" size={16} />Time to Leave{' '}<span className="ink3 num">{settings.time_to_leave.buffer_minutes} min buffer</span></button>
             )} />
 
-          {kind === 'event' && !editing && <RepeatRow draft={draft} mark={mark('repeat')} open={menu === 'repeat'} menuRef={menuRef} onToggle={() => setMenu(menu === 'repeat' ? null : 'repeat')} onPick={recurrence => {
+          {kind === 'event' && !editing && <RepeatRow draft={draft} timeZone={timeZone} mark={mark('repeat')} open={menu === 'repeat'} menuRef={menuRef} onToggle={() => setMenu(menu === 'repeat' ? null : 'repeat')} onPick={recurrence => {
             change({recurrence}, ['recurrence']);
             setMenu(null);
           }} />}
@@ -1230,19 +1230,19 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   );
 }
 
-function RepeatRow({draft, mark, open, menuRef, onToggle, onPick}: {draft: Draft; mark: ReactNode; open: boolean; menuRef: (menu: HTMLElement | null) => void; onToggle: () => void; onPick: (rule: string | null) => void}) {
+function RepeatRow({draft, timeZone, mark, open, menuRef, onToggle, onPick}: {draft: Draft; timeZone: string; mark: ReactNode; open: boolean; menuRef: (menu: HTMLElement | null) => void; onToggle: () => void; onPick: (rule: string | null) => void}) {
   return (
     <>
       <Icon name="repeat" size={17} />
       <span className="menu-host">
         <button type="button" className="field" aria-label="Repeat" aria-expanded={open} onClick={onToggle}>
-          <span className="grow left">{describeRule(draft.recurrence, draft.date)}</span>
+          <span className="grow left">{describeRule(draft.recurrence, draft.date, timeZone)}</span>
           {mark}
           <span className="ink3"><Icon name="expand_more" size={16} /></span>
         </button>
         {open && (
           <div ref={menuRef} className="pop menu" role="menu">
-            {repeatChoices(draft.date, draft.recurrence).map(choice => (
+            {repeatChoices(draft.date, draft.recurrence, timeZone).map(choice => (
               <button key={choice.rule ?? 'none'} type="button" role="menuitemradio" aria-checked={choice.rule === draft.recurrence} className="menu-i" onClick={() => onPick(choice.rule)}>
                 {choice.label}{choice.rule === draft.recurrence && <Icon name="check" size={16} />}
               </button>

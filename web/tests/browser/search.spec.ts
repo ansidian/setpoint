@@ -1809,7 +1809,7 @@ test('calendar search: the header turns into Search, chips and results in the ri
     assert.deepEqual(await page.locator('.cal-search .ag-day').allTextContents(), ['Upcoming']);
     assert.deepEqual(await calendarRows(page), ['CS 101 lecture', 'Study group']);
     const lecture = page.locator('.cal-search .cs-result').first();
-    assert.equal(await lecture.locator('.line').textContent(), '6:00 – 7:15 PM · Weekly on Tue, Thu · Classes');
+    assert.equal(await lecture.locator('.line').textContent(), '6:00 – 7:15 PM · Weekly on Tue, Thu, until Thu, Dec 3 · Classes');
     assert.equal(await lecture.locator('.why').textContent(), 'Calendar Classes');
     await detailOf(page, 'CS 101 lecture').waitFor();
     await until('the marked row', () => selectedRow(page), rows => rows.join() === 'CS 101 lecture');

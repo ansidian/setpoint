@@ -1,6 +1,6 @@
 // Recurring items' occurrences, in the item's zone.
 import {describe, expect, test} from 'vitest';
-import {occurrenceDates, parseRule} from '../src/domain/recurrence.ts';
+import {occurrenceDates, parseRule, ruleFor} from '../src/domain/recurrence.ts';
 import {localDay} from '../src/domain/time.ts';
 
 const pacific = (until: string) => localDay(until, 'America/Los_Angeles');
@@ -40,4 +40,16 @@ describe('occurrenceDates', () => {
   ])('%s', (_, text, start, from, to, dates) => {
     expect(occurrenceDates(rule(text), start, from, to)).toEqual(dates);
   });
+});
+
+// UNTIL has its start's value type (RFC 5545, 3.3.10): a timed series ends as its last day does.
+describe('ruleFor', () => {
+  test.each([
+    ['a timed event, until a day', 'RRULE:FREQ=DAILY;UNTIL=20261016', false, 'RRULE:FREQ=DAILY;UNTIL=20261017T065959Z'],
+    ['past the clocks going back', 'RRULE:FREQ=WEEKLY;UNTIL=20261215;BYDAY=TU', false, 'RRULE:FREQ=WEEKLY;UNTIL=20261216T075959Z;BYDAY=TU'],
+    ['already a time', 'RRULE:FREQ=DAILY;UNTIL=20261007T135959Z', false, 'RRULE:FREQ=DAILY;UNTIL=20261007T135959Z'],
+    ['an all-day event, until a day', 'RRULE:FREQ=DAILY;UNTIL=20261016', true, 'RRULE:FREQ=DAILY;UNTIL=20261016'],
+    ['an all-day event, until a time', 'RRULE:FREQ=DAILY;UNTIL=20261017T065959Z', true, 'RRULE:FREQ=DAILY;UNTIL=20261016'],
+    ['no end', 'RRULE:FREQ=DAILY;COUNT=3', false, 'RRULE:FREQ=DAILY;COUNT=3'],
+  ])('%s', (_, rule, allDay, after) => expect(ruleFor(rule, allDay, 'America/Los_Angeles')).toBe(after));
 });

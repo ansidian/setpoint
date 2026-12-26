@@ -10,7 +10,7 @@ import {addDays, clockTime, localDate} from './format.ts';
 export function repeatLine(item: Pick<ItemOut, 'kind' | 'recurrence' | 'all_day' | 'starts_at' | 'start_date'>, timeZone: string): string | null {
   if (item.kind !== 'event' || !item.recurrence) return null;
   const day = item.all_day ? item.start_date : item.starts_at && localDate(item.starts_at, timeZone);
-  return day ? describeRule(item.recurrence, day) : null;
+  return day ? describeRule(item.recurrence, day, timeZone) : null;
 }
 
 /** When an item, or a proposal's, falls: the fields it reads. */

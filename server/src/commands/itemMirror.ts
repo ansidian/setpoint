@@ -7,6 +7,7 @@ import {randomBytes} from 'node:crypto';
 import type {ItemChanges, ItemWhen, RecurringScope} from '@setpoint/shared';
 import {and, eq, inArray, isNotNull, isNull} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
+import {ruleFor} from '../domain/recurrence.ts';
 import {localDay, weekday} from '../domain/time.ts';
 import {invalid} from '../errors.ts';
 import {transaction} from '../store.ts';
@@ -113,6 +114,8 @@ export interface ItemChangeResult {
  */
 export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemChanges, scope: RecurringScope, occurrenceStart: string | null, timeZone: string): ItemChangeResult {
   const columns = changeColumns(changes);
+  const ruled = (rule: string) => ruleFor(rule, columns.allDay ?? item.allDay, columns.timeZone ?? item.timeZone ?? timeZone);
+  if (columns.recurrence) columns.recurrence = ruled(columns.recurrence);
   // An exception changed on its own is a plain change. With following or all, its series changes.
   if (item.recurringItemId !== null && scope !== 'this') {
     const master = store.db.select().from(t.items).where(eq(t.items.id, item.recurringItemId)).get()!;
@@ -144,7 +147,7 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
   const duration = Date.parse(newEnd) - Date.parse(newStart);
   const fromDay = weekday(localDay(occurrence.startsAt, timeZone));
   const toDay = weekday(localDay(newStart, timeZone));
-  const rule = swapRuleDay(columns.recurrence ?? item.recurrence, fromDay, toDay);
+  const rule = swapRuleDay(columns.recurrence ?? (columns.allDay ? ruled(item.recurrence) : item.recurrence), fromDay, toDay);
   const previous = snapshot(store, [item.id]);
 
   if (scope === 'all' || occurrenceStart === item.startsAt) {

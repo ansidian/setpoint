@@ -53,7 +53,7 @@
 //
 // Editing an item's title reads only what the edit typed: the words the title already had
 // stay title words.
-import {addDays, daysBetween} from './format.ts';
+import {addDays, daysBetween, localDate} from './format.ts';
 
 export type MarkKind = 'when' | 'place' | 'calendar' | 'project' | 'reminder';
 
@@ -986,20 +986,32 @@ const ruleParts = (rule: string) => new Map(rule.replace(/^RRULE:/, '').split(';
 /** "Tue, Dec 15" for a day, as a repeat's last day is said. */
 const shortDay = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC'});
 
+/** The last day an UNTIL names, or null: a date, or an instant a second before a local midnight. */
+function untilDay(until: string, timeZone: string | null): string | null {
+  const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?$/.exec(until);
+  if (!match) return null;
+  const day = `${match[1]}-${match[2]}-${match[3]}`;
+  if (match[4] === undefined) return day;
+  if (timeZone === null) return null;
+  const at = Date.parse(`${day}T${match[4]}:${match[5]}:${match[6]}Z`);
+  const last = localDate(at, timeZone);
+  return localDate(at + 1000, timeZone) === last ? null : last;
+}
+
 /**
  * A rule as the repeat field says it: "Weekly on Mon, Wed, Fri", "Every 2 weeks on Mon", "Monthly on
  * the first Mon"; its end, as the line writes it, after it: a last day ("Daily, until Sun, Oct 25")
- * or a count ("Daily, 6 times", "…, once").
+ * or a count ("Daily, 6 times", "…, once"). An UNTIL with a time is a last day when it's the end of
+ * one in `timeZone`, as Setpoint and Google write it. Any other is left unsaid.
  */
-export function describeRule(rule: string | null, date: string): string {
+export function describeRule(rule: string | null, date: string, timeZone: string | null = null): string {
   if (!rule) return 'Does not repeat';
   const parts = ruleParts(rule);
-  // An UNTIL with a time is an instant in UTC, whose local day this can't tell. It's left unsaid.
-  const until = /^(\d{4})(\d{2})(\d{2})$/.exec(parts.get('UNTIL') ?? '');
+  const until = untilDay(parts.get('UNTIL') ?? '', timeZone);
   const count = Number(parts.get('COUNT') ?? 0);
   const said = describeRepeat(rule, date);
   if (said === 'Custom repeat') return said;
-  if (until) return `${said}, until ${shortDay(`${until[1]}-${until[2]}-${until[3]}`)}`;
+  if (until) return `${said}, until ${shortDay(until)}`;
   return count > 0 ? `${said}, ${count === 1 ? 'once' : `${count} times`}` : said;
 }
 
@@ -1045,10 +1057,10 @@ function describeRepeat(rule: string, date: string): string {
 }
 
 /** The repeat field's choices for an event on `date`, with the event's own rule kept among them. */
-export function repeatChoices(date: string, current: string | null): {rule: string | null; label: string}[] {
+export function repeatChoices(date: string, current: string | null, timeZone: string | null = null): {rule: string | null; label: string}[] {
   const rules = [null, 'RRULE:FREQ=DAILY', `RRULE:FREQ=WEEKLY;BYDAY=${RRULE_DAYS[weekdayOf(date)]}`, 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', 'RRULE:FREQ=MONTHLY', 'RRULE:FREQ=YEARLY'];
   if (current && !rules.includes(current)) rules.push(current);
-  return rules.map(rule => ({rule, label: describeRule(rule, date)}));
+  return rules.map(rule => ({rule, label: describeRule(rule, date, timeZone)}));
 }
 
 /**

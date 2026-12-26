@@ -1642,7 +1642,7 @@ test('"Gym every day for 2 weeks" repeats daily for two weeks, an hour each, not
     await page.keyboard.press('Meta+Enter');
     await page.locator('.editor').waitFor({state: 'detached'});
     await settled(setpoint, '2026-10-07');
-    const gym = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-25')).items.filter(item => item.title === 'Gym' && item.recurrence?.includes('UNTIL=20261020'));
+    const gym = (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-07&to=2026-10-25')).items.filter(item => item.title === 'Gym' && item.recurrence?.includes('UNTIL=20261021T065959Z'));
     assert.equal(gym.length, 14);
     assert.deepEqual([gym[0]!.starts_at, gym[0]!.ends_at, gym.at(-1)!.starts_at], ['2026-10-07T16:00:00.000Z', '2026-10-07T17:00:00.000Z', '2026-10-20T16:00:00.000Z']);
     assert.deepEqual(setpoint.pageErrors, []);

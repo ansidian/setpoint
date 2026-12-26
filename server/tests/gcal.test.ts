@@ -449,6 +449,24 @@ describe('changes through the command layer', () => {
     expect(google.event(PERSONAL, 'bins')!.recurrence).toEqual(['RRULE:FREQ=WEEKLY;BYDAY=MO']);
   });
 
+  test('"every day until fri" on a timed event: made or changed, Friday is still there once Google has it', async () => {
+    const {w, google, run, item, titles, command, calendar} = await calendarWorld();
+    await run();
+    const until = 'RRULE:FREQ=DAILY;UNTIL=20261016';
+    const made = createItem(w.store, itemCreateInput.parse({
+      kind: 'event', calendar_id: calendar(PERSONAL).id, title: 'Camp', all_day: false, starts_at: zoned('2026-10-13', '18:00'), ends_at: zoned('2026-10-13', '19:00'), time_zone: 'America/Los_Angeles', recurrence: until,
+    }));
+    const changed = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {recurrence: until}}));
+    await run();
+    expect([command(made.id).state, command(changed.id).state]).toEqual(['confirmed', 'confirmed']);
+    const sent = google.events(PERSONAL).filter(event => ['Camp', 'Dinner with Sam'].includes(event.summary!)).map(event => event.recurrence);
+    expect(sent).toEqual([['RRULE:FREQ=DAILY;UNTIL=20261017T065959Z'], ['RRULE:FREQ=DAILY;UNTIL=20261017T065959Z']]);
+    w.advance(25 * 3600_000);
+    await run();
+    expect(titles('2026-10-16')).toEqual(['Gym 7:00 AM', 'Camp 6:00 PM', 'Dinner with Sam 7:00 PM']);
+    expect(titles('2026-10-17')).toEqual([]);
+  });
+
   test('a timed series that ends on a date alone shows the days Google gives it', async () => {
     const {google, run, titles} = await calendarWorld();
     google.put(PERSONAL, {

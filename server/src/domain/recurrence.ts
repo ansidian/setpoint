@@ -6,7 +6,7 @@
 // with INTERVAL, COUNT and UNTIL. Anything else (BYSETPOS, "2nd Tuesday", several month days) is
 // `unsupported`. The caller then shows the first occurrence only, and the provider's own expansion
 // takes over for real calendars.
-import {addDays, daysBetween, weekday} from './time.ts';
+import {addDays, daysBetween, localDay, weekday, zonedInstant} from './time.ts';
 
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
 
@@ -50,6 +50,20 @@ export function parseRule(text: string, untilToDate: (until: string) => string):
     untilDate = untilAt ? untilToDate(untilAt) : `${y}-${m}-${d}`;
   }
   return {freq, interval, byDay, count, untilDate, untilAt};
+}
+
+/**
+ * A rule with its UNTIL as its event takes it (RFC 5545, 3.3.10): a timed one ends as its last local
+ * day does, in UTC, where Google would leave out the day a date alone names. An all-day one ends on
+ * a date.
+ */
+export function ruleFor(rule: string, allDay: boolean, zone: string): string {
+  return rule.replace(/UNTIL=(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?/, (until, y, m, d, hh, mm, ss) => {
+    if (allDay === (hh === undefined)) return until;
+    if (allDay) return `UNTIL=${localDay(`${y}-${m}-${d}T${hh}:${mm}:${ss}.000Z`, zone).replace(/-/g, '')}`;
+    const end = Date.parse(zonedInstant(addDays(`${y}-${m}-${d}`, 1), '00:00', zone)) - 1000;
+    return `UNTIL=${new Date(end).toISOString().replace(/[-:]|\.\d{3}/g, '')}`;
+  });
 }
 
 /** Monday of the week holding `date` (RFC 5545's default week start). */
