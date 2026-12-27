@@ -223,14 +223,38 @@ export function getCommand(store: Store, commandId: number): CommandRow {
   return row;
 }
 
+/** The change to its series an item is waiting on, and the item before it (null for one the change made). */
+export interface SeriesChange {
+  command: CommandRow;
+  before: ItemSnapshot | null;
+}
+
+/**
+ * The items a waiting or failed change to a series Google expands holds, beside its target: the
+ * occurrences are rows of their own, and the series itself isn't drawn, so they show the change.
+ */
+export function seriesChanges(store: Store): Map<number, SeriesChange> {
+  const changes = new Map<number, SeriesChange>();
+  for (const command of activeCommands(store, 'item')) {
+    const previous = command.previous as Previous | null;
+    if (command.kind !== 'item_update' || !previous?.items?.some(item => item.id === command.targetId && item.expanded) || command.payload.scope === undefined) continue;
+    for (const item of previous.items) changes.set(item.id, {command, before: item});
+    for (const id of previous.created ?? []) changes.set(id, {command, before: null});
+    changes.delete(command.targetId);
+  }
+  return changes;
+}
+
 /**
  * Items a change still holds (pending or failed): its target, the item it names, and the rows it
  * created or snapshotted. A sync leaves these as they are. So the provider's older state doesn't
- * undo a pending change, and a failed one stays in place until Try again or Move back.
+ * undo a pending change, and a failed one stays in place until Try again or Move back. `except` is a
+ * change that has been made, whose rows take what the provider now has.
  */
-export function itemsHeldByCommands(store: Store): Set<number> {
+export function itemsHeldByCommands(store: Store, except?: number): Set<number> {
   const held = new Set<number>();
   for (const row of activeCommands(store, 'item')) {
+    if (row.id === except) continue;
     held.add(row.targetId);
     if (typeof row.payload.item_id === 'number') held.add(row.payload.item_id);
     const previous = row.previous as Previous | null;

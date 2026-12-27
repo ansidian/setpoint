@@ -135,9 +135,14 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
     const exdates = new Set((master.recurrence ?? []).filter(line => line.startsWith('EXDATE')).flatMap(line => line.split(':')[1]!.split(',')));
     const length = allDay ? 0 : Date.parse(master.end!.dateTime!) - Date.parse(master.start!.dateTime!);
     const list: GoogleEvent[] = [];
-    for (const date of occurrenceDates(rule, firstDay, localDay(timeMin, zone), localDay(timeMax, zone))) {
-      const originalStart = allDay ? date : zonedInstant(date, localTime(master.start!.dateTime!, zone), zone);
-      if (rule.untilAt && originalStart > rule.untilAt) continue;
+    // Extra dates (RDATE) in the series' zone keep their own time.
+    const extra = new Map(allDay ? [] : (master.recurrence ?? []).filter(line => line.startsWith('RDATE')).flatMap(line => line.split(':')[1]!.split(','))
+      .map(date => [`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`, `${date.slice(9, 11)}:${date.slice(11, 13)}`]));
+    const [from, to] = [localDay(timeMin, zone), localDay(timeMax, zone)];
+    const dates = new Set([...occurrenceDates(rule, firstDay, from, to), ...[...extra.keys()].filter(date => date >= from && date < to)]);
+    for (const date of [...dates].sort()) {
+      const originalStart = allDay ? date : zonedInstant(date, extra.get(date) ?? localTime(master.start!.dateTime!, zone), zone);
+      if (rule.untilAt && originalStart > rule.untilAt && !extra.has(date)) continue;
       // A date-only UNTIL on a timed series leaves its own day out.
       if (!allDay && !rule.untilAt && rule.untilDate && date >= rule.untilDate) continue;
       // An EXDATE in the series' zone or in UTC (an .ics import's).
@@ -245,7 +250,8 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
       const [nearFrom, nearTo] = originalStart ? around(originalStart) : ['2000-01-01T00:00:00.000Z', '2100-01-01T00:00:00.000Z'];
       const list = instancesOf(calendarId, master, request.query.get('timeMin') ?? nearFrom, request.query.get('timeMax') ?? nearTo);
       const items = originalStart ? list.filter(instance => (instance.originalStartTime?.dateTime ? Date.parse(instance.originalStartTime.dateTime) === Date.parse(originalStart) : instance.originalStartTime?.date === originalStart)) : list;
-      return {status: 200, body: {kind: 'calendar#events', items}};
+      const calendar = calendars.find(entry => entry.id === calendarId);
+      return {status: 200, body: {kind: 'calendar#events', items, timeZone: calendar?.timeZone, defaultReminders: calendar?.defaultReminders ?? []}};
     }),
     on('GET', /^\/calendar\/v3\/calendars\/([^/]+)\/events\/([^/]+)$/, (request, match) => {
       if (!authorized(request)) return unauthorized();

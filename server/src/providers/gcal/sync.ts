@@ -11,25 +11,25 @@
 import type {GoogleColour} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
 import {activeCommands, itemsHeldByCommands} from '../../commands/index.ts';
+import type {CommandRow} from '../../commands/index.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
 import {writeCalendarColour} from '../../commands/items.ts';
+import {changedAlone, INSTANCES_AHEAD_MS, INSTANCES_BACK_MS} from '../../commands/seriesRows.ts';
 import * as t from '../../db/schema.ts';
 import {calendarColourOf, eventColourOf, eventLabelsOf} from '../../domain/colours.ts';
 import type {EventLabels} from '../../domain/colours.ts';
 import {asProviderError} from '../../sync/errors.ts';
+import {wakeSync} from '../../sync/jobs.ts';
 import {isoNow, noteLive, transaction} from '../../store.ts';
 import type {Store} from '../../store.ts';
 import type {SourceRow} from '../../sync/adapter.ts';
 import {isSyncTokenGone} from './api.ts';
 import type {GoogleCalendarApi, GoogleCalendarEntry, GoogleEvent} from './api.ts';
-import {cancelledOccurrence, declinedAsCancelled, eventColumns, originalStartOf, withOwnAfter} from './normalize.ts';
+import {cancelledOccurrence, declinedAsCancelled, eventColumns, originalStartOf, recurrenceOf, withOwnAfter} from './normalize.ts';
 
 const DAY = 86_400_000;
 // How far back a full read goes. Series reach further on their own.
 export const FULL_SYNC_BACK_MS = 400 * DAY;
-// The window Google's instances are read for, for series it expands.
-export const INSTANCES_BACK_MS = 120 * DAY;
-export const INSTANCES_AHEAD_MS = 550 * DAY;
 const HOLIDAY = /#holiday@group\.v\.calendar\.google\.com$/;
 // A full read on the sweep this often, so the mirror's far edge moves on with time.
 export const FULL_SYNC_EVERY_MS = DAY;
@@ -125,7 +125,8 @@ interface Fetched {
   labels: EventLabels;
   // Google's instances of the series it expands, by series id (read afresh this time).
   instances: Map<string, GoogleEvent[]>;
-  cursor: Cursor;
+  // Null when this wasn't the calendar's own read.
+  cursor: Cursor | null;
 }
 
 const isMaster = (event: GoogleEvent) => !event.recurringEventId;
@@ -177,9 +178,7 @@ export async function syncCalendar(store: Store, api: GoogleCalendarApi, source:
     if (event.status === 'cancelled' || !event.recurrence?.length) continue;
     const columns = eventColumns(event, zone, page.defaultReminders, labels);
     if (!columns.expanded) continue;
-    instances.set(event.id, (await api.instances(calendar.providerId, event.id, {
-      timeMin: new Date(now.getTime() - INSTANCES_BACK_MS).toISOString(), timeMax: new Date(now.getTime() + INSTANCES_AHEAD_MS).toISOString(),
-    })).map(declinedAsCancelled));
+    instances.set(event.id, (await windowInstances(api, calendar, event.id, now)).items.map(declinedAsCancelled));
   }
   applyEvents(store, calendar, {
     full: fullRead, items: page.items, zone, defaults: page.defaultReminders, labels, instances,
@@ -187,6 +186,32 @@ export async function syncCalendar(store: Store, api: GoogleCalendarApi, source:
     // are re-read daily.
     cursor: {token: holiday ? null : page.nextSyncToken, fullAt: fullRead ? now.toISOString() : cursor.fullAt},
   }, source);
+}
+
+const windowInstances = (api: GoogleCalendarApi, calendar: CalendarRow, eventId: string, now: Date) => api.instances(calendar.providerId, eventId, {
+  timeMin: new Date(now.getTime() - INSTANCES_BACK_MS).toISOString(), timeMax: new Date(now.getTime() + INSTANCES_AHEAD_MS).toISOString(),
+});
+
+/**
+ * A series Google expands, just changed there by `command`, with its instances, into the rows the
+ * change holds. So its occurrences are Google's by the time the change is confirmed. A read that
+ * fails leaves them as they are and has the calendar read whole next, as its token may be past the
+ * change by then.
+ */
+export async function settleSeries(store: Store, api: GoogleCalendarApi, calendar: CalendarRow, event: GoogleEvent, command: CommandRow) {
+  try {
+    const {expanded} = recurrenceOf(event.recurrence, Boolean(event.start?.date));
+    const read = expanded ? await windowInstances(api, calendar, event.id, store.now()) : null;
+    applyEvents(store, calendar, {
+      full: false, items: [declinedAsCancelled(event)], zone: read?.timeZone ?? store.timeZone, defaults: read?.defaultReminders ?? [], labels: calendar.eventLabels,
+      instances: new Map(read ? [[event.id, read.items.map(declinedAsCancelled)]] : []), cursor: null,
+    }, null, command.id);
+  } catch (error) {
+    console.error(`Reading series ${event.id} after its change`, error);
+    if (command.sourceId === null) return;
+    store.db.delete(t.syncCursors).where(and(eq(t.syncCursors.sourceId, command.sourceId), eq(t.syncCursors.scope, `cal:${calendar.providerId}`))).run();
+    wakeSync(store, command.sourceId);
+  }
 }
 
 /**
@@ -215,9 +240,9 @@ export function fullReadDue(store: Store, source: SourceRow, calendar: CalendarR
   return !cursor.fullAt || store.now().getTime() - Date.parse(cursor.fullAt) >= FULL_SYNC_EVERY_MS;
 }
 
-function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, source: SourceRow) {
+function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, source: SourceRow | null, settling?: number) {
   transaction(store, () => {
-    const held = itemsHeldByCommands(store);
+    const held = itemsHeldByCommands(store, settling);
     const rows = store.db.select().from(t.items).where(eq(t.items.calendarId, calendar.id)).all();
     const byProviderId = new Map(rows.map(row => [row.providerId, row]));
     const seen = new Set<number>();
@@ -268,6 +293,8 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
         upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults, fetched.labels), recurringItemId: null, originalStart: null, cancelled: false, recurrence: null, expanded: false});
         return;
       }
+      // While a change to its series waits, the occurrences are as the change has them, ones it took away included.
+      if (master.expanded && held.has(master.id)) return;
       if (event.status === 'cancelled') {
         upsert(event.id, {
           title: master.title, timeZone: master.timeZone, ...cancelledOccurrence(originalStart, master),
@@ -278,6 +305,8 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
       upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults, fetched.labels), recurrence: null, expanded: false, recurringItemId: master.id, originalStart, cancelled: false});
     };
 
+    // Series Google expanded until now, as they were, by id.
+    const collapsed = new Map<number, ItemRow>();
     // Series and single events first, so exceptions find their series.
     for (const event of fetched.items.filter(isMaster)) {
       if (event.status === 'cancelled') {
@@ -286,14 +315,16 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
         continue;
       }
       if (!event.start) continue;
-      upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults, fetched.labels), recurringItemId: null, originalStart: null, cancelled: false});
+      const before = byProviderId.get(event.id);
+      const row = upsert(event.id, {...eventColumns(event, fetched.zone, fetched.defaults, fetched.labels), recurringItemId: null, originalStart: null, cancelled: false});
+      if (before?.expanded && row && !row.expanded) collapsed.set(row.id, before);
     }
     for (const event of fetched.items.filter(event => !isMaster(event))) exception(event);
     // Google's instances for the series it expands: each becomes (or stays) a row. Ones it no
     // longer has go.
     for (const [masterId, list] of fetched.instances) {
       const master = byProviderId.get(masterId);
-      if (!master) continue;
+      if (!master || held.has(master.id)) continue;
       const kept = new Set<string>();
       for (const instance of list) {
         exception({...instance, recurringEventId: masterId});
@@ -301,9 +332,16 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
       }
       for (const row of [...byProviderId.values()].filter(row => row.recurringItemId === master.id && !kept.has(row.providerId))) remove(row);
     }
+    // A series its rule covers again is drawn by it, so only its changed and deleted occurrences keep rows.
+    if (collapsed.size) {
+      for (const row of [...byProviderId.values()]) {
+        const series = row.recurringItemId === null ? undefined : collapsed.get(row.recurringItemId);
+        if (series && !row.cancelled && !seen.has(row.id) && !changedAlone(row, series)) remove(row);
+      }
+    }
     // A full read is the whole calendar: what it didn't mention is gone.
     if (fetched.full) for (const row of [...byProviderId.values()]) if (!seen.has(row.id)) remove(row);
-    writeCursor(store, source, calendar, JSON.stringify(fetched.cursor));
+    if (source && fetched.cursor) writeCursor(store, source, calendar, JSON.stringify(fetched.cursor));
     if (touched.size) noteLive(store, {type: 'items', items: [...touched].sort((a, b) => a - b), calendars: [calendar.id], commands: []});
   });
 }

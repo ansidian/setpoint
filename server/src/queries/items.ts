@@ -3,8 +3,8 @@
 import type {CalendarOut, CommandOut, ItemOut, ItemsOut, SubtaskOut, TimeToLeaveOut, TodoistLabelOut, TodoistProjectOut, WeatherDayOut} from '@setpoint/shared';
 import {eventLink, isTodoistColour} from '@setpoint/shared';
 import {and, asc, eq, gte, isNotNull, lt} from 'drizzle-orm';
-import {activeCommands, commandPresenter} from '../commands/index.ts';
-import {reopenableOccurrences} from '../commands/itemMirror.ts';
+import {activeCommands, commandPresenter, seriesChanges} from '../commands/index.ts';
+import {reopenableOccurrences, whenOf} from '../commands/itemMirror.ts';
 import * as t from '../db/schema.ts';
 import {eventColoursOn} from '../domain/colours.ts';
 import {calendarWritable} from '../domain/calendarAccess.ts';
@@ -112,7 +112,9 @@ function leaveTimes(store: Store): Map<string, TimeToLeaveOut> {
 
 function itemCommands(store: Store): Map<number, CommandOut> {
   const presentCommand = commandPresenter(store);
-  return new Map(activeCommands(store, 'item').map(row => [row.targetId, presentCommand(row)]));
+  // An occurrence of a series Google expands shows its series' change, from its own time before. A change of its own comes first.
+  const series = [...seriesChanges(store)].map(([id, {command, before}]) => [id, {...presentCommand(command), previous: before && whenOf(before)}] as const);
+  return new Map([...series, ...activeCommands(store, 'item').map(row => [row.targetId, presentCommand(row)] as const)]);
 }
 
 /** A recurring event's occurrences overlapping [fromAt, toAt), skipping those an exception replaces. */

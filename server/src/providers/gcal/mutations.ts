@@ -31,7 +31,7 @@ import {importOf} from '../../calendar/icsImport.ts';
 import {wakeSync} from '../../sync/jobs.ts';
 import type {IcsImportEvent} from '@setpoint/shared';
 import {eventTimes} from './normalize.ts';
-import {readLabels} from './sync.ts';
+import {readLabels, settleSeries} from './sync.ts';
 
 /** A Google event id Setpoint chooses (base32hex, `[0-9a-v]{5,1024}`), the same on every retry. */
 export const chosenEventId = (command: CommandRow, itemId: number) => `sp${createHash('sha256').update(`setpoint:${command.id}:${itemId}`).digest('hex').slice(0, 30)}`;
@@ -102,7 +102,7 @@ async function moveOnce(api: GoogleCalendarApi, from: string, to: string, row: I
 
 /** The Google instance of a series' occurrence (Google's ids are opaque: asked for, not built). */
 async function instanceOf(api: GoogleCalendarApi, calendarId: string, master: ItemRow, originalStart: string): Promise<GoogleEvent> {
-  const [instance] = await api.instances(calendarId, master.providerId, {originalStart});
+  const {items: [instance]} = await api.instances(calendarId, master.providerId, {originalStart});
   if (!instance) throw new ProviderError('permanent', 'Google Calendar has no such occurrence of this event. (404 Not Found)', {status: 404});
   return instance;
 }
@@ -179,7 +179,8 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   if (leaving && !calendarWritable(leaving.accessRole)) throw new ProviderError('permanent', 'This calendar is read-only.');
   const calendar = calendarOf(store, target);
   const calendarId = calendar.providerId;
-  const created = (command.previous as Previous | null)?.created ?? [];
+  // The new series This and following made. All events makes only occurrences, of a series Google expands.
+  const split = ((command.previous as Previous | null)?.created ?? []).map(id => itemRow(store, id)).find(row => row?.recurringItemId === null) ?? null;
   // The occurrence the change started from: named, or the exception it was made on.
   const occurrenceStart = payload.occurrence_start ?? itemRow(store, payload.item_id)?.originalStart ?? null;
   // The colour goes to Google only when it's what changed, as Google's labels are its own to keep,
@@ -206,7 +207,7 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   }
 
   // A single event, or a whole series ("All events", or "This and following" from its first).
-  if (!target.recurrence || !occurrenceStart || created.length === 0) {
+  if (!target.recurrence || !occurrenceStart || !split) {
     let etag = target.etag;
     if (moving) {
       // To another calendar first (events.move), then the rest of the change there.
@@ -214,7 +215,10 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
       const moved = await moveOnce(api, from.providerId, calendarId, target);
       claimProviderId(store, target.id, moved.id, moved.etag ?? null);
       etag = moved.etag ?? null;
-      if (Object.keys(payload.changes).every(key => key === 'calendar_id') && !Object.keys(colour.body).length) return;
+      if (Object.keys(payload.changes).every(key => key === 'calendar_id') && !Object.keys(colour.body).length) {
+        if (target.expanded) await settleSeries(store, api, calendar, moved, command);
+        return;
+      }
     }
     const body: Partial<GoogleEvent> = {...eventBody(target, store.timeZone), ...colour.body, ...description};
     if (target.recurrence) {
@@ -224,6 +228,7 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
     }
     const event = await api.patchEvent(calendarId, target.providerId, body, etag, colour.labelled);
     claimProviderId(store, target.id, event.id, event.etag ?? null);
+    if (target.expanded) await settleSeries(store, api, calendar, event, command);
     return;
   }
 
@@ -231,16 +236,14 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   // it. At Google, the trim goes first (If-Match, so a series changed elsewhere is refused before
   // anything else), then the new series with Setpoint's id. A retry skips a trim already made and
   // finds the new series already there.
-  const series = itemRow(store, created[0]!);
-  if (!series) return;
+  const series = split;
   const current = await api.getEvent(calendarId, target.providerId);
   const lines = current.recurrence ?? [target.recurrence];
   const trimmed = linesEndingBefore(lines, occurrenceStart);
-  let etag = current.etag;
+  let old = current;
   if (trimmed.some((line, at) => line !== lines[at])) {
-    const patched = await api.patchEvent(calendarId, target.providerId, {recurrence: trimmed}, target.etag ?? current.etag);
-    etag = patched.etag;
-    claimProviderId(store, target.id, patched.id, etag ?? null);
+    old = await api.patchEvent(calendarId, target.providerId, {recurrence: trimmed}, target.etag ?? current.etag);
+    claimProviderId(store, target.id, old.id, old.etag ?? null);
   }
   const newId = series.providerId.startsWith('local-') ? chosenEventId(command, series.id) : series.providerId;
   claimProviderId(store, series.id, newId);
@@ -252,9 +255,13 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   claimProviderId(store, series.id, inserted.id, inserted.etag ?? null);
   // The extra dates (RDATE) the new series took leave the old one last, so a retry still finds them.
   const kept = withoutDatesFrom(trimmed, occurrenceStart, zone);
-  if (kept.join() === trimmed.join()) return;
-  const patched = await api.patchEvent(calendarId, target.providerId, {recurrence: kept}, etag);
-  claimProviderId(store, target.id, patched.id, patched.etag ?? null);
+  if (kept.join() !== trimmed.join()) {
+    old = await api.patchEvent(calendarId, target.providerId, {recurrence: kept}, old.etag);
+    claimProviderId(store, target.id, old.id, old.etag ?? null);
+  }
+  if (!target.expanded) return;
+  await settleSeries(store, api, calendar, old, command);
+  await settleSeries(store, api, home, inserted, command);
 }
 
 async function remove(store: Store, api: GoogleCalendarApi, command: CommandRow) {

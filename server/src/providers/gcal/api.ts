@@ -79,6 +79,8 @@ export interface EventsPage {
   timeZone?: string;
 }
 
+const defaultsOf = (page: EventsPage) => (page.defaultReminders ?? []).flatMap(reminder => (typeof reminder.minutes === 'number' ? [reminder.minutes] : []));
+
 export interface WatchAnswer {
   id: string;
   resourceId: string;
@@ -180,7 +182,7 @@ export class GoogleCalendarApi {
         },
       });
       items.push(...(page.items ?? []));
-      defaultReminders = (page.defaultReminders ?? []).flatMap(reminder => (typeof reminder.minutes === 'number' ? [reminder.minutes] : []));
+      defaultReminders = defaultsOf(page);
       timeZone = page.timeZone ?? timeZone;
       pageToken = page.nextPageToken;
       nextSyncToken = page.nextSyncToken ?? nextSyncToken;
@@ -189,17 +191,21 @@ export class GoogleCalendarApi {
   }
 
   /** A recurring event's occurrences in a window, as Google expands them. */
-  async instances(calendarId: string, eventId: string, query: {timeMin?: string; timeMax?: string; originalStart?: string}): Promise<GoogleEvent[]> {
+  async instances(calendarId: string, eventId: string, query: {timeMin?: string; timeMax?: string; originalStart?: string}): Promise<{items: GoogleEvent[]; defaultReminders: number[]; timeZone: string | null}> {
     const items: GoogleEvent[] = [];
+    let defaultReminders: number[];
+    let timeZone: string | null = null;
     let pageToken: string | undefined;
     do {
       const page = await this.call<EventsPage>('GET', `calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}/instances`, {
         query: {...query, showDeleted: 'true', maxResults: '2500', pageToken},
       });
       items.push(...(page.items ?? []));
+      defaultReminders = defaultsOf(page);
+      timeZone = page.timeZone ?? timeZone;
       pageToken = page.nextPageToken;
     } while (pageToken);
-    return items;
+    return {items, defaultReminders, timeZone};
   }
 
   /**

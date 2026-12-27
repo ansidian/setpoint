@@ -16,7 +16,7 @@ import {conflict, invalid, notFound} from '../errors.ts';
 import {getSettings} from '../settings.ts';
 import {isoNow, noteLive, transaction} from '../store.ts';
 import type {Store} from '../store.ts';
-import {activeCommand, cancelCommand, createCommand} from './index.ts';
+import {activeCommand, activeCommands, cancelCommand, createCommand, seriesChanges} from './index.ts';
 import type {CommandRow} from './index.ts';
 import {repeatAfter} from '../providers/todoist/due.ts';
 import {todoistCalendar} from '../providers/todoist/sync.ts';
@@ -145,6 +145,27 @@ function whenAsChanged(row: ItemRow, changes: ItemUpdateInput['changes'], scope:
   return {...when, starts_at: occurrenceStart, ends_at: new Date(end + shift).toISOString()};
 }
 
+const unsettled = (command: CommandRow) => (command.state === 'pending'
+  ? conflict('command_pending', 'The last change is still waiting for its provider.')
+  : conflict('command_failed', 'The last change failed; try it again or move it back first.'));
+
+/**
+ * The occurrences of a series Google expands are rows of their own, which a change to the series
+ * holds. So one takes no change of its own until its series' settles, nor the series one while an
+ * occurrence it would change has its own.
+ */
+function refuseUnsettledOccurrences(store: Store, row: ItemRow, input: ItemUpdateInput) {
+  const held = seriesChanges(store).get(row.id);
+  if (held) throw unsettled(held.command);
+  const series = input.scope === 'this' ? undefined : row.recurringItemId === null ? row : item(store, row.recurringItemId);
+  if (!series?.expanded) return;
+  const from = input.scope === 'following' ? row.originalStart ?? input.occurrence_start : null;
+  const occurrences = new Set(store.db.select({id: t.items.id, originalStart: t.items.originalStart}).from(t.items).where(eq(t.items.recurringItemId, series.id)).all()
+    .filter(one => from === null || one.originalStart! >= from).map(one => one.id));
+  const own = activeCommands(store, 'item').find(command => occurrences.has(command.targetId));
+  if (own) throw unsettled(own);
+}
+
 /** A change, with its recurring scope when it's an occurrence of a recurring event. */
 export function updateItem(store: Store, itemId: number, input: ItemUpdateInput): CommandRow {
   const row = item(store, itemId);
@@ -192,9 +213,11 @@ export function updateItem(store: Store, itemId: number, input: ItemUpdateInput)
       throw invalid('Google Calendar moves a repeating event to another calendar only as a series: choose This and following or All events.');
     }
   }
+  refuseUnsettledOccurrences(store, row, input);
   return createCommand(store, {
     target: 'item', kind: 'item_update', sourceId: calendarSourceId(store, row.calendarId),
-    payload: {item_id: row.id, changes, scope: input.scope, occurrence_start: input.occurrence_start, ...(moving ? {from_calendar_id: row.calendarId} : {})},
+    // An occurrence that is a row of its own may have moved by the time this is sent: its start is kept from before.
+    payload: {item_id: row.id, changes, scope: input.scope, occurrence_start: input.occurrence_start ?? (input.scope === 'this' ? null : row.originalStart), ...(moving ? {from_calendar_id: row.calendarId} : {})},
     prepare: () => {
       const result = changeItemInMirror(store, row, changes, input.scope, input.occurrence_start, store.timeZone);
       return {targetId: result.targetId, previous: result.previous, previousWhen: result.previousWhen, touched: {items: [...result.touched, ...parentOf(store, row)], calendars: [row.calendarId]}};
@@ -215,7 +238,10 @@ export function deleteItem(store: Store, itemId: number, input: ItemScopeInput):
     refuseReadOnlyCalendar(calendar(store, row.calendarId));
     if (row.kind === 'task' && row.recurringItemId !== null) throw invalid(DONE_OCCURRENCE);
     if (row.recurrence && row.recurringItemId === null && input.scope !== 'all' && !input.occurrence_start) throw invalid('Name the occurrence (occurrence_start) to delete part of a recurring event.');
-    const waiting = activeCommand(store, 'item', row.id);
+    const series = seriesChanges(store).get(row.id);
+    // A change that made this occurrence, or moved it to a new series, would take it away again: it settles first.
+    if (series && (!series.before || series.before.recurringItemId !== row.recurringItemId)) throw unsettled(series.command);
+    const waiting = activeCommand(store, 'item', row.id) ?? series?.command;
     if (waiting) {
       const cancelled = cancelCommand(store, waiting.id);
       const left = store.db.select().from(t.items).where(eq(t.items.id, row.id)).get();

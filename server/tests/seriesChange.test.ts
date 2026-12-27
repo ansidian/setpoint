@@ -1,0 +1,298 @@
+// A change to every occurrence, or to one and those after it, of a series Google expands. Its
+// occurrences are rows of their own, so each shows the change at once, pending, and Google's
+// instances then match the rows already there.
+import {itemScopeInput, itemUpdateInput} from '@setpoint/shared';
+import type {ItemChanges, RecurringScope} from '@setpoint/shared';
+import {asc} from 'drizzle-orm';
+import {describe, expect, test} from 'vitest';
+import {moveBackCommand, retryCommand} from '../src/commands/index.ts';
+import {deleteItem, updateItem} from '../src/commands/items.ts';
+import * as t from '../src/db/schema.ts';
+import {zoned} from '../src/dev/sample.ts';
+import type {GoogleEvent} from '../src/providers/gcal/api.ts';
+import {calendarWorld, PERSONAL} from './calendarWorld.ts';
+
+const ZONE = 'America/Los_Angeles';
+const WEEKDAYS = 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
+const TUE_THU = 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH';
+// Days off: Thu, Oct 1, Mon, Oct 12 and Thu, Nov 26.
+const OFF = 'EXDATE;TZID=America/Los_Angeles:20261001T090000,20261012T090000,20261126T090000';
+const FIRST_OFF = 'EXDATE;TZID=America/Los_Angeles:20261001T090000';
+const SPLIT = '2026-10-08';
+
+async function shiftWorld(recurrence = [OFF, WEEKDAYS]) {
+  const world = await calendarWorld();
+  const {w, google, run, day} = world;
+  const put = (event: Partial<GoogleEvent> = {}) => google.put(PERSONAL, {
+    id: 'shift', summary: 'Shift', location: 'Harbor Office, 40 Pier Rd', start: {dateTime: zoned('2026-09-28', '09:00'), timeZone: ZONE}, end: {dateTime: zoned('2026-09-28', '17:00'), timeZone: ZONE},
+    recurrence, ...event,
+  });
+  put();
+  await run();
+  const shifts = (date: string) => day(date).filter(entry => entry.title.startsWith('Shift'));
+  const shift = (date: string) => shifts(date)[0]!;
+  const change = (changes: ItemChanges, scope: RecurringScope, date = SPLIT) => updateItem(w.store, shift(date).id, itemUpdateInput.parse({changes, scope}));
+  const rows = () => w.store.db.select().from(t.items).orderBy(asc(t.items.id)).all();
+  /** The local days from Sep 28 to Nov 30 the series shows, one entry for each event. */
+  const days = () => Array.from({length: 64}, (_, at) => new Date(Date.parse('2026-09-28T12:00:00Z') + at * 86_400_000).toISOString().slice(0, 10))
+    .flatMap(date => shifts(date).map(() => date));
+  const refuse = () => google.fault({method: 'PATCH', path: /\/events\//, response: {status: 400, body: {error: {code: 400, message: 'Invalid value', errors: [{reason: 'invalid', message: 'Invalid value'}]}}}});
+  return {...world, shift, shifts, change, rows, days, refuse, put};
+}
+
+const at = (date: string, start: string, end: string) => ({starts_at: zoned(date, start), ends_at: zoned(date, end)});
+const TEN = at(SPLIT, '10:00', '18:00');
+
+describe('All events', () => {
+  test.each<[string, ItemChanges, Record<string, unknown>]>([
+    ['title', {title: 'Shift (front desk)'}, {title: 'Shift (front desk)'}],
+    ['place', {place: 'North Office', address: '9 Hill St'}, {place: 'North Office', address: '9 Hill St'}],
+    ['Time to Leave', {leave_reminder: true, leave_buffer: 15}, {leave_reminder: true, leave_buffer: 15}],
+    ['notifications', {reminders: [5, 30]}, {reminders: [5, 30]}],
+    ['colour', {colour: 'basil'}, {colour: 'basil'}],
+  ])('its %s changes on every occurrence at once, pending, and Google\'s instances match those rows', async (_, changes, shown) => {
+    const {run, shift, change, days, command} = await shiftWorld();
+    const [ids, before] = [['2026-09-29', SPLIT, '2026-11-20'].map(date => shift(date).id), days()];
+    const sent = change(changes, 'all');
+    for (const date of ['2026-09-29', SPLIT, '2026-11-20']) expect(shift(date)).toMatchObject({...shown, command: {id: sent.id, state: 'pending'}});
+    expect(days()).toEqual(before);
+    await run();
+    expect(command(sent.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(['2026-09-29', SPLIT, '2026-11-20'].map(date => shift(date).id)).toEqual(ids);
+    for (const date of ['2026-09-29', SPLIT, '2026-11-20']) expect(shift(date)).toMatchObject({...shown, command: null});
+    expect(days()).toEqual(before);
+  });
+
+  test('its calendar changes on every occurrence at once', async () => {
+    const {google, w, run, shift, days, change, calendar} = await shiftWorld();
+    google.addCalendar({id: 'classes@example.com', summary: 'Classes', backgroundColor: '#16a765'});
+    w.advance(16 * 60_000);
+    await run();
+    const [before, id, to] = [days(), shift('2026-10-20').id, calendar('classes@example.com').id];
+    change({calendar_id: to}, 'all');
+    expect(shift('2026-10-20')).toMatchObject({calendar_id: to, command: {state: 'pending'}});
+    await run();
+    expect(shift('2026-10-20')).toMatchObject({id, calendar_id: to, command: null});
+    expect(days()).toEqual(before);
+  });
+
+  test('a new time shows on every occurrence at once, and Google\'s instances match those rows', async () => {
+    const {run, shift, shifts, change, rows} = await shiftWorld();
+    const [id, count] = [shift('2026-11-20').id, rows().length];
+    change(TEN, 'all');
+    // The clock's time holds across the end of daylight saving.
+    for (const date of ['2026-09-29', SPLIT, '2026-11-20']) expect(shift(date)).toMatchObject({...at(date, '10:00', '18:00'), command: {state: 'pending'}});
+    expect(shifts('2026-10-12')).toEqual([]);
+    expect(rows()).toHaveLength(count);
+    await run();
+    expect(shift('2026-11-20')).toMatchObject({id, ...at('2026-11-20', '10:00', '18:00'), command: null});
+    expect(shifts('2026-11-20')).toHaveLength(1);
+  });
+
+  test('a new repeat rule shows its days at once, the days off still off', async () => {
+    const {run, shift, change, days} = await shiftWorld();
+    const id = shift('2026-10-20').id;
+    change({recurrence: TUE_THU}, 'all');
+    const expected = ['2026-09-29', '2026-10-06', '2026-10-08', '2026-10-13', '2026-10-15', '2026-10-20', '2026-10-22', '2026-10-27', '2026-10-29',
+      '2026-11-03', '2026-11-05', '2026-11-10', '2026-11-12', '2026-11-17', '2026-11-19', '2026-11-24'];
+    expect(days()).toEqual(expected);
+    expect(shift('2026-10-20')).toMatchObject({id, recurrence: TUE_THU, command: {state: 'pending'}});
+    await run();
+    expect(days()).toEqual(expected);
+    expect(shift('2026-10-20')).toMatchObject({id, command: null});
+  });
+
+  test('a rule with days it didn\'t have shows the new days at once, one row each once Google has them', async () => {
+    const {run, shift, change, days} = await shiftWorld([OFF, TUE_THU]);
+    change({recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH,SA'}, 'all');
+    expect(shift('2026-10-10')).toMatchObject({...at('2026-10-10', '09:00', '17:00'), command: {state: 'pending', previous: null}});
+    const [id, shown] = [shift('2026-10-10').id, days()];
+    await run();
+    expect(shift('2026-10-10')).toMatchObject({id, command: null});
+    expect(days()).toEqual(shown);
+  });
+
+  test('a daily series moved a day on: each row takes its new day, and Google\'s ids don\'t cross', async () => {
+    const {run, change, days, command, rows} = await shiftWorld([OFF, 'RRULE:FREQ=DAILY;UNTIL=20261021T065959Z']);
+    const sent = change(at('2026-10-09', '09:00', '17:00'), 'all');
+    const shown = days();
+    expect(shown).not.toContain('2026-09-28');
+    await run();
+    expect(command(sent.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(days()).toEqual(shown);
+    expect(rows().filter(row => row.providerId.startsWith('local-'))).toEqual([]);
+  });
+
+  test('a rule whose days can\'t be worked out here: every occurrence stays, pending', async () => {
+    const {shift, change, days} = await shiftWorld();
+    const before = days();
+    change({recurrence: 'RRULE:FREQ=MONTHLY;BYDAY=2TU'}, 'all');
+    expect(days()).toEqual(before);
+    for (const date of ['2026-09-29', '2026-11-20']) expect(shift(date).command).toMatchObject({state: 'pending'});
+  });
+
+  test('an occurrence changed on its own keeps what it has, as Google keeps it, and is pending meanwhile', async () => {
+    const {run, shift, change} = await shiftWorld();
+    change({title: 'Shift (late)', ...at('2026-10-14', '11:00', '19:00')}, 'this', '2026-10-14');
+    await run();
+    change({title: 'Shift (front desk)', ...TEN}, 'all');
+    const own = {title: 'Shift (late)', ...at('2026-10-14', '11:00', '19:00')};
+    expect(shift('2026-10-14')).toMatchObject({...own, command: {state: 'pending'}});
+    expect(shift('2026-10-15')).toMatchObject({title: 'Shift (front desk)', ...at('2026-10-15', '10:00', '18:00')});
+    await run();
+    expect(shift('2026-10-15')).toMatchObject({title: 'Shift (front desk)', command: null});
+  });
+});
+
+describe('This and following', () => {
+  test('a new title shows from that day on at once; the days before stay, with nothing pending', async () => {
+    const {run, shift, change, days} = await shiftWorld();
+    const [before, id] = [days(), shift('2026-11-20').id];
+    const sent = change({title: 'Shift (front desk)'}, 'following');
+    const expectShown = (command: unknown) => {
+      expect(shift('2026-10-07')).toMatchObject({title: 'Shift', command: null});
+      for (const date of [SPLIT, '2026-11-20']) expect(shift(date)).toMatchObject({title: 'Shift (front desk)', command});
+      expect(shift('2026-11-20').id).toBe(id);
+      expect(days()).toEqual(before);
+    };
+    expectShown(expect.objectContaining({id: sent.id, state: 'pending'}));
+    await run();
+    expectShown(null);
+  });
+
+  test('a new time and a new rule show from that day on, the days off still off', async () => {
+    const {run, shift, change, days} = await shiftWorld();
+    change({...TEN, recurrence: TUE_THU}, 'following');
+    const expected = ['2026-09-28', '2026-09-29', '2026-09-30', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-13', '2026-10-15', '2026-10-20', '2026-10-22',
+      '2026-10-27', '2026-10-29', '2026-11-03', '2026-11-05', '2026-11-10', '2026-11-12', '2026-11-17', '2026-11-19', '2026-11-24'];
+    expect(days()).toEqual(expected);
+    expect(shift('2026-10-07')).toMatchObject({...at('2026-10-07', '09:00', '17:00'), command: null});
+    expect(shift('2026-11-24')).toMatchObject({...at('2026-11-24', '10:00', '18:00'), command: {state: 'pending'}});
+    const id = shift('2026-11-24').id;
+    await run();
+    expect(days()).toEqual(expected);
+    expect(shift('2026-11-24')).toMatchObject({id, ...at('2026-11-24', '10:00', '18:00'), command: null});
+  });
+
+  test('extra days move with it', async () => {
+    const {shift, change} = await shiftWorld([OFF, WEEKDAYS, 'RDATE;TZID=America/Los_Angeles:20261017T090000']);
+    change(TEN, 'following');
+    expect(shift('2026-10-17')).toMatchObject({...at('2026-10-17', '10:00', '18:00'), command: {state: 'pending'}});
+  });
+
+  test('with no days off left, the new series is drawn by its rule, once, pending until Google has it', async () => {
+    const {run, shift, change, days, rows} = await shiftWorld([FIRST_OFF, WEEKDAYS]);
+    const before = days();
+    change({title: 'Shift (front desk)'}, 'following');
+    expect(days()).toEqual(before);
+    expect(shift('2026-11-20')).toMatchObject({title: 'Shift (front desk)', command: {state: 'pending'}});
+    const key = shift('2026-11-20').key;
+    await run();
+    expect(days()).toEqual(before);
+    expect(shift('2026-11-20')).toMatchObject({key, title: 'Shift (front desk)', command: null});
+    expect(rows().filter(row => row.title === 'Shift (front desk)')).toHaveLength(1);
+  });
+
+  test('a rule whose days can\'t be worked out here: the occurrences stay, pending, and the changed one is where it was put', async () => {
+    const {shift, change, days} = await shiftWorld();
+    const before = days();
+    change({...TEN, recurrence: 'RRULE:FREQ=MONTHLY;BYDAY=2TH'}, 'following');
+    expect(days()).toEqual(before);
+    expect(shift(SPLIT)).toMatchObject({...TEN, command: {state: 'pending'}});
+    expect(shift('2026-11-20').command).toMatchObject({state: 'pending'});
+    expect(shift('2026-10-07').command).toBeNull();
+  });
+});
+
+describe('until Google settles it', () => {
+  test.each<[string, ItemChanges, RecurringScope]>([
+    ['a title, All events', {title: 'Shift (front desk)'}, 'all'],
+    ['a time, All events', TEN, 'all'],
+    ['a day, All events', at('2026-10-09', '09:00', '17:00'), 'all'],
+    ['a rule, All events', {recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU,SA'}, 'all'],
+    ['a title, This and following', {title: 'Shift (front desk)'}, 'following'],
+    ['a time and rule, This and following', {...TEN, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=TU,SA'}, 'following'],
+  ])('%s Google refuses is failed on the occurrences, and Move back restores every row exactly', async (_, changes, scope) => {
+    const {w, run, shift, change, rows, days, refuse} = await shiftWorld();
+    change({title: 'Shift (late)'}, 'this', '2026-10-14');
+    await run();
+    const before = rows();
+    refuse();
+    const sent = change(changes, scope);
+    const shown = days();
+    await run();
+    expect(shift('2026-10-20').command).toMatchObject({id: sent.id, state: 'failed', can_retry: true, can_move_back: true});
+    expect(days()).toEqual(shown);
+    moveBackCommand(w.store, sent.id);
+    expect(rows()).toEqual(before);
+  });
+
+  test.each<RecurringScope>(['all', 'following'])('Try again after a refusal is pending on the occurrences again, then confirmed (%s)', async scope => {
+    const {w, run, shift, change, days, refuse, command} = await shiftWorld();
+    refuse();
+    const sent = change({title: 'Shift (front desk)', recurrence: TUE_THU}, scope);
+    const shown = days();
+    await run();
+    retryCommand(w.store, sent.id);
+    expect(shift('2026-10-20').command).toMatchObject({id: sent.id, state: 'pending'});
+    await run();
+    expect(command(sent.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(days()).toEqual(shown);
+    expect(shift('2026-10-20')).toMatchObject({title: 'Shift (front desk)', command: null});
+  });
+
+  test('each occurrence\'s own time before is the one its failure names', async () => {
+    const {run, shift, change, refuse} = await shiftWorld();
+    refuse();
+    change(TEN, 'all');
+    await run();
+    expect(shift('2026-10-20').command!.previous).toMatchObject(at('2026-10-20', '09:00', '17:00'));
+  });
+
+  test('a sync that passes meanwhile leaves the occurrences as changed', async () => {
+    const {google, engine, source, run, shift, change, put, days} = await shiftWorld();
+    google.fault({method: 'PATCH', path: /\/events\//, response: {status: 503, body: {error: {code: 503, message: 'Backend Error'}}}});
+    change({title: 'Shift (front desk)', recurrence: TUE_THU}, 'all');
+    const shown = days();
+    put({description: 'Bring the keys'});
+    engine.pushed(source.id);
+    await run();
+    expect(days()).toEqual(shown);
+    expect(shift('2026-10-20')).toMatchObject({title: 'Shift (front desk)', command: {state: 'pending'}});
+  });
+
+  test('the change made but its instances not read: confirmed, and the next sync brings them', async () => {
+    const {google, run, shift, shifts, change, command} = await shiftWorld();
+    google.fault({method: 'GET', path: /\/events\/shift\/instances/, response: {status: 503, body: {error: {code: 503, message: 'Backend Error'}}}});
+    const sent = change({title: 'Shift (front desk)'}, 'all');
+    await run();
+    expect(command(sent.id).state).toBe('confirmed');
+    expect(shift('2026-10-20')).toMatchObject({title: 'Shift (front desk)', command: null});
+    expect(shifts('2026-10-20')).toHaveLength(1);
+  });
+
+  test('one of its occurrences takes no change of its own until then; deleting it cancels the change and deletes it', async () => {
+    const {w, run, shift, shifts, change, command} = await shiftWorld();
+    const sent = change({title: 'Shift (front desk)'}, 'all');
+    expect(() => change({title: 'Shift (late)'}, 'this', '2026-10-20')).toThrow('The last change is still waiting for its provider.');
+    deleteItem(w.store, shift('2026-10-20').id, itemScopeInput.parse({scope: 'this'}));
+    expect(command(sent.id).state).toBe('reverted');
+    await run();
+    expect(shifts('2026-10-20')).toEqual([]);
+    expect(shift('2026-10-21')).toMatchObject({title: 'Shift', command: null});
+  });
+});
+
+test('a series that no longer needs Google\'s expansion is drawn by its rule, its changed and deleted occurrences kept', async () => {
+  const {w, engine, source, run, change, put, days, rows} = await shiftWorld();
+  change({title: 'Shift (late)'}, 'this', '2026-10-14');
+  deleteItem(w.store, rows().find(row => row.originalStart === zoned('2026-10-20', '09:00'))!.id, itemScopeInput.parse({scope: 'this'}));
+  await run();
+  put({recurrence: [WEEKDAYS]});
+  engine.pushed(source.id);
+  await run();
+  expect(days()).toContain('2026-10-12');
+  expect(days()).not.toContain('2026-10-20');
+  expect(days().filter(date => date === '2026-10-14')).toHaveLength(1);
+  expect(rows().filter(row => row.recurringItemId !== null).map(row => row.originalStart)).toEqual([zoned('2026-10-14', '09:00'), zoned('2026-10-20', '09:00')]);
+});
