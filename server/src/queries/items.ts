@@ -57,12 +57,12 @@ function subtasksByParent(rows: ItemRow[], commands: Map<number, CommandOut>): S
 }
 
 /**
- * The rules of the series Google expands, by the series' id. Their occurrences are rows with no rule
- * of their own, and are presented with their series'.
+ * The series' rules, by the series' id. An occurrence that is a row (one Google expands, or one
+ * changed on its own) has no rule of its own, and is presented with its series'.
  */
 type SeriesRules = Map<number, string>;
-const rulesOf = (rows: Pick<ItemRow, 'id' | 'expanded' | 'recurrence'>[]): SeriesRules => new Map(rows.flatMap(row => (row.expanded && row.recurrence !== null ? [[row.id, row.recurrence]] : [])));
-const seriesRules = (store: Store): SeriesRules => rulesOf(store.db.select({id: t.items.id, expanded: t.items.expanded, recurrence: t.items.recurrence}).from(t.items).where(eq(t.items.expanded, true)).all());
+const rulesOf = (rows: Pick<ItemRow, 'id' | 'recurrence'>[]): SeriesRules => new Map(rows.flatMap(row => (row.recurrence !== null ? [[row.id, row.recurrence]] : [])));
+const seriesRules = (store: Store): SeriesRules => rulesOf(store.db.select({id: t.items.id, recurrence: t.items.recurrence}).from(t.items).where(isNotNull(t.items.recurrence)).all());
 
 const todoistTasks = (store: Store) => store.db.select().from(t.items).where(eq(t.items.kind, 'task')).all();
 

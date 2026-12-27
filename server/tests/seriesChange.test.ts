@@ -7,6 +7,7 @@ import {describe, expect, test} from 'vitest';
 import {moveBackCommand, retryCommand} from '../src/commands/index.ts';
 import {deleteItem} from '../src/commands/items.ts';
 import {zoned} from '../src/dev/sample.ts';
+import {itemDetail} from '../src/queries/items.ts';
 import {PERSONAL} from './calendarWorld.ts';
 import {at, FIRST_OFF, KINDS, OFF, shiftWorld, SPLIT, TEN, TUE_THU, WEEKDAYS} from './shiftWorld.ts';
 
@@ -482,4 +483,11 @@ test('a series that no longer needs Google\'s expansion is drawn by its rule, it
   expect(days()).not.toContain('2026-10-20');
   expect(days().filter(date => date === '2026-10-14')).toHaveLength(1);
   expect(rows().filter(row => row.recurringItemId !== null).map(row => row.originalStart)).toEqual([zoned('2026-10-14', '09:00'), zoned('2026-10-20', '09:00')]);
+});
+
+test('an occurrence changed on its own of a series drawn by its rule says how it repeats, in a list and on its own', async () => {
+  const {w, shift, change} = await shiftWorld([WEEKDAYS]);
+  change({title: 'Shift (late)'}, 'this', '2026-10-14');
+  expect(shift('2026-10-14')).toMatchObject({title: 'Shift (late)', recurring: true, recurrence: WEEKDAYS});
+  expect(itemDetail(w.store, shift('2026-10-14').id).recurrence).toBe(WEEKDAYS);
 });
