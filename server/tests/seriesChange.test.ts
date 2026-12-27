@@ -1,52 +1,14 @@
 // A change to every occurrence, or to one and those after it, of a series Google expands. Its
 // occurrences are rows of their own, so each shows the change at once, pending, and Google's
 // instances then match the rows already there.
-import {itemScopeInput, itemUpdateInput} from '@setpoint/shared';
+import {itemScopeInput} from '@setpoint/shared';
 import type {ItemChanges, RecurringScope} from '@setpoint/shared';
-import {asc} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
 import {moveBackCommand, retryCommand} from '../src/commands/index.ts';
-import {deleteItem, updateItem} from '../src/commands/items.ts';
-import * as t from '../src/db/schema.ts';
+import {deleteItem} from '../src/commands/items.ts';
 import {zoned} from '../src/dev/sample.ts';
-import {addDays, localDay} from '../src/domain/time.ts';
-import type {GoogleEvent} from '../src/providers/gcal/api.ts';
-import {itemsInRange} from '../src/queries/items.ts';
-import {calendarWorld, PERSONAL} from './calendarWorld.ts';
-
-const ZONE = 'America/Los_Angeles';
-const WEEKDAYS = 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
-const TUE_THU = 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH';
-// Days off: Thu, Oct 1, Mon, Oct 12 and Thu, Nov 26.
-const OFF = 'EXDATE;TZID=America/Los_Angeles:20261001T090000,20261012T090000,20261126T090000';
-const FIRST_OFF = 'EXDATE;TZID=America/Los_Angeles:20261001T090000';
-const SPLIT = '2026-10-08';
-
-async function shiftWorld(recurrence = [OFF, WEEKDAYS]) {
-  const world = await calendarWorld();
-  const {w, google, run, day} = world;
-  const put = (event: Partial<GoogleEvent> = {}) => google.put(PERSONAL, {
-    id: 'shift', summary: 'Shift', location: 'Harbor Office, 40 Pier Rd', start: {dateTime: zoned('2026-09-28', '09:00'), timeZone: ZONE}, end: {dateTime: zoned('2026-09-28', '17:00'), timeZone: ZONE},
-    recurrence, ...event,
-  });
-  put();
-  await run();
-  const shifts = (date: string) => day(date).filter(entry => entry.title.startsWith('Shift'));
-  const shift = (date: string) => shifts(date)[0]!;
-  const change = (changes: ItemChanges, scope: RecurringScope, date = SPLIT) => updateItem(w.store, shift(date).id, itemUpdateInput.parse({changes, scope, occurrence_start: shift(date).occurrence_start ?? undefined}));
-  const rows = () => w.store.db.select().from(t.items).orderBy(asc(t.items.id)).all();
-  /** The local days from Sep 28 to Nov 30 the series shows, one entry for each event on each day it touches. One read, as a read for each day is slow. */
-  const days = () => {
-    const entries = itemsInRange(w.store, '2026-09-28', '2026-12-01').items.filter(entry => entry.title.startsWith('Shift'))
-      .map(entry => [localDay(entry.starts_at!, ZONE), localDay(Date.parse(entry.ends_at!) - 1, ZONE)] as const);
-    return Array.from({length: 64}, (_, at) => addDays('2026-09-28', at)).flatMap(date => entries.filter(([first, last]) => first <= date && date <= last).map(() => date));
-  };
-  const refuse = () => google.fault({method: 'PATCH', path: /\/events\//, response: {status: 400, body: {error: {code: 400, message: 'Invalid value', errors: [{reason: 'invalid', message: 'Invalid value'}]}}}});
-  return {...world, shift, shifts, change, rows, days, refuse, put};
-}
-
-const at = (date: string, start: string, end: string) => ({starts_at: zoned(date, start), ends_at: zoned(date, end)});
-const TEN = at(SPLIT, '10:00', '18:00');
+import {PERSONAL} from './calendarWorld.ts';
+import {at, FIRST_OFF, KINDS, OFF, shiftWorld, SPLIT, TEN, TUE_THU, WEEKDAYS} from './shiftWorld.ts';
 
 describe('All events', () => {
   test.each<[string, ItemChanges, Record<string, unknown>]>([
@@ -122,18 +84,13 @@ describe('All events', () => {
   });
 
   // Google keeps the cancelled occurrence at its old start, so the series takes a day off at its new one.
-  const KINDS: [string, string[]][] = [['one Google expands', [OFF, WEEKDAYS]], ['one drawn by its rule', [WEEKDAYS]]];
   type Shifts = Awaited<ReturnType<typeof shiftWorld>>;
-  const remove = async ({w, shift, run}: Shifts, date: string) => {
-    deleteItem(w.store, shift(date).id, itemScopeInput.parse({scope: 'this', occurrence_start: shift(date).occurrence_start ?? undefined}));
-    await run();
-  };
   const daysOffAt = ({google}: Shifts) => google.event(PERSONAL, 'shift')!.recurrence!.filter(line => line.startsWith('EXDATE')).flatMap(line => line.split(':')[1]!.split(',')).sort();
 
   test.each(KINDS.flatMap(([kind, lines]) => [['All events', '2026-10-08', false], ['All events, its answer lost', '2026-10-08', true], ['This and following from its first', '2026-09-28', false]].map(([how, date, lost]) => [kind, how, lines, date, lost] as [string, string, string[], string, boolean])))('a day deleted on its own stays deleted at a new time: %s, %s', async (_, how, lines, date, lost) => {
     const made = await shiftWorld(lines);
     const {w, google, run, shift, change, days, command} = made;
-    await remove(made, '2026-10-20');
+    await made.remove('2026-10-20');
     const before = days();
     if (lost) google.fault({method: 'PATCH', path: /\/events\/shift/, response: {status: 503, body: {error: {code: 503, message: 'Backend Error'}}}, done: true});
     const sent = change(at(date, '10:00', '18:00'), how.startsWith('All') ? 'all' : 'following', date);
@@ -156,7 +113,7 @@ describe('All events', () => {
   test.each(KINDS)('moved twice, then back to its first time: only the deleted day is off (%s)', async (_, lines) => {
     const made = await shiftWorld(lines);
     const {w, run, change, days, command} = made;
-    await remove(made, '2026-10-20');
+    await made.remove('2026-10-20');
     const before = days();
     for (const [start, end] of [['10:00', '18:00'], ['11:00', '19:00'], ['09:00', '17:00'], ['10:00', '18:00']] as const) {
       const sent = change(at(SPLIT, start, end), 'all');
@@ -173,8 +130,8 @@ describe('All events', () => {
   test('its day moved: a deleted day of the moved weekday goes with it, and one of another stays', async () => {
     const made = await shiftWorld(['RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR']);
     const {run, change, days} = made;
-    await remove(made, '2026-10-14');
-    await remove(made, '2026-10-19');
+    await made.remove('2026-10-14');
+    await made.remove('2026-10-19');
     change(at('2026-10-08', '10:00', '18:00'), 'all', '2026-10-07');
     const shown = days();
     for (const date of ['2026-10-14', '2026-10-15', '2026-10-19']) expect(shown).not.toContain(date);
@@ -187,7 +144,7 @@ describe('All events', () => {
   test.each(KINDS)('a day deleted on its own and the move refused: Move back restores every row exactly (%s)', async (_, lines) => {
     const made = await shiftWorld(lines);
     const {w, run, shift, change, rows, days, refuse} = made;
-    await remove(made, '2026-10-20');
+    await made.remove('2026-10-20');
     const [before, shown] = [rows(), days()];
     refuse();
     const sent = change(TEN, 'all');
@@ -201,7 +158,7 @@ describe('All events', () => {
   test.each(KINDS)('a series that isn\'t moved keeps its lines as they are, its deleted day still deleted (%s)', async (_, lines) => {
     const made = await shiftWorld(lines);
     const {google, run, change, days} = made;
-    await remove(made, '2026-10-20');
+    await made.remove('2026-10-20');
     const before = days();
     change({title: 'Shift (front desk)', ...at(SPLIT, '09:00', '18:00')}, 'all');
     await run();
@@ -333,7 +290,6 @@ describe('This and following', () => {
   });
 
   const lostAnswer = {status: 503, body: {error: {code: 503, message: 'Backend Error', errors: [{reason: 'backendError'}]}}};
-  const KINDS: [string, string[]][] = [['one Google expands', [OFF, WEEKDAYS]], ['one drawn by its rule', [WEEKDAYS]]];
   const CHANGES: [string, ItemChanges, string][] = [['a new title', {title: 'Shift (front desk)'}, '09:00'], ['a new time', TEN, '10:00']];
   const LOST: [string, 'PATCH' | 'POST' | null][] = [['the answers came', null], ['the split\'s answer was lost', 'PATCH'], ['the new series\' answer was lost', 'POST']];
   test.each(KINDS.flatMap(kind => CHANGES.flatMap(changed => LOST.map(lost => [kind[0], changed[0], lost[0], kind[1], changed[1], changed[2], lost[1]] as const))))('a day deleted on its own stays deleted: %s, %s, %s', async (_, _change, _lost, lines, changes, time, lost) => {
