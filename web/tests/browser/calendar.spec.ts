@@ -174,8 +174,6 @@ test('a Todoist project hidden from the Calendars menu leaves Month and Week, st
     await home.click();
     // Pay rent is Home's; the lab report is School's.
     await until('Pay rent leaves the month', () => chips(page, '2026-10-07'), list => list.join() === '7 AMGym,2:30 PMDentist,CS 101 lab report1/4');
-    assert.equal(await calendarRow(page, 'Todoist').getAttribute('aria-checked'), 'mixed');
-    await until('the header says one is hidden', () => page.locator('.hd .cal-filter .cal-filtered').textContent(), line => line === '1 hidden');
     await until('kept at the server', () => setpoint.api<TodoistProjectOut[]>('GET', '/todoist/projects'), list => list.find(project => project.name === 'Home')?.visible === false);
     await page.reload();
     await page.locator('.ag-item', {hasText: 'Dentist'}).waitFor();

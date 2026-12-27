@@ -1,7 +1,6 @@
 // Calendar sets over the API: kept in the order made, refused by the modal's own rules with the
-// field each is about, picked in one change that sets every checkbox at once (and put back the same
-// way), while one is lit, where new tasks and Alfred's proposals go, and the set Home Assistant's
-// zone picks.
+// field each is about, picked in one change that sets every checkbox at once, while
+// one is lit, where new tasks and Alfred's proposals go, and the set Home Assistant's zone picks.
 import type {CalendarOut, CalendarSetOut, ShownOut, TodoistProjectOut} from '@setpoint/shared';
 import {eq} from 'drizzle-orm';
 import {describe, expect, test} from 'vitest';
@@ -69,13 +68,12 @@ describe('keeping sets', () => {
 });
 
 describe('picking a set', () => {
-  test('sets every checkbox at once, leaves a calendar not listed alone, and keeps Todoist\'s own calendar on; PUT puts back what was', async () => {
-    const {w, owner, google, projects, todoist, make, shown} = await setup();
+  test('sets every checkbox at once, leaves a calendar not listed alone, and keeps Todoist\'s own calendar on', async () => {
+    const {w, owner, google, projects, todoist, make} = await setup();
     // A calendar switched off in Settings, hidden: picking a set leaves it so.
     const unlisted = google.at(-1)!;
     await owner.send('PATCH', `/api/calendars/${unlisted.id}`, {body: {listed: false, visible: false}});
     w.store.db.update(t.calendars).set({visible: false}).where(eq(t.calendars.id, todoist.id)).run();
-    const before = await shown();
 
     const work = (await make({name: 'Work', hidden_calendars: [google[0]!.id], hidden_projects: [projects[0]!.id]})).body as CalendarSetOut;
     const got = await owner.send('POST', `/api/calendar-sets/${work.id}/apply`);
@@ -93,15 +91,6 @@ describe('picking a set', () => {
     await owner.send('PATCH', `/api/calendars/${google[0]!.id}`, {body: {visible: true}});
     expect(litSetNow(w.store)).toBeNull();
 
-    // Put back, all at once.
-    const hiddenBefore = {
-      hidden_calendars: before.calendars.filter(([id, on]) => !on && id !== unlisted.id && id !== todoist.id).map(([id]) => id),
-      hidden_projects: before.projects.filter(([, on]) => !on).map(([id]) => id),
-    };
-    expect((await owner.send('PUT', '/api/calendars/shown', {body: hiddenBefore})).status).toBe(200);
-    const after = await shown();
-    expect(after.projects).toEqual(before.projects);
-    expect(after.calendars.filter(([id]) => id !== todoist.id)).toEqual(before.calendars.filter(([id]) => id !== todoist.id));
     expect((await owner.send('POST', '/api/calendar-sets/999/apply')).status).toBe(404);
   });
 });

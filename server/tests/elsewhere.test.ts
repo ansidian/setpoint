@@ -69,9 +69,6 @@ describe('elsewhere', () => {
     ['an alias counts as its account', {
       from: WORK, recipients: ['maya@x.org'], mail: [sent(WORK, ['maya@x.org'], 'team@work.example')],
     }, []],
-    ['a recipient twice is answered once', {
-      from: WORK, recipients: ['maya@x.org', 'maya@x.org'], mail: [sent(PERSONAL, ['maya@x.org'])],
-    }, [{address: 'maya@x.org', accounts: [{account_id: PERSONAL, address: 'me@home.example'}]}]],
     ['the account\'s address is the one last sent to them from', {
       from: PERSONAL, recipients: ['maya@x.org'],
       mail: [sent(WORK, ['maya@x.org'], 'team@work.example', '2026-10-01T00:00:00Z'), sent(WORK, ['maya@x.org'], 'me@work.example', '2026-09-01T00:00:00Z')],

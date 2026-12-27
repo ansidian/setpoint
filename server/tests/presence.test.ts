@@ -26,19 +26,15 @@ async function setup() {
 
 describe('the token', () => {
   test('a push without it, or with a wrong one, is 401 and changes nothing', async () => {
-    const {push, read} = await setup();
+    const {owner, push, read} = await setup();
+    // Every push here carries the session cookie, which doesn't stand in for the token.
+    expect(owner.cookie).not.toBeNull();
     for (const authorization of [null, 'Bearer sp_ha_wrong', 'Basic abc']) {
       const got = await push({zone: 'Office', zones: ZONES}, authorization);
       expect(got.status).toBe(401);
       expect(got.headers.get('www-authenticate')).toBe('Bearer realm="setpoint"');
     }
     expect(await read()).toEqual({zone: null, zones: [], as_of: null, changed_at: null});
-  });
-
-  test('the session cookie doesn\'t stand in for it (the owner\'s client carries the cookie on every push)', async () => {
-    const {owner, push} = await setup();
-    expect(owner.cookie).not.toBeNull();
-    expect((await push({zone: 'Office', zones: ZONES}, null)).status).toBe(401);
   });
 
   test('a revoked token stops pushing', async () => {

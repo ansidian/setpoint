@@ -294,7 +294,7 @@ export interface ElsewhereLine {
 }
 
 /** "Maya", "Maya and Leo", "Maya, Leo and Sam", "Maya, Leo and 2 others". */
-export function namesInWords(names: string[]): string {
+function namesInWords(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;

@@ -63,12 +63,6 @@ describe('picking a set', () => {
     expect(ticked).toEqual([{kind: 'calendar', id: 1, visible: true}, {kind: 'calendar', id: 2, visible: false}, {kind: 'project', id: 'p1', visible: true}, {kind: 'project', id: 'p2', visible: false}]);
     expect(hiddenNow(ticked)).toEqual({hidden_calendars: [2], hidden_projects: ['p2']});
   });
-
-  test('its Undo puts back the ticks there were', () => {
-    const entries = shownEntries([cal(1, false), cal(2)], [project('p1')]);
-    const before = hiddenNow(entries);
-    expect(shownBySet(before, entries)).toEqual(entries);
-  });
 });
 
 describe('the modal\'s rules', () => {

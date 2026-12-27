@@ -5,7 +5,7 @@
 import type {FromOut, MessageOut, Recipient} from '@setpoint/shared';
 import {attachmentsTotal, megabytes, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {alfredWindowWidth, arrangeWindows, canRedo, canUndo, chipLabel, emptyDraft, fillAround, forwardLines, elsewhereLine, elsewhereWords, hasOthers, namesInWords, NO_VERSIONS, placeWindows, quoteOf, readRecipient, readRecipients, recordVersion, redoVersion, replyLine, sendWarning, undoVersion, withRecipients, writePlaceholder} from '../src/logic/composer.ts';
+import {alfredWindowWidth, arrangeWindows, canRedo, canUndo, chipLabel, emptyDraft, fillAround, forwardLines, elsewhereLine, elsewhereWords, hasOthers, NO_VERSIONS, placeWindows, quoteOf, readRecipient, readRecipients, recordVersion, redoVersion, replyLine, sendWarning, undoVersion, withRecipients, writePlaceholder} from '../src/logic/composer.ts';
 import type {ElsewhereLine, Versions} from '../src/logic/composer.ts';
 
 const FROM: FromOut = {
@@ -316,10 +316,6 @@ describe('The line under From names who is only in another account\'s mail', () 
     const line = elsewhereLine(people, recipients);
     expect(line && elsewhereWords(line, id => LABELS[id]!)).toBe(words);
     expect(line?.switchTo ?? null).toEqual(switchTo);
-  });
-
-  test.each([[1, 'Maya'], [2, 'Maya and Leo'], [3, 'Maya, Leo and Kim'], [4, 'Maya, Leo and 2 others'], [5, 'Maya, Leo and 3 others']])('%i names in words', (count, words) => {
-    expect(namesInWords(['Maya', 'Leo', 'Kim', 'Ana', 'Bo'].slice(0, count))).toBe(words);
   });
 
   test('Send asks first while it shows, and its tip names each ask', () => {

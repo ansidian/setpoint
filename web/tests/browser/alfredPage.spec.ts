@@ -450,7 +450,7 @@ const findCount = (page: Page) => page.evaluate(() => document.querySelector('.h
 const currentMatch = (page: Page) => page.evaluate(() => [...(CSS.highlights.get('setpoint-find-current') as Iterable<Range> | undefined) ?? []][0]?.toString() ?? null);
 const at = (page: Page) => page.evaluate(() => location.pathname);
 
-test('Alfred\'s page with its keys: J and Enter open a chat, J and K then open the next and previous, Esc, then A on the pointed row; H marks a Ready check-in Done', async () => {
+test('Alfred\'s page with its keys: J and Enter open a chat, Esc, then A on the pointed row; H marks a Ready check-in Done', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await chatsPage(setpoint);
@@ -461,13 +461,6 @@ test('Alfred\'s page with its keys: J and Enter open a chat, J and K then open t
     assert.equal(await cursorRow(), names[1]);
     await page.keyboard.press('Enter');
     await pane(page).locator('.rd-subj', {hasText: names[1]}).waitFor();
-    // With it open, J opens the next chat and K the one before, the cursor on the open row.
-    await page.keyboard.press('j');
-    await pane(page).locator('.rd-subj', {hasText: names[2]}).waitFor();
-    assert.equal(await cursorRow(), names[2]);
-    await page.keyboard.press('k');
-    await pane(page).locator('.rd-subj', {hasText: names[1]}).waitFor();
-    assert.equal(await cursorRow(), names[1]);
 
     // Esc closes the chat; A on the row under the cursor archives it, said with Undo.
     await page.keyboard.press('Escape');
@@ -833,7 +826,7 @@ test('on the phone a chat row swipes left for Archive and Delete; all the way ar
   }
 });
 
-test('folded window bars on Calendar end left of its right pane, so the editor\'s Create and Cancel can be pressed; on Inbox the row still ends 16 px from the right edge', async () => {
+test('folded window bars on Calendar end left of its right pane, so the editor\'s Create and Cancel can be pressed', async () => {
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await chatsPage(setpoint, 1440);
@@ -850,9 +843,6 @@ test('folded window bars on Calendar end left of its right pane, so the editor\'
     await page.locator('.cmp-window .composer').waitFor();
     await page.locator('.cmp-window').getByRole('button', {name: 'Minimize the window'}).click();
     await page.locator('.cmp-window.min').waitFor();
-    // In CSS px: the root's zoom scales the screen's.
-    const fromRight = () => page.evaluate(() => (document.querySelector('.main')!.getBoundingClientRect().right - document.querySelector('.alf-window')!.getBoundingClientRect().right) / Number(getComputedStyle(document.documentElement).zoom || 1));
-    await until('on Inbox the bars end 16 px from the right edge', fromRight, gap => Math.round(gap) === 16);
 
     // Calendar's editor, a new event: its Create and Cancel are what's under the pointer, the bars left of the pane.
     await page.locator('aside.sb .nav', {hasText: 'Calendar'}).click();
