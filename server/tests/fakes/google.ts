@@ -129,7 +129,8 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
   /** A series' occurrences (its exceptions in their place), within [timeMin, timeMax). */
   const instancesOf = (calendarId: string, master: Stored, timeMin: string, timeMax: string): GoogleEvent[] => {
     const zone = master.start?.timeZone ?? calendars.find(calendar => calendar.id === calendarId)!.timeZone;
-    const rule = parseRule(master.recurrence!.find(line => line.startsWith('RRULE:'))!, until => localDay(until, zone));
+    // With no rule, only its start and its extra dates.
+    const rule = parseRule(master.recurrence!.find(line => line.startsWith('RRULE:')) ?? 'RRULE:FREQ=DAILY;COUNT=1', until => localDay(until, zone));
     if (!rule) return [];
     const allDay = Boolean(master.start?.date);
     const firstDay = allDay ? master.start!.date! : localDay(master.start!.dateTime!, zone);

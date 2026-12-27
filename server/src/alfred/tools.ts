@@ -346,6 +346,15 @@ function itemByKey(store: Store, key: string): ItemOut | null {
   return itemsInRange(store, addDays(day, -1), addDays(day, 2)).items.find(item => item.key === key) ?? null;
 }
 
+/**
+ * Whether an item is a whole series, named with no occurrence. An occurrence Google expands, or one
+ * changed on its own, is a row of its own, with no `occurrence_start` either: its row says which.
+ */
+function isWholeSeries(store: Store, item: ItemOut): boolean {
+  if (item.kind !== 'event' || !item.recurring || item.occurrence_start) return false;
+  return store.db.select({series: t.items.recurringItemId}).from(t.items).where(eq(t.items.id, item.id)).get()?.series === null;
+}
+
 function proposeChangeTool(context: ToolContext, input: Record<string, unknown>): ProposalOut | ToolOutcome {
   const key = text(input.key);
   const item = key ? itemByKey(context.store, key) : null;
@@ -353,6 +362,8 @@ function proposeChangeTool(context: ToolContext, input: Record<string, unknown>)
   if (item.read_only) return fail(`${item.title} is one of Google's own kinds of event; it can't be changed here.`);
   const scope = input.scope === undefined ? 'this' : input.scope;
   if (!(RECURRING_SCOPES as readonly unknown[]).includes(scope)) return fail('scope must be this, following or all.');
+  // Whatever the scope, a series changes from one of its occurrences: Save would be refused without it.
+  if (isWholeSeries(context.store, item)) return fail(`To change ${item.title}, one of its events or the whole series, use an occurrence's own key from list_items, with the scope.`);
   const date = text(input.date);
   const start = text(input.start_time);
   const end = text(input.end_time);
@@ -420,7 +431,7 @@ function deleteTool(context: ToolContext, input: Record<string, unknown>): Propo
   const scope = input.scope === undefined ? 'this' : input.scope;
   if (!(RECURRING_SCOPES as readonly unknown[]).includes(scope)) return fail('scope must be this, following or all.');
   const series = item.kind === 'event' && item.recurring;
-  if (series && scope !== 'all' && !item.occurrence_start) return fail(`To delete one of ${item.title}'s events, or it and those after, use that occurrence's own key from list_items; or give scope all for the whole series.`);
+  if (scope !== 'all' && isWholeSeries(context.store, item)) return fail(`To delete one of ${item.title}'s events, or it and those after, use that occurrence's own key from list_items; or give scope all for the whole series.`);
   return {kind: item.kind, message_id: null, item: asProposed(item, context.store.timeZone), from_email: [], conflict: null, close: {kind: 'delete', item, scope: series ? scope as RecurringScope : 'all'}};
 }
 
