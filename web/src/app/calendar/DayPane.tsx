@@ -250,7 +250,8 @@ function AgendaRow({event, index, nowAt, nowLine, colour, selected, now, timeZon
           click.preventDefault();
           onSelectItem(item);
         }}>
-        <span className="when num">{event.when}</span>
+        {/* "Until 10:00 AM" breaks after Until, never inside its time. */}
+        <span className="when num">{event.when.replace(/ (?=[AP]M$)/, '\u00a0')}</span>
         <span className="cbar" />
         {/* Under way, the now-line rides the bar at the time gone and goes on across the row at 35%.
             Drawn only: the row still reads its start time. */}

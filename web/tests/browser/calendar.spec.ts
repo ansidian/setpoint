@@ -2,7 +2,7 @@
 // fixture), paging through months, a calendar toggled off and on from the header's Calendars menu,
 // calendar sets made and picked there, and picked by Home Assistant's zone,
 // selecting a day and an item, the mini-month, the Today block's links landing on the right day, and
-// an event over several days drawn as one bar per week row.
+// an event over several days drawn as one bar per week row and listed in the day's pane on each of its days.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
@@ -478,6 +478,28 @@ test('an event across a week boundary is one bar in each row, kept out of the ce
     await piece('2026-10-04').click();
     await page.getByRole('dialog', {name: 'Design conference'}).waitFor();
     assert.equal(await text(page, '.rp-date'), 'Fri, Oct 9');
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('a trip\'s Saturday lists it in the day\'s pane, and a click on it there stays on Saturday', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const personal = (await setpoint.api<CalendarOut[]>('GET', '/calendars')).find(calendar => calendar.name === 'Personal')!;
+    await setpoint.api('POST', '/items', {kind: 'event', calendar_id: personal.id, title: 'Cabin weekend', starts_at: '2026-10-10T01:00:00.000Z', ends_at: '2026-10-12T17:00:00.000Z'});
+    const page = await setpoint.page('target');
+    await page.goto(`${setpoint.base}/calendar/2026-10-07`);
+    await page.locator('.mini button[aria-label="2026-10-10"]').click();
+    const row = page.locator('.rpane .ag-item', {hasText: 'Cabin weekend'});
+    await row.waitFor();
+    assert.equal(await text(page, '.rp-date'), 'Sat, Oct 10');
+    assert.equal(await row.locator('.when').textContent(), 'All day');
+    assert.equal(await row.locator('.line').first().textContent(), 'Day 2 of 4 · Fri 6 PM – Mon 10 AM · Personal');
+    await row.click();
+    await page.getByRole('dialog', {name: 'Cabin weekend'}).waitFor();
+    assert.equal(await text(page, '.rp-date'), 'Sat, Oct 10');
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

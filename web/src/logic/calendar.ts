@@ -4,7 +4,7 @@
 // in the owner's zone. Weeks start on Sunday.
 import type {CalendarOut, ItemOut, SubtaskOut, TodoistProjectOut, WeatherCondition, WeatherDayOut} from '@setpoint/shared';
 import {layout, monthPaging} from '../tokens.ts';
-import {addDays, clockTime, daysBetween, localDate, startsIn, timeLeft} from './format.ts';
+import {addDays, clockTime, daysBetween, localDate, minutesOf, startsIn, timeLeft} from './format.ts';
 import {placeLink, placeName} from './place.ts';
 
 // ---------- Weeks and months ----------
@@ -202,7 +202,26 @@ export function fitDay(count: number, rowHeight: number = layout.monthRow): {sho
 
 // ---------- Items on days ----------
 
-/** The local days an item shows on: a timed event its start's day, an all-day event each day, a task its due day. */
+/** Whether an event is drawn as a bar, in Week's all-day row and the month grid: all day, or 24 hours or more. */
+export function isAllDayBar(item: ItemOut): boolean {
+  if (item.kind === 'task') return false;
+  if (item.all_day) return !!item.start_date && !!item.end_date;
+  return !!item.starts_at && !!item.ends_at && Date.parse(item.ends_at) - Date.parse(item.starts_at) >= 86_400_000;
+}
+
+/** The days an event covers, its last inclusive: an all-day event's dates, a timed one's start and end days. */
+export function barDays(item: ItemOut, timeZone: string): {first: string; last: string} {
+  if (item.all_day) return {first: item.start_date!, last: addDays(item.end_date!, -1)};
+  const first = localDate(item.starts_at!, timeZone);
+  const end = localDate(item.ends_at!, timeZone);
+  // Ending at midnight, it doesn't reach into that day.
+  return {first, last: end > first && minutesOf(item.ends_at!, timeZone) === 0 ? addDays(end, -1) : end};
+}
+
+/** Which local days an item shows on. */
+export type DayRule = (item: ItemOut, timeZone: string) => string[];
+
+/** The month grid's rule for what isn't a bar, and an item's own day: a timed event its start's day, an all-day event each day, a task its due day. */
 export function itemDays(item: ItemOut, timeZone: string): string[] {
   if (item.kind === 'task') return item.due_date ? [item.due_date] : [];
   if (item.all_day) {
@@ -214,18 +233,56 @@ export function itemDays(item: ItemOut, timeZone: string): string[] {
   return item.starts_at ? [localDate(item.starts_at, timeZone)] : [];
 }
 
+function covered(item: ItemOut, timeZone: string): string[] {
+  const {first, last} = barDays(item, timeZone);
+  return Array.from({length: Math.min(366, daysBetween(first, last) + 1)}, (_, day) => addDays(first, day));
+}
+
+/** The Day pane's and the phone agenda's rule: a timed event on every day it touches, but not one it only reaches at midnight. */
+export const listDays: DayRule = (item, timeZone) =>
+  (item.kind !== 'task' && !item.all_day && item.starts_at && item.ends_at ? covered(item, timeZone) : itemDays(item, timeZone));
+
+/** The mini month's rule, the days the month grid draws an item on: a timed event of 24 hours or more on each day of its bar. */
+export const gridDays: DayRule = (item, timeZone) => (!item.all_day && isAllDayBar(item) ? covered(item, timeZone) : itemDays(item, timeZone));
+
+/** One day of an event covering more than one. */
+export interface EventDay {
+  // "Day 2 of 4".
+  count: string;
+  // Whether it takes the whole day: an all-day event's, or a middle day of a timed one.
+  whole: boolean;
+  // Whether it began on an earlier day.
+  continued: boolean;
+  // The last day of a timed event of 24 hours or more, which says when it ends.
+  ends: boolean;
+}
+
+/** Where `date` falls in an event covering more than one day. Null for one within a day, and for a task. */
+export function eventDay(item: ItemOut, date: string, timeZone: string): EventDay | null {
+  if (item.kind === 'task' || (item.all_day ? !item.start_date || !item.end_date : !item.starts_at || !item.ends_at)) return null;
+  const {first, last} = barDays(item, timeZone);
+  if (last <= first || date < first || date > last) return null;
+  const long = !item.all_day && isAllDayBar(item);
+  return {
+    count: `Day ${daysBetween(first, date) + 1} of ${daysBetween(first, last) + 1}`,
+    whole: item.all_day || (date > first && date < last), continued: date > first, ends: long && date === last,
+  };
+}
+
 const NO_KEYS: ReadonlySet<string> = new Set();
 
 /**
  * Within a day: all-day events, then timed events and timed tasks together by time (an event first
  * at the same time), then untimed tasks, then done tasks in that same order. A task still playing
- * its done moment (`playing`) keeps its place until the moment ends.
+ * its done moment (`playing`) keeps its place until the moment ends. On the later days of a timed
+ * event (`on`, the day being listed), a middle day goes with the all-day events and the last leads
+ * the timed.
  */
-function dayOrder(a: ItemOut, b: ItemOut, playing: ReadonlySet<string> = NO_KEYS): number {
+function dayOrder(a: ItemOut, b: ItemOut, playing: ReadonlySet<string> = NO_KEYS, on: (item: ItemOut) => EventDay | null = () => null): number {
   const time = (item: ItemOut) => (item.kind === 'task' ? item.due_at : item.all_day ? null : item.starts_at);
   const sunk = (item: ItemOut) => (item.kind === 'task' && item.done && !playing.has(item.key) ? 1 : 0);
-  const rank = (item: ItemOut) => (item.kind !== 'task' && item.all_day ? 0 : time(item) ? 1 : 2);
-  const at = (item: ItemOut) => Date.parse(time(item) ?? '') || 0;
+  const rank = (item: ItemOut) => (item.kind !== 'task' && (item.all_day || on(item)?.whole) ? 0 : time(item) ? 1 : 2);
+  const at = (item: ItemOut) => (on(item)?.continued ? 0 : Date.parse(time(item) ?? '') || 0);
   const taskLast = (item: ItemOut) => (item.kind === 'task' ? 1 : 0);
   return sunk(a) - sunk(b) || rank(a) - rank(b) || at(a) - at(b) || taskLast(a) - taskLast(b) || a.title.localeCompare(b.title) || a.key.localeCompare(b.key);
 }
@@ -274,24 +331,24 @@ export function itemShown(shown: Shown | undefined): (item: Pick<ItemOut, 'kind'
 }
 
 /**
- * Items by local day, in the grid's order, leaving out the calendars toggled off or not listed and
- * the Todoist projects toggled off. The tasks in `playing` are still playing their done moment, so
- * they don't sink yet.
+ * Items by local day, as `rule` puts them there, in the grid's order, leaving out the calendars
+ * toggled off or not listed and the Todoist projects toggled off. The tasks in `playing` are still
+ * playing their done moment, so they don't sink yet.
  */
-export function itemsByDay(items: ItemOut[], shown: Shown | undefined, timeZone: string, playing: ReadonlySet<string> = NO_KEYS): Map<string, ItemOut[]> {
+export function itemsByDay(items: ItemOut[], shown: Shown | undefined, timeZone: string, playing: ReadonlySet<string> = NO_KEYS, rule: DayRule = itemDays): Map<string, ItemOut[]> {
   const drawn = itemShown(shown);
   const days = new Map<string, ItemOut[]>();
   const seen = new Set<string>();
   for (const item of items) {
     if (!drawn(item) || seen.has(item.key)) continue;
     seen.add(item.key);
-    for (const date of itemDays(item, timeZone)) {
+    for (const date of rule(item, timeZone)) {
       const list = days.get(date);
       if (list) list.push(item);
       else days.set(date, [item]);
     }
   }
-  for (const list of days.values()) list.sort((a, b) => dayOrder(a, b, playing));
+  for (const [date, list] of days) list.sort((a, b) => dayOrder(a, b, playing, item => eventDay(item, date, timeZone)));
   return days;
 }
 
@@ -317,7 +374,7 @@ export function withSlot(items: ItemOut[], item: ItemOut): ItemOut[] {
 }
 
 /**
- * How many of a day's items the calendars and projects toggled off hide, so an empty day can say
+ * How many of the Day pane's items the calendars and projects toggled off hide, so an empty day can say
  * so rather than "No events". A calendar not listed doesn't count, its projects neither: Show all
  * doesn't bring them back.
  */
@@ -326,7 +383,7 @@ export function hiddenOn(day: string, items: ItemOut[], shown: Shown | undefined
   const drawn = itemShown(shown);
   const hidden = items.filter(item => listed.has(item.calendar_id) && !drawn(item));
   if (!hidden.length) return 0;
-  return itemsByDay(hidden, undefined, timeZone).get(day)?.length ?? 0;
+  return itemsByDay(hidden, undefined, timeZone, NO_KEYS, listDays).get(day)?.length ?? 0;
 }
 
 /** Whether an event is over (past items show at .55 on the grid). Tasks never are, done or not. */
@@ -353,6 +410,20 @@ export function timeRange(item: Pick<ItemOut, 'all_day' | 'starts_at' | 'ends_at
   const [startTime, startHalf] = start.split(' ');
   const [, endHalf] = end.split(' ');
   return startHalf === endHalf && localDate(item.starts_at, timeZone) === localDate(item.ends_at, timeZone) ? `${startTime} – ${end}` : `${start} – ${end}`;
+}
+
+/**
+ * A timed event's span over more than one day: "Fri 6 PM – Mon 10 AM", or, a week or more long, when
+ * a weekday could be either, "Oct 9, 6 PM – Oct 19, 10 AM".
+ */
+export function daysRange(item: Pick<ItemOut, 'starts_at' | 'ends_at'>, timeZone: string): string {
+  const [start, end] = [item.starts_at!, item.ends_at!];
+  const far = daysBetween(localDate(start, timeZone), localDate(end, timeZone)) >= 7;
+  const part = (at: string) => {
+    const day = new Date(`${localDate(at, timeZone)}T12:00:00Z`).toLocaleDateString('en-US', far ? {month: 'short', day: 'numeric', timeZone: 'UTC'} : {weekday: 'short', timeZone: 'UTC'});
+    return `${day}${far ? ',' : ''} ${clockTime(at, timeZone).replace(':00 ', ' ')}`;
+  };
+  return `${part(start)} – ${part(end)}`;
 }
 
 /**
@@ -413,9 +484,10 @@ export interface AgendaPlace {
 
 export interface AgendaEvent {
   item: ItemOut;
-  // "7:00 AM", or "All day".
+  // "7:00 AM", or "All day". The last day of an event of 24 hours or more, "Until 10:00 AM".
   when: string;
-  // "7:00 – 8:00 AM · Personal": the time and always the calendar.
+  // "7:00 – 8:00 AM · Personal": the time and always the calendar. Over more than one day, the day
+  // first: "Day 2 of 4 · Fri 6 PM – Mon 10 AM · Personal".
   line: string;
   place: AgendaPlace | null;
   past: boolean;
@@ -448,21 +520,23 @@ export function agendaPlace(item: Pick<ItemOut, 'place' | 'address'>): AgendaPla
  * The selected day's agenda. It has its events with their times and lines, and the now-line after
  * what has ended (today only), so one under way carries it. The next event today is lifted with
  * "in 5h" or, under way, "45m left". Then come its tasks in the grid's order, as `items` come
- * (itemsByDay): the timed ones by their time, the untimed after, the done ones last.
+ * (itemsByDay): the timed ones by their time, the untimed after, the done ones last. A day an event
+ * takes whole counts as an all-day event's: it is never the next event and never places the now-line.
  */
 export function agenda(day: string, items: ItemOut[], calendars: CalendarOut[] | undefined, now: number, timeZone: string): Agenda {
   const names = new Map((calendars ?? []).map(calendar => [calendar.id, calendar.name]));
   const today = localDate(now, timeZone) === day;
   const events = items.filter(item => item.kind === 'event');
-  const timedAhead = (item: ItemOut) => !item.all_day && !!item.starts_at && !!item.ends_at && Date.parse(item.ends_at) > now;
+  const on = (item: ItemOut) => eventDay(item, day, timeZone);
+  const timedAhead = (item: ItemOut) => !item.all_day && !on(item)?.whole && !!item.starts_at && !!item.ends_at && Date.parse(item.ends_at) > now;
   const next = today ? events.find(timedAhead) : undefined;
   const under = !!next && Date.parse(next.starts_at!) <= now;
   const ahead = events.findIndex(timedAhead);
   return {
     events: events.map(item => ({
       item,
-      when: item.all_day || !item.starts_at ? 'All day' : clockTime(item.starts_at, timeZone),
-      line: [timeRange(item, timeZone), names.get(item.calendar_id)].filter(Boolean).join(' · '),
+      when: item.all_day || !item.starts_at || on(item)?.whole ? 'All day' : on(item)?.ends ? `Until ${clockTime(item.ends_at!, timeZone)}` : clockTime(item.starts_at, timeZone),
+      line: [on(item)?.count, on(item) && !item.all_day ? daysRange(item, timeZone) : timeRange(item, timeZone), names.get(item.calendar_id)].filter(Boolean).join(' · '),
       place: agendaPlace(item),
       past: isPast(item, now, timeZone),
       next: item === next,

@@ -19,12 +19,12 @@
 import type {CalendarOut, ItemOut, WeatherDayOut} from '@setpoint/shared';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, RefObject} from 'react';
-import {CELL, chipTime, dayHead, dayLines, dayOfWeek, dayTitle, FIRST_WEEK, glideStart, isWeekend, lineTop, withSlot, monthAtScroll, monthEdges, monthOf, monthTopRow, rowsInView, weatherOf, weekIndex, weekOutOfView, WEEK_COUNT} from '../../logic/calendar.ts';
+import {barDays, CELL, chipTime, dayHead, dayLines, dayOfWeek, dayTitle, FIRST_WEEK, glideStart, isAllDayBar, isWeekend, lineTop, withSlot, monthAtScroll, monthEdges, monthOf, monthTopRow, rowsInView, weatherOf, weekIndex, weekOutOfView, WEEK_COUNT} from '../../logic/calendar.ts';
 import type {Rect} from '../../logic/calendar.ts';
 import {standardEase} from '../../logic/glide.ts';
 import {addDays, daysBetween} from '../../logic/format.ts';
 import {canMove, dayOf, droppedOn, dropChange, dropLabel, edgeScroll, movedItem} from '../../logic/manipulate.ts';
-import {barDays, isAllDayBar, laneLayout, weekStart} from '../../logic/week.ts';
+import {laneLayout, weekStart} from '../../logic/week.ts';
 import type {AllDayLine, BarPiece, DayMore, LaneLayout} from '../../logic/week.ts';
 import type {Point} from '../../logic/placement.ts';
 import {drag as dragTokens, glide, layout, monthPaging, motion} from '../../tokens.ts';

@@ -218,7 +218,7 @@
 .ag-item .leave { font-size: 12.5px; display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--ink2); transition: color var(--dur-fast) var(--ease); }
 /* From 15 minutes before leaving until the event starts, Leave by and its car are `caution`. */
 .ag-item .leave.due { color: var(--caution); }
-.ag-item .in { font-size: 12px; }
+.ag-item .in { flex: none; font-size: 12px; white-space: nowrap; }
 .ag-item .repeat { color: var(--ink3); }
 .ag-task { align-items: center; }
 .ag-task .ring { --ring-base: var(--ring, var(--ink2)); width: 15px; height: 15px; margin: 0 0 0 2px; }

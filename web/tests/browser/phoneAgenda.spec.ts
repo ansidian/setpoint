@@ -101,6 +101,25 @@ test('an empty day with a forecast keeps its own line to show it, "No events" be
   }
 });
 
+test('an overnight event is on both its days, its second day no longer empty', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const personal = (await setpoint.api<CalendarOut[]>('GET', '/calendars')).find(calendar => calendar.name === 'Personal')!;
+    // Fri 10 PM to Sat 2 AM: Saturday has nothing else.
+    await setpoint.api('POST', '/items', {kind: 'event', calendar_id: personal.id, title: 'Red-eye', starts_at: '2026-10-10T05:00:00.000Z', ends_at: '2026-10-10T09:00:00.000Z'});
+    const page = await setpoint.page('iphone');
+    await page.goto(`${setpoint.base}/calendar`);
+    const line = (date: string) => page.locator(`.ph-agenda [data-days="${date}"] .pitem`, {hasText: 'Red-eye'});
+    await line('2026-10-10').waitFor();
+    assert.deepEqual(await line('2026-10-10').locator('.when > span').allTextContents(), ['10:00 PM', '2:00 AM']);
+    assert.match((await line('2026-10-09').textContent())!, /Red-eye · Day 1 of 2/);
+    assert.match((await line('2026-10-10').textContent())!, /Red-eye · Day 2 of 2/);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
 test('the agenda puts now in today\'s order, at the seed\'s 9:12 AM between the past Gym and the Dentist', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {

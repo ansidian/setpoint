@@ -5,7 +5,7 @@
 import type {ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
-import {itemsByDay} from '../src/logic/calendar.ts';
+import {itemsByDay, listDays} from '../src/logic/calendar.ts';
 import {agendaAnchor, agendaChunks, agendaMonth, agendaNowAt, homeIndicatorInset, loadsOn, overdueFor, phoneAgenda, phoneSlide, readerStep, snoozeEnd} from '../src/logic/phone.ts';
 
 const now = Date.parse(SEED_NOW);
@@ -114,6 +114,18 @@ describe('the agenda (board 21)', () => {
     expect(day?.kind === 'day' ? day.lines[0]!.when : null).toBe(expected);
   });
 
+  // Every day it touches, "Until" stacked over the end on a longer event's last.
+  test.each<[string, ItemOut, string[]]>([
+    ['10 PM – 2 AM', item({title: 'Red-eye', starts_at: at('2026-10-08', '22:00'), ends_at: at('2026-10-09', '02:00')}), ['10:00 PM/2:00 AM|Day 1 of 2', '10:00 PM/2:00 AM|Day 2 of 2']],
+    ['Fri 6 PM – Mon 10 AM', item({title: 'Trip', starts_at: at('2026-10-09', '18:00'), ends_at: at('2026-10-12', '10:00')}),
+      ['6:00 PM|Day 1 of 4', 'All day|Day 2 of 4', 'All day|Day 3 of 4', 'Until/10:00 AM|Day 4 of 4']],
+    ['ending at midnight', item({title: 'Concert', starts_at: at('2026-10-08', '20:00'), ends_at: at('2026-10-09', '00:00')}), ['8:00 PM/12:00 AM']],
+    ['two days, all day', item({all_day: true, start_date: '2026-10-08', end_date: '2026-10-10'}), ['All day|Day 1 of 2', 'All day|Day 2 of 2']],
+  ])('over its days: %s', (_name, one, expected) => {
+    const found = phoneAgenda('2026-10-07', '2026-10-07', itemsByDay([one], undefined, zone, undefined, listDays), now, zone);
+    expect(found.flatMap(section => (section.kind === 'day' ? section.lines : [])).map(line => `${line.when}${line.until ? `/${line.until}` : ''}${line.count ? `|${line.count}` : ''}`)).toEqual(expected);
+  });
+
   test('a later start has no Today', () => {
     const [first] = phoneAgenda('2026-10-15', '2026-10-07', new Map(), now, zone);
     expect([first!.title, first!.today]).toEqual(['Thu, Oct 15 – Thu, Oct 22', false]);
@@ -136,6 +148,8 @@ test.each([
   ['every event over: after the last, before the tasks', [event('Gym', '2026-10-07', '07:00', '08:00'), task('Pay rent', '2026-10-07')], 1],
   ['every event over, no tasks: at the end', [event('Gym', '2026-10-07', '07:00', '08:00')], 1],
   ['an all-day event leads: after it', [item({all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'}), event('Dentist', '2026-10-07', '14:30', '15:30')], 1],
+  ['a longer event\'s middle day leads: after it and the past Gym', [item({starts_at: at('2026-10-06', '18:00'), ends_at: at('2026-10-08', '10:00')}), event('Gym', '2026-10-07', '07:00', '08:00'), event('Dentist', '2026-10-07', '14:30', '15:30')], 2],
+  ['an overnight that ended this morning: after it', [item({starts_at: at('2026-10-06', '22:00'), ends_at: at('2026-10-07', '02:00')}), event('Dentist', '2026-10-07', '14:30', '15:30')], 1],
   ['a task due before the next event: before the task', [event('Gym', '2026-10-07', '07:00', '08:00'), task('Call', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '10:00')}), event('Dentist', '2026-10-07', '14:30', '15:30')], 1],
   ['an overdue timed task, the last timed line: after it', [event('Gym', '2026-10-07', '07:00', '08:00'), task('Call', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '08:30')})], 2],
   ['a done timed task: it doesn\'t place it', [event('Gym', '2026-10-07', '07:00', '08:00'), task('Call', '2026-10-07', {all_day: false, due_at: at('2026-10-07', '08:30'), done: true})], 1],
@@ -143,7 +157,7 @@ test.each([
   ['only untimed tasks: none', [task('Pay rent', '2026-10-07'), task('Call', '2026-10-07')], null],
   ['only an all-day event: none', [item({all_day: true, start_date: '2026-10-07', end_date: '2026-10-08'})], null],
 ])('today\'s now-line: %s', (_name, list, expected) => {
-  const [today] = phoneAgenda('2026-10-07', '2026-10-07', itemsByDay(list, undefined, zone), now, zone);
+  const [today] = phoneAgenda('2026-10-07', '2026-10-07', itemsByDay(list, undefined, zone, undefined, listDays), now, zone);
   expect(today?.kind === 'day' ? [today.nowAt, agendaNowAt(today.lines, now)] : null).toEqual([expected, expected]);
 });
 

@@ -6,8 +6,8 @@ import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
-  addMonths, agenda, calendarGroups, calendarLabel, chipTime, dayCounts, dayHead, dayMarks, dayOfWeek, dayTitle, fitDay, FIRST_WEEK, glideStart, hangFrom, withSlot, hiddenOn, isPast, monthEdges, isWeekend, itemDays, itemKey,
-  itemShown, itemsByDay, miniMonth, monthAtScroll, monthTopRow, monthWeeks, playsDone, rangePick, rowsInView, subtaskDue, tasksHeading, timeRange, weatherOf, weekday, weekIndex, weekOutOfView,
+  addMonths, agenda, calendarGroups, calendarLabel, chipTime, daysRange, dayCounts, dayHead, dayMarks, dayOfWeek, dayTitle, fitDay, FIRST_WEEK, glideStart, gridDays, hangFrom, withSlot, hiddenOn, isPast, monthEdges, isWeekend, itemDays, itemKey,
+  itemShown, itemsByDay, listDays, miniMonth, monthAtScroll, monthTopRow, monthWeeks, playsDone, rangePick, rowsInView, subtaskDue, tasksHeading, timeRange, weatherOf, weekday, weekIndex, weekOutOfView,
 } from '../src/logic/calendar.ts';
 
 const now = Date.parse(SEED_NOW);
@@ -27,6 +27,8 @@ function item(fields: Partial<ItemOut>): ItemOut {
 const at = (date: string, time: string) => new Date(Date.parse(`${date}T${time}:00-07:00`)).toISOString();
 const event = (title: string, date: string, start: string, end: string, fields: Partial<ItemOut> = {}) => item({title, starts_at: at(date, start), ends_at: at(date, end), ...fields});
 const task = (title: string, due: string, fields: Partial<ItemOut> = {}) => item({kind: 'task', title, all_day: true, due_date: due, calendar_id: 4, ...fields});
+/** A timed event from one day into another. */
+const span = (title: string, from: [string, string], to: [string, string], fields: Partial<ItemOut> = {}) => item({title, starts_at: at(...from), ends_at: at(...to), ...fields});
 
 const calendars: CalendarOut[] = [
   {id: 1, provider: 'google', account_id: 2, name: 'Personal', colour: 'blueberry', position: 0, visible: true, listed: true, writable: true, event_colours: [...EVENT_COLOR_ID_COLOURS], command: null},
@@ -160,6 +162,35 @@ describe('items on days', () => {
     expect(itemDays(task('Pay rent', '2026-10-07'), zone)).toEqual(['2026-10-07']);
   });
 
+  // The lists' days, and the mini month's, which follow the month grid's bars (24 hours or more).
+  test.each<[string, ItemOut, string[], string[]]>([
+    ['10 PM – 2 AM', span('Red-eye', ['2026-10-09', '22:00'], ['2026-10-10', '02:00']), ['09', '10'], ['09']],
+    ['23 hours, 1 PM – 12 PM', span('Shift', ['2026-10-09', '13:00'], ['2026-10-10', '12:00']), ['09', '10'], ['09']],
+    ['24 hours, 9 AM – 9 AM', span('On call', ['2026-10-09', '09:00'], ['2026-10-10', '09:00']), ['09', '10'], ['09', '10']],
+    ['Fri 6 PM – Mon 10 AM', span('Trip', ['2026-10-09', '18:00'], ['2026-10-12', '10:00']), ['09', '10', '11', '12'], ['09', '10', '11', '12']],
+    ['a trip ending at midnight', span('Trip', ['2026-10-09', '18:00'], ['2026-10-12', '00:00']), ['09', '10', '11'], ['09', '10', '11']],
+    ['11 PM – 12 AM, ending at midnight', span('Late show', ['2026-10-09', '23:00'], ['2026-10-10', '00:00']), ['09'], ['09']],
+    ['no length, at midnight', span('Reset', ['2026-10-09', '00:00'], ['2026-10-09', '00:00']), ['09'], ['09']],
+    ['three days, all day', item({all_day: true, start_date: '2026-10-09', end_date: '2026-10-12'}), ['09', '10', '11'], ['09', '10', '11']],
+    ['a task', task('Pay rent', '2026-10-09'), ['09'], ['09']],
+  ])('%s: the days a list and the mini month show it on', (_name, one, list, grid) => {
+    const days = (dates: string[]) => dates.map(date => date.slice(8));
+    expect([days(listDays(one, zone)), days(gridDays(one, zone))]).toEqual([list, grid]);
+  });
+
+  test('a longer event\'s first day goes by its start, its middle day with the all-day events, its last and an overnight\'s second first among the timed', () => {
+    const items = [
+      span('Trip', ['2026-10-09', '18:00'], ['2026-10-11', '10:00']), span('Red-eye', ['2026-10-10', '22:00'], ['2026-10-11', '02:00']),
+      item({title: 'Fair', all_day: true, start_date: '2026-10-10', end_date: '2026-10-11'}),
+      event('Dinner', '2026-10-09', '19:00', '21:00'),
+      ...['2026-10-09', '2026-10-10', '2026-10-11'].flatMap(date => [event('Midnight run', date, '00:00', '00:30'), task('Rent', date)]),
+    ];
+    const byDay = itemsByDay(items, {calendars}, zone, undefined, listDays);
+    expect(['2026-10-09', '2026-10-10', '2026-10-11'].map(date => byDay.get(date)!.map(one => one.title))).toEqual([
+      ['Midnight run', 'Trip', 'Dinner', 'Rent'], ['Fair', 'Trip', 'Midnight run', 'Red-eye', 'Rent'], ['Red-eye', 'Trip', 'Midnight run', 'Rent'],
+    ]);
+  });
+
   test('within a day: all-day events, then events by time, then tasks; calendars toggled off are left out', () => {
     const items = [
       task('Pay rent', '2026-10-07'), task('CS 101 lab report', '2026-10-07'),
@@ -181,6 +212,7 @@ describe('items on days', () => {
     ['every calendar off', ['Personal', 'Classes', 'Todoist'], '2026-10-07', 5],
     ['Classes off: the lecture alone', ['Classes'], '2026-10-07', 1],
     ['an all-day event hidden on each of its days', ['Personal'], '2026-10-09', 1],
+    ['a timed event hidden on the day it runs into', ['Personal'], '2026-10-12', 1],
     ['a day with nothing on it', ['Personal', 'Classes', 'Todoist'], '2026-10-20', 0],
     ['Classes not listed: Show all wouldn\'t bring it back, so it doesn\'t count', ['-Classes'], '2026-10-07', 0],
   ])('hidden: %s', (_name, off, date, count) => {
@@ -189,6 +221,7 @@ describe('items on days', () => {
       event('Dentist', '2026-10-07', '14:30', '15:30'), event('Gym', '2026-10-07', '07:00', '08:00'),
       event('Lecture', '2026-10-07', '18:00', '19:15', {calendar_id: 2}),
       item({title: 'Fall break', all_day: true, start_date: '2026-10-08', end_date: '2026-10-10'}),
+      span('Red-eye', ['2026-10-11', '22:00'], ['2026-10-12', '02:00']),
     ];
     // Loaded twice (two months' ranges), Gym still counts once.
     const loaded = [...items, {...items[3]!}];
@@ -365,6 +398,41 @@ describe('the right pane', () => {
     const call = event('Call', '2026-10-07', '09:00', '09:30');
     const day = agenda('2026-10-07', [fair, call], calendars, Date.parse(at('2026-10-07', '10:00')), zone);
     expect([day.nowAt, day.events.map(one => [one.item.title, one.ongoing, one.left])]).toEqual([0, [['Career fair', true, '2h left'], ['Call', false, null]]]);
+  });
+
+  // Each day's time column and line.
+  const overDays = (one: ItemOut) => listDays(one, zone).map(date => {
+    const [row] = agenda(date, [one], calendars, now, zone).events;
+    return `${row!.when} | ${row!.line}`;
+  });
+  test.each<[string, ItemOut, string[]]>([
+    ['10 PM – 2 AM', span('Red-eye', ['2026-10-13', '22:00'], ['2026-10-14', '02:00']), ['10:00 PM | Day 1 of 2 · Tue 10 PM – Wed 2 AM · Personal', '10:00 PM | Day 2 of 2 · Tue 10 PM – Wed 2 AM · Personal']],
+    ['24 hours', span('On call', ['2026-10-13', '09:00'], ['2026-10-14', '09:00']), ['9:00 AM | Day 1 of 2 · Tue 9 AM – Wed 9 AM · Personal', 'Until 9:00 AM | Day 2 of 2 · Tue 9 AM – Wed 9 AM · Personal']],
+    ['Fri 6 PM – Mon 10:30 AM', span('Trip', ['2026-10-09', '18:00'], ['2026-10-12', '10:30']), [
+      '6:00 PM | Day 1 of 4 · Fri 6 PM – Mon 10:30 AM · Personal', 'All day | Day 2 of 4 · Fri 6 PM – Mon 10:30 AM · Personal',
+      'All day | Day 3 of 4 · Fri 6 PM – Mon 10:30 AM · Personal', 'Until 10:30 AM | Day 4 of 4 · Fri 6 PM – Mon 10:30 AM · Personal',
+    ]],
+    ['ending at midnight: one day, no count', span('Concert', ['2026-10-15', '20:00'], ['2026-10-16', '00:00']), ['8:00 PM | 8:00 PM – 12:00 AM · Personal']],
+    ['two days, all day', item({all_day: true, start_date: '2026-10-16', end_date: '2026-10-18'}), ['All day | Day 1 of 2 · All day · Personal', 'All day | Day 2 of 2 · All day · Personal']],
+    ['one day, all day: no count', item({all_day: true, start_date: '2026-10-16', end_date: '2026-10-17'}), ['All day | All day · Personal']],
+  ])('over its days: %s', (_name, one, rows) => expect(overDays(one)).toEqual(rows));
+
+  test('a week or more long, the line names dates, not weekdays', () => {
+    expect(daysRange(span('Trip', ['2026-10-09', '18:00'], ['2026-10-15', '10:00']), zone)).toBe('Fri 6 PM – Thu 10 AM');
+    expect(daysRange(span('Trip', ['2026-10-09', '18:00'], ['2026-10-16', '10:00']), zone)).toBe('Oct 9, 6 PM – Oct 16, 10 AM');
+  });
+
+  // Today is Oct 7: what the event carried on from before does to the now-line and the next event, beside Gym and Dentist.
+  test.each<[string, ItemOut, string, number, [string, string | null] | null]>([
+    ['a trip\'s middle day is an all-day event\'s: after Gym, Dentist next', span('Trip', ['2026-10-06', '18:00'], ['2026-10-08', '10:00']), '09:12', 2, ['Dentist', null]],
+    ['an overnight under way leads, with what\'s left', span('Red-eye', ['2026-10-06', '22:00'], ['2026-10-07', '02:00']), '01:15', 0, ['Red-eye', '45m left']],
+    ['once it ends, the line goes after it', span('Red-eye', ['2026-10-06', '22:00'], ['2026-10-07', '02:00']), '02:30', 1, ['Gym', null]],
+    ['a trip\'s last day, under way', span('Trip', ['2026-10-05', '18:00'], ['2026-10-07', '10:00']), '06:00', 0, ['Trip', '4h left']],
+  ])('carried on into today: %s', (_name, one, time, nowAt, next) => {
+    const items = itemsByDay([gym, dentist, one], undefined, zone, undefined, listDays).get('2026-10-07')!;
+    const day = agenda('2026-10-07', items, calendars, Date.parse(at('2026-10-07', time)), zone);
+    const lifted = day.events.find(row => row.next);
+    expect([day.nowAt, lifted ? [lifted.item.title, lifted.left] : null]).toEqual([nowAt, next]);
   });
 
   test('another day: no now-line, no "in"', () => {

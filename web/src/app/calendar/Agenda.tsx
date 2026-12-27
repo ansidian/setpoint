@@ -21,7 +21,7 @@ import {serverNow, timeZone} from '../../api/auth.ts';
 import {useResource, useResources} from '../../api/client.ts';
 import {CALENDARS_PATH, itemPath, itemsPath, weatherPath} from '../../api/items.ts';
 import {useTaskWaits} from '../../api/queue.ts';
-import {dayTitle, itemDays, itemKey, itemsByDay, weatherOf} from '../../logic/calendar.ts';
+import {dayTitle, itemDays, itemKey, itemsByDay, listDays, weatherOf} from '../../logic/calendar.ts';
 import {addDays, clockTime, localDate} from '../../logic/format.ts';
 import {SNOOZES} from '../../logic/overdueBanner.ts';
 import {agendaAnchor, agendaChunks, agendaMonth, EMPTY_WEEKS, FIRST_WEEKS, loadsOn, overdueFor, PAST_DAYS, phoneAgenda, snoozeEnd, WEEK} from '../../logic/phone.ts';
@@ -177,7 +177,7 @@ export function Agenda({route}: {route: CalendarRoute}) {
 
   const forecast = new Map(weatherChunks.flatMap(chunk => chunk ?? []).map(day => [day.date, day]));
   const days = PAST_DAYS + (loadedCount - 1) * WEEK;
-  const sections = phoneAgenda(start, today, itemsByDay(items ?? [], shownBy, zone, playing), now, zone, new Set(forecast.keys()), {days, overdue: overdueKeys, opens: anchor});
+  const sections = phoneAgenda(start, today, itemsByDay(items ?? [], shownBy, zone, playing, listDays), now, zone, new Set(forecast.keys()), {days, overdue: overdueKeys, opens: anchor});
   const colours = new Map((calendars ?? []).map(calendar => [calendar.id, calendar]));
 
   const selectedKey = route.item ? itemKey(route.item, route.at) : null;
@@ -332,10 +332,10 @@ export function Agenda({route}: {route: CalendarRoute}) {
                       ))}
                     </div>
                   )}
-                  {section.kind === 'day' && section.lines.map(({item, when, until, past}, at) => (
+                  {section.kind === 'day' && section.lines.map(({item, when, until, count, past}, at) => (
                     <Fragment key={item.key}>
                       {section.nowAt === at && <NowLine now={now} timeZone={zone} />}
-                      <AgendaLine item={item} when={when} until={until} past={past} calendar={colours.get(item.calendar_id)} selected={item.key === selectedKey} ring={ring} />
+                      <AgendaLine item={item} when={when} until={until} count={count} past={past} calendar={colours.get(item.calendar_id)} selected={item.key === selectedKey} ring={ring} />
                     </Fragment>
                   ))}
                   {section.kind === 'day' && section.nowAt === section.lines.length && <NowLine now={now} timeZone={zone} />}
@@ -437,11 +437,12 @@ function openResult(result: CalendarSearchResultOut, setPicked: (item: ItemOut) 
 /** The key of the line last tapped, whose card opens without scrolling the list to it. */
 let tappedLine: string | null = null;
 
-/** One of the agenda's lines: its time (or how long it's overdue), an event's calendar chip or a task's ring, its title and place. */
-function AgendaLine({item, when, until = null, past, overdue = false, calendar, selected, ring}: {
+/** One of the agenda's lines: its time (or how long it's overdue), an event's calendar chip or a task's ring, its title, which day of a longer event it is, and its place. */
+function AgendaLine({item, when, until = null, count = null, past, overdue = false, calendar, selected, ring}: {
   item: ItemOut;
   when: string;
   until?: string | null;
+  count?: string | null;
   past: boolean;
   overdue?: boolean;
   calendar: CalendarOut | undefined;
@@ -463,7 +464,7 @@ function AgendaLine({item, when, until = null, past, overdue = false, calendar, 
       {/* A range stacks its start over its end, so the longest still fits the column. */}
       <span className={until ? 'when range' : 'when'}>{until ? <><span>{when}</span><span className="until">{until}</span></> : when}</span>
       {!chip && <span className="mk">{item.done ? <TaskGlyph done size={13} /> : <span className="ring" style={ring(item.project)} />}</span>}
-      <span className="ell"><Pushed item={item}>{item.title}{placeName(item) && <span className="pl"> · {placeName(item)}</span>}</Pushed></span>
+      <span className="ell"><Pushed item={item}>{item.title}{count && <span className="pl num"> · {count}</span>}{placeName(item) && <span className="pl"> · {placeName(item)}</span>}</Pushed></span>
       {!chip && waits(item) && <WaitingMark />}
     </a>
   );

@@ -9,7 +9,7 @@ import type {CSSProperties} from 'react';
 import {timeZone} from '../../api/auth.ts';
 import {useResource} from '../../api/client.ts';
 import {CALENDARS_PATH, monthItemsPath, setCalendarVisible, setProjectVisible, setShownAll, TODOIST_PROJECTS_PATH} from '../../api/items.ts';
-import {addMonths, dayMarks, itemsByDay, monthOf} from '../../logic/calendar.ts';
+import {addMonths, dayMarks, gridDays, itemsByDay, monthOf} from '../../logic/calendar.ts';
 import type {Shown} from '../../logic/calendar.ts';
 import {weekStart} from '../../logic/week.ts';
 import {localDate} from '../../logic/format.ts';
@@ -180,7 +180,7 @@ function useMiniMarks(month: string, shownBy: Shown): Map<string, MiniMark[]> {
   const after = useResource<ItemsOut>(monthItemsPath(addMonths(month, 1))).data;
   const ring = useRingColour();
   const zone = timeZone();
-  const byDay = useMemo(() => itemsByDay([before, shown, after].flatMap(one => one?.items ?? NO_ITEMS), shownBy, zone), [before, shown, after, shownBy, zone]);
+  const byDay = useMemo(() => itemsByDay([before, shown, after].flatMap(one => one?.items ?? NO_ITEMS), shownBy, zone, undefined, gridDays), [before, shown, after, shownBy, zone]);
   const colours = new Map(calendars?.map(calendar => [calendar.id, calendar.colour]));
   const marks = new Map<string, MiniMark[]>();
   for (const [date, list] of byDay) {

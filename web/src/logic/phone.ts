@@ -1,7 +1,7 @@
 // The phone's own rules (board 21): the agenda, from the week before the day it opens on and on
 // without an end, a week at a time, its empty days collapsed, today led by its Overdue group.
 import type {ItemOut} from '@setpoint/shared';
-import {dayTitle, isPast, timeRange} from './calendar.ts';
+import {dayTitle, eventDay, isAllDayBar, isPast, timeRange} from './calendar.ts';
 import {addDays, clockTime, daysBetween, instantAt, localDate, monthName} from './format.ts';
 
 /**
@@ -105,9 +105,14 @@ export function snoozeEnd(at: number, now: number, timeZone: string): string {
 export interface AgendaLine {
   item: ItemOut;
   // A timed event's start, "7:00 AM", its end in `until`; "All day", a timed task's "9:00 AM", or nothing for a task due on the day.
+  // An event of 24 hours or more: its start alone, "All day" on its middle days, then "Until", its end in `until`.
   when: string;
   // A timed event's end, "8:00 AM", which the line stacks under its start. Null for the rest.
   until: string | null;
+  // "Day 2 of 4", for an event covering more than one day.
+  count: string | null;
+  // Whether an event takes the whole day: all day, or a middle day of a longer one.
+  whole: boolean;
   past: boolean;
 }
 
@@ -120,13 +125,13 @@ export type AgendaSection =
  * Where today's now-line goes among its lines (in itemsByDay's order, timed events and timed tasks
  * together by time): before the first open timed line still to come, an event not yet over or a
  * task due after `now`, else after the last of them. All-day events lead the day, untimed tasks
- * follow the timed lines and done tasks end it, so none places it. A day without an open timed
- * line has none.
+ * follow the timed lines and done tasks end it, so none places it, nor does a longer event's middle
+ * day, which goes with the all-day events. A day without an open timed line has none.
  */
 export function agendaNowAt(lines: AgendaLine[], now: number): number | null {
-  const timed = (item: ItemOut) => (item.kind === 'task' ? !item.done && !!item.due_at : !item.all_day && !!item.starts_at);
+  const timed = ({item, whole}: AgendaLine) => (item.kind === 'task' ? !item.done && !!item.due_at : !whole && !!item.starts_at);
   const ahead = (line: AgendaLine) => (line.item.kind === 'task' ? Date.parse(line.item.due_at!) > now : !line.past);
-  const indexes = lines.flatMap((line, index) => (timed(line.item) ? [index] : []));
+  const indexes = lines.flatMap((line, index) => (timed(line) ? [index] : []));
   if (!indexes.length) return null;
   return indexes.find(index => ahead(lines[index]!)) ?? indexes.at(-1)! + 1;
 }
@@ -146,7 +151,7 @@ export function phoneAgenda(start: string, today: string, byDay: Map<string, Ite
     const items = (byDay.get(date) ?? []).filter(item => date !== today || !overdue.has(item.key));
     const title = date === today ? `Today · ${dayTitle(date)}` : dayTitle(date);
     if (items.length) {
-      const lines = items.map(item => ({item, ...when(item, timeZone), past: isPast(item, now, timeZone)}));
+      const lines = items.map(item => ({item, ...when(item, date, timeZone), past: isPast(item, now, timeZone)}));
       sections.push({kind: 'day', date, title, today: date === today, lines, nowAt: date === today ? agendaNowAt(lines, now) : null});
       continue;
     }
@@ -159,12 +164,17 @@ export function phoneAgenda(start: string, today: string, byDay: Map<string, Ite
   return sections;
 }
 
-/** A line's time: a timed event's start and end, each whole, else timeRange's one time or "All day". */
-function when(item: ItemOut, timeZone: string): {when: string; until: string | null} {
-  if (item.kind === 'task') return {when: item.due_at ? clockTime(item.due_at, timeZone) : '', until: null};
+/** A line's time on `date`: a timed event's start and end, each whole, else timeRange's one time or "All day". */
+function when(item: ItemOut, date: string, timeZone: string): Pick<AgendaLine, 'when' | 'until' | 'count' | 'whole'> {
+  if (item.kind === 'task') return {when: item.due_at ? clockTime(item.due_at, timeZone) : '', until: null, count: null, whole: false};
+  const day = eventDay(item, date, timeZone);
+  const count = day?.count ?? null;
+  if (item.all_day || day?.whole) return {when: 'All day', until: null, count, whole: true};
   const range = timeRange(item, timeZone);
-  if (!range.includes(' – ')) return {when: range, until: null};
-  return {when: clockTime(item.starts_at!, timeZone), until: clockTime(item.ends_at!, timeZone)};
+  if (!range.includes(' – ')) return {when: range, until: null, count, whole: false};
+  const [start, end] = [clockTime(item.starts_at!, timeZone), clockTime(item.ends_at!, timeZone)];
+  if (day?.ends) return {when: 'Until', until: end, count, whole: false};
+  return {when: start, until: day && isAllDayBar(item) ? null : end, count, whole: false};
 }
 
 /** The home indicator's height on an iPhone held upright, and on its side. */

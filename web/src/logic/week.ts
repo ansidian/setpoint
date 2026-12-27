@@ -5,7 +5,7 @@
 // times minutes after a day's midnight, in the owner's zone.
 import type {ItemChanges, ItemOut} from '@setpoint/shared';
 import {week as tokens} from '../tokens.ts';
-import {dayOfWeek, dayTitle, itemShown, timeRange, weekIndex} from './calendar.ts';
+import {barDays, dayOfWeek, dayTitle, isAllDayBar, itemShown, timeRange, weekIndex} from './calendar.ts';
 import type {Shown} from './calendar.ts';
 import {addDays, clockTime, daysBetween, instantAt, localDate, minutesOf} from './format.ts';
 
@@ -37,22 +37,7 @@ export function weekTitle(start: string): string {
 /** The month the week is mostly in (its Wednesday's): the mini-month and the items around it follow it. */
 export const weekMonth = (start: string) => addDays(start, 3).slice(0, 7);
 
-// ---------- Which row an item goes in ----------
-
-/** Whether an event is drawn as a bar in the all-day row: all day, or 24 hours or more. */
-export function isAllDayBar(item: ItemOut): boolean {
-  if (item.kind === 'task') return false;
-  if (item.all_day) return !!item.start_date && !!item.end_date;
-  return !!item.starts_at && !!item.ends_at && Date.parse(item.ends_at) - Date.parse(item.starts_at) >= DAY_MINUTES * MINUTE;
-}
-
-/** A bar's days, its last inclusive: an all-day event's dates, a long timed event's start and end days. */
-export function barDays(item: ItemOut, timeZone: string): {first: string; last: string} {
-  if (item.all_day) return {first: item.start_date!, last: addDays(item.end_date!, -1)};
-  const end = localDate(item.ends_at!, timeZone);
-  // Ending at midnight, it doesn't reach into that day.
-  return {first: localDate(item.starts_at!, timeZone), last: minutesOf(item.ends_at!, timeZone) === 0 ? addDays(end, -1) : end};
-}
+// ---------- The week's items ----------
 
 /** The items the week shows, once each, leaving out calendars toggled off or not listed and projects toggled off. */
 export function visibleItems(items: ItemOut[], shown: Shown | undefined): ItemOut[] {

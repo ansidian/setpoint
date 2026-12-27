@@ -26,7 +26,7 @@ import type {DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent} from 'r
 import {serverNow, timeZone} from '../../api/auth.ts';
 import {ApiFailure, getJson, useResource} from '../../api/client.ts';
 import {CALENDARS_PATH, completeItem, SETTINGS_PATH, createItems, createSubtask, deleteItem, itemPath, monthItemsPath, monthWeatherPath, moveBack, reorderSubtasks, retryChange, untilSettled, updateItem} from '../../api/items.ts';
-import {addMonths, dayTitle, FIRST_WEEK, hiddenOn, itemDays, itemKey, itemsByDay, monthOf, monthTopRow, timeRange, weekIndex} from '../../logic/calendar.ts';
+import {addMonths, dayTitle, FIRST_WEEK, hiddenOn, itemDays, itemKey, itemsByDay, listDays, monthOf, monthTopRow, timeRange, weekIndex} from '../../logic/calendar.ts';
 import type {Rect} from '../../logic/calendar.ts';
 import {addDays, localDate, monthName} from '../../logic/format.ts';
 import {asRetried, checkWhileHeld, copyOf, dayOf, deletes, dropChange, isDoneOccurrence, movedItem, pasteOn, pendingItem, selectWith, undoOf, withCreating, withHeldDone} from '../../logic/manipulate.ts';
@@ -327,7 +327,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   // The day's items or the calendars couldn't load: the pane says so where its agenda would be.
   const dayFailed = useLoadFailed([dayMonthLoad, calendarsLoad]);
   const {data: dayWeather} = useResource<WeatherDayOut[]>(monthWeatherPath(monthOf(selectedDay)));
-  const paneItems = useMemo(() => itemsByDay(present(dayMonth?.items ?? EMPTY_ITEMS), shownBy, zone, playing).get(selectedDay) ?? EMPTY_ITEMS, [dayMonth, present, shownBy, zone, selectedDay, playing]);
+  const paneItems = useMemo(() => itemsByDay(present(dayMonth?.items ?? EMPTY_ITEMS), shownBy, zone, playing, listDays).get(selectedDay) ?? EMPTY_ITEMS, [dayMonth, present, shownBy, zone, selectedDay, playing]);
   // What the calendars and projects toggled off hide on that day, so its pane doesn't call it free.
   const paneHidden = useMemo(() => hiddenOn(selectedDay, present(dayMonth?.items ?? EMPTY_ITEMS), shownBy, zone), [dayMonth, present, shownBy, zone, selectedDay]);
 

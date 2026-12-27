@@ -5,10 +5,10 @@ import type {CalendarOut, ItemOut} from '@setpoint/shared';
 import {SEED_NOW, SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {
-  allDayLayout, barDays, blockBox, blockLabel, blockLines, createRange, dayBlocks, dayRange, isAllDayBar, isShort, movedLine, movedTo, offersTop, openingScroll, rangeLabel, resizedDays,
+  allDayLayout, blockBox, blockLabel, blockLines, createRange, dayBlocks, dayRange, isShort, movedLine, movedTo, offersTop, openingScroll, rangeLabel, resizedDays,
   laneLayout, laneTime, resizedLine, resizedTo, segments, snap, startInWeek, taskTime, visibleItems, weekDays, weekMinutes, weekMonth, weekStart, weekTitle,
 } from '../src/logic/week.ts';
-import {dayLines, itemsByDay} from '../src/logic/calendar.ts';
+import {barDays, dayLines, isAllDayBar, itemsByDay} from '../src/logic/calendar.ts';
 
 const zone = SEED_TIME_ZONE;
 const now = Date.parse(SEED_NOW);
