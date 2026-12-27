@@ -9,7 +9,9 @@ import {moveBackCommand, retryCommand} from '../src/commands/index.ts';
 import {deleteItem, updateItem} from '../src/commands/items.ts';
 import * as t from '../src/db/schema.ts';
 import {zoned} from '../src/dev/sample.ts';
+import {addDays, localDay} from '../src/domain/time.ts';
 import type {GoogleEvent} from '../src/providers/gcal/api.ts';
+import {itemsInRange} from '../src/queries/items.ts';
 import {calendarWorld, PERSONAL} from './calendarWorld.ts';
 
 const ZONE = 'America/Los_Angeles';
@@ -33,9 +35,12 @@ async function shiftWorld(recurrence = [OFF, WEEKDAYS]) {
   const shift = (date: string) => shifts(date)[0]!;
   const change = (changes: ItemChanges, scope: RecurringScope, date = SPLIT) => updateItem(w.store, shift(date).id, itemUpdateInput.parse({changes, scope, occurrence_start: shift(date).occurrence_start ?? undefined}));
   const rows = () => w.store.db.select().from(t.items).orderBy(asc(t.items.id)).all();
-  /** The local days from Sep 28 to Nov 30 the series shows, one entry for each event. */
-  const days = () => Array.from({length: 64}, (_, at) => new Date(Date.parse('2026-09-28T12:00:00Z') + at * 86_400_000).toISOString().slice(0, 10))
-    .flatMap(date => shifts(date).map(() => date));
+  /** The local days from Sep 28 to Nov 30 the series shows, one entry for each event on each day it touches. One read, as a read for each day is slow. */
+  const days = () => {
+    const entries = itemsInRange(w.store, '2026-09-28', '2026-12-01').items.filter(entry => entry.title.startsWith('Shift'))
+      .map(entry => [localDay(entry.starts_at!, ZONE), localDay(Date.parse(entry.ends_at!) - 1, ZONE)] as const);
+    return Array.from({length: 64}, (_, at) => addDays('2026-09-28', at)).flatMap(date => entries.filter(([first, last]) => first <= date && date <= last).map(() => date));
+  };
   const refuse = () => google.fault({method: 'PATCH', path: /\/events\//, response: {status: 400, body: {error: {code: 400, message: 'Invalid value', errors: [{reason: 'invalid', message: 'Invalid value'}]}}}});
   return {...world, shift, shifts, change, rows, days, refuse, put};
 }
