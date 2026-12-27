@@ -111,8 +111,9 @@ describe('All events', () => {
     expect(daysOffAt(made).filter(day => day.startsWith('20261020'))).toEqual(['20261020T100000']);
   });
 
+  // Ends with the last day `days` reads: each move and each whole read writes every occurrence Google has, a year and a half of them otherwise.
   test.each(KINDS)('moved twice, then back to its first time: only the deleted day is off (%s)', async (_, lines) => {
-    const made = await shiftWorld(lines);
+    const made = await shiftWorld(lines.map(line => (line === WEEKDAYS ? `${WEEKDAYS};UNTIL=20261201T075959Z` : line)));
     const {w, run, change, days, command} = made;
     await made.remove('2026-10-20');
     const before = days();
