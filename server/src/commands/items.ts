@@ -213,6 +213,10 @@ export function updateItem(store: Store, itemId: number, input: ItemUpdateInput)
       throw invalid('Google Calendar moves a repeating event to another calendar only as a series: choose This and following or All events.');
     }
   }
+  // An occurrence has no rule of its own at Google, so a new one, or none, is its series'.
+  if (row.kind === 'event' && changes.recurrence !== undefined && (row.recurrence || row.recurringItemId !== null) && input.scope === 'this') {
+    throw invalid('Google Calendar changes how an event repeats only for the series: choose This and following or All events.');
+  }
   refuseUnsettledOccurrences(store, row, input);
   return createCommand(store, {
     target: 'item', kind: 'item_update', sourceId: calendarSourceId(store, row.calendarId),

@@ -9,7 +9,7 @@ import {describe, expect, test} from 'vitest';
 import {agendaOverlap, conflictLine, overlapsWith, shortDuration, spanOf, timelineLabels, timelineWindow} from '../src/logic/conflict.ts';
 import {asRetried, canMove, copyOf, droppedOn, dropChange, dropLabel, edgeScroll, deletes, failedFrom, failedTitle, inverseOf, pasteOn, pendingItem, selectWith, checkWhileHeld, withCreating, withHeldDone} from '../src/logic/manipulate.ts';
 import type {Creating} from '../src/logic/manipulate.ts';
-import {calendarMoveChoices, moveLine, scopeChoices} from '../src/logic/scope.ts';
+import {calendarMoveChoices, moveLine, saveChoices, scopeChoices} from '../src/logic/scope.ts';
 
 const zone = SEED_TIME_ZONE;
 // Pacific daylight time until Nov 1, 2026; standard time after.
@@ -58,6 +58,16 @@ describe('recurring scope', () => {
       {scope: 'following', label: 'This and following', line: 'To Classes from Oct 7 on'},
       {scope: 'all', label: 'All events', line: 'To Classes, past ones too'},
     ]);
+  });
+  // Google gives one occurrence no rule or calendar of its own.
+  test.each([
+    ['its details', '2026-10-07', false, null, ['this: Wed, Oct 7 only', 'following: From Wed, Oct 7 on', 'all: Past ones too']],
+    ['its repeat', '2026-10-07', true, null, ['following: From Wed, Oct 7 on', 'all: Past ones too']],
+    ['its repeat and day', '2026-10-08', true, null, ['following: Wed → Thu from Oct 7 on', 'all: Wed → Thu, past ones too']],
+    ['its calendar', '2026-10-07', false, 'Classes', ['following: To Classes from Oct 7 on', 'all: To Classes, past ones too']],
+    ['its repeat and calendar', '2026-10-07', true, 'Classes', ['following: To Classes from Oct 7 on', 'all: To Classes, past ones too']],
+  ])('a save that changes %s', (_, to, ruled, calendar, offered) => {
+    expect(saveChoices({from: '2026-10-07', to, ruled, calendar}).map(choice => `${choice.scope}: ${choice.line}`)).toEqual(offered);
   });
 });
 

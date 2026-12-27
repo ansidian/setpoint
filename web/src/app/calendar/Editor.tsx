@@ -10,7 +10,8 @@
 // Upcoming (its Add to calendar), it holds the keynote's proposal, as an email's is, its calendar
 // picked the same way, but with no "from the email" marks. Editing an item shows its fields directly
 // (board 14) and says what it was ("Was 7:00 – 8:00 AM"). A recurring event asks This event, This and
-// following or All events in place of the footer before it saves. Alfred's change to an item opens
+// following or All events in place of the footer before it saves, leaving out This event when its
+// repeat or calendar changed. Alfred's change to an item opens
 // it so, his changes filled in and marked as his, the scope he picked chosen. Nothing is created or
 // changed until ⌘Enter.
 import type {CalendarColour, CalendarOut, IcsEventOut, ItemChanges, ItemCreateInput, ItemKind, ItemOut, ItemsOut, PlaceSuggestionOut, ProposalChangeOut, ProposalOut, ProposalReminderInput, RecurringScope, Settings, TodoistLabelOut, TodoistProjectOut} from '@setpoint/shared';
@@ -35,7 +36,7 @@ import {endDatePicked, endOf, endTimePicked, inputTime, lastDayPicked, readInput
 import {anchorOf, changesOf, createInput, DEFAULT_LENGTH, DEFAULT_START, draftPreview, emptyDraft, fromChange, fromIcs, fromItem, fromProposal, leaveBufferChoices, lengthProblems, readLine, remindersOf, repeats, retype, retypeEdit, withDefaults} from '../../logic/editorDraft.ts';
 import type {Draft, Manual} from '../../logic/editorDraft.ts';
 import {addDays, clockTime, instantAt} from '../../logic/format.ts';
-import {calendarMoveChoices, DEFAULT_SCOPE, scopeChoices} from '../../logic/scope.ts';
+import {DEFAULT_SCOPE, saveChoices} from '../../logic/scope.ts';
 import {lineOffsets, linePassed, rowReminders, taskTimeMinutes} from '../../logic/reminders.ts';
 import {useNow} from '../clock.ts';
 import {placeChoices, projectChoice, projectMenu, rankMatches, REMIND_INSTEAD, reminderInput, reminderPassed} from '../../logic/search.ts';
@@ -623,11 +624,11 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
       if (!Object.keys(changes).length) return onClose();
       if (editing.kind === 'event' && editing.recurring && !asking) {
         // Alfred's change keeps the scope he picked.
-        setScope(open.change && choices.some(choice => choice.scope === open.change!.scope) ? open.change.scope : choices[0]!.scope);
+        setScope(open.change?.scope ?? DEFAULT_SCOPE);
         setAsking(true);
         return;
       }
-      onSave(editing, changes, asking ? scope : 'this');
+      onSave(editing, changes, asking ? picked : 'this');
       return;
     }
     if (ready) onCreate(ready);
@@ -693,8 +694,9 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const flashAddress = useFlash(shownAddress ?? '', '');
   const laterDays = draft.end !== null ? extraDays(draft.start, draft.end, 1) : 0;
   const unpicked = (todoistLabels ?? []).filter(label => !draft.labels.includes(label.name));
-  // A recurring event moving to another calendar goes as a series (Google can't move one occurrence).
-  const choices = original && draft.calendarId !== original.calendarId && calendar ? calendarMoveChoices(original.date, calendar.name) : original ? scopeChoices(original.date, draft.date) : [];
+  const choices = original ? saveChoices({from: original.date, to: draft.date, ruled: draft.recurrence !== original.recurrence, calendar: draft.calendarId !== original.calendarId && calendar ? calendar.name : null}) : [];
+  // The scope picked, or the first offered when a change to the calendar or the repeat leaves it out.
+  const picked = choices.find(choice => choice.scope === scope)?.scope ?? choices[0]?.scope ?? DEFAULT_SCOPE;
   const noun = kind === 'event' ? 'event' : 'task';
   // An .ics event the picked calendar already holds is updated there by Create.
   const updating = open.ics && draft.calendarId !== null && open.ics.existing.includes(draft.calendarId)
@@ -1192,7 +1194,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
 
       {asking && editing ? (
         <div className="pop scope-pop">
-          <ScopePrompt title={`Change recurring ${noun}`} choices={choices} value={scope} action="Save" onChange={setScope}
+          <ScopePrompt title={`Change recurring ${noun}`} choices={choices} value={picked} action="Save" onChange={setScope}
             onConfirm={submit} onCancel={() => setAsking(false)} />
         </div>
       ) : sheet ? (

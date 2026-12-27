@@ -502,6 +502,36 @@ describe('changes through the command layer', () => {
     expect(google.event(PERSONAL, 'bins')!.recurrence).toEqual(['RRULE:FREQ=WEEKLY;BYDAY=MO']);
   });
 
+  test('a repeating event\'s rule changes as a series: one occurrence\'s is refused, and nothing is changed or sent', async () => {
+    const {w, google, run, item, day, command} = await calendarWorld();
+    // Sep 28 is a Monday; a day off has Google expand the shift.
+    google.put(PERSONAL, {id: 'shift', summary: 'Shift', start: {dateTime: zoned('2026-09-28', '09:00'), timeZone: 'America/Los_Angeles'}, end: {dateTime: zoned('2026-09-28', '17:00'), timeZone: 'America/Los_Angeles'},
+      recurrence: ['EXDATE;TZID=America/Los_Angeles:20261001T090000', WEEKDAYS]});
+    w.advance(16 * 60_000);
+    await run();
+    const lone = updateItem(w.store, item('gym').id, itemUpdateInput.parse({changes: {title: 'Gym (legs)'}, scope: 'this', occurrence_start: zoned('2026-10-05', '07:00')}));
+    await run();
+    expect(command(lone.id).state).toBe('confirmed');
+    const shown = (date: string, title: string) => day(date).find(entry => entry.title === title)!;
+    const cases = [
+      ['a plain series', shown('2026-10-09', 'Gym')],
+      ['an occurrence changed on its own', shown('2026-10-05', 'Gym (legs)')],
+      ['an occurrence of a series Google expands', shown('2026-10-08', 'Shift')],
+    ] as const;
+    const rows = () => w.store.db.select().from(t.items).all();
+    const before = rows();
+    for (const [name, one] of cases) {
+      for (const recurrence of ['RRULE:FREQ=DAILY', null]) {
+        expect(() => updateItem(w.store, one.id, itemUpdateInput.parse({changes: {title: 'Changed', recurrence}, scope: 'this', occurrence_start: one.occurrence_start ?? undefined})), `${name}, ${recurrence}`)
+          .toThrow('Google Calendar changes how an event repeats only for the series: choose This and following or All events.');
+      }
+    }
+    expect(rows()).toEqual(before);
+    // One that doesn't repeat yet takes a rule, with nothing to choose.
+    const dinner = updateItem(w.store, item('dinner').id, itemUpdateInput.parse({changes: {recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=FR'}}));
+    expect(command(dinner.id).state).toBe('pending');
+  });
+
   test('"every day until fri" on a timed event: made or changed, Friday is still there once Google has it', async () => {
     const {w, google, run, item, titles, command, calendar} = await calendarWorld();
     await run();

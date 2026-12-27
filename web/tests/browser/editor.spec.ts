@@ -1148,7 +1148,7 @@ test('a task\'s labels and repeat: picked from Todoist\'s, set on a new task and
   }
 });
 
-test('an event moves to another calendar of its account; a repeating one goes as a series', async () => {
+test('an event moves to another calendar of its account; a repeating one goes as a series, as does its new repeat', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {
     const page = await setpoint.page('target');
@@ -1186,6 +1186,20 @@ test('an event moves to another calendar of its account; a repeating one goes as
     const gyms = async (date: string) => (await setpoint.api<ItemsOut>('GET', `/items?from=${date}&to=${new Date(Date.parse(`${date}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)}`)).items
       .filter(item => item.title === 'Gym').map(item => item.calendar_id);
     assert.deepEqual([await gyms('2026-10-02'), await gyms('2026-10-07'), await gyms('2026-10-30')], [[classes], [classes], [classes]]);
+
+    // Nor can one occurrence take a repeat of its own: Daily from Oct 14 on.
+    await chip(page, '2026-10-14', 'Gym').click();
+    await page.locator('.fd').waitFor();
+    await page.keyboard.press('e');
+    await page.getByRole('button', {name: 'Repeat'}).click();
+    await page.getByRole('menuitemradio', {name: 'Daily'}).click();
+    await page.getByRole('button', {name: 'Save'}).click();
+    await page.locator('.scope-pop .ropt.on', {hasText: 'This and following'}).waitFor();
+    assert.deepEqual(await page.locator('.scope-pop .ropt-label').allTextContents(), ['This and following', 'All events']);
+    await page.keyboard.press('Enter');
+    await page.locator('.editor').waitFor({state: 'detached'});
+    await settled(setpoint, '2026-10-14');
+    assert.deepEqual([await gyms('2026-10-13'), await gyms('2026-10-14'), await gyms('2026-10-15')], [[], [classes], [classes]]);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

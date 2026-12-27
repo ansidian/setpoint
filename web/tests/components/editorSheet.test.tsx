@@ -1,8 +1,8 @@
 // The phone's editor sheet (app/phone/EditorSheet.tsx) at 375 × 812, the server faked at fetch: a
 // new item opens as "New event" with Cancel and Create in the top bar, Create waiting for a title
 // and sending what the line read; an item opens as "Edit event" with Save; a repeating event's Save
-// asks This event, This and following or All events in the sheet, the top bar's action waiting
-// meanwhile; Cancel and Esc close it with nothing sent, Cancel on words typed asking Keep editing or
+// asks This event, This and following or All events in the sheet (a new repeat only the last two),
+// the top bar's action waiting meanwhile; Cancel and Esc close it with nothing sent, Cancel on words typed asking Keep editing or
 // Discard first. Edit opens with no row over its fields and the keyboard down. An event's All day is
 // a switch above Starts. Its fields are 16 px, so iOS doesn't zoom in on them, and its date picker
 // fits the screen. A chip's × leaves focus in the editor, so its keys still work. A repeating event's Delete asks Delete this event, Delete future events or Delete
@@ -184,6 +184,30 @@ test('a repeating event\'s Save asks which of its events, the top bar\'s action 
   await expect.element(sheet('Edit event')).not.toBeInTheDocument();
   await expect.poll(() => sent.map(one => one.at)).toEqual(['PATCH /api/items/1']);
   expect(sent[0]!.body).toMatchObject({changes: {title: 'Gym class'}, scope: 'all'});
+});
+
+test('a repeating event\'s new repeat is for This and following or All events; put back as it was, This event is offered again', async () => {
+  const sent = server();
+  await render(<PhoneSheets />);
+  openEditorSheet({kind: 'event', date: '2026-10-07', item: {...GYM, recurrence: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'}});
+  const which = page.getByRole('radiogroup', {name: 'Which events'});
+  const repeat = async (name: string) => {
+    await userEvent.click(page.getByRole('button', {name: 'Repeat'}));
+    await userEvent.click(page.getByRole('menuitemradio', {name, exact: true}));
+  };
+  await userEvent.fill(page.getByLabelText('Title'), 'Gym class');
+  await userEvent.click(sheet('Edit event').getByRole('button', {name: 'Save'}));
+  await expect.element(which.getByRole('radio', {name: /^This event/})).toBeChecked();
+  // The repeat changed while it asks: the choice picked goes, and the next one is picked.
+  await repeat('Daily');
+  await expect.element(which.getByRole('radio', {name: /^This and following/})).toBeChecked();
+  expect(which.getByRole('radio').elements()).toHaveLength(2);
+  await repeat('Every weekday');
+  await expect.element(which.getByRole('radio', {name: /^This event/})).toBeChecked();
+  await repeat('Daily');
+  await userEvent.click(page.getByRole('button', {name: 'Save', exact: true}));
+  await expect.poll(() => sent.map(one => one.at)).toEqual(['PATCH /api/items/1']);
+  expect(sent[0]!.body).toEqual({changes: {title: 'Gym class', recurrence: 'RRULE:FREQ=DAILY'}, scope: 'following', occurrence_start: '2026-10-07T14:00:00.000Z'});
 });
 
 /** Each day and time field shows its whole value, at 16 px or more, as do the rest of the sheet's fields. */

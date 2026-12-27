@@ -3,7 +3,7 @@
 // it becomes, what it was struck under it, and which of a recurring event's events change; Save
 // sends only the changed fields with its scope and occurrence. Edit opens the full card in its place
 // with Alfred's changes filled in and marked, Cancel comes back to the chip, and the card's Save
-// sends only what differs from the item. Nothing is sent before Create or Save, and either one
+// sends only what differs from the item, a new repeat never for This event. Nothing is sent before Create or Save, and either one
 // going through tells the server the proposal was acted on. What Alfred set beyond the title, day,
 // times and place shows on one line (a change's was-line struck), and in the full card marked as
 // his. A new task with a day has Remind me instead, on the chip and its card: it sends only the
@@ -149,6 +149,20 @@ test('Edit opens the card with the change filled in and marked as Alfred\'s; Can
   // A recurring event asks which of its events, Alfred's choice already picked.
   await page.getByRole('button', {name: /^Save/}).click();
   await expect.poll(() => sent).toEqual([{method: 'PATCH', path: '/items/7', body: {changes: {all_day: false, start_date: null, end_date: null, ...MOVED}, scope: 'this', occurrence_start: GYM_START}}, acted()]);
+});
+
+test('Alfred\'s change to one event, given a new repeat in the full card, is for This and following or All events', async () => {
+  await show(CHANGE);
+  await page.getByRole('region', {name: 'Proposal: change event'}).getByRole('button', {name: 'Edit'}).click();
+  const card = page.getByRole('form', {name: 'Proposal: change event'});
+  await card.getByRole('button', {name: 'Repeat'}).click();
+  await page.getByRole('menuitemradio', {name: 'Daily'}).click();
+  await card.getByRole('button', {name: /^Save/}).click();
+  const which = page.getByRole('radiogroup', {name: 'Which events'});
+  await expect.element(which.getByRole('radio', {name: /^This and following/})).toBeChecked();
+  expect(which.getByRole('radio').elements()).toHaveLength(2);
+  await page.getByRole('button', {name: /^Save/}).click();
+  await expect.poll(() => sent).toEqual([{method: 'PATCH', path: '/items/7', body: {changes: {all_day: false, start_date: null, end_date: null, ...MOVED, recurrence: 'RRULE:FREQ=DAILY'}, scope: 'following', occurrence_start: GYM_START}}, acted()]);
 });
 
 const SET: ProposalOut = {

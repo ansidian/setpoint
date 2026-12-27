@@ -43,6 +43,16 @@ export function calendarMoveChoices(from: string, calendar: string): ScopeChoice
   ];
 }
 
+/**
+ * The choices when a recurring event is saved from the editor. One occurrence can't have a rule of
+ * its own at Google, so a change to the repeat (`ruled`) doesn't offer This event either. A move to
+ * another calendar (its name) has its own two.
+ */
+export function saveChoices({from, to, ruled, calendar}: {from: string; to: string; ruled: boolean; calendar: string | null}): ScopeChoice[] {
+  if (calendar !== null) return calendarMoveChoices(from, calendar);
+  return scopeChoices(from, to).filter(choice => !ruled || choice.scope !== 'this');
+}
+
 /** The drop prompt's line: "Gym · Wed, Oct 7 → Thu, Oct 8 · 7:00 AM" (a task or all-day event has no time). */
 export function moveLine(title: string, from: string, to: string, startsAt: string | null, timeZone: string): string {
   return [title, `${dayTitle(from)} → ${dayTitle(to)}`, startsAt ? clockTime(startsAt, timeZone) : null].filter(Boolean).join(' · ');
