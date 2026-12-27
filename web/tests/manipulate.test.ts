@@ -7,7 +7,7 @@ import type {CommandOut, ItemOut} from '@setpoint/shared';
 import {SEED_TIME_ZONE} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 import {agendaOverlap, conflictLine, overlapsWith, shortDuration, spanOf, timelineLabels, timelineWindow} from '../src/logic/conflict.ts';
-import {asRetried, canMove, copyOf, droppedOn, dropChange, dropLabel, edgeScroll, deletes, failedFrom, failedTitle, inverseOf, pasteOn, pendingItem, selectWith, checkWhileHeld, withCreating, withHeldDone} from '../src/logic/manipulate.ts';
+import {asRetried, canMove, copyOf, droppedOn, dropChange, dropLabel, edgeScroll, deletes, failedFrom, failedTitle, inverseOf, pasteOn, pendingItem, selectWith, checkWhileHeld, undoOf, withCreating, withHeldDone} from '../src/logic/manipulate.ts';
 import type {Creating} from '../src/logic/manipulate.ts';
 import {calendarMoveChoices, moveLine, saveChoices, scopeChoices} from '../src/logic/scope.ts';
 
@@ -282,6 +282,17 @@ describe('a create drawn at once, and ⌘Z', () => {
     ['a colour', dinner, {colour: 'basil'}, {colour: null}],
     ['an edit', dinner, {title: 'Dinner', place: null}, {title: 'Dinner with Sam', place: 'Blue Door'}],
   ] as const)('%s puts back what it changed, and only that', (_name, before, changes, back) => expect(inverseOf(before, changes)).toEqual(back));
+  const daily = 'RRULE:FREQ=DAILY';
+  const holiday = item({title: 'Holiday', all_day: true, start_date: '2026-10-09', end_date: '2026-10-10'});
+  const later = {starts_at: at('2026-10-10', '19:00'), ends_at: at('2026-10-10', '21:00')};
+  test.each([
+    ['an edit: the event\'s own', dinner, {title: 'Dinner'}, {changes: {title: 'Dinner with Sam'}, scope: 'this', occurrence_start: null}],
+    ['a repeat given: off the whole series, from its first day', dinner, {recurrence: daily}, {changes: {recurrence: null}, scope: 'all', occurrence_start: dinner.starts_at}],
+    ['a repeat given with a move: from the first day it was given', dinner, {...later, recurrence: daily}, {changes: {starts_at: dinner.starts_at, ends_at: dinner.ends_at, recurrence: null}, scope: 'all', occurrence_start: later.starts_at}],
+    ['a change to a recurring event: none', gym, {title: 'Gym class'}, null],
+    ['a repeat given to an all-day event: none', holiday, {recurrence: daily}, null],
+    ['an all-day event\'s other change', holiday, {title: 'Day off'}, {changes: {title: 'Holiday'}, scope: 'this', occurrence_start: null}],
+  ] as const)('Undo of %s', (_name, before, changes, back) => expect(undoOf(before, changes)).toEqual(back));
 });
 
 describe('multi-select', () => {

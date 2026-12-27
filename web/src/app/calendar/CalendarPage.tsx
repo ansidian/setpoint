@@ -29,7 +29,7 @@ import {CALENDARS_PATH, completeItem, SETTINGS_PATH, createItems, createSubtask,
 import {addMonths, dayTitle, FIRST_WEEK, hiddenOn, itemDays, itemKey, itemsByDay, monthOf, monthTopRow, timeRange, weekIndex} from '../../logic/calendar.ts';
 import type {Rect} from '../../logic/calendar.ts';
 import {addDays, localDate, monthName} from '../../logic/format.ts';
-import {asRetried, checkWhileHeld, copyOf, dayOf, deletes, dropChange, inverseOf, isDoneOccurrence, movedItem, pasteOn, pendingItem, selectWith, withCreating, withHeldDone} from '../../logic/manipulate.ts';
+import {asRetried, checkWhileHeld, copyOf, dayOf, deletes, dropChange, isDoneOccurrence, movedItem, pasteOn, pendingItem, selectWith, undoOf, withCreating, withHeldDone} from '../../logic/manipulate.ts';
 import type {Creating} from '../../logic/manipulate.ts';
 import type {Deleting, HeldDone} from '../../logic/manipulate.ts';
 import {DONE_HELD_MS} from '../../logic/today.ts';
@@ -660,14 +660,16 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   /**
    * Shows `item` changed at once, sends the change, and lets the server's answer take over, saying
    * so when `line` is given. A change to a single item can be undone (the toast's Undo or ⌘Z). One to
-   * a recurring event's occurrences can't.
+   * a recurring event's occurrences can't, nor a repeat given to an all-day event.
    */
   const send = (item: ItemOut, changes: ItemChanges, scope: RecurringScope, what: string, line: string | null, undoing = false) => {
     const moved = movedItem(item, changes);
     setSending(map => new Map(map).set(item.key, sending(moved)));
     void updateItem(item.id, {changes, scope, occurrence_start: item.occurrence_start})
       .then(() => {
-        if (!undoing) said(line, item.recurring ? null : () => send(moved, inverseOf(item, changes), 'this', 'Failed to undo', null, true));
+        if (undoing) return;
+        const back = undoOf(item, changes);
+        said(line, back && (() => send({...moved, occurrence_start: back.occurrence_start}, back.changes, back.scope, 'Failed to undo', null, true)));
       })
       .catch(toastFailure(what))
       .finally(() => setSending(map => {

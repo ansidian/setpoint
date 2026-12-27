@@ -9,7 +9,7 @@ import {after} from 'node:test';
 import type {CommandOut, ItemOut, ItemsOut} from '@setpoint/shared';
 import type {Page} from 'playwright-core';
 import {UNDO_MS} from '../../src/app/toast.ts';
-import {cleanUp, rested, startSetpoint, test, until} from './harness.ts';
+import {cleanUp, drawn, rested, startSetpoint, test, until} from './harness.ts';
 import type {Setpoint} from './harness.ts';
 
 after(cleanUp);
@@ -1239,6 +1239,45 @@ test('Does not repeat ends a series: This and following keeps the one opened fro
     await page.locator('.editor').waitFor({state: 'detached'});
     await settled(setpoint, '2026-10-07');
     assert.deepEqual(await gyms(), [['2026-10-07', null], ['2026-10-14', null]]);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
+test('⌘Z takes back a repeat given to a one-off event: a single event again on its first day, as it was before the save', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await openCalendar(page, setpoint.base);
+    const dentists = async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-01&to=2026-10-24')).items
+      .filter(item => item.title.startsWith('Dentist')).map(({title, starts_at, ends_at, recurrence}) => ({title, starts_at, ends_at, recurrence}));
+    const before = await dentists();
+    assert.equal(before.length, 1);
+    await chip(page, '2026-10-07', 'Dentist').click();
+    await page.locator('.fd').waitFor();
+    await page.keyboard.press('e');
+    await page.locator('.editor[aria-label="Edit event"]').waitFor();
+    // Saved with a new title and time too, so the first day's start isn't the one it had.
+    await page.getByLabel('Title', {exact: true}).fill('Dentist visits');
+    const start = page.getByLabel('Start', {exact: true});
+    await start.fill('4pm');
+    await start.press('Enter');
+    await page.getByRole('button', {name: 'Repeat'}).click();
+    await page.getByRole('menuitemradio', {name: 'Daily'}).click();
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH');
+    await page.getByRole('button', {name: 'Save'}).click();
+    await drawn(page, await saved);
+    await chip(page, '2026-10-08', 'Dentist visits').waitFor();
+    await settled(setpoint, '2026-10-07');
+    const series = await dentists();
+    assert.deepEqual([series.length, series[0]!.starts_at], [17, '2026-10-07T23:00:00.000Z']);
+
+    await page.keyboard.press('Meta+z');
+    await until('a single event again', dentists, list => list.length === 1);
+    await settled(setpoint, '2026-10-07');
+    assert.deepEqual(await dentists(), before);
+    await chip(page, '2026-10-08', 'Dentist').waitFor({state: 'detached'});
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
     await setpoint.stop();

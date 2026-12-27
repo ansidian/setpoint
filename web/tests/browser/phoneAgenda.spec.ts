@@ -311,6 +311,34 @@ test('Edit saves in the sheet, its Undo putting the item back; a repeating event
   }
 });
 
+test('Undo of a repeat given to a one-off event makes it a single event again, on its first day', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await agenda(setpoint);
+    const dentists = async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-10-01&to=2026-10-24')).items
+      .filter(item => item.title === 'Dentist').map(({starts_at, ends_at, recurrence}) => ({starts_at, ends_at, recurrence}));
+    const before = await dentists();
+    assert.equal(before.length, 1);
+    await openDetail(page, 'Dentist');
+    await page.locator('.ph-detail').getByRole('button', {name: 'Edit'}).tap();
+    const sheet = page.getByRole('dialog', {name: 'Edit event'});
+    await sheet.waitFor();
+    await sheet.getByRole('button', {name: 'Repeat'}).tap();
+    await page.getByRole('menuitemradio', {name: 'Daily'}).tap();
+    await sheet.getByRole('button', {name: 'Save'}).tap();
+    await sheet.waitFor({state: 'detached'});
+    const toast = await holdToast(page);
+    await toast.getByText('Saved Dentist').waitFor();
+    await until('it repeats', dentists, list => list.length === 17);
+    await toast.getByRole('button', {name: 'Undo'}).tap();
+    await until('a single event again', dentists, list => list.length === 1);
+    assert.deepEqual(await dentists(), before);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
 test('a task\'s ring in its detail completes it, and its done check reopens it, each with Undo', async () => {
   const setpoint = await startSetpoint({clock: 'frozen'});
   try {

@@ -164,6 +164,20 @@ export function inverseOf(item: ItemOut, changes: ItemChanges): ItemChanges {
 }
 
 /**
+ * What Undo sends to take `changes` back off `item`, as it was before them. A repeat given to a
+ * one-off event comes off the series as a whole, from its first day, which stays. Null when there's
+ * no Undo: a change to a recurring event's occurrences, or a repeat given to an all-day event, as
+ * how one repeats can't be changed here.
+ */
+export function undoOf(item: ItemOut, changes: ItemChanges): {changes: ItemChanges; scope: RecurringScope; occurrence_start: string | null} | null {
+  if (item.recurring) return null;
+  const back = inverseOf(item, changes);
+  if (item.kind !== 'event' || !changes.recurrence) return {changes: back, scope: 'this', occurrence_start: null};
+  const saved = movedItem(item, changes);
+  return saved.all_day ? null : {changes: back, scope: 'all', occurrence_start: saved.starts_at};
+}
+
+/**
  * A new item like `item`, `days` days later (Clone is 0, Paste is the distance to the day pasted
  * on). A copy of one occurrence is an event of its own: it doesn't repeat. Given now, it keeps only
  * the reminders still to come where it lands.

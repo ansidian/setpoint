@@ -9,7 +9,7 @@
 import type {CommandOut, ItemChanges, ItemCreateInput, ItemOut, RecurringScope} from '@setpoint/shared';
 import {useSyncExternalStore} from 'react';
 import {completeItem, createItems, deleteItem, updateItem} from '../../api/items.ts';
-import {deletes, inverseOf} from '../../logic/manipulate.ts';
+import {deletes, undoOf} from '../../logic/manipulate.ts';
 import type {Deleting} from '../../logic/manipulate.ts';
 import {dismissToast, showToast, toastFailure} from '../toast.ts';
 
@@ -124,15 +124,17 @@ export function createFromSheet(input: ItemCreateInput, onDone?: () => void, onM
 
 /**
  * The editor sheet's Save: says so, with Undo putting the item back as it was. A change to a
- * repeating event's occurrences can't be undone, as on the desktop: the line alone.
+ * repeating event's occurrences can't be undone, nor a repeat given to an all-day event, as on the
+ * desktop: the line alone.
  */
 export function saveFromSheet(item: ItemOut, changes: ItemChanges, scope: RecurringScope, onDone?: () => void) {
   void updateItem(item.id, {changes, scope, occurrence_start: item.occurrence_start}).then(() => {
     onDone?.();
     const line = changes.due_date === null ? `Took the date off ${item.title}` : `Saved ${changes.title ?? item.title}`;
-    showToast(line, item.recurring ? null : {
+    const back = undoOf(item, changes);
+    showToast(line, back && {
       label: 'Undo',
-      run: () => void updateItem(item.id, {changes: inverseOf(item, changes), scope: 'this', occurrence_start: null}).catch(toastFailure('Failed to undo')),
+      run: () => void updateItem(item.id, back).catch(toastFailure('Failed to undo')),
     });
   }, toastFailure('Failed to change'));
 }
