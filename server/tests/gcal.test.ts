@@ -91,6 +91,18 @@ describe('a series\' lines', () => {
     ['not moved, its rule alone changed', [local('EXDATE', '20261012T090000'), 'RDATE:20261017T160000Z'], from('RRULE:FREQ=WEEKLY;BYDAY=TU,TH'), [local('EXDATE', '20261012T090000'), 'RDATE:20261017T160000Z']],
     ['a second rule ended before an occurrence, moved earlier', ['RRULE:FREQ=DAILY;UNTIL=20261008T155959Z'], eight, ['RRULE:FREQ=DAILY;UNTIL=20261008T145959Z']],
   ])('moved whole: %s', (_, lines, after, moved) => expect(linesMoved([WEEKDAY, ...lines], from(WEEKDAY), after)).toEqual([after.rule, ...moved]));
+
+  const EXTRA = local('RDATE', '20261017T130000');
+  test.each([
+    ['takes the new time', [], ['2026-10-20', '09:00'], ten, [local('EXDATE', '20261020T100000')]],
+    ['once, when it\'s a day off already', [local('EXDATE', '20261020T090000')], ['2026-10-20', '09:00'], ten, [local('EXDATE', '20261020T100000')]],
+    ['of an extra day, which moves', [EXTRA], ['2026-10-17', '13:00'], ten, [local('RDATE', '20261017T140000'), local('EXDATE', '20261017T140000')]],
+    ['from before the series last moved, says nothing now', [], ['2026-10-20', '08:00'], ten, []],
+    ['on a day the series doesn\'t have, says nothing', [], ['2026-10-18', '09:00'], ten, []],
+    ['of a series that isn\'t moved, stays Google\'s own', [], ['2026-10-20', '09:00'], from(WEEKDAY), []],
+  ] as [string, string[], [string, string], ReturnType<typeof from>, string[]][])('a day deleted on its own %s', (_, lines, [date, time], after, moved) => {
+    expect(linesMoved([WEEKDAY, ...lines], from(WEEKDAY), after, [zoned(date, time)])).toEqual([WEEKDAY, ...moved]);
+  });
 });
 
 describe('the mirror', () => {

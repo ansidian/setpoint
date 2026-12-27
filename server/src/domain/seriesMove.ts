@@ -36,6 +36,19 @@ function dayTest({rule, startsAt, zone}: TimedSeries): ((date: string) => boolea
   return date => occurrenceDates(endless, start, date, addDays(date, 1)).length > 0;
 }
 
+/**
+ * Whether a series has an occurrence starting then. One deleted on its own counts as a day off only
+ * while it does: Google can still hold a deletion from before the series last moved, at its old start.
+ */
+export function occursAt({rule, startsAt, zone}: TimedSeries, at: string): boolean {
+  const day = localDay(at, zone);
+  if (Date.parse(zonedInstant(day, localTime(startsAt, zone), zone)) !== Date.parse(at)) return false;
+  const parsed = parseRule(rule, until => localDay(until, zone));
+  // A rule the expander doesn't cover: its time is all there is to go by.
+  if (!parsed) return true;
+  return occurrenceDates(parsed, localDay(startsAt, zone), day, addDays(day, 1)).length > 0 && (!parsed.untilAt || Date.parse(at) <= Date.parse(parsed.untilAt));
+}
+
 export function seriesMove(before: TimedSeries, after: TimedSeries): SeriesMove {
   const [oldTime, newTime] = [localTime(before.startsAt, before.zone), localTime(after.startsAt, after.zone)];
   const days = daysBetween(localDay(before.startsAt, before.zone), localDay(after.startsAt, after.zone));

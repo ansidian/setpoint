@@ -8,7 +8,7 @@ import {LEAVE_BUFFER_MAX} from '@setpoint/shared';
 import {eventColourOf} from '../../domain/colours.ts';
 import type {EventLabels} from '../../domain/colours.ts';
 import {parseRule} from '../../domain/recurrence.ts';
-import {seriesMove, untilMoved} from '../../domain/seriesMove.ts';
+import {occursAt, seriesMove, untilMoved} from '../../domain/seriesMove.ts';
 import type {SeriesMove, TimedSeries} from '../../domain/seriesMove.ts';
 import {addDays, localDay, localTime, zonedInstant} from '../../domain/time.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
@@ -211,6 +211,17 @@ function mapDates(line: string, change: (date: string, zone: string | null) => s
   return dates.length ? `${line.slice(0, colon)}:${dates.join(',')}` : null;
 }
 
+/** The moments an EXDATE or RDATE line names, a period's by its start. A date alone names none. */
+function datesOf(line: string, zone: string): number[] {
+  const moments: number[] = [];
+  mapDates(line, (date, own) => {
+    const [, y, m, d, hh, mm, utc] = LINE_DATE.exec(date.split('/')[0]!) ?? [];
+    if (hh !== undefined) moments.push(Date.parse(utc ? `${y}-${m}-${d}T${hh}:${mm}:00.000Z` : zonedInstant(`${y}-${m}-${d}`, `${hh}:${mm}`, own ?? zone)));
+    return date;
+  });
+  return moments;
+}
+
 const holdsDates = (line: string) => /^(EXDATE|RDATE)[;:]/.test(line);
 
 /** Whether a line's date is at or after an occurrence. One this can't read counts as after it. */
@@ -269,13 +280,17 @@ export function deletedLine(starts: string[], zone: string, days?: number): stri
 /**
  * A series' lines once all of it changes: its new rule, and the days off, extra days and other
  * rules moved with it. One that isn't moved keeps them as they are, so a retry after Google took the
- * change moves nothing twice.
+ * change moves nothing twice. `deleted` are the starts of occurrences deleted on their own, which
+ * Google keeps at those starts, so a series that moves takes each as a day off.
  */
-export function linesMoved(lines: string[] | undefined, before: Omit<TimedSeries, 'rule'>, after: TimedSeries): string[] {
+export function linesMoved(lines: string[] | undefined, before: Omit<TimedSeries, 'rule'>, after: TimedSeries, deleted: string[] = []): string[] {
   const rule = lines?.find(line => line.startsWith('RRULE:')) ?? after.rule;
   const was = {...before, rule};
   const move = seriesMove(was, after);
-  return withRule(lines?.map(line => {
+  const held = (kind: string) => new Set((lines ?? []).filter(line => line.startsWith(kind)).flatMap(line => datesOf(line, before.zone)));
+  const [off, extra] = [held('EXDATE'), held('RDATE')];
+  const gone = move.moved ? deleted.filter(start => !off.has(Date.parse(start)) && (extra.has(Date.parse(start)) || occursAt(was, start))) : [];
+  return withRule([...(lines ?? []), ...deletedLine(gone, before.zone)].map(line => {
     if (line.startsWith('RRULE:')) return untilMoved(line, was, after);
     if (!holdsDates(line)) return line;
     return mapDates(line, (date, own) => dateMoved(date, own, {from: before.zone, to: after.zone, move}, line.startsWith('EXDATE') ? move.daysOff : () => move.days))!;

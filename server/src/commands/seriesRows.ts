@@ -2,7 +2,7 @@
 // of its own (server/src/providers/gcal/sync.ts), so All events and This and following change those
 // rows with the series, as Google will:
 // - An occurrence changed or deleted on its own keeps what it has (Google keeps an exception's
-//   changes when its series changes). A new series (This and following) starts without the changes,
+//   changes when its series changes). One deleted stays off when the series moves. A new series (This and following) starts without the changes,
 //   and with the deleted days as its days off.
 // - The mirror holds no EXDATE or RDATE. The days off are the old rule's days with no row, and the
 //   extra days are the rows off the rule.
@@ -12,7 +12,7 @@
 // day) stay where they are until Google's instances come in.
 import type * as t from '../db/schema.ts';
 import {occurrenceDates, parseRule} from '../domain/recurrence.ts';
-import {seriesMove} from '../domain/seriesMove.ts';
+import {occursAt, seriesMove} from '../domain/seriesMove.ts';
 import {addDays, daysBetween, localDay, localTime, zonedInstant} from '../domain/time.ts';
 
 type ItemRow = typeof t.items.$inferSelect;
@@ -71,7 +71,7 @@ function readDays(rows: ItemRow[], before: ItemRow, zone: string) {
   const dates = rows.map(day).sort();
   const [first, last] = [dates[0], dates.at(-1)];
   const old = first === undefined ? null : ruleStarts(before, zone, first, addDays(last!, 1));
-  const shown = new Set(dates);
+  const shown = new Set(rows.filter(row => !row.cancelled).map(day));
   return {
     day, old,
     off: old ? [...old.keys()].filter(date => !shown.has(date)) : [],
@@ -89,7 +89,8 @@ function windowOf(first: string | undefined, last: string | undefined, {now}: Se
 
 /**
  * All events: `after` is the series once changed and `fields` what each occurrence takes beside its
- * time.
+ * time. A series drawn by its rule comes here when it moves with days deleted on their own, which are
+ * its days off from then on. It has rows only for its exceptions, and the rest are made.
  */
 export function planAll(rows: ItemRow[], before: ItemRow, after: ItemRow, fields: Partial<ItemRow>, localId: () => string, clock: SeriesClock): SeriesPlan {
   const plan: SeriesPlan = {updates: [], removes: [], creates: [], expanded: true};
@@ -107,34 +108,37 @@ export function planAll(rows: ItemRow[], before: ItemRow, after: ItemRow, fields
     return plan;
   }
   const {day, old, off, isExtra, first, last} = readDays(rows, before, oldZone);
-  const move = seriesMove({rule: before.recurrence!, startsAt: before.startsAt!, zone: oldZone}, {rule: after.recurrence!, startsAt: after.startsAt!, zone});
+  const was = {rule: before.recurrence!, startsAt: before.startsAt!, zone: oldZone};
+  const move = seriesMove(was, {rule: after.recurrence!, startsAt: after.startsAt!, zone});
   const extra = rest.filter(isExtra);
   const regular = rest.filter(row => !isExtra(row));
   const place = (row: ItemRow, start: string) => {
     const at = {startsAt: start, endsAt: endOf(start, after), timeZone: after.timeZone, originalStart: start};
     plan.updates.push({row, set: {...fields, ...at, ...(start === row.originalStart ? {} : {providerId: localId(), etag: null})}});
   };
-  if (before.recurrence === after.recurrence && !move.days) {
-    for (const row of rest) place(row, move.instant(row.originalStart!, 0));
-    return plan;
-  }
-  const next = ruleStarts(after, zone, ...windowOf(first, last, clock, zone));
-  if (!old || !next || first === undefined) {
-    keepDays(rest);
-    return plan;
-  }
-  // The extra days and the days off move with the series, as its lines at Google do.
   const taken = new Set(own.map(row => row.originalStart));
-  for (const row of extra) {
-    const start = move.instant(row.originalStart!, move.days);
+  const placeOnce = (row: ItemRow, start: string) => {
     if (taken.has(start)) plan.removes.push(row);
     else place(row, start);
     taken.add(start);
+  };
+  if (before.expanded && before.recurrence === after.recurrence && !move.days) {
+    for (const row of rest) placeOnce(row, move.instant(row.originalStart!, 0));
+    return plan;
   }
-  const daysOff = new Set([...off.map(date => addDays(date, move.daysOff(date))), ...own.map(day)]);
+  const {id: _id, ...base} = after;
+  const next = ruleStarts(after, zone, ...windowOf(first, last, clock, zone));
+  if (!old || !next || first === undefined) {
+    keepDays(rest);
+    if (!before.expanded) plan.creates.push(occurrence(base, after, after.startsAt!, localId()));
+    return plan;
+  }
+  // The extra days and the days off move with the series, as its lines at Google do.
+  for (const row of extra) placeOnce(row, move.instant(row.originalStart!, move.days));
+  const deleted = own.filter(row => row.cancelled && occursAt(was, row.originalStart!)).map(day);
+  const daysOff = new Set([...[...(before.expanded ? off : []), ...deleted].map(date => addDays(date, move.daysOff(date))), ...own.filter(row => !row.cancelled).map(day)]);
   const wanted = new Map([...next].filter(([date, start]) => !daysOff.has(date) && !taken.has(start)));
   assign(regular, wanted, day, move.days, place, row => plan.removes.push(row));
-  const {id: _id, ...base} = after;
   for (const start of wanted.values()) plan.creates.push(occurrence(base, after, start, localId()));
   return plan;
 }

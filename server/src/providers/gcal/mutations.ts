@@ -12,7 +12,8 @@
 // lose half. The trim keeps EXDATE lines, and the new
 // series takes the EXDATEs and RDATEs from its start on, and an EXDATE for each day deleted on its
 // own (at Google a cancelled occurrence of the old one). "All events" shifts the series by the moved occurrence's
-// change instead of moving its start to that occurrence, its EXDATEs and RDATEs with it. Times are written in the event's own zone.
+// change instead of moving its start to that occurrence, its EXDATEs and RDATEs with it
+// and an EXDATE for each day deleted on its own. Times are written in the event's own zone.
 import {createHash} from 'node:crypto';
 import {colourShade, googleColourLabel, isGoogleColour} from '@setpoint/shared';
 import type {CalendarColour, GoogleColour, ItemChanges, RecurringScope} from '@setpoint/shared';
@@ -218,6 +219,10 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
     return;
   }
 
+  // The series' occurrences deleted on their own, as the mirror held them before the change, so a
+  // retry has the same ones.
+  const deleted = ((command.previous as Previous | null)?.items ?? []).filter(row => row.recurringItemId === target.id && row.cancelled).map(row => row.originalStart!).sort();
+
   // A single event, or a whole series ("All events", or "This and following" from its first).
   if (!target.recurrence || !occurrenceStart || !split) {
     let etag = target.etag;
@@ -239,7 +244,7 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
       const current = await api.getEvent(calendarId, target.providerId);
       const zone = target.timeZone ?? store.timeZone;
       body.recurrence = current.start?.dateTime && target.startsAt
-        ? linesMoved(current.recurrence, {startsAt: toInstant(current.start.dateTime), zone: current.start.timeZone ?? zone}, {rule: target.recurrence, startsAt: target.startsAt, zone})
+        ? linesMoved(current.recurrence, {startsAt: toInstant(current.start.dateTime), zone: current.start.timeZone ?? zone}, {rule: target.recurrence, startsAt: target.startsAt, zone}, deleted)
         : withRule(current.recurrence, target.recurrence);
       // A first try Google took, its answer lost, moved the etag on. It's done already.
       if (current.etag !== etag && holds(current, body)) {
@@ -273,8 +278,6 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   const home = calendarOf(store, series);
   const zone = target.timeZone ?? store.timeZone;
   const seriesColour = series.colour ? await colourOf(store, api, home, series.colour, {lenient: home.id !== calendar.id}) : NO_COLOUR;
-  // As the mirror held them before the change, so a retry has the same ones once the old series has ended.
-  const deleted = ((command.previous as Previous | null)?.items ?? []).filter(row => row.recurringItemId === target.id && row.cancelled).map(row => row.originalStart!).sort();
   const daysOff = series.allDay ? [] : deletedLine(deleted, zone);
   const recurrence = [series.recurrence!, ...linesFrom([...lines, ...daysOff], occurrenceStart, series.startsAt!, zone, series.recurrence!),
     ...(series.allDay ? deletedLine(deleted, zone, daysBetween(localDay(occurrenceStart, zone), series.startDate!)) : [])];

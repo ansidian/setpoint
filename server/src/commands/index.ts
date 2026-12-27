@@ -232,15 +232,15 @@ export interface SeriesChange {
 /**
  * The items a waiting or failed change to a series Google expands holds, beside its target: the
  * occurrences are rows of their own, and the series itself isn't drawn, so they show the change. A
- * series drawn by its rule has such rows too once This and following splits it with days deleted.
+ * series drawn by its rule has such rows too once it's moved or split with days deleted.
  */
 export function seriesChanges(store: Store): Map<number, SeriesChange> {
   const changes = new Map<number, SeriesChange>();
   for (const command of activeCommands(store, 'item')) {
     const previous = command.previous as Previous | null;
     if (command.kind !== 'item_update' || command.payload.scope === undefined) continue;
-    const split = command.payload.scope === 'following' && (previous?.created?.length ?? 0) > 0;
-    if (!previous?.items?.some(item => (item.id === command.targetId && item.expanded) || (split && item.recurringItemId === command.targetId))) continue;
+    const made = command.payload.scope !== 'this' && (previous?.created?.length ?? 0) > 0;
+    if (!previous?.items?.some(item => (item.id === command.targetId && item.expanded) || (made && item.recurringItemId === command.targetId))) continue;
     for (const item of previous.items) changes.set(item.id, {command, before: item});
     for (const id of previous.created ?? []) changes.set(id, {command, before: null});
     changes.delete(command.targetId);

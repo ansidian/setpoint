@@ -8,7 +8,7 @@ import type {ItemChanges, ItemWhen, RecurringScope} from '@setpoint/shared';
 import {and, eq, gte, inArray, isNotNull, isNull, sql} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {ruleFor} from '../domain/recurrence.ts';
-import {untilMoved} from '../domain/seriesMove.ts';
+import {occursAt, untilMoved} from '../domain/seriesMove.ts';
 import {addDays, daysBetween, localDay, localTime, weekday, zonedInstant} from '../domain/time.ts';
 import {invalid} from '../errors.ts';
 import {transaction} from '../store.ts';
@@ -170,7 +170,11 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
 
   if (scope === 'all' || occurrenceStart === item.startsAt) {
     const after = {...columns, startsAt, endsAt: new Date(Date.parse(startsAt) + duration).toISOString(), recurrence: rule};
-    if (item.expanded) return changeExpandedSeries(store, item, after, columns, previousWhen);
+    // Moved with days deleted on their own, the series takes them as days off, and Google expands it from then on.
+    const series = {rule: item.recurrence, startsAt: item.startsAt, zone: oldZone};
+    const daysOff = !item.expanded && moved && !columns.allDay && store.db.select().from(t.items).where(and(eq(t.items.recurringItemId, item.id), eq(t.items.cancelled, true))).all()
+      .some(row => occursAt(series, row.originalStart!));
+    if (item.expanded || daysOff) return changeExpandedSeries(store, item, {...after, expanded: true}, columns, previousWhen);
     store.db.update(t.items).set(after).where(eq(t.items.id, item.id)).run();
     // A series moved to another calendar takes its occurrences with it, as Google's events.move does.
     const exceptions = columns.calendarId === undefined ? [] : store.db.select().from(t.items).where(eq(t.items.recurringItemId, item.id)).all();
