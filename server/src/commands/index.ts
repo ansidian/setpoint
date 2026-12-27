@@ -230,9 +230,10 @@ export interface SeriesChange {
 }
 
 /**
- * The items a waiting or failed change to a series Google expands holds, beside its target: the
- * occurrences are rows of their own, and the series itself isn't drawn, so they show the change. A
- * series drawn by its rule has such rows too once it's moved or split with days deleted.
+ * The items a waiting or failed change to a series holds, beside its target, which show the change
+ * too: the occurrences of one Google expands, as rows of their own, and what This and following made
+ * of any series (the new series, or the event that stays). A series drawn by its rule has such rows
+ * too once it's moved with days deleted.
  */
 export function seriesChanges(store: Store): Map<number, SeriesChange> {
   const changes = new Map<number, SeriesChange>();
@@ -240,7 +241,7 @@ export function seriesChanges(store: Store): Map<number, SeriesChange> {
     const previous = command.previous as Previous | null;
     if (command.kind !== 'item_update' || command.payload.scope === undefined) continue;
     const made = command.payload.scope !== 'this' && (previous?.created?.length ?? 0) > 0;
-    if (!previous?.items?.some(item => (item.id === command.targetId && item.expanded) || (made && item.recurringItemId === command.targetId))) continue;
+    if (!previous?.items?.some(item => item.id === command.targetId && (item.expanded || made))) continue;
     for (const item of previous.items) changes.set(item.id, {command, before: item});
     for (const id of previous.created ?? []) changes.set(id, {command, before: null});
     changes.delete(command.targetId);
@@ -249,15 +250,18 @@ export function seriesChanges(store: Store): Map<number, SeriesChange> {
 }
 
 /**
- * The series a waiting or failed "Does not repeat" ends, each with the start its occurrences go from
- * ('' for every one). Their rows are gone here, so a sync that still finds them at the provider
- * leaves them out.
+ * The series a waiting or failed This and following ends, or "Does not repeat" does, each with the
+ * start its occurrences go from ('' for every one). Their rows are gone here, or the new series',
+ * so a sync that still finds them at the provider leaves them out.
  */
 export function seriesEnding(store: Store): Map<number, string> {
   return new Map(activeCommands(store, 'item').flatMap(command => {
     const {changes, scope, occurrence_start: from} = command.payload as {changes?: {recurrence?: string | null}; scope?: string; occurrence_start?: string | null};
-    if (command.kind !== 'item_update' || changes?.recurrence !== null || scope === 'this') return [];
-    return [[command.targetId, (command.previous as Previous | null)?.created?.length ? from ?? '' : ''] as const];
+    if (command.kind !== 'item_update' || (scope !== 'following' && scope !== 'all')) return [];
+    const {items = [], created = []} = (command.previous ?? {}) as Previous;
+    // From its first occurrence, This and following is All events, which ends nothing by itself.
+    const split = scope === 'following' && created.length > 0 && from && items.find(item => item.id === command.targetId)?.startsAt !== from;
+    return split ? [[command.targetId, from] as const] : changes?.recurrence === null ? [[command.targetId, ''] as const] : [];
   }));
 }
 

@@ -158,8 +158,8 @@ function refuseUnsettledOccurrences(store: Store, row: ItemRow, input: ItemUpdat
   const held = seriesChanges(store).get(row.id);
   if (held) throw unsettled(held.command);
   const series = input.scope === 'this' ? undefined : row.recurringItemId === null ? row : item(store, row.recurringItemId);
-  // "Does not repeat" takes occurrences away, of a series drawn by its rule too.
-  if (!series?.expanded && input.changes.recurrence !== null) return;
+  // This and following and "Does not repeat" take occurrences away, of a series drawn by its rule too.
+  if (!series?.expanded && input.scope !== 'following' && input.changes.recurrence !== null) return;
   if (!series) return;
   const from = input.scope === 'following' ? row.originalStart ?? input.occurrence_start : null;
   const occurrences = new Set(store.db.select({id: t.items.id, originalStart: t.items.originalStart}).from(t.items).where(eq(t.items.recurringItemId, series.id)).all()

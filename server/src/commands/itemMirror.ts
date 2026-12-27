@@ -191,16 +191,11 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
     recurringItemId: null, originalStart: null, cancelled: false,
   });
   const rows = store.db.select().from(t.items).where(and(eq(t.items.recurringItemId, item.id), gte(t.items.originalStart, occurrenceStart))).all();
-  const deleted = rows.filter(row => row.cancelled);
-  // Days deleted on their own are days off of the new series, which Google then expands.
-  if (item.expanded || (deleted.length && !columns.allDay)) {
-    const series = snapshot(store, [id])[0]!;
-    const plan = planFollowing(rows, item, series, occurrenceStart, localProviderId, {now: store.now(), timeZone: store.timeZone});
-    if (plan.expanded !== series.expanded) store.db.update(t.items).set({expanded: plan.expanded}).where(eq(t.items.id, id)).run();
-    const {changed, created} = applyPlan(store, plan);
-    return {targetId: item.id, previous: {items: [...previous, ...rows], created: [id, ...created]}, previousWhen, touched: [item.id, id, ...changed, ...created]};
-  }
-  return {targetId: item.id, previous: {items: [...previous, ...deleted], created: [id]}, previousWhen, touched: [item.id, id]};
+  const series = snapshot(store, [id])[0]!;
+  const plan = planFollowing(rows, item, series, occurrenceStart, localProviderId, {now: store.now(), timeZone: store.timeZone});
+  if (plan.expanded !== series.expanded) store.db.update(t.items).set({expanded: plan.expanded}).where(eq(t.items.id, id)).run();
+  const {changed, created} = applyPlan(store, plan);
+  return {targetId: item.id, previous: {items: [...previous, ...rows], created: [id, ...created]}, previousWhen, touched: [item.id, id, ...changed, ...created]};
 }
 
 /** What an occurrence changed on its own can have of its own, beside its time. The rest is its series'. */

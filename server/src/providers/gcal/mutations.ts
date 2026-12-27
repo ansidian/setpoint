@@ -302,6 +302,9 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
     old = await api.patchEvent(calendarId, target.providerId, {recurrence: kept}, old.etag);
     claimProviderId(store, target.id, old.id, old.etag ?? null);
   }
+  // The new series has its own occurrence on the days of those changed on their own. Google's
+  // instances leave these out of a series it expands. One drawn by its rule would show both.
+  if (!target.expanded) await removeLeftovers(store, api, calendarId, {id: old.id, iCalUID: old.iCalUID ?? current.iCalUID}, occurrenceStart, command);
   if (target.expanded) await settleSeries(store, api, calendar, old, command);
   if (target.expanded || series.expanded) await settleSeries(store, api, home, inserted, command);
 }

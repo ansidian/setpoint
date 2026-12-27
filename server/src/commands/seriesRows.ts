@@ -164,7 +164,8 @@ const occurrence = (base: NewItemRow, series: ItemRow, start: string, providerId
 /**
  * This and following: `rows` are the old series' from `from` on, and `after` the new series, made.
  * They become the new series' occurrences, but for the deleted ones, which are its days off. A series
- * drawn by its rule has rows only for those and the ones changed alone, and the new one gets the rest.
+ * drawn by its rule has rows only for those and the ones changed alone. With days deleted, the new one
+ * gets the rest. With none, or once it's all-day, it's drawn by its rule too, and needs none of them.
  */
 export function planFollowing(all: ItemRow[], before: ItemRow, after: ItemRow, from: string, localId: () => string, clock: SeriesClock): SeriesPlan {
   const plan: SeriesPlan = {updates: [], removes: [], creates: [], expanded: true};
@@ -180,6 +181,11 @@ export function planFollowing(all: ItemRow[], before: ItemRow, after: ItemRow, f
   const deleted = all.filter(row => row.cancelled);
   const rows = all.filter(row => !row.cancelled);
   plan.removes.push(...deleted);
+  if (!before.expanded && (!deleted.length || after.allDay)) {
+    plan.removes.push(...rows);
+    plan.expanded = false;
+    return plan;
+  }
   const next = after.allDay ? null : ruleStarts(after, zone, ...windowOf(undefined, last, clock, zone));
 
   if (after.allDay) {
