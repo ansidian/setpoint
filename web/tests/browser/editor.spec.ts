@@ -1206,6 +1206,45 @@ test('an event moves to another calendar of its account; a repeating one goes as
   }
 });
 
+test('Does not repeat ends a series: This and following keeps the one opened from then on, All events only the one opened', async () => {
+  const setpoint = await startSetpoint({clock: 'frozen'});
+  try {
+    const page = await setpoint.page('target');
+    await openCalendar(page, setpoint.base);
+    const gyms = async () => (await setpoint.api<ItemsOut>('GET', '/items?from=2026-09-28&to=2026-10-24')).items
+      .filter(item => item.title === 'Gym').map(item => [item.starts_at!.slice(0, 10), item.recurrence]);
+    const stopRepeating = async (date: string) => {
+      await chip(page, date, 'Gym').click();
+      await page.locator('.fd').waitFor();
+      await page.keyboard.press('e');
+      await page.getByRole('button', {name: 'Repeat'}).click();
+      await page.getByRole('menuitemradio', {name: 'Does not repeat'}).click();
+      await page.getByRole('button', {name: 'Save'}).click();
+      await page.locator('.scope-pop .ropt.on', {hasText: 'This and following'}).waitFor();
+    };
+    await stopRepeating('2026-10-14');
+    await page.locator('.scope-pop', {hasText: 'Only Wed, Oct 14 stays from then on'}).waitFor();
+    await page.keyboard.press('Enter');
+    await page.locator('.editor').waitFor({state: 'detached'});
+    await settled(setpoint, '2026-10-14');
+    const before = await gyms();
+    assert.deepEqual(before.map(([date]) => date), ['2026-09-28', '2026-09-30', '2026-10-02', '2026-10-05', '2026-10-07', '2026-10-09', '2026-10-12', '2026-10-14']);
+    assert.deepEqual(before.map(([, recurrence]) => recurrence !== null), [true, true, true, true, true, true, true, false]);
+
+    // The part before it is a series of its own: the 14th isn't one of its events.
+    await stopRepeating('2026-10-07');
+    await page.locator('.scope-pop', {hasText: 'Only Wed, Oct 7 stays, past ones go too'}).waitFor();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.locator('.editor').waitFor({state: 'detached'});
+    await settled(setpoint, '2026-10-07');
+    assert.deepEqual(await gyms(), [['2026-10-07', null], ['2026-10-14', null]]);
+    assert.deepEqual(setpoint.pageErrors, []);
+  } finally {
+    await setpoint.stop();
+  }
+});
+
 // The row's own behaviour (Custom…'s fields, the 4 weeks, a chip reopening it) is in
 // web/tests/components/reminders.test.tsx. This is the journey to the API and the detail.
 test('Custom… picks a moment after the start, which the event keeps and its card reads as that moment; a task without a time counts from 9:00 AM', async () => {

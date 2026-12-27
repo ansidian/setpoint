@@ -249,6 +249,19 @@ export function seriesChanges(store: Store): Map<number, SeriesChange> {
 }
 
 /**
+ * The series a waiting or failed "Does not repeat" ends, each with the start its occurrences go from
+ * ('' for every one). Their rows are gone here, so a sync that still finds them at the provider
+ * leaves them out.
+ */
+export function seriesEnding(store: Store): Map<number, string> {
+  return new Map(activeCommands(store, 'item').flatMap(command => {
+    const {changes, scope, occurrence_start: from} = command.payload as {changes?: {recurrence?: string | null}; scope?: string; occurrence_start?: string | null};
+    if (command.kind !== 'item_update' || changes?.recurrence !== null || scope === 'this') return [];
+    return [[command.targetId, (command.previous as Previous | null)?.created?.length ? from ?? '' : ''] as const];
+  }));
+}
+
+/**
  * Items a change still holds (pending or failed): its target, the item it names, and the rows it
  * created or snapshotted. A sync leaves these as they are. So the provider's older state doesn't
  * undo a pending change, and a failed one stays in place until Try again or Move back. `except` is a

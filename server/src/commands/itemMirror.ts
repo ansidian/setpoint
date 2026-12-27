@@ -130,6 +130,10 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
   const columns = changeColumns(changes);
   const ruled = (rule: string) => ruleFor(rule, columns.allDay ?? item.allDay, columns.timeZone ?? item.timeZone ?? timeZone);
   if (columns.recurrence) columns.recurrence = ruled(columns.recurrence);
+  if (columns.recurrence === null && scope !== 'this') {
+    const series = item.recurringItemId === null ? item : store.db.select().from(t.items).where(eq(t.items.id, item.recurringItemId)).get()!;
+    if (series.recurrence || series.expanded) return endRepeat(store, series, changes, columns, scope, item.recurringItemId === null ? occurrenceStart : item.originalStart);
+  }
   // An exception changed on its own is a plain change. With following or all, its series changes.
   if (item.recurringItemId !== null && scope !== 'this') {
     const master = store.db.select().from(t.items).where(eq(t.items.id, item.recurringItemId)).get()!;
@@ -197,6 +201,44 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
     return {targetId: item.id, previous: {items: [...previous, ...rows], created: [id, ...created]}, previousWhen, touched: [item.id, id, ...changed, ...created]};
   }
   return {targetId: item.id, previous: {items: [...previous, ...deleted], created: [id]}, previousWhen, touched: [item.id, id]};
+}
+
+/** What an occurrence changed on its own can have of its own, beside its time. The rest is its series'. */
+const OWN = ['title', 'place', 'address', 'reminders', 'leaveReminder', 'leaveBuffer', 'colour', 'description', 'transparency'] as const;
+
+/**
+ * Does not repeat: the occurrence stays as one event, as it was (with what it had of its own) and
+ * with the change's other fields. With This and following the series ends before it, and it's an event
+ * of its own. With All events, or from the first occurrence, the series becomes it, so it keeps the
+ * series' id at Google. The other occurrences' rows go with the part they belong to.
+ */
+function endRepeat(store: Store, series: ItemRow, changes: ItemChanges, columns: Partial<ItemRow>, scope: RecurringScope, occurrenceStart: string | null): ItemChangeResult {
+  if (series.allDay || !series.startsAt) return changeAllDaySeries(store, series, changes, columns, scope);
+  if (!occurrenceStart) throw invalid('Name the occurrence (occurrence_start) to change a recurring event.');
+  const rows = store.db.select().from(t.items).where(eq(t.items.recurringItemId, series.id)).all();
+  const own = rows.find(row => row.originalStart === occurrenceStart && !row.cancelled);
+  const opened = own ?? {...series, ...occurrenceOf(series, occurrenceStart)};
+  const single: Partial<ItemRow> = {
+    ...Object.fromEntries(OWN.map(key => [key, opened[key]])),
+    allDay: opened.allDay, startsAt: opened.startsAt, endsAt: opened.endsAt, startDate: opened.startDate, endDate: opened.endDate, timeZone: opened.timeZone,
+    // A new start alone keeps the length.
+    ...(columns.startsAt && opened.startsAt && opened.endsAt ? {endsAt: new Date(Date.parse(opened.endsAt) + Date.parse(columns.startsAt) - Date.parse(opened.startsAt)).toISOString()} : {}),
+    ...columns, recurrence: null, expanded: false,
+  };
+  const previousWhen = whenOf(opened);
+  const following = scope === 'following' && occurrenceStart !== series.startsAt;
+  const gone = following ? rows.filter(row => row.originalStart! >= occurrenceStart) : rows;
+  if (gone.length) store.db.delete(t.items).where(inArray(t.items.id, gone.map(row => row.id))).run();
+  const previous = [series, ...gone];
+  const touched = previous.map(row => row.id);
+  if (!following) {
+    store.db.update(t.items).set(single).where(eq(t.items.id, series.id)).run();
+    return {targetId: series.id, previous: {items: previous, created: []}, previousWhen, touched};
+  }
+  if (series.recurrence) store.db.update(t.items).set({recurrence: endRuleBefore(series.recurrence, occurrenceStart)}).where(eq(t.items.id, series.id)).run();
+  const {id: _id, ...base} = series;
+  const id = newRow(store, {...base, ...single, providerId: localProviderId(), etag: null, icalUid: null, recurringItemId: null, originalStart: null, cancelled: false});
+  return {targetId: series.id, previous: {items: previous, created: [id]}, previousWhen, touched: [...touched, id]};
 }
 
 /** What moves an all-day series' days, which its day rows (Google's instances) can't follow here. */

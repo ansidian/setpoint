@@ -67,7 +67,15 @@ describe('recurring scope', () => {
     ['its calendar', '2026-10-07', false, 'Classes', ['following: To Classes from Oct 7 on', 'all: To Classes, past ones too']],
     ['its repeat and calendar', '2026-10-07', true, 'Classes', ['following: To Classes from Oct 7 on', 'all: To Classes, past ones too']],
   ])('a save that changes %s', (_, to, ruled, calendar, offered) => {
-    expect(saveChoices({from: '2026-10-07', to, ruled, calendar}).map(choice => `${choice.scope}: ${choice.line}`)).toEqual(offered);
+    expect(saveChoices({from: '2026-10-07', to, ruled, ends: false, calendar}).map(choice => `${choice.scope}: ${choice.line}`)).toEqual(offered);
+  });
+  // Does not repeat removes events, so its lines say which one stays.
+  test.each([
+    ['alone', '2026-10-07', null, ['following: Only Wed, Oct 7 stays from then on', 'all: Only Wed, Oct 7 stays, past ones go too']],
+    ['and a new day', '2026-10-08', null, ['following: Only Thu, Oct 8 stays from Oct 7 on', 'all: Only Thu, Oct 8 stays, past ones go too']],
+    ['and a new calendar', '2026-10-07', 'Classes', ['following: Only Wed, Oct 7 stays from then on, in Classes', 'all: Only Wed, Oct 7 stays, in Classes, past ones go too']],
+  ])('Does not repeat, %s', (_, to, calendar, offered) => {
+    expect(saveChoices({from: '2026-10-07', to, ruled: true, ends: true, calendar}).map(choice => `${choice.scope}: ${choice.line}`)).toEqual(offered);
   });
 });
 

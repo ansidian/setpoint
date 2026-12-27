@@ -158,7 +158,9 @@ function refuseUnsettledOccurrences(store: Store, row: ItemRow, input: ItemUpdat
   const held = seriesChanges(store).get(row.id);
   if (held) throw unsettled(held.command);
   const series = input.scope === 'this' ? undefined : row.recurringItemId === null ? row : item(store, row.recurringItemId);
-  if (!series?.expanded) return;
+  // "Does not repeat" takes occurrences away, of a series drawn by its rule too.
+  if (!series?.expanded && input.changes.recurrence !== null) return;
+  if (!series) return;
   const from = input.scope === 'following' ? row.originalStart ?? input.occurrence_start : null;
   const occurrences = new Set(store.db.select({id: t.items.id, originalStart: t.items.originalStart}).from(t.items).where(eq(t.items.recurringItemId, series.id)).all()
     .filter(one => from === null || one.originalStart! >= from).map(one => one.id));
@@ -254,6 +256,8 @@ export function deleteItem(store: Store, itemId: number, input: ItemScopeInput):
           ? deleteItem(store, row.recurringItemId, {scope: input.scope, occurrence_start: row.originalStart})
           : cancelled;
       }
+      // "Does not repeat" had made the whole series this one event, so deleting it leaves none of it.
+      if (left.recurringItemId === null && (left.recurrence || left.expanded) && !row.recurrence) return queueDelete(store, left, {scope: 'all', occurrence_start: null});
       row = left;
     }
     return queueDelete(store, row, input);

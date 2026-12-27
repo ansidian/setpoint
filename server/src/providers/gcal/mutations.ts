@@ -14,6 +14,7 @@
 // own (at Google a cancelled occurrence of the old one). "All events" shifts the series by the moved occurrence's
 // change instead of moving its start to that occurrence, its EXDATEs and RDATEs with it
 // and an EXDATE for each day deleted on its own. Times are written in the event's own zone.
+// "Does not repeat" removes occurrences, so the one that stays is made safe first (makeSingle, endSeriesBefore).
 import {createHash} from 'node:crypto';
 import {colourShade, googleColourLabel, isGoogleColour} from '@setpoint/shared';
 import type {CalendarColour, GoogleColour, ItemChanges, RecurringScope} from '@setpoint/shared';
@@ -27,8 +28,8 @@ import {CALENDAR_COLOR_IDS, eventColourWrite, foregroundFor} from '../../domain/
 import type {Store} from '../../store.ts';
 import {ProviderError} from '../../sync/errors.ts';
 import {isAlreadyThere, isNotFound} from './api.ts';
-import type {GoogleCalendarApi, GoogleEvent} from './api.ts';
-import {deletedLine, descriptionOf, eventBody, isFirstOccurrence, joinLocation, linesEndingBefore, linesFrom, linesMoved, toInstant, withoutDatesFrom, withRule} from './normalize.ts';
+import type {EventPatch, GoogleCalendarApi, GoogleEvent} from './api.ts';
+import {deletedLine, descriptionOf, eventBody, isFirstOccurrence, joinLocation, linesEndingBefore, linesFrom, linesMoved, originalStartOf, toInstant, withoutDatesFrom, withRule} from './normalize.ts';
 import {claimProviderId} from '../../commands/itemMirror.ts';
 import {importOf} from '../../calendar/icsImport.ts';
 import {wakeSync} from '../../sync/jobs.ts';
@@ -37,7 +38,7 @@ import {eventTimes} from './normalize.ts';
 import {readLabels, settleSeries} from './sync.ts';
 
 /** A Google event id Setpoint chooses (base32hex, `[0-9a-v]{5,1024}`), the same on every retry. */
-export const chosenEventId = (command: CommandRow, itemId: number) => `sp${createHash('sha256').update(`setpoint:${command.id}:${itemId}`).digest('hex').slice(0, 30)}`;
+export const chosenEventId = (command: CommandRow, itemId: number, attempt = 0) => `sp${createHash('sha256').update(`setpoint:${command.id}:${itemId}${attempt ? `:${attempt}` : ''}`).digest('hex').slice(0, 30)}`;
 
 const itemRow = (store: Store, id: number) => store.db.select().from(t.items).where(eq(t.items.id, id)).get() ?? null;
 const calendarOf = (store: Store, row: ItemRow) => store.db.select().from(t.calendars).where(eq(t.calendars.id, row.calendarId)).get()!;
@@ -219,6 +220,10 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
     return;
   }
 
+  const before = ((command.previous as Previous | null)?.items ?? []).find(row => row.id === target.id);
+  const ending = payload.changes.recurrence === null && before && (before.recurrence || before.expanded) ? before : null;
+  if (ending && split && occurrenceStart) return endSeriesBefore(store, api, command, target, split, occurrenceStart);
+
   // The series' occurrences deleted on their own, as the mirror held them before the change, so a
   // retry has the same ones.
   const deleted = ((command.previous as Previous | null)?.items ?? []).filter(row => row.recurringItemId === target.id && row.cancelled).map(row => row.originalStart!).sort();
@@ -238,6 +243,14 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
       }
     }
     const body: Partial<GoogleEvent> = {...eventBody(target, store.timeZone), ...colour.body, ...description};
+    if (ending) {
+      // The occurrence that stays can have been changed on its own, so the series takes what it had.
+      const own = target.colour !== ending.colour && payload.changes.colour === undefined && !moving ? await colourOf(store, api, calendar, target.colour, {lenient: true}) : colour;
+      return makeSingle(store, api, calendarId, target, etag, {
+        ...body, ...own.body, ...(target.description !== ending.description ? {description: target.description ?? null} : {}),
+        ...(target.transparency !== ending.transparency ? {transparency: target.transparency} : {}), recurrence: null,
+      }, own.labelled, command);
+    }
     if (target.recurrence) {
       // Keep the series' other lines (EXDATE, RDATE, a second rule), moved with it from the start
       // Google holds now, and put the mirror's rule in place of its RRULE.
@@ -291,6 +304,114 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   }
   if (target.expanded) await settleSeries(store, api, calendar, old, command);
   if (target.expanded || series.expanded) await settleSeries(store, api, home, inserted, command);
+}
+
+/**
+ * "Does not repeat" for All events: the series becomes the one event that stays, in one write, so
+ * there's no moment without it, and it keeps its id, guests and call link. Google documents null as
+ * deleting a field, but not what a series without its rule does. So its answer is checked, and a
+ * series still repeating is put back rather than left starting at the wrong occurrence.
+ */
+async function makeSingle(store: Store, api: GoogleCalendarApi, calendarId: string, target: ItemRow, etag: string | null, body: EventPatch, labelled: boolean, command: CommandRow) {
+  const current = await api.getEvent(calendarId, target.providerId);
+  let event = current;
+  // A first try Google took, its answer lost, moved the etag on. Only what it left is still to do.
+  if (current.etag === etag || !holds(current, body)) {
+    event = await api.patchEvent(calendarId, target.providerId, body, etag, labelled);
+    if (event.recurrence?.length) {
+      const cleared = {date: null, dateTime: null, timeZone: null};
+      const was = Object.fromEntries(Object.keys(body).map(key => [key, current[key as keyof GoogleEvent] ?? null])) as EventPatch;
+      const back = await api.patchEvent(calendarId, target.providerId, {...was, start: {...cleared, ...current.start}, end: {...cleared, ...current.end}}, event.etag, labelled);
+      claimProviderId(store, target.id, back.id, back.etag ?? null);
+      throw new ProviderError('permanent', 'Google Calendar kept this event repeating, so it was put back as it was.');
+    }
+  }
+  claimProviderId(store, target.id, event.id, event.etag ?? null);
+  await removeLeftovers(store, api, calendarId, {id: event.id, iCalUID: event.iCalUID ?? current.iCalUID}, null, command);
+}
+
+/**
+ * "Does not repeat" for This and following: the event that stays goes in first, with an id Setpoint
+ * chose, then the series ends before it. A series changed elsewhere is refused before anything is
+ * made. If Google refuses to end it, the new event is taken out again, so Move back leaves nothing extra.
+ */
+async function endSeriesBefore(store: Store, api: GoogleCalendarApi, command: CommandRow, target: ItemRow, single: ItemRow, occurrenceStart: string) {
+  const calendar = calendarOf(store, target);
+  const home = calendarOf(store, single);
+  const current = await api.getEvent(calendar.providerId, target.providerId);
+  const lines = current.recurrence ?? [];
+  const ended = withoutDatesFrom(linesEndingBefore(lines, occurrenceStart), occurrenceStart, target.timeZone ?? store.timeZone);
+  const done = ended.join() === lines.join();
+  // No longer a series there, or deleted: changed elsewhere too.
+  if (!lines.length || current.status === 'cancelled' || (!done && target.etag && current.etag !== target.etag)) throw new ProviderError('permanent', 'Precondition Failed (412 Precondition Failed)', {status: 412});
+
+  const colour = single.colour ? await colourOf(store, api, home, single.colour, {lenient: true}) : NO_COLOUR;
+  const body = {...eventBody(single, store.timeZone), ...descriptionOf(single), ...colour.body, ...(single.transparency === 'transparent' ? {transparency: single.transparency} : {})};
+  const inserted = await insertLive(store, api, home.providerId, command, single.id, body, colour.labelled);
+  let old = current;
+  if (!done) {
+    try {
+      old = await api.patchEvent(calendar.providerId, target.providerId, {recurrence: ended}, current.etag);
+    } catch (error) {
+      await takeBack(api, calendar.providerId, target.providerId, current.etag, home.providerId, inserted.id, error);
+      throw error;
+    }
+  }
+  claimProviderId(store, target.id, old.id, old.etag ?? null);
+  await removeLeftovers(store, api, calendar.providerId, {id: old.id, iCalUID: old.iCalUID ?? current.iCalUID}, occurrenceStart, command);
+  if (target.expanded) await settleSeries(store, api, calendar, old, command);
+}
+
+/** Inserts an event once, as insertOnce does. Google keeps a deleted event's id, so one taken back by an earlier try gets the next. */
+async function insertLive(store: Store, api: GoogleCalendarApi, calendarId: string, command: CommandRow, itemId: number, body: Partial<GoogleEvent>, labelled: boolean): Promise<GoogleEvent> {
+  for (let attempt = 0; ; attempt += 1) {
+    const id = chosenEventId(command, itemId, attempt);
+    // The id goes on the row first, so a sync that sees the new event meanwhile finds this row.
+    claimProviderId(store, itemId, id);
+    const event = await insertOnce(api, calendarId, id, body, labelled);
+    if (event.status === 'cancelled') continue;
+    claimProviderId(store, itemId, event.id, event.etag ?? null);
+    return event;
+  }
+}
+
+/**
+ * Takes the new event out again when the series wasn't ended. Only when Google answered (with no
+ * answer it may still end it) and still has the series as it was. Left in at worst, never lost.
+ */
+async function takeBack(api: GoogleCalendarApi, calendarId: string, seriesId: string, etag: string | undefined, home: string, eventId: string, refusal: unknown) {
+  if (!(refusal instanceof ProviderError) || refusal.status === null) return;
+  try {
+    // A 412 is a series changed elsewhere, which this didn't end either.
+    if (refusal.status !== 412 && (await api.getEvent(calendarId, seriesId)).etag !== etag) return;
+    await api.deleteEvent(home, eventId);
+  } catch (error) {
+    console.error(`Taking back event ${eventId}`, error);
+  }
+}
+
+/**
+ * The occurrences changed on their own from a start on (null for every one) that Google still has
+ * after their series ended. Google doesn't say whether it drops them, and one left behind would show
+ * as an event. By now the change itself is made, so one Google refuses to delete doesn't fail it: the
+ * next sync shows it. A fault that passes is tried again with the change.
+ */
+async function removeLeftovers(store: Store, api: GoogleCalendarApi, calendarId: string, series: {id: string; iCalUID?: string}, from: string | null, command: CommandRow) {
+  try {
+    for (const event of await api.exceptions(calendarId, series)) {
+      const start = originalStartOf(event.originalStartTime);
+      if (from !== null && (start === null || start < from)) continue;
+      try {
+        await api.deleteEvent(calendarId, event.id, event.etag);
+      } catch (error) {
+        if (!isNotFound(error)) throw error;
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof ProviderError) || error.kind !== 'permanent') throw error;
+    console.error(`Removing what's left of series ${series.id}`, error);
+    if (command.sourceId !== null) wakeSync(store, command.sourceId);
+  }
 }
 
 async function remove(store: Store, api: GoogleCalendarApi, command: CommandRow) {

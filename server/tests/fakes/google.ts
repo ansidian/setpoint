@@ -119,7 +119,8 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
   const unauthorized = () => googleError(401, 'Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.', 'authError', 'UNAUTHENTICATED');
   const store = (calendarId: string, event: GoogleEvent, keepEtag = false): Stored => {
     const etag = keepEtag && event.etag ? event.etag : nextEtag();
-    const stored: Stored = {status: 'confirmed', eventType: 'default', ...event, etag, seq: keepEtag ? (seq += 1) : seq, updated: new Date().toISOString()};
+    // An occurrence shares its series' iCalUID.
+    const stored: Stored = {status: 'confirmed', eventType: 'default', iCalUID: `${event.recurringEventId ?? event.id}@google.com`, ...event, etag, seq: keepEtag ? (seq += 1) : seq, updated: new Date().toISOString()};
     calendarEvents(calendarId).set(event.id, stored);
     return stored;
   };
@@ -228,7 +229,9 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
       if (syncToken && (droppedTokens.has(syncToken) || !/^sync-\d+$/.test(syncToken))) return googleError(410, 'Sync token is no longer valid, a full sync is required.', 'fullSyncRequired');
       const since = syncToken ? Number(syncToken.slice(5)) : -1;
       const timeMin = request.query.get('timeMin');
+      const uid = request.query.get('iCalUID');
       const all = [...calendarEvents(calendarId).values()]
+        .filter(event => !uid || event.iCalUID === uid)
         .filter(event => event.seq > since)
         .filter(event => syncToken || event.status !== 'cancelled' || event.recurringEventId)
         .filter(event => !timeMin || event.recurrence || !event.end?.dateTime || event.end.dateTime > timeMin)
@@ -317,8 +320,10 @@ export async function fakeGoogle({pageSize = 50}: FakeCalendarOptions = {}) {
       const colour = coloured(calendarId, request, body, publicEvent(event));
       if ('status' in colour && typeof colour.status === 'number') return colour as FakeResponse;
       const patched = {...withoutColour(publicEvent(event)), ...withoutColour(body), ...colour, start: patchedTime(event.start, body.start), end: patchedTime(event.end, body.end)};
-      // A null description deletes the field, as Google's patch semantics have it.
+      // A null deletes the field, as Google's patch semantics have it. A series whose rule goes this way
+      // is one event, and its changed occurrences stay here, as Google doesn't say what becomes of them.
       if (patched.description === null) delete patched.description;
+      if ((patched.recurrence as unknown) === null) delete patched.recurrence;
       const invalid = timeRefusal(patched);
       if (invalid) return invalid;
       return {status: 200, body: publicEvent(store(calendarId, patched))};

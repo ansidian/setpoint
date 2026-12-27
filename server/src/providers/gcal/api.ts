@@ -48,6 +48,9 @@ export interface GoogleEvent {
   extendedProperties?: {private?: Record<string, string>; shared?: Record<string, string>};
 }
 
+/** What a patch sends. A null deletes the field: the recurrence's makes a series one event. */
+export type EventPatch = Partial<Omit<GoogleEvent, 'recurrence'>> & {recurrence?: string[] | null};
+
 export interface GoogleCalendarEntry {
   id: string;
   summary?: string;
@@ -190,6 +193,24 @@ export class GoogleCalendarApi {
     return {items, nextSyncToken, defaultReminders, timeZone};
   }
 
+  /**
+   * The occurrences of a series changed on their own that Google still has, wherever they are. They
+   * share its iCalUID, so they're found once the series no longer repeats too, when it has no instances.
+   */
+  async exceptions(calendarId: string, series: {id: string; iCalUID?: string}): Promise<GoogleEvent[]> {
+    if (!series.iCalUID) return [];
+    const found: GoogleEvent[] = [];
+    let pageToken: string | undefined;
+    do {
+      const page = await this.call<EventsPage>('GET', `calendars/${encodeURIComponent(calendarId)}/events`, {
+        query: {iCalUID: series.iCalUID, singleEvents: 'false', showDeleted: 'false', maxResults: '2500', pageToken},
+      });
+      found.push(...(page.items ?? []));
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    return found.filter(event => event.recurringEventId === series.id && event.status !== 'cancelled');
+  }
+
   /** A recurring event's occurrences in a window, as Google expands them. */
   async instances(calendarId: string, eventId: string, query: {timeMin?: string; timeMax?: string; originalStart?: string}): Promise<{items: GoogleEvent[]; defaultReminders: number[]; timeZone: string | null}> {
     const items: GoogleEvent[] = [];
@@ -241,7 +262,7 @@ export class GoogleCalendarApi {
   }
 
   /** A field-level change; `etag` (what Setpoint last saw) makes Google refuse it if the event changed since. */
-  patchEvent(calendarId: string, eventId: string, body: Partial<GoogleEvent>, etag?: string | null, labelled = false): Promise<GoogleEvent> {
+  patchEvent(calendarId: string, eventId: string, body: EventPatch, etag?: string | null, labelled = false): Promise<GoogleEvent> {
     return this.call('PATCH', `calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {body, query: labelQuery(labelled), headers: etag ? {'if-match': etag} : {}});
   }
 

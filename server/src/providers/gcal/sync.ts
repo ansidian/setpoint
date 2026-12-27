@@ -10,7 +10,7 @@
 // failed change holds are left alone.
 import type {GoogleColour} from '@setpoint/shared';
 import {and, eq} from 'drizzle-orm';
-import {activeCommands, itemsHeldByCommands} from '../../commands/index.ts';
+import {activeCommands, itemsHeldByCommands, seriesEnding} from '../../commands/index.ts';
 import type {CommandRow} from '../../commands/index.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
 import {writeCalendarColour} from '../../commands/items.ts';
@@ -243,6 +243,7 @@ export function fullReadDue(store: Store, source: SourceRow, calendar: CalendarR
 function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, source: SourceRow | null, settling?: number) {
   transaction(store, () => {
     const held = itemsHeldByCommands(store, settling);
+    const ending = seriesEnding(store);
     const rows = store.db.select().from(t.items).where(eq(t.items.calendarId, calendar.id)).all();
     const byProviderId = new Map(rows.map(row => [row.providerId, row]));
     const seen = new Set<number>();
@@ -282,8 +283,10 @@ function applyEvents(store: Store, calendar: CalendarRow, fetched: Fetched, sour
     const exception = (event: GoogleEvent) => {
       const master = byProviderId.get(event.recurringEventId!);
       const originalStart = originalStartOf(event.originalStartTime);
-      if (!master || master.recurringItemId !== null || !originalStart) {
-        // An occurrence of a series this calendar doesn't hold (outside the read, or deleted):
+      const goesFrom = master && ending.get(master.id);
+      if (goesFrom !== undefined && originalStart && originalStart >= goesFrom) return;
+      if (!master || master.recurringItemId !== null || !originalStart || (!master.recurrence && !master.expanded)) {
+        // An occurrence of a series this calendar doesn't hold (outside the read, deleted, or one event now):
         // shown as an event of its own while it isn't cancelled.
         if (event.status === 'cancelled' || !event.start) {
           const found = byProviderId.get(event.id);

@@ -694,7 +694,7 @@ export function Editor({open, calendars, today, timeZone, dayItems, handed, onPr
   const flashAddress = useFlash(shownAddress ?? '', '');
   const laterDays = draft.end !== null ? extraDays(draft.start, draft.end, 1) : 0;
   const unpicked = (todoistLabels ?? []).filter(label => !draft.labels.includes(label.name));
-  const choices = original ? saveChoices({from: original.date, to: draft.date, ruled: draft.recurrence !== original.recurrence, calendar: draft.calendarId !== original.calendarId && calendar ? calendar.name : null}) : [];
+  const choices = original ? saveChoices({from: original.date, to: draft.date, ruled: draft.recurrence !== original.recurrence, ends: kind === 'event' && original.recurrence !== null && draft.recurrence === null, calendar: draft.calendarId !== original.calendarId && calendar ? calendar.name : null}) : [];
   // The scope picked, or the first offered when a change to the calendar or the repeat leaves it out.
   const picked = choices.find(choice => choice.scope === scope)?.scope ?? choices[0]?.scope ?? DEFAULT_SCOPE;
   const noun = kind === 'event' ? 'event' : 'task';
