@@ -303,7 +303,7 @@ export function deleteItemInMirror(store: Store, deletion: ItemDeletion) {
     deleteItemInMirror(store, {item_id: item.recurringItemId, scope: deletion.scope, occurrence_start: item.originalStart});
     return;
   }
-  if (!item.recurrence || deletion.scope === 'all' || !deletion.occurrence_start || deletion.occurrence_start === item.startsAt) {
+  if ((!item.recurrence && !item.expanded) || deletion.scope === 'all' || !deletion.occurrence_start || deletion.occurrence_start === item.startsAt) {
     if (item.recurrence && deletion.scope === 'this' && deletion.occurrence_start) {
       // The first occurrence alone.
       cancelOccurrence(store, item, deletion.occurrence_start);
@@ -313,7 +313,9 @@ export function deleteItemInMirror(store: Store, deletion: ItemDeletion) {
     return;
   }
   if (deletion.scope === 'following') {
-    store.db.update(t.items).set({recurrence: endRuleBefore(item.recurrence, deletion.occurrence_start)}).where(eq(t.items.id, item.id)).run();
+    if (item.recurrence) store.db.update(t.items).set({recurrence: endRuleBefore(item.recurrence, deletion.occurrence_start)}).where(eq(t.items.id, item.id)).run();
+    // The later occurrences that are rows of their own go with it.
+    store.db.delete(t.items).where(and(eq(t.items.recurringItemId, item.id), gte(t.items.originalStart, deletion.occurrence_start))).run();
     return;
   }
   cancelOccurrence(store, item, deletion.occurrence_start);

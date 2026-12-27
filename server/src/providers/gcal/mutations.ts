@@ -422,7 +422,8 @@ async function remove(store: Store, api: GoogleCalendarApi, command: CommandRow)
   const row = itemRow(store, payload.item_id);
   if (!row) return;
   refuseReadOnly(store, row);
-  const calendarId = calendarOf(store, row).providerId;
+  const calendar = calendarOf(store, row);
+  const calendarId = calendar.providerId;
   const gone = async (work: Promise<unknown>) => {
     try {
       await work;
@@ -437,10 +438,10 @@ async function remove(store: Store, api: GoogleCalendarApi, command: CommandRow)
     if (payload.scope === 'this') return cancelInstance(api, calendarId, row.providerId, row.etag);
     const master = itemRow(store, row.recurringItemId);
     if (!master) return;
-    return removeSeries(store, api, calendarId, master, payload.scope, row.originalStart);
+    return removeSeries(store, api, calendar, master, payload.scope, row.originalStart, command);
   }
   if (!row.recurrence && !row.expanded) return gone(api.deleteEvent(calendarId, row.providerId, row.etag));
-  return removeSeries(store, api, calendarId, row, payload.scope, payload.occurrence_start);
+  return removeSeries(store, api, calendar, row, payload.scope, payload.occurrence_start, command);
 }
 
 /**
@@ -457,7 +458,8 @@ async function cancelInstance(api: GoogleCalendarApi, calendarId: string, id: st
   }
 }
 
-async function removeSeries(store: Store, api: GoogleCalendarApi, calendarId: string, master: ItemRow, scope: RecurringScope, occurrenceStart: string | null) {
+async function removeSeries(store: Store, api: GoogleCalendarApi, calendar: CalendarRow, master: ItemRow, scope: RecurringScope, occurrenceStart: string | null, command: CommandRow) {
+  const calendarId = calendar.providerId;
   const first = !occurrenceStart || isFirstOccurrence(master.startsAt ?? master.startDate!, occurrenceStart, master.timeZone ?? store.timeZone);
   if (scope === 'all' || (scope === 'following' && first)) {
     try {
@@ -474,9 +476,14 @@ async function removeSeries(store: Store, api: GoogleCalendarApi, calendarId: st
     return;
   }
   const current = await api.getEvent(calendarId, master.providerId);
-  const patched = await api.patchEvent(calendarId, master.providerId, {recurrence: linesEndingBefore(current.recurrence ?? [master.recurrence!], occurrenceStart!)}, master.etag ?? current.etag);
+  // Its extra dates (RDATE) from then on go too.
+  const recurrence = withoutDatesFrom(linesEndingBefore(current.recurrence ?? [master.recurrence!], occurrenceStart!), occurrenceStart!, master.timeZone ?? store.timeZone);
+  const patched = await api.patchEvent(calendarId, master.providerId, {recurrence}, master.etag ?? current.etag);
   // Setpoint's own write moved the etag on: keep it, or the next change would look stale.
   claimProviderId(store, master.id, patched.id, patched.etag ?? null);
+  // Its later days are gone by the time the delete is confirmed, as after a split.
+  if (master.expanded) await settleSeries(store, api, calendar, patched, command);
+  else await removeLeftovers(store, api, calendarId, {id: patched.id, iCalUID: patched.iCalUID ?? current.iCalUID}, occurrenceStart, command);
 }
 
 

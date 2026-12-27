@@ -34,13 +34,14 @@ async function deleting(lines: string[]) {
   const listed = (date: string) => (call('list_items', {from: date, to: date, query: 'shift'}).output.items as {key: string}[])[0]!.key;
   const series = () => w.store.db.select().from(t.items).where(and(eq(t.items.providerId, 'shift'), isNull(t.items.recurringItemId))).get()!;
   const commands = () => w.store.db.select().from(t.commands).where(eq(t.commands.kind, 'item_delete')).all();
-  /** The days left at Google once it has the delete, which the calendar shows too after its next read. */
+  /** The days left at Google once it has the delete, which the calendar shows at once, and after a whole read. */
   const settled = async () => {
     await made.run();
     expect(commands().map(row => [row.state, row.providerMessage])).toEqual([['confirmed', null]]);
     const there = made.google.event(PERSONAL, 'shift');
     const days = there && there.status !== 'cancelled'
       ? made.google.instances(PERSONAL, 'shift', '2026-09-28T07:00:00.000Z', '2026-12-01T08:00:00.000Z').filter(one => one.status !== 'cancelled').map(one => localDay(one.start!.dateTime!, ZONE)) : [];
+    expect(made.days()).toEqual(days);
     w.advance(25 * 3600_000);
     await made.run();
     expect(made.days()).toEqual(days);
@@ -166,6 +167,14 @@ describe('a series of dates with no rule', () => {
     const {item, scope} = call('delete_item', {key: listed(DAY)}).proposal!.close!;
     deleteItem(w.store, item.id, {scope, occurrence_start: item.occurrence_start});
     expect(await settled()).toEqual(left(before, 'this'));
+  });
+
+  test('a day and those after go, its extra dates too, and those before stay', async () => {
+    const {w, days, call, listed, settled} = await deleting([DATES]);
+    const before = days();
+    const {item, scope} = call('delete_item', {key: listed(DAY), scope: 'following'}).proposal!.close!;
+    deleteItem(w.store, item.id, {scope, occurrence_start: item.occurrence_start});
+    expect(await settled()).toEqual(left(before, 'following'));
   });
 
   test('the whole series, named by itself, says it is all of it', async () => {
