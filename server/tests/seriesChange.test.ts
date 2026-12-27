@@ -116,6 +116,18 @@ describe('All events', () => {
     expect(shift('2026-10-17')).toMatchObject({...at('2026-10-17', '14:00', '22:00'), command: null});
   });
 
+  test('a weekly class moved a week on, to start on its own day off: nothing that day, and it first shows the week after', async () => {
+    const {google, run, change, days, command} = await shiftWorld(['EXDATE;TZID=America/Los_Angeles:20261005T090000', 'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261027T065959Z']);
+    expect(days()).toEqual(['2026-09-28', '2026-10-12', '2026-10-19', '2026-10-26']);
+    const sent = change(at('2026-10-05', '10:00', '18:00'), 'all', '2026-09-28');
+    const shown = ['2026-10-12', '2026-10-19', '2026-10-26'];
+    expect(days()).toEqual(shown);
+    await run();
+    expect(command(sent.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expect(days()).toEqual(shown);
+    expect(google.event(PERSONAL, 'shift')).toMatchObject({start: {dateTime: zoned('2026-10-05', '10:00')}, recurrence: ['EXDATE;TZID=America/Los_Angeles:20261005T100000', 'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261027T065959Z']});
+  });
+
   test.each([['one Google expands', [OFF, WEEKDAYS]], ['one drawn by its rule', [WEEKDAYS]]])('a series ended by This and following, then moved earlier: the day it was split at doesn\'t come back (%s)', async (_, lines) => {
     const {google, run, shifts, change} = await shiftWorld(lines);
     change({title: 'Shift (front desk)'}, 'following');

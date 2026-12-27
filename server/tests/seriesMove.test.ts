@@ -19,6 +19,7 @@ describe('a day off after a change of day', () => {
     ['every other day, a day on: with it', series('DAILY;INTERVAL=2', '2026-10-01'), series('DAILY;INTERVAL=2', '2026-10-02'), '2026-10-05', 1],
     ['every day, a day on: stays', series('DAILY', '2026-10-01'), series('DAILY', '2026-10-02'), '2026-10-05', 0],
     ['a weekly day, a week on: stays', series('WEEKLY;BYDAY=TU', '2026-09-29'), series('WEEKLY;BYDAY=TU', '2026-10-06'), '2026-10-13', 0],
+    ['a weekly day, moved to start on its own day off: stays', series('WEEKLY;BYDAY=TU', '2026-10-06'), series('WEEKLY;BYDAY=TU', '2026-10-13'), '2026-10-13', 0],
     ['a rule that names its days itself: stays', series('MONTHLY;BYDAY=2TU', '2026-10-13'), series('MONTHLY;BYDAY=2TU', '2026-10-14'), '2026-11-10', 0],
   ])('%s', (_, before, after, date, days) => expect(seriesMove(before, after).daysOff(date)).toBe(days));
 });
