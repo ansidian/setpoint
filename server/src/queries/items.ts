@@ -124,7 +124,7 @@ function occurrences(row: ItemRow, from: string, to: string, fromAt: string, toA
   const first = localDay(row.startsAt!, zone);
   const rule = parseRule(row.recurrence!, until => localDay(until, zone));
   // A rule this expander doesn't cover shows its first occurrence. The provider's expansion takes over.
-  const dates = rule ? occurrenceDates(rule, first, from < first ? first : addDayBefore(from), to) : [first];
+  const dates = rule ? occurrenceDates(rule, first, from < first ? first : daysBefore(from, Math.max(1, Math.ceil(duration / DAY))), to) : [first];
   const time = localTime(row.startsAt!, zone);
   return dates
     .map(date => {
@@ -135,8 +135,9 @@ function occurrences(row: ItemRow, from: string, to: string, fromAt: string, toA
     .filter(occurrence => occurrence.start < toAt && occurrence.end > fromAt && !replaced.has(occurrence.start) && (!rule?.untilAt || occurrence.start <= rule.untilAt));
 }
 
-// An occurrence that started the day before can still run into the range.
-const addDayBefore = (date: string) => new Date(Date.parse(`${date}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+const DAY = 86_400_000;
+// An occurrence that started before the range, by as many days as it lasts, can still run into it.
+const daysBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00.000Z`) - days * DAY).toISOString().slice(0, 10);
 
 /** Items in [from, to) (local dates), recurring events expanded, ordered by when they happen. */
 export function itemsInRange(store: Store, from: string, to: string): ItemsOut {

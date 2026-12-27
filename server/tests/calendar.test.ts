@@ -38,6 +38,19 @@ describe('items in a range', () => {
     expect(gym[0]).toMatchObject({key: `${gym[0]!.id}@${gym[0]!.starts_at}`, occurrence_start: gym[0]!.starts_at, recurring: true});
   });
 
+  // The month's and the day's reads both start inside it: a list shows an event on every day it touches.
+  test.each<[string, string | null, string[]]>([
+    ['on its own', null, ['2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12']],
+    ['repeating', 'RRULE:FREQ=MONTHLY', ['2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12', '2026-11-10', '2026-11-12']],
+  ])('an event over several days, %s, is in the range of each day it runs into, and no other', (_name, recurrence, days) => {
+    const w = world({seed: true});
+    createItem(w.store, itemCreateInput.parse({
+      kind: 'event', calendar_id: calendarList(w.store)[0]!.id, title: 'Cabin weekend', starts_at: zoned('2026-10-09', '18:00'), ends_at: zoned('2026-10-12', '10:00'), recurrence,
+    }));
+    const on = ['2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12', '2026-10-13', '2026-11-08', '2026-11-10', '2026-11-12', '2026-11-13'];
+    expect(on.filter(date => day(w, date).some(item => item.title === 'Cabin weekend'))).toEqual(days);
+  });
+
   test('a subscribed calendar is read-only, and weather off shows none', () => {
     const w = world({seed: true});
     expect(calendarList(w.store).filter(calendar => !calendar.writable).map(calendar => calendar.name)).toEqual(['Holidays in United States']);
