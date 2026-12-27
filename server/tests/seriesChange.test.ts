@@ -227,6 +227,79 @@ describe('This and following', () => {
     expect(shift('2026-11-24')).toMatchObject({id, ...at('2026-11-24', '10:00', '18:00'), command: null});
   });
 
+  const lostAnswer = {status: 503, body: {error: {code: 503, message: 'Backend Error', errors: [{reason: 'backendError'}]}}};
+  const KINDS: [string, string[]][] = [['one Google expands', [OFF, WEEKDAYS]], ['one drawn by its rule', [WEEKDAYS]]];
+  const CHANGES: [string, ItemChanges, string][] = [['a new title', {title: 'Shift (front desk)'}, '09:00'], ['a new time', TEN, '10:00']];
+  const LOST: [string, 'PATCH' | 'POST' | null][] = [['the answers came', null], ['the split\'s answer was lost', 'PATCH'], ['the new series\' answer was lost', 'POST']];
+  test.each(KINDS.flatMap(kind => CHANGES.flatMap(changed => LOST.map(lost => [kind[0], changed[0], lost[0], kind[1], changed[1], changed[2], lost[1]] as const))))('a day deleted on its own stays deleted: %s, %s, %s', async (_, _change, _lost, lines, changes, time, lost) => {
+    const {w, google, run, shift, shifts, change, days, command} = await shiftWorld([...lines]);
+    deleteItem(w.store, shift('2026-10-20').id, itemScopeInput.parse({scope: 'this', occurrence_start: shift('2026-10-20').occurrence_start ?? undefined}));
+    await run();
+    const before = days();
+    expect(before).not.toContain('2026-10-20');
+    if (lost) google.fault({method: lost, path: lost === 'POST' ? /\/events$/ : /\/events\/shift/, response: lostAnswer, done: true});
+    const sent = change(changes, 'following');
+    const end = time === '09:00' ? '17:00' : '18:00';
+    const expectShown = (state: unknown) => {
+      expect(days()).toEqual(before);
+      expect(shifts('2026-10-20')).toEqual([]);
+      for (const date of [SPLIT, '2026-10-21', '2026-11-20']) expect(shift(date)).toMatchObject({title: changes.title ?? 'Shift', ...at(date, time, end), command: state});
+      expect(shift('2026-10-06')).toMatchObject(at('2026-10-06', '09:00', '17:00'));
+    };
+    expectShown(expect.objectContaining({id: sent.id, state: 'pending'}));
+    await run();
+    w.advance(30_000);
+    await run();
+    expect(command(sent.id)).toMatchObject({state: 'confirmed', providerMessage: null});
+    expectShown(null);
+    w.advance(25 * 3600_000);
+    await run();
+    expectShown(null);
+    expect(google.events(PERSONAL).filter(event => event.recurrence && event.summary?.startsWith('Shift'))).toHaveLength(2);
+  });
+
+  test.each(KINDS)('beside a day deleted on its own, one changed on its own takes the new series\' values (%s)', async (_, lines) => {
+    const {w, run, shift, shifts, change} = await shiftWorld(lines);
+    deleteItem(w.store, shift('2026-10-20').id, itemScopeInput.parse({scope: 'this', occurrence_start: shift('2026-10-20').occurrence_start ?? undefined}));
+    await run();
+    change({title: 'Shift (late)', ...at('2026-10-14', '11:00', '19:00')}, 'this', '2026-10-14');
+    await run();
+    change({title: 'Shift (front desk)'}, 'following');
+    const own = {title: 'Shift (front desk)', ...at('2026-10-14', '09:00', '17:00')};
+    expect(shifts('2026-10-14')).toMatchObject([{...own, command: {state: 'pending'}}]);
+    await run();
+    expect(shifts('2026-10-14')).toMatchObject([{...own, command: null}]);
+    expect(shifts('2026-10-20')).toEqual([]);
+  });
+
+  test.each(KINDS)('a day deleted on its own, then a new day for Wednesdays: the deleted Monday stays deleted (%s)', async (_, lines) => {
+    const {w, run, shift, shifts, change, days} = await shiftWorld(lines);
+    for (const date of ['2026-10-19', '2026-10-28']) {
+      deleteItem(w.store, shift(date).id, itemScopeInput.parse({scope: 'this', occurrence_start: shift(date).occurrence_start ?? undefined}));
+      await run();
+    }
+    change({...at('2026-10-10', '09:00', '17:00')}, 'following', '2026-10-07');
+    const shown = days();
+    for (const date of ['2026-10-19', '2026-10-31']) expect(shifts(date)).toEqual([]);
+    for (const date of ['2026-10-20', '2026-10-24']) expect(shifts(date)).toHaveLength(1);
+    await run();
+    expect(days()).toEqual(shown);
+  });
+
+  test('a day deleted on its own and the change refused: Move back restores every row exactly, of a series drawn by its rule', async () => {
+    const {w, run, shift, change, rows, days, refuse} = await shiftWorld([WEEKDAYS]);
+    deleteItem(w.store, shift('2026-10-20').id, itemScopeInput.parse({scope: 'this', occurrence_start: shift('2026-10-20').occurrence_start ?? undefined}));
+    await run();
+    const [before, shown] = [rows(), days()];
+    refuse();
+    const sent = change(TEN, 'following');
+    await run();
+    expect(shift('2026-10-21').command).toMatchObject({id: sent.id, state: 'failed', can_move_back: true});
+    moveBackCommand(w.store, sent.id);
+    expect(rows()).toEqual(before);
+    expect(days()).toEqual(shown);
+  });
+
   test('extra days move with it', async () => {
     const {shift, change} = await shiftWorld([OFF, WEEKDAYS, 'RDATE;TZID=America/Los_Angeles:20261017T090000']);
     change(TEN, 'following');

@@ -245,17 +245,25 @@ function dateMoved(date: string, own: string | null, {from, to, move}: {from: st
 /**
  * The lines a new series from an occurrence on (This and following) takes from the one it splits,
  * beside its own rule: the days left out and added from then on, moved as the occurrence moved
- * (`newStart`) by the clock on the wall, and any second rule, its COUNT aside.
+ * (`newStart`, on `newRule`) by the clock on the wall, and any second rule, its COUNT aside.
  */
-export function linesFrom(lines: string[], originalStart: string, newStart: string, zone: string): string[] {
+export function linesFrom(lines: string[], originalStart: string, newStart: string, zone: string, newRule?: string): string[] {
   const first = lines.findIndex(line => line.startsWith('RRULE:'));
   const rule = lines[first] ?? '';
-  const move = seriesMove({rule, startsAt: originalStart, zone}, {rule, startsAt: newStart, zone});
+  const move = seriesMove({rule, startsAt: originalStart, zone}, {rule: newRule ?? rule, startsAt: newStart, zone});
   return lines.flatMap((line, at) => {
     if (at === first) return [];
     if (!holdsDates(line)) return [line.replace(/;?COUNT=\d+/, '')];
-    return mapDates(line, (date, own) => (fromThen(date, own ?? zone, originalStart) ? dateMoved(date, own, {from: zone, to: zone, move}, () => move.days) : null)) ?? [];
+    return mapDates(line, (date, own) => (fromThen(date, own ?? zone, originalStart) ? dateMoved(date, own, {from: zone, to: zone, move}, line.startsWith('EXDATE') ? move.daysOff : () => move.days) : null)) ?? [];
   });
+}
+
+/** An EXDATE line for occurrences deleted on their own, in the series' zone, or as days alone. None for none. */
+export function deletedLine(starts: string[], zone: string, days?: number): string[] {
+  if (!starts.length) return [];
+  const compact = (text: string) => text.replace(/[-:]/g, '');
+  if (days !== undefined) return [`EXDATE;VALUE=DATE:${starts.map(start => compact(addDays(localDay(start, zone), days))).join(',')}`];
+  return [`EXDATE;TZID=${zone}:${starts.map(start => `${compact(localDay(start, zone))}T${compact(localTime(start, zone))}00`).join(',')}`];
 }
 
 /**

@@ -10,7 +10,8 @@
 // - Google's own kinds of event (birthdays…) are never written.
 // A split creates the new series first with a chosen id, then trims the old one, so a retry can't
 // lose half. The trim keeps EXDATE lines, and the new
-// series takes the EXDATEs and RDATEs from its start on. "All events" shifts the series by the moved occurrence's
+// series takes the EXDATEs and RDATEs from its start on, and an EXDATE for each day deleted on its
+// own (at Google a cancelled occurrence of the old one). "All events" shifts the series by the moved occurrence's
 // change instead of moving its start to that occurrence, its EXDATEs and RDATEs with it. Times are written in the event's own zone.
 import {createHash} from 'node:crypto';
 import {colourShade, googleColourLabel, isGoogleColour} from '@setpoint/shared';
@@ -19,13 +20,14 @@ import {eq} from 'drizzle-orm';
 import type {CommandRow, Previous} from '../../commands/index.ts';
 import type {ItemDeletion, ItemRow} from '../../commands/itemMirror.ts';
 import * as t from '../../db/schema.ts';
+import {daysBetween, localDay} from '../../domain/time.ts';
 import {calendarWritable} from '../../domain/calendarAccess.ts';
 import {CALENDAR_COLOR_IDS, eventColourWrite, foregroundFor} from '../../domain/colours.ts';
 import type {Store} from '../../store.ts';
 import {ProviderError} from '../../sync/errors.ts';
 import {isAlreadyThere, isNotFound} from './api.ts';
 import type {GoogleCalendarApi, GoogleEvent} from './api.ts';
-import {descriptionOf, eventBody, isFirstOccurrence, joinLocation, linesEndingBefore, linesFrom, linesMoved, toInstant, withoutDatesFrom, withRule} from './normalize.ts';
+import {deletedLine, descriptionOf, eventBody, isFirstOccurrence, joinLocation, linesEndingBefore, linesFrom, linesMoved, toInstant, withoutDatesFrom, withRule} from './normalize.ts';
 import {claimProviderId} from '../../commands/itemMirror.ts';
 import {importOf} from '../../calendar/icsImport.ts';
 import {wakeSync} from '../../sync/jobs.ts';
@@ -271,7 +273,12 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
   const home = calendarOf(store, series);
   const zone = target.timeZone ?? store.timeZone;
   const seriesColour = series.colour ? await colourOf(store, api, home, series.colour, {lenient: home.id !== calendar.id}) : NO_COLOUR;
-  const inserted = await insertOnce(api, home.providerId, newId, {...eventBody(series, store.timeZone), ...descriptionOf(series), ...seriesColour.body, recurrence: [series.recurrence!, ...linesFrom(lines, occurrenceStart, series.startsAt!, zone)]}, seriesColour.labelled);
+  // As the mirror held them before the change, so a retry has the same ones once the old series has ended.
+  const deleted = ((command.previous as Previous | null)?.items ?? []).filter(row => row.recurringItemId === target.id && row.cancelled).map(row => row.originalStart!).sort();
+  const daysOff = series.allDay ? [] : deletedLine(deleted, zone);
+  const recurrence = [series.recurrence!, ...linesFrom([...lines, ...daysOff], occurrenceStart, series.startsAt!, zone, series.recurrence!),
+    ...(series.allDay ? deletedLine(deleted, zone, daysBetween(localDay(occurrenceStart, zone), series.startDate!)) : [])];
+  const inserted = await insertOnce(api, home.providerId, newId, {...eventBody(series, store.timeZone), ...descriptionOf(series), ...seriesColour.body, recurrence}, seriesColour.labelled);
   claimProviderId(store, series.id, inserted.id, inserted.etag ?? null);
   // The extra dates (RDATE) the new series took leave the old one last, so a retry still finds them.
   const kept = withoutDatesFrom(trimmed, occurrenceStart, zone);
@@ -279,9 +286,8 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
     old = await api.patchEvent(calendarId, target.providerId, {recurrence: kept}, old.etag);
     claimProviderId(store, target.id, old.id, old.etag ?? null);
   }
-  if (!target.expanded) return;
-  await settleSeries(store, api, calendar, old, command);
-  await settleSeries(store, api, home, inserted, command);
+  if (target.expanded) await settleSeries(store, api, calendar, old, command);
+  if (target.expanded || series.expanded) await settleSeries(store, api, home, inserted, command);
 }
 
 async function remove(store: Store, api: GoogleCalendarApi, command: CommandRow) {

@@ -2,7 +2,8 @@
 // of its own (server/src/providers/gcal/sync.ts), so All events and This and following change those
 // rows with the series, as Google will:
 // - An occurrence changed or deleted on its own keeps what it has (Google keeps an exception's
-//   changes when its series changes), but a new series (This and following) starts without them.
+//   changes when its series changes). A new series (This and following) starts without the changes,
+//   and with the deleted days as its days off.
 // - The mirror holds no EXDATE or RDATE. The days off are the old rule's days with no row, and the
 //   extra days are the rows off the rule.
 // - A row that starts at another time takes a local id, as Google's id for it isn't known yet. The
@@ -158,9 +159,10 @@ const occurrence = (base: NewItemRow, series: ItemRow, start: string, providerId
 
 /**
  * This and following: `rows` are the old series' from `from` on, and `after` the new series, made.
- * They become the new series' occurrences.
+ * They become the new series' occurrences, but for the deleted ones, which are its days off. A series
+ * drawn by its rule has rows only for those and the ones changed alone, and the new one gets the rest.
  */
-export function planFollowing(rows: ItemRow[], before: ItemRow, after: ItemRow, from: string, localId: () => string, clock: SeriesClock): SeriesPlan {
+export function planFollowing(all: ItemRow[], before: ItemRow, after: ItemRow, from: string, localId: () => string, clock: SeriesClock): SeriesPlan {
   const plan: SeriesPlan = {updates: [], removes: [], creates: [], expanded: true};
   const {id: _id, ...base} = after;
   const taken = new Set<string>();
@@ -170,7 +172,10 @@ export function planFollowing(rows: ItemRow[], before: ItemRow, after: ItemRow, 
     plan.updates.push({row, set: occurrence(base, after, start, localId())});
   };
   const [oldZone, zone] = [before.timeZone ?? clock.timeZone, after.timeZone ?? clock.timeZone];
-  const {day, old, off, isExtra, last} = readDays(rows, before, oldZone);
+  const {day, old, off: missing, isExtra, last} = readDays(all, before, oldZone);
+  const deleted = all.filter(row => row.cancelled);
+  const rows = all.filter(row => !row.cancelled);
+  plan.removes.push(...deleted);
   const next = after.allDay ? null : ruleStarts(after, zone, ...windowOf(undefined, last, clock, zone));
 
   if (after.allDay) {
@@ -183,32 +188,29 @@ export function planFollowing(rows: ItemRow[], before: ItemRow, after: ItemRow, 
     }
     return plan;
   }
-  const shift = daysBetween(localDay(from, oldZone), localDay(after.startsAt!, zone));
+  const move = seriesMove({rule: before.recurrence!, startsAt: from, zone: oldZone}, {rule: after.recurrence!, startsAt: after.startsAt!, zone});
   const time = localTime(after.startsAt!, zone);
   const sameRule = before.recurrence!.replace(/;?(COUNT|UNTIL)=[^;]+/g, '') === after.recurrence!.replace(/;?(COUNT|UNTIL)=[^;]+/g, '');
   if (!old || !next) {
     // The same rule on the same days only changes its time. Otherwise the changed occurrence alone is known.
     const changed = rows.find(row => row.originalStart === from);
     if (changed) place(changed, after.startsAt!);
-    for (const row of rows) if (row.originalStart !== from) place(row, sameRule && !shift ? zonedInstant(day(row), time, zone) : row.originalStart!);
+    else plan.creates.push(occurrence(base, after, after.startsAt!, localId()));
+    for (const row of rows) if (row.originalStart !== from) place(row, sameRule && !move.days ? zonedInstant(day(row), time, zone) : row.originalStart!);
     return plan;
   }
-  // The days off and the extra days move as the occurrence did.
+  // The days off and the extra days move with the series, as its lines at Google do.
+  const off = [...(before.expanded ? missing : []), ...deleted.filter(row => !isExtra(row)).map(day)];
   const extra = rows.filter(isExtra);
-  plan.expanded = off.length > 0 || extra.length > 0;
+  plan.expanded = off.length > 0 || extra.length > 0 || deleted.length > 0;
   if (!plan.expanded) {
     plan.removes.push(...rows);
     return plan;
   }
-  const minutes = (instant: string, inZone: string) => Date.parse(`1970-01-01T${localTime(instant, inZone)}:00.000Z`);
-  const later = minutes(after.startsAt!, zone) - minutes(from, oldZone);
-  for (const row of extra) {
-    const wall = new Date(Date.parse(`${addDays(day(row), shift)}T${localTime(row.originalStart!, oldZone)}:00.000Z`) + later).toISOString();
-    place(row, zonedInstant(wall.slice(0, 10), wall.slice(11, 16), zone));
-  }
-  const gone = new Set(off.map(date => addDays(date, shift)));
+  for (const row of extra) place(row, move.instant(row.originalStart!, move.days));
+  const gone = new Set(off.map(date => addDays(date, move.daysOff(date))));
   const wanted = new Map([...next].filter(([date, start]) => !gone.has(date) && !taken.has(start)));
-  assign(rows.filter(row => !isExtra(row)), wanted, day, shift, place, row => plan.removes.push(row));
+  assign(rows.filter(row => !isExtra(row)), wanted, day, move.days, place, row => plan.removes.push(row));
   for (const start of wanted.values()) plan.creates.push(occurrence(base, after, start, localId()));
   return plan;
 }

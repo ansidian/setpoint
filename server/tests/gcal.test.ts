@@ -72,7 +72,8 @@ describe('a series\' lines', () => {
     ['dates alone', ['EXDATE;VALUE=DATE:20261209,20261225'], DEC_10, ['EXDATE;VALUE=DATE:20261225']],
     ['moved an hour later, its dates too', ['EXDATE;TZID=America/Los_Angeles:20261225T070000', 'EXDATE:20270401T140000Z'], '2026-12-10T16:00:00.000Z', ['EXDATE;TZID=America/Los_Angeles:20261225T080000', 'EXDATE:20270401T150000Z']],
     ['the rule it splits is the caller\'s; another stays, its count aside', ['RRULE:FREQ=DAILY', 'RRULE:FREQ=YEARLY;COUNT=3'], DEC_10, ['RRULE:FREQ=YEARLY']],
-  ])('from an occurrence on: %s', (_, lines, newStart, after) => expect(linesFrom(lines, DEC_10, newStart, 'America/Los_Angeles')).toEqual(after));
+    ['moved to another weekday, only that day\'s days off', ['RRULE:FREQ=WEEKLY;BYDAY=MO,TH', 'EXDATE;TZID=America/Los_Angeles:20261214T070000,20261217T070000'], '2026-12-11T15:00:00.000Z', ['EXDATE;TZID=America/Los_Angeles:20261214T070000,20261218T070000'], 'RRULE:FREQ=WEEKLY;BYDAY=MO,FR'],
+  ] as [string, string[], string, string[], string?][])('from an occurrence on: %s', (_, lines, newStart, after, rule) => expect(linesFrom(lines, DEC_10, newStart, 'America/Los_Angeles', rule)).toEqual(after));
 
   // All events: a weekday series at 9 AM from Mon, Sep 28, and what a move takes its lines to.
   const LA = 'America/Los_Angeles';

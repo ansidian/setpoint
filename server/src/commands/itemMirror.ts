@@ -182,15 +182,17 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
     ...base, ...columns, startsAt: newStart, endsAt: newEnd, recurrence: rule.replace(/;?COUNT=\d+/, ''), providerId: localProviderId(),
     recurringItemId: null, originalStart: null, cancelled: false,
   });
-  if (item.expanded) {
-    const rows = store.db.select().from(t.items).where(and(eq(t.items.recurringItemId, item.id), gte(t.items.originalStart, occurrenceStart))).all();
+  const rows = store.db.select().from(t.items).where(and(eq(t.items.recurringItemId, item.id), gte(t.items.originalStart, occurrenceStart))).all();
+  const deleted = rows.filter(row => row.cancelled);
+  // Days deleted on their own are days off of the new series, which Google then expands.
+  if (item.expanded || (deleted.length && !columns.allDay)) {
     const series = snapshot(store, [id])[0]!;
     const plan = planFollowing(rows, item, series, occurrenceStart, localProviderId, {now: store.now(), timeZone: store.timeZone});
-    if (!plan.expanded) store.db.update(t.items).set({expanded: false}).where(eq(t.items.id, id)).run();
+    if (plan.expanded !== series.expanded) store.db.update(t.items).set({expanded: plan.expanded}).where(eq(t.items.id, id)).run();
     const {changed, created} = applyPlan(store, plan);
     return {targetId: item.id, previous: {items: [...previous, ...rows], created: [id, ...created]}, previousWhen, touched: [item.id, id, ...changed, ...created]};
   }
-  return {targetId: item.id, previous: {items: previous, created: [id]}, previousWhen, touched: [item.id, id]};
+  return {targetId: item.id, previous: {items: [...previous, ...deleted], created: [id]}, previousWhen, touched: [item.id, id]};
 }
 
 /** What moves an all-day series' days, which its day rows (Google's instances) can't follow here. */
