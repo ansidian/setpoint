@@ -8,6 +8,7 @@ import type {ItemChanges, ItemWhen, RecurringScope} from '@setpoint/shared';
 import {and, eq, gte, inArray, isNotNull, isNull, sql} from 'drizzle-orm';
 import * as t from '../db/schema.ts';
 import {ruleFor} from '../domain/recurrence.ts';
+import {untilMoved} from '../domain/seriesMove.ts';
 import {addDays, daysBetween, localDay, localTime, weekday, zonedInstant} from '../domain/time.ts';
 import {invalid} from '../errors.ts';
 import {transaction} from '../store.ts';
@@ -160,13 +161,14 @@ export function changeItemInMirror(store: Store, item: ItemRow, changes: ItemCha
   // Days are the series' own zone's, as its rule's are.
   const [oldZone, zone] = [item.timeZone ?? timeZone, columns.timeZone ?? item.timeZone ?? timeZone];
   const [fromDay, toDay] = [localDay(occurrence.startsAt, oldZone), localDay(newStart, zone)];
-  const rule = swapRuleDay(columns.recurrence ?? (columns.allDay ? ruled(item.recurrence) : item.recurrence), weekday(fromDay), weekday(toDay));
+  // By the clock on the wall, as a move across a daylight saving change isn't a whole number of days.
+  const moved = Date.parse(newStart) !== Date.parse(occurrence.startsAt) || zone !== oldZone;
+  const startsAt = moved ? zonedInstant(addDays(localDay(item.startsAt, oldZone), daysBetween(fromDay, toDay)), localTime(newStart, zone), zone) : item.startsAt;
+  const swapped = swapRuleDay(columns.recurrence ?? (columns.allDay ? ruled(item.recurrence) : item.recurrence), weekday(fromDay), weekday(toDay));
+  const rule = untilMoved(swapped, {rule: item.recurrence, startsAt: item.startsAt, zone: oldZone}, {rule: swapped, startsAt, zone});
   const previous = snapshot(store, [item.id]);
 
   if (scope === 'all' || occurrenceStart === item.startsAt) {
-    // By the clock on the wall, as a move across a daylight saving change isn't a whole number of days.
-    const moved = Date.parse(newStart) !== Date.parse(occurrence.startsAt) || zone !== oldZone;
-    const startsAt = moved ? zonedInstant(addDays(localDay(item.startsAt, oldZone), daysBetween(fromDay, toDay)), localTime(newStart, zone), zone) : item.startsAt;
     const after = {...columns, startsAt, endsAt: new Date(Date.parse(startsAt) + duration).toISOString(), recurrence: rule};
     if (item.expanded) return changeExpandedSeries(store, item, after, columns, previousWhen);
     store.db.update(t.items).set(after).where(eq(t.items.id, item.id)).run();

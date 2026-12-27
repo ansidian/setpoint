@@ -11,7 +11,7 @@
 // A split creates the new series first with a chosen id, then trims the old one, so a retry can't
 // lose half. The trim keeps EXDATE lines, and the new
 // series takes the EXDATEs and RDATEs from its start on. "All events" shifts the series by the moved occurrence's
-// change instead of moving its start to that occurrence. Times are written in the event's own zone.
+// change instead of moving its start to that occurrence, its EXDATEs and RDATEs with it. Times are written in the event's own zone.
 import {createHash} from 'node:crypto';
 import {colourShade, googleColourLabel, isGoogleColour} from '@setpoint/shared';
 import type {CalendarColour, GoogleColour, ItemChanges, RecurringScope} from '@setpoint/shared';
@@ -25,7 +25,7 @@ import type {Store} from '../../store.ts';
 import {ProviderError} from '../../sync/errors.ts';
 import {isAlreadyThere, isNotFound} from './api.ts';
 import type {GoogleCalendarApi, GoogleEvent} from './api.ts';
-import {descriptionOf, eventBody, isFirstOccurrence, joinLocation, linesEndingBefore, linesFrom, withoutDatesFrom, withRule} from './normalize.ts';
+import {descriptionOf, eventBody, isFirstOccurrence, joinLocation, linesEndingBefore, linesFrom, linesMoved, toInstant, withoutDatesFrom, withRule} from './normalize.ts';
 import {claimProviderId} from '../../commands/itemMirror.ts';
 import {importOf} from '../../calendar/icsImport.ts';
 import {wakeSync} from '../../sync/jobs.ts';
@@ -160,6 +160,16 @@ async function create(store: Store, api: GoogleCalendarApi, command: CommandRow)
   claimProviderId(store, row.id, event.id, event.etag ?? null);
 }
 
+/** Whether Google already has what a change would send: every field of it, none for one sent empty. */
+function holds(there: unknown, sent: unknown, key = ''): boolean {
+  const none = (value: unknown) => value === undefined || value === null || value === '';
+  if (none(sent)) return none(there);
+  if (key === 'dateTime') return typeof there === 'string' && Date.parse(there) === Date.parse(sent as string);
+  if (Array.isArray(sent)) return Array.isArray(there) && there.length === sent.length && sent.every(one => there.some(other => holds(other, one)));
+  if (typeof sent === 'object') return typeof there === 'object' && there !== null && Object.entries(sent as object).every(([name, value]) => holds((there as Record<string, unknown>)[name], value, name));
+  return there === sent;
+}
+
 interface UpdatePayload {
   item_id: number;
   changes: ItemChanges;
@@ -222,9 +232,19 @@ async function update(store: Store, api: GoogleCalendarApi, command: CommandRow)
     }
     const body: Partial<GoogleEvent> = {...eventBody(target, store.timeZone), ...colour.body, ...description};
     if (target.recurrence) {
-      // Keep the series' other lines (EXDATE, RDATE, a second rule) and put the mirror's rule in place of its RRULE.
+      // Keep the series' other lines (EXDATE, RDATE, a second rule), moved with it from the start
+      // Google holds now, and put the mirror's rule in place of its RRULE.
       const current = await api.getEvent(calendarId, target.providerId);
-      body.recurrence = withRule(current.recurrence, target.recurrence);
+      const zone = target.timeZone ?? store.timeZone;
+      body.recurrence = current.start?.dateTime && target.startsAt
+        ? linesMoved(current.recurrence, {startsAt: toInstant(current.start.dateTime), zone: current.start.timeZone ?? zone}, {rule: target.recurrence, startsAt: target.startsAt, zone})
+        : withRule(current.recurrence, target.recurrence);
+      // A first try Google took, its answer lost, moved the etag on. It's done already.
+      if (current.etag !== etag && holds(current, body)) {
+        claimProviderId(store, target.id, current.id, current.etag ?? null);
+        if (target.expanded) await settleSeries(store, api, calendar, current, command);
+        return;
+      }
     }
     const event = await api.patchEvent(calendarId, target.providerId, body, etag, colour.labelled);
     claimProviderId(store, target.id, event.id, event.etag ?? null);

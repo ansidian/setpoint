@@ -31,7 +31,7 @@ async function shiftWorld(recurrence = [OFF, WEEKDAYS]) {
   await run();
   const shifts = (date: string) => day(date).filter(entry => entry.title.startsWith('Shift'));
   const shift = (date: string) => shifts(date)[0]!;
-  const change = (changes: ItemChanges, scope: RecurringScope, date = SPLIT) => updateItem(w.store, shift(date).id, itemUpdateInput.parse({changes, scope}));
+  const change = (changes: ItemChanges, scope: RecurringScope, date = SPLIT) => updateItem(w.store, shift(date).id, itemUpdateInput.parse({changes, scope, occurrence_start: shift(date).occurrence_start ?? undefined}));
   const rows = () => w.store.db.select().from(t.items).orderBy(asc(t.items.id)).all();
   /** The local days from Sep 28 to Nov 30 the series shows, one entry for each event. */
   const days = () => Array.from({length: 64}, (_, at) => new Date(Date.parse('2026-09-28T12:00:00Z') + at * 86_400_000).toISOString().slice(0, 10))
@@ -87,6 +87,48 @@ describe('All events', () => {
     await run();
     expect(shift('2026-11-20')).toMatchObject({id, ...at('2026-11-20', '10:00', '18:00'), command: null});
     expect(shifts('2026-11-20')).toHaveLength(1);
+    expect(shifts('2026-10-12')).toEqual([]);
+  });
+
+  // A day off goes where its own occurrence goes. A day the series still has keeps what it had.
+  test.each<[string, string[], [string, string], string[], string[]]>([
+    ['Fridays to Saturdays, a Friday off', ['20261016', '20261012'], ['2026-10-09', '2026-10-10'], ['2026-10-12', '2026-10-17'], ['2026-10-10', '2026-10-13', '2026-10-19']],
+    ['Wednesdays onto Thursdays, a Wednesday off', ['20261014'], ['2026-10-07', '2026-10-08'], ['2026-10-14'], ['2026-10-13', '2026-10-15']],
+    ['Wednesdays onto Thursdays, a Thursday off', ['20261015'], ['2026-10-07', '2026-10-08'], ['2026-10-15'], ['2026-10-13', '2026-10-16']],
+  ])('a new day, at a new time: %s', async (_, off, [day, to], gone, there) => {
+    const {run, shift, shifts, change, days} = await shiftWorld([`EXDATE;TZID=America/Los_Angeles:${off.map(date => `${date}T090000`).join(',')}`, WEEKDAYS]);
+    change(at(to, '10:00', '18:00'), 'all', day);
+    const shown = days();
+    for (const date of gone) expect(shifts(date)).toEqual([]);
+    for (const date of there) expect(shift(date)).toMatchObject(at(date, '10:00', '18:00'));
+    await run();
+    expect(days()).toEqual(shown);
+  });
+
+  test('a weekly class moved to the next day takes its day off and its extra day with it', async () => {
+    const {run, shift, change, days} = await shiftWorld(['EXDATE;TZID=America/Los_Angeles:20261012T090000', 'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261103T075959Z', 'RDATE;TZID=America/Los_Angeles:20261016T130000']);
+    change(at('2026-10-06', '10:00', '18:00'), 'all', '2026-10-05');
+    const shown = days();
+    expect(shown).toEqual(['2026-09-29', '2026-10-06', '2026-10-17', '2026-10-20', '2026-10-27']);
+    expect(shift('2026-10-17')).toMatchObject(at('2026-10-17', '14:00', '22:00'));
+    await run();
+    expect(days()).toEqual(shown);
+    expect(shift('2026-10-17')).toMatchObject({...at('2026-10-17', '14:00', '22:00'), command: null});
+  });
+
+  test.each([['one Google expands', [OFF, WEEKDAYS]], ['one drawn by its rule', [WEEKDAYS]]])('a series ended by This and following, then moved earlier: the day it was split at doesn\'t come back (%s)', async (_, lines) => {
+    const {google, run, shifts, change} = await shiftWorld(lines);
+    change({title: 'Shift (front desk)'}, 'following');
+    await run();
+    change(at('2026-10-07', '08:00', '16:00'), 'all', '2026-10-07');
+    const expectShown = () => {
+      expect(shifts('2026-10-07')).toMatchObject([at('2026-10-07', '08:00', '16:00')]);
+      expect(shifts(SPLIT)).toMatchObject([{title: 'Shift (front desk)', ...at(SPLIT, '09:00', '17:00')}]);
+    };
+    expectShown();
+    await run();
+    expectShown();
+    expect(google.event(PERSONAL, 'shift')!.recurrence).toContain(`${WEEKDAYS};UNTIL=20261008T145959Z`);
   });
 
   test('a new repeat rule shows its days at once, the days off still off', async () => {

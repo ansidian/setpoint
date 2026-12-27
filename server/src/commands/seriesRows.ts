@@ -11,6 +11,7 @@
 // day) stay where they are until Google's instances come in.
 import type * as t from '../db/schema.ts';
 import {occurrenceDates, parseRule} from '../domain/recurrence.ts';
+import {seriesMove} from '../domain/seriesMove.ts';
 import {addDays, daysBetween, localDay, localTime, zonedInstant} from '../domain/time.ts';
 
 type ItemRow = typeof t.items.$inferSelect;
@@ -105,17 +106,15 @@ export function planAll(rows: ItemRow[], before: ItemRow, after: ItemRow, fields
     return plan;
   }
   const {day, old, off, isExtra, first, last} = readDays(rows, before, oldZone);
-  // Extra days keep the time Google's RDATE gives them.
+  const move = seriesMove({rule: before.recurrence!, startsAt: before.startsAt!, zone: oldZone}, {rule: after.recurrence!, startsAt: after.startsAt!, zone});
   const extra = rest.filter(isExtra);
   const regular = rest.filter(row => !isExtra(row));
   const place = (row: ItemRow, start: string) => {
     const at = {startsAt: start, endsAt: endOf(start, after), timeZone: after.timeZone, originalStart: start};
     plan.updates.push({row, set: {...fields, ...at, ...(start === row.originalStart ? {} : {providerId: localId(), etag: null})}});
   };
-  const time = localTime(after.startsAt!, zone);
-  if (before.recurrence === after.recurrence && localDay(before.startsAt!, oldZone) === localDay(after.startsAt!, zone)) {
-    keepDays(extra);
-    for (const row of regular) place(row, zonedInstant(day(row), time, zone));
+  if (before.recurrence === after.recurrence && !move.days) {
+    for (const row of rest) place(row, move.instant(row.originalStart!, 0));
     return plan;
   }
   const next = ruleStarts(after, zone, ...windowOf(first, last, clock, zone));
@@ -123,12 +122,17 @@ export function planAll(rows: ItemRow[], before: ItemRow, after: ItemRow, fields
     keepDays(rest);
     return plan;
   }
-  keepDays(extra);
-  const kept = [...own, ...extra];
-  const taken = new Set(kept.map(row => row.originalStart));
-  const daysOff = new Set([...off, ...own.map(day)]);
+  // The extra days and the days off move with the series, as its lines at Google do.
+  const taken = new Set(own.map(row => row.originalStart));
+  for (const row of extra) {
+    const start = move.instant(row.originalStart!, move.days);
+    if (taken.has(start)) plan.removes.push(row);
+    else place(row, start);
+    taken.add(start);
+  }
+  const daysOff = new Set([...off.map(date => addDays(date, move.daysOff(date))), ...own.map(day)]);
   const wanted = new Map([...next].filter(([date, start]) => !daysOff.has(date) && !taken.has(start)));
-  assign(regular, wanted, day, daysBetween(localDay(before.startsAt!, oldZone), localDay(after.startsAt!, zone)), place, row => plan.removes.push(row));
+  assign(regular, wanted, day, move.days, place, row => plan.removes.push(row));
   const {id: _id, ...base} = after;
   for (const start of wanted.values()) plan.creates.push(occurrence(base, after, start, localId()));
   return plan;

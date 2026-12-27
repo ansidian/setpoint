@@ -30,6 +30,8 @@ export interface Fault {
   path: RegExp;
   // An answer, or 'hang' to never answer (a timeout).
   response: FakeResponse | 'hang';
+  // The provider does what was asked first, and only its answer is lost.
+  done?: boolean;
   // How many requests it answers. Infinity until cleared.
   times: number;
 }
@@ -77,14 +79,15 @@ export async function fakeServer(routes: Route[]): Promise<FakeServer> {
           hanging.add(response);
           return;
         }
-        return send(fault.response);
+        if (!fault.done) return send(fault.response);
       }
       for (const route of routes) {
         if (route.method !== request.method) continue;
         const match = route.pattern.exec(url.pathname);
         if (!match) continue;
         try {
-          return send(route.handle(request, match));
+          const answer = route.handle(request, match);
+          return send(fault ? fault.response as FakeResponse : answer);
         } catch (error) {
           return send({status: 500, body: {error: {code: 500, message: error instanceof Error ? error.message : String(error)}}});
         }

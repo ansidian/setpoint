@@ -8,7 +8,9 @@ import {LEAVE_BUFFER_MAX} from '@setpoint/shared';
 import {eventColourOf} from '../../domain/colours.ts';
 import type {EventLabels} from '../../domain/colours.ts';
 import {parseRule} from '../../domain/recurrence.ts';
-import {addDays, daysBetween, localDay, localTime, zonedInstant} from '../../domain/time.ts';
+import {seriesMove, untilMoved} from '../../domain/seriesMove.ts';
+import type {SeriesMove, TimedSeries} from '../../domain/seriesMove.ts';
+import {addDays, localDay, localTime, zonedInstant} from '../../domain/time.ts';
 import type {ItemRow} from '../../commands/itemMirror.ts';
 import type {EventTime, GoogleEvent} from './api.ts';
 
@@ -225,6 +227,21 @@ export function withoutDatesFrom(lines: string[], originalStart: string, zone: s
   return lines.flatMap(line => (line.startsWith('RDATE') ? mapDates(line, (date, own) => (fromThen(date, own ?? zone, originalStart) ? null : date)) ?? [] : [line]));
 }
 
+/** A line's date (a period's ends each) moved with its series, in its own form: in its zone, in UTC or a day alone. */
+function dateMoved(date: string, own: string | null, {from, to, move}: {from: string; to: string; move: SeriesMove}, daysOf: (day: string) => number): string {
+  const basic = (day: string, time: string) => `${day.replace(/-/g, '')}T${time.replace(':', '')}00`;
+  return date.split('/').map(part => {
+    const match = LINE_DATE.exec(part);
+    if (!match || !move.moved) return part;
+    const [, y, m, d, hh, mm, utc] = match;
+    const day = `${y}-${m}-${d}`;
+    if (hh === undefined) return addDays(day, daysOf(day)).replace(/-/g, '');
+    const at = utc ? `${day}T${hh}:${mm}:00.000Z` : zonedInstant(day, `${hh}:${mm}`, own ?? from);
+    const after = move.instant(at, daysOf(localDay(at, from)));
+    return utc ? `${basic(after.slice(0, 10), after.slice(11, 16))}Z` : basic(localDay(after, own ?? to), localTime(after, own ?? to));
+  }).join('/');
+}
+
 /**
  * The lines a new series from an occurrence on (This and following) takes from the one it splits,
  * beside its own rule: the days left out and added from then on, moved as the occurrence moved
@@ -232,23 +249,29 @@ export function withoutDatesFrom(lines: string[], originalStart: string, zone: s
  */
 export function linesFrom(lines: string[], originalStart: string, newStart: string, zone: string): string[] {
   const first = lines.findIndex(line => line.startsWith('RRULE:'));
-  const wall = (instant: string) => Date.parse(`${localDay(instant, zone)}T${localTime(instant, zone)}:00.000Z`);
-  const shift = wall(newStart) - wall(originalStart);
-  const basic = (instant: number) => new Date(instant).toISOString().replace(/[-:]|\.\d{3}/g, '');
-  const moved = (date: string): string => {
-    const match = LINE_DATE.exec(date);
-    if (!match || !shift) return date;
-    const [, y, m, d, hh, mm, utc] = match;
-    if (hh === undefined) return basic(Date.parse(`${y}-${m}-${d}T00:00:00.000Z`) + daysBetween(localDay(originalStart, zone), localDay(newStart, zone)) * 86_400_000).slice(0, 8);
-    const local = utc ? wall(`${y}-${m}-${d}T${hh}:${mm}:00.000Z`) : Date.parse(`${y}-${m}-${d}T${hh}:${mm}:00.000Z`);
-    const after = new Date(local + shift).toISOString();
-    return utc ? basic(Date.parse(zonedInstant(after.slice(0, 10), after.slice(11, 16), zone))) : basic(local + shift).slice(0, -1);
-  };
+  const rule = lines[first] ?? '';
+  const move = seriesMove({rule, startsAt: originalStart, zone}, {rule, startsAt: newStart, zone});
   return lines.flatMap((line, at) => {
     if (at === first) return [];
     if (!holdsDates(line)) return [line.replace(/;?COUNT=\d+/, '')];
-    return mapDates(line, (date, own) => (fromThen(date, own ?? zone, originalStart) ? date.split('/').map(moved).join('/') : null)) ?? [];
+    return mapDates(line, (date, own) => (fromThen(date, own ?? zone, originalStart) ? dateMoved(date, own, {from: zone, to: zone, move}, () => move.days) : null)) ?? [];
   });
+}
+
+/**
+ * A series' lines once all of it changes: its new rule, and the days off, extra days and other
+ * rules moved with it. One that isn't moved keeps them as they are, so a retry after Google took the
+ * change moves nothing twice.
+ */
+export function linesMoved(lines: string[] | undefined, before: Omit<TimedSeries, 'rule'>, after: TimedSeries): string[] {
+  const rule = lines?.find(line => line.startsWith('RRULE:')) ?? after.rule;
+  const was = {...before, rule};
+  const move = seriesMove(was, after);
+  return withRule(lines?.map(line => {
+    if (line.startsWith('RRULE:')) return untilMoved(line, was, after);
+    if (!holdsDates(line)) return line;
+    return mapDates(line, (date, own) => dateMoved(date, own, {from: before.zone, to: after.zone, move}, line.startsWith('EXDATE') ? move.daysOff : () => move.days))!;
+  }), after.rule);
 }
 
 /** Whether an occurrence is a series' first: instants by time, dates by day. */
