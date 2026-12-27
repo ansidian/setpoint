@@ -120,6 +120,15 @@ describe('item changes', () => {
     expect(titles(w, '2026-10-14')).not.toContain('Gym 7:00 AM');
   });
 
+  test.each<['all' | 'following']>([['all'], ['following']])('a recurring move across the end of daylight saving keeps the clock\'s time (%s)', scope => {
+    const w = world({seed: true});
+    updateItem(w.store, itemId(w, 'Gym'), itemUpdateInput.parse({
+      changes: {starts_at: zoned('2026-11-02', '07:00'), ends_at: zoned('2026-11-02', '08:00')}, scope, occurrence_start: zoned('2026-10-30', '07:00'),
+    }));
+    expect(titles(w, '2026-10-21')).toContain('Gym 7:00 AM');
+    expect(titles(w, '2026-11-04')).toContain('Gym 7:00 AM');
+  });
+
   test('deleting waits for the provider: one occurrence, then the series', () => {
     const w = world({seed: true});
     const gym = itemId(w, 'Gym');

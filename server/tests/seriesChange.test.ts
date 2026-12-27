@@ -123,6 +123,17 @@ describe('All events', () => {
     expect(rows().filter(row => row.providerId.startsWith('local-'))).toEqual([]);
   });
 
+  test('a day moved across the end of daylight saving: every occurrence keeps the clock\'s time, as Google then has it', async () => {
+    const {google, run, shift, change, days} = await shiftWorld([FIRST_OFF, TUE_THU]);
+    change(at('2026-11-02', '09:00', '17:00'), 'all', '2026-10-29');
+    const shown = days();
+    for (const date of ['2026-10-06', '2026-11-02', '2026-11-10']) expect(shift(date)).toMatchObject(at(date, '09:00', '17:00'));
+    await run();
+    expect(google.event(PERSONAL, 'shift')!.start!.dateTime).toBe(zoned('2026-10-02', '09:00'));
+    expect(days()).toEqual(shown);
+    for (const date of ['2026-10-06', '2026-11-02', '2026-11-10']) expect(shift(date)).toMatchObject({...at(date, '09:00', '17:00'), command: null});
+  });
+
   test('a rule whose days can\'t be worked out here: every occurrence stays, pending', async () => {
     const {shift, change, days} = await shiftWorld();
     const before = days();
