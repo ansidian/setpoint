@@ -439,7 +439,7 @@ async function remove(store: Store, api: GoogleCalendarApi, command: CommandRow)
     if (!master) return;
     return removeSeries(store, api, calendarId, master, payload.scope, row.originalStart);
   }
-  if (!row.recurrence) return gone(api.deleteEvent(calendarId, row.providerId, row.etag));
+  if (!row.recurrence && !row.expanded) return gone(api.deleteEvent(calendarId, row.providerId, row.etag));
   return removeSeries(store, api, calendarId, row, payload.scope, payload.occurrence_start);
 }
 

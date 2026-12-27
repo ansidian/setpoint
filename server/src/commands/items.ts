@@ -243,7 +243,7 @@ export function deleteItem(store: Store, itemId: number, input: ItemScopeInput):
     if (row.readOnly) throw invalid('Google Calendar doesn\'t let this kind of event be deleted here.');
     refuseReadOnlyCalendar(calendar(store, row.calendarId));
     if (row.kind === 'task' && row.recurringItemId !== null) throw invalid(DONE_OCCURRENCE);
-    if (row.recurrence && row.recurringItemId === null && input.scope !== 'all' && !input.occurrence_start) throw invalid('Name the occurrence (occurrence_start) to delete part of a recurring event.');
+    if ((row.recurrence || row.expanded) && row.recurringItemId === null && input.scope !== 'all' && !input.occurrence_start) throw invalid('Name the occurrence (occurrence_start) to delete part of a recurring event.');
     const series = seriesChanges(store).get(row.id);
     // A change that made this occurrence, or moved it to a new series, would take it away again: it settles first.
     if (series && (!series.before || series.before.recurringItemId !== row.recurringItemId)) throw unsettled(series.command);
@@ -251,6 +251,8 @@ export function deleteItem(store: Store, itemId: number, input: ItemScopeInput):
     if (waiting) {
       const cancelled = cancelCommand(store, waiting.id);
       const left = store.db.select().from(t.items).where(eq(t.items.id, row.id)).get();
+      // A create or change that made this event repeat: without it one of its days is the whole event, so it settles first.
+      if (input.scope !== 'all' && row.recurrence && !left?.recurrence && !left?.expanded) throw unsettled(waiting);
       if (!left) {
         return row.recurringItemId !== null && row.originalStart
           ? deleteItem(store, row.recurringItemId, {scope: input.scope, occurrence_start: row.originalStart})
