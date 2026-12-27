@@ -9,7 +9,7 @@
 // Its Undo works for as long as it can: a create is deleted, a change is changed back, a completed
 // task reopened, through the same commands. A delete has none: it's only ever done after asking. Once the item has changed since (a later change to it, here or at the provider, or
 // it's gone), the line says it can no longer be undone. A repeating item's change has no Undo, as the
-// calendar has none. An undo is said to him before the next question, once.
+// calendar has none; a repeat given to a one-off event has one, which leaves its first day. An undo is said to him before the next question, once.
 //
 // A registered module's fix (a Jobs merge) he applies through the module's own code (registered.ts's
 // `fixing`), in the same write as its record, and its Undo is the module's: it works while the
@@ -224,6 +224,9 @@ function presentFix(store: Store, row: ActionRow, registered: AlfredRegistration
   return {action_id: row.id, kind: 'fix', line: row.line, undo: row.undoneAt ? 'undone' : fixing ? fixing.undoable(store, row.after) : 'changed'};
 }
 
+/** Whether an action gave a one-off event its repeat, so its Undo ends the series and leaves its first day. */
+const gaveRepeat = (row: ActionRow, item: ItemOut) => row.kind === 'change' && item.kind === 'event' && item.recurrence !== null && row.inverse?.recurrence === null;
+
 /** Whether an action's Undo can work now, as its line shows it. */
 function undoState(store: Store, row: ActionRow, command: CommandRow): ActionUndoState {
   // A delete has no Undo: asking first was its confirmation.
@@ -246,6 +249,12 @@ function undoState(store: Store, row: ActionRow, command: CommandRow): ActionUnd
     if (!item.done || !item.can_reopen) return 'changed';
     // A repeating task Todoist didn't say how it repeats reopens in Todoist only.
     return item.recurring && !item.due_string ? 'repeating' : 'ready';
+  }
+  if (gaveRepeat(row, item)) {
+    // How an all-day event repeats can't be changed here.
+    if (item.all_day) return 'repeating';
+    // An occurrence changed or deleted on its own since would go with the series.
+    if (store.db.select({id: t.items.id}).from(t.items).where(eq(t.items.recurringItemId, item.id)).get()) return 'changed';
   }
   return Object.entries(row.after).every(([key, value]) => same(item[key as Kept], value)) ? 'ready' : 'changed';
 }
@@ -330,9 +339,12 @@ export function undoAction(store: Store, actionId: number, registered: AlfredReg
     if (state === 'none') throw conflict('not_undoable', 'A delete can’t be undone.');
     if (state === 'changed') throw conflict('not_undoable', 'It has changed since, so it can no longer be undone.');
     const itemId = row.itemId!;
+    const item = itemDetail(store, itemId);
+    // A repeat comes off a series as a whole, from its first day.
+    const from: {scope: RecurringScope; occurrence_start: string | null} = gaveRepeat(row, item) ? {scope: 'all', occurrence_start: item.starts_at} : {scope: 'this', occurrence_start: null};
     const command = row.kind === 'create' ? deleteItem(store, itemId, {scope: 'all', occurrence_start: null})
       : row.kind === 'complete' ? completeItem(store, itemId, false)
-        : updateItem(store, itemId, {changes: row.inverse!, scope: 'this', occurrence_start: null});
+        : updateItem(store, itemId, {changes: row.inverse!, ...from});
     store.db.update(t.alfredActions).set({undoCommandId: command.id}).where(eq(t.alfredActions.id, row.id)).run();
     noteLive(store, {type: 'alfred', conversations: [row.conversationId], check_ins: []});
   });

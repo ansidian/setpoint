@@ -394,6 +394,38 @@ describe('Undo', () => {
     expect(dinner(world).startsAt).toBe(before.startsAt);
   });
 
+  describe('of a repeat he gave a one-off event', () => {
+    const repeating = (world: PageWorld, more: object = {}) => ({name: 'propose_change', input: {key: String(dinner(world).id), repeat: 'weekly', ...more}});
+    const undo = (world: PageWorld, out: AnswerOut) => world.c.send('POST', `/api/alfred/actions/${out.actions![0]!.action_id}/undo`);
+
+    test.each<[string, object]>([['a repeat alone', {}], ['a repeat and a new day', {date: '2026-10-10'}]])('%s: Undo makes it a single event again, as it was', async (_, more) => {
+      const world = await pageWorld();
+      const before = dinner(world);
+      const out = await done(world, {change_items: 'allow'}, repeating(world, more), 'make dinner with Sam weekly');
+      expect(dinner(world).recurrence).toMatch(/^RRULE:FREQ=WEEKLY/);
+      expect((await read(world, out)).undo).toBe('ready');
+      expect((await undo(world, out)).body).toMatchObject({undo: 'undone', undo_command: {kind: 'item_update', state: 'pending'}});
+      expect(dinner(world)).toEqual(before);
+    });
+
+    test('with an occurrence changed on its own since, it can no longer be undone', async () => {
+      const world = await pageWorld();
+      const out = await done(world, {change_items: 'allow'}, repeating(world), 'make dinner with Sam weekly');
+      const next = new Date(Date.parse(dinner(world).startsAt!) + 7 * 86_400_000).toISOString();
+      confirmCommand(world.w.store, updateItem(world.w.store, dinner(world).id, {changes: {title: 'Dinner with Sam and Lee'}, scope: 'this', occurrence_start: next}).id);
+      expect((await read(world, out)).undo).toBe('changed');
+    });
+
+    test('an all-day event\'s has no Undo, as how an all-day event repeats can\'t be changed here', async () => {
+      const world = await pageWorld();
+      const {id} = dinner(world);
+      world.w.store.db.update(t.items).set({allDay: true, startsAt: null, endsAt: null, startDate: '2026-10-09', endDate: '2026-10-10'}).where(eq(t.items.id, id)).run();
+      const out = await done(world, {change_items: 'allow'}, repeating(world), 'make dinner with Sam weekly');
+      expect((await read(world, out)).undo).toBe('repeating');
+      expect((await undo(world, out)).status).toBe(409);
+    });
+  });
+
   test('a provider\'s confirm and the next sync leave Undo ready; a later change takes it away, and Undo is refused', async () => {
     const world = await pageWorld();
     const out = await done(world, {create_items: 'allow'}, DENTIST);
