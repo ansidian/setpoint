@@ -236,8 +236,8 @@ test('Esc goes back a step at a time: it folds the full posting, then closes the
     assert.equal(new URL(page.url()).pathname, '/jobs');
     assert.equal(await page.title(), 'Jobs');
 
-    // `/` turns the header into Search. Esc clears the query, then leaves search.
-    await page.keyboard.press('/');
+    // ⌘F turns the header into Search. Esc clears the query, then leaves search.
+    await page.keyboard.press('Meta+f');
     await until('Search', () => page.locator('.hd .hd-title').textContent(), title => title === 'Search');
     assert.equal(await page.locator('.hd .jb-status, .hd .jb-week').count(), 0);
     await page.keyboard.type('humongous');
@@ -1310,7 +1310,7 @@ test('P pins the row under the cursor onto the shelf under the headings, newest 
     await until('the toast', () => toast(page).textContent(), text => text === 'UnpinnedUndo');
     assert.equal((await setpoint.api<JobsPageOut>('GET', '/jobs')).rows.filter(each => each.pinned_at !== null).length, 1);
     // Search shows what matched, with no shelf.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('fabrikam');
     await until('its result', () => page.locator('.jb-scroll .jb-tr[data-application] .co').allTextContents(), names => names.join() === 'Fabrikam');
     assert.equal(await page.locator('.jb-pin-h').count(), 0);

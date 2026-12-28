@@ -8,7 +8,7 @@
 // Clone, Copy and Paste, Colour, Delete, multi-select (⌘, Ctrl or ⇧ click), and every change shown
 // where it lands (a new one too, at once). A pending change shows at .5 with a spinner. A failed one
 // shows in place with a card that says why, with Try again and Move back.
-// The header's search button, `/` or ⌘F turn the header into Search, as mail's does. The results
+// The header's search button or ⌘F turns the header into Search, as mail's does. The results
 // take the day's agenda's place in the right pane while the grid stays. A click on a result, or
 // J / K to it, selects it as a click on the grid does. ↓ or Enter in the field goes to the first. E
 // hands it to the editor, and the results come back after Create or Cancel. Esc closes the floating
@@ -1093,9 +1093,9 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      // `/` or ⌘F (even from another field) opens the search. Once it's open, the App focuses its field.
+      // ⌘F (even from another field) opens the search. Once it's open, the App focuses its field.
       const find = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';
-      if (!searching && (find || (plainKey(event, '/') && !isTyping(event) && !event.defaultPrevented))) {
+      if (!searching && find) {
         event.preventDefault();
         setDayPane(false);
         setPopover(null);
@@ -1218,7 +1218,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
         )}
         {searching
           ? <SearchField search={{...search, active: true}} label="Search calendar" arrowDown autoFocus={!keptSearch} onEnter={selectResult} onEscape={escape} />
-          : <button className="ibtn" aria-label="Search calendar" data-tip="Search · /" onClick={() => {
+          : <button className="ibtn" aria-label="Search calendar" data-tip="Search · ⌘F" onClick={() => {
             setDayPane(false);
             setPopover(null);
             setSearching(true);

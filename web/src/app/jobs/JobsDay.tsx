@@ -18,7 +18,7 @@ import {moveDay, moveSide, movementFoot, titleOf} from './words.ts';
 const KEYS: PaneKey[] = [
   {keys: ['J', 'K'], does: 'Move'},
   {keys: ['Enter'], does: 'Open'},
-  {keys: ['/'], does: 'Search'},
+  {keys: ['⌘F'], does: 'Search'},
 ];
 
 // What the pane reads, kept on screen while Jobs is up.

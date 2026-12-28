@@ -134,7 +134,7 @@ test('Search news: the stories found replace the list, the archive too; one open
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/news`);
     await row(page, 'Brush fire near the 210').waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('warehouse');
     const results = page.locator('section.nw-list[aria-label="Stories found"]');
     await results.locator('.bar.muted', {hasText: '1 result'}).waitFor();
@@ -164,7 +164,7 @@ test('Search news: the stories found replace the list, the archive too; one open
     assert.equal(await page.locator('.hd .search input').inputValue(), '');
 
     // No results: the words, removable.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('zeppelin');
     await page.locator('.no-results', {hasText: 'No stories match'}).waitFor();
     assert.equal(await page.locator('.no-results').textContent(), 'No stories matchzeppelin');

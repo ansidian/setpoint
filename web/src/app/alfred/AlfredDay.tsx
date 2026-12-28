@@ -24,7 +24,7 @@ import {chatRoute} from './chats.ts';
 
 const KEYS: PaneKey[] = [
   {keys: ['↵'], does: 'Ask'},
-  {keys: ['/'], does: 'Search chats'},
+  {keys: ['⌘F'], does: 'Search chats'},
 ];
 
 // The rows the block shows of each group, so it stays one block.

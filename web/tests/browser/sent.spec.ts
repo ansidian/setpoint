@@ -52,7 +52,7 @@ async function inbox(setpoint: Setpoint): Promise<Page> {
 }
 
 async function search(page: Page, words: string) {
-  await page.keyboard.press('/');
+  await page.keyboard.press('Meta+f');
   await page.keyboard.type(words);
   await page.locator('.search-list:not(.pending) :is(.bar, .no-results, .arow)').first().waitFor();
 }

@@ -423,7 +423,7 @@
 
 /* The header keeps both numbers on a narrower window (32b): the search field gives way first, to 180
    (as at 1024), then Per week's label. Where even that won't fit, the field is its glass alone until
-   `/` or a click opens Search, and the chart keeps its bars and its count. It goes by the header's
+   ⌘F or a click opens Search, and the chart keeps its bars and its count. It goes by the header's
    own width, so it holds beside the sidebar as beside the rail. */
 .jb-hd { container: jbhd / inline-size; }
 .jb-hd > .search:not(.active) { width: auto; flex: 0 1 var(--mailSearch); min-width: 180px; }

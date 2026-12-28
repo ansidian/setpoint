@@ -175,7 +175,7 @@ test('⌘A selects every email listed, the reader giving way, and again changes 
     assert.deepEqual(await selectedRows(page), []);
 
     // In the search field, the field's words and nothing else.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('order');
     await page.locator('.search-list:not(.pending) :is(.bar, .no-results, .arow)').first().waitFor();
     await page.keyboard.press('ControlOrMeta+a');

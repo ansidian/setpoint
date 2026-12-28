@@ -1,7 +1,7 @@
 // Find in email in the header's field (search/Search.tsx, search/find.ts) over a reader's scroller:
 // ⌘F's scope names the email, counts its matches and steps through them with Enter and ⇧Enter,
 // wrapping; Backspace never leaves the scope; Esc gives the field back to the mail search with its
-// words. Over a conversation (ConversationStack.tsx), a match in a collapsed email or a folded
+// words. ⌘F again in the field switches between the two, each keeping its words. Over a conversation (ConversationStack.tsx), a match in a collapsed email or a folded
 // quoted history opens it, and Esc folds back only what find opened. A newer email's folded quote,
 // which repeats the emails above it, isn't searched until the user opens it. An HTML email's frame
 // brings its match into view once its page answers, even when it was told to before its page had
@@ -16,8 +16,9 @@ import {page, userEvent} from 'vitest/browser';
 import {render} from 'vitest-browser-react';
 import {ConversationStack} from '../../src/app/ConversationStack.tsx';
 import {MailFrame} from '../../src/app/MailFrame.tsx';
-import {closeFind, setFindFocused, setFindTarget, useFindIn} from '../../src/app/search/find.ts';
+import {closeFind, dimScope, findState, setFindFocused, setFindTarget, useFindIn} from '../../src/app/search/find.ts';
 import {FindOnlyField, SearchField, selectSearch} from '../../src/app/search/Search.tsx';
+import {findScope} from '../../src/logic/find.ts';
 
 const SUBJECT = 'Cabin weekend in November';
 
@@ -47,9 +48,13 @@ function Reader({children, field = <SearchField search={MAIL} operators findable
   );
 }
 
+/** The shell's ⌘F with the email open (App.tsx). */
+const pressFind = (on: 'inbox' | 'snoozed' = 'inbox') => selectSearch(findScope(on, true, dimScope(findState())));
 const field = () => document.querySelector<HTMLInputElement>('.search input')!;
 const count = () => document.querySelector('.search .find-count')?.textContent ?? null;
 const chips = () => [...document.querySelectorAll('.search .qchip')].map(chip => chip.textContent);
+const selectedChips = () => document.querySelectorAll('.search .qchip.sel').length;
+const selectedWords = () => field().value.slice(field().selectionStart!, field().selectionEnd!);
 const marked = () => [...((CSS.highlights.get('setpoint-find') as Iterable<Range> | undefined) ?? [])].map(range => range.toString());
 const current = () => {
   const highlight = CSS.highlights.get('setpoint-find-current') as Iterable<Range> | undefined;
@@ -135,6 +140,77 @@ test('find holds the field only while it has focus: out of it the mail search sh
   expect(MAIL.clear).not.toHaveBeenCalled();
 });
 
+test('⌘F again in the field switches between the email and the mail search, each side\'s words selected and the email keeping its marks and its current match; from a click into the mail search, or out of the field, it goes to the email', async () => {
+  const search = {...MAIL, chips: [{kind: 'organisation' as const, value: 'Northwind', label: 'Northwind'}], text: 'cabin'};
+  await render(<Reader field={<SearchField search={search} operators findable findOnFocus label="Search inbox" onEnter={() => {}} />}><p id="one" data-find="">Could you bring a cooler?</p><p id="two" data-find="">Games and a cooler, done.</p></Reader>);
+  const onEmail = () => expect.element(page.getByRole('textbox', {name: `Search ${SUBJECT}`})).toHaveFocus();
+  const onMail = () => expect.element(page.getByRole('combobox', {name: 'Search inbox'})).toHaveFocus();
+  // A click into the mail search: ⌘F goes to the email.
+  await userEvent.click(field());
+  await onMail();
+  pressFind();
+  await onEmail();
+  await userEvent.keyboard('cooler');
+  await expect.poll(count).toBe('1 of 2');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(count).toBe('2 of 2');
+
+  pressFind();
+  await onMail();
+  expect(dimScope(findState())).toBe('page');
+  expect([chips(), selectedChips(), selectedWords()]).toEqual([['OrgNorthwind'], 1, 'cabin']);
+  expect(count()).toBeNull();
+  expect(marked()).toEqual(['cooler', 'cooler']);
+  expect(current()).toEqual(['two:cooler']);
+
+  pressFind();
+  await onEmail();
+  expect(dimScope(findState())).toBe('email');
+  expect([chips(), selectedWords(), count()]).toEqual([[], 'cooler', '2 of 2']);
+  expect(current()).toEqual(['two:cooler']);
+
+  // Out of the field from the mail search's side, ⌘F goes to the email again.
+  pressFind();
+  await onMail();
+  await userEvent.click(document.querySelector('#one')!);
+  await expect.poll(() => document.activeElement === field()).toBe(false);
+  pressFind();
+  await onEmail();
+  expect([selectedWords(), count()]).toEqual(['cooler', '2 of 2']);
+
+  // Esc on the mail search's side clears it and leaves the field, the email keeping its marks.
+  pressFind();
+  await onMail();
+  await userEvent.keyboard('{Escape}');
+  expect(document.activeElement).not.toBe(field());
+  expect(MAIL.clear).toHaveBeenCalledOnce();
+  expect(marked()).toEqual(['cooler', 'cooler']);
+});
+
+test('the window losing focus and coming back leaves the field on the side it was', async () => {
+  await render(<Reader><p id="one" data-find="">Could you bring a cooler?</p></Reader>);
+  pressFind();
+  await userEvent.keyboard('cooler');
+  await expect.poll(count).toBe('1 of 1');
+  pressFind();
+  await expect.element(page.getByRole('combobox', {name: 'Search inbox'})).toHaveFocus();
+  const away = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  field().blur();
+  away.mockRestore();
+  field().focus();
+  await expect.element(page.getByRole('combobox', {name: 'Search inbox'})).toHaveFocus();
+  expect(dimScope(findState())).toBe('page');
+  expect(marked()).toEqual(['cooler']);
+});
+
+test('a field that goes with its page while it has the keys leaves none behind: the next page\'s ⌘F is a first press', async () => {
+  const screen = await render(<Reader><p id="one" data-find="">Could you bring a cooler?</p></Reader>);
+  pressFind();
+  await expect.element(page.getByRole('textbox', {name: `Search ${SUBJECT}`})).toHaveFocus();
+  await screen.unmount();
+  expect(dimScope(findState())).toBeNull();
+});
+
 test('Snoozed\'s field out of focus shows its label, empty, the match still marked, and a click goes back into find with its words', async () => {
   await render(<Reader field={<FindOnlyField />}><p id="one" data-find="">Could you bring a cooler?</p></Reader>);
   selectSearch('email');
@@ -153,6 +229,13 @@ test('Snoozed\'s field out of focus shows its label, empty, the match still mark
   await expect.poll(count).toBe('1 of 1');
   expect(field().selectionStart).toBe(0);
   expect(field().selectionEnd).toBe(6);
+
+  // With no mail search to switch to, ⌘F again selects its words.
+  await userEvent.keyboard('{End}');
+  pressFind('snoozed');
+  await expect.poll(selectedWords).toBe('cooler');
+  expect(count()).toBe('1 of 1');
+  await expect.element(page.getByRole('textbox', {name: `Search ${SUBJECT}`})).toHaveFocus();
 });
 
 const NOW = Date.parse(SEED_NOW);

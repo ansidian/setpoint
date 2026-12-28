@@ -706,7 +706,7 @@ test('a calendar search lights its matches, every occurrence of a series, and le
     await page.locator('.ev').first().waitFor();
     const dentist = page.locator('.cell[data-date="2026-10-07"] .ev', {hasText: 'Dentist'});
     const gym = page.locator('.cell[data-date="2026-10-07"] .ev', {hasText: 'Gym'});
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('dentist');
     await page.locator('.cal-search .cs-result', {hasText: 'Dentist'}).first().waitFor();
     await until('Gym unmatched', () => gym.getAttribute('class'), classes => !!classes?.split(' ').includes('unmatched'));

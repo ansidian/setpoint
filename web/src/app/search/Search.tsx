@@ -5,9 +5,10 @@
 // line with each chip removable. Kept thin: the rules are logic/search.ts's, and the state is
 // mailSearch.ts's and state.ts's. On the mail pages the same field also searches the open email
 // (find.ts): its placeholder names the email, it counts and steps through the matches, and the
-// mail search's words and chips wait under it until find ends. On the Inbox and Sent find holds the
-// field only while it has focus: out of it the mail search shows, the email keeps its marks, and a
-// click on the field gives it to the mail search.
+// mail search's words and chips wait under it. ⌘F again in the field switches between the two, each
+// keeping its words. On the Inbox and Sent find holds the field only while it has focus: out of it
+// the mail search shows, the email keeps its marks, and a click on the field gives it to the mail
+// search.
 import type {AccountOut, CalendarSearchChip, Recipient, SearchChip, SearchResultOut} from '@setpoint/shared';
 import {Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, KeyboardEvent, MouseEvent, ReactNode, RefObject} from 'react';
@@ -31,7 +32,7 @@ import type {SearchFieldState} from './state.ts';
 import {SentFrom} from '../SentFrom.tsx';
 import {findCount, findLabel} from '../../logic/find.ts';
 import type {FindScope} from '../../logic/find.ts';
-import {closeFind, openFind, setFindFocused, setFindText, stepFindBy, useFind} from './find.ts';
+import {closeFind, findState, openFind, setFindFocused, setFindText, showPageSearch, stepFindBy, useFind} from './find.ts';
 import './search.css';
 import {ScrollThumb} from '../ScrollThumb.tsx';
 
@@ -161,23 +162,26 @@ function useListAboveKeys(on: boolean, field: RefObject<HTMLLabelElement | null>
   }, [on, field]);
 }
 
-// The field on screen's select-all, for App's `/` and ⌘F.
+// The field on screen's select-all, for App's ⌘F.
 let selectWhole: (() => void) | null = null;
 
 /**
- * `/` or ⌘F: focuses the header's field and selects its whole query, chips too, so what's typed next
- * replaces it, ending a search of the open email. In the email's scope (logic/find.ts › findScope) it
- * opens that search instead. False with no field on screen.
+ * ⌘F: focuses the header's field and selects its whole query, chips too, so what's typed next
+ * replaces it. A search of the open email stays open under it. In the email's scope (logic/find.ts ›
+ * findScope) it opens that search instead. False with no field on screen.
  */
-export function selectSearch(scope: FindScope = 'page') {
+export function selectSearch(scope: FindScope) {
   if (scope === 'email' && openFind()) return true;
-  closeFind();
+  showPageSearch();
   selectWhole?.();
   return selectWhole !== null;
 }
 
+/** Whether ⌘F has a field to go to in this scope: a held key's repeats do nothing, and aren't the browser's either. */
+export const takesSearch = (scope: FindScope) => selectWhole !== null || (scope === 'email' && findState().target !== null);
+
 /**
- * The header's field. `/` or ⌘F focuses it, selecting the query. Enter hands the keys to the results
+ * The header's field. ⌘F focuses it, selecting the query. Enter hands the keys to the results
  * (J, K, Enter), the cursor on the first. Tab takes a suggestion that's showing, and otherwise moves
  * on as it does anywhere. ⌘Enter asks Alfred. Esc clears the search. Backspace in an empty field
  * removes the last chip.
@@ -189,10 +193,11 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
   const mailPage = findable || findOnly;
   const onPhone = usePhone();
   const finding = mailPage && !onPhone && find.open !== null;
-  // While the field has focus, / types a slash and Esc is the way out, so the hint says Esc.
+  // While the field has focus Esc is the way out, so the hint says Esc.
   const [focused, setFocused] = useState(false);
-  // The field shows find: always on Alfred's page, and on the mail pages while it has focus.
-  const scoped = finding && (focused || !(findOnFocus || findOnly));
+  // The field shows find, unless ⌘F switched it to the page's search: always on Alfred's page, and
+  // on the mail pages while it has focus.
+  const scoped = finding && find.side === 'email' && (focused || !(findOnFocus || findOnly));
   const mirror = useRef<HTMLSpanElement>(null);
   useMirror(input, mirror, search.text);
   const [caret, setCaret] = useState<number | null>(null);
@@ -230,24 +235,26 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
     setCaret(next.caret);
     search.setText(next.text);
   };
-  useEffect(() => {
+  // A switch between find and the page's search draws the other's words first, and selects them then.
+  const selectDrawn = useRef(false);
+  useLayoutEffect(() => {
     if (findOnly) return;
     const select = () => {
       input.current?.focus();
-      input.current?.select();
+      if (scoped) selectDrawn.current = true;
+      else input.current?.select();
       setWhole(true);
     };
     selectWhole = select;
     return () => {
       if (selectWhole === select) selectWhole = null;
     };
-  }, [findOnly]);
+  }, [findOnly, scoped]);
   // ⌘F's find takes the keys here, its words selected. Its focus is ⌘F's, which keeps find; any other
   // (a click, Tab) ends it on the Inbox and Sent. Find's words show once the focus has, so they're
   // selected then.
   const asked = useRef(find.focus);
   const fromFind = useRef(false);
-  const selectFind = useRef(false);
   useEffect(() => {
     if (asked.current === find.focus) return;
     asked.current = find.focus;
@@ -258,16 +265,18 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
       fromFind.current = false;
     }
     if (scoped) input.current?.select();
-    else selectFind.current = true;
+    else selectDrawn.current = true;
   }, [find.focus, finding, scoped]);
   useLayoutEffect(() => {
-    if (!scoped || !selectFind.current) return;
-    selectFind.current = false;
+    if (!selectDrawn.current) return;
+    selectDrawn.current = false;
     input.current?.select();
   }, [scoped]);
   // The window losing focus takes it from the field too: back in the window, the field's focus is
   // still find's.
   const leftWindow = useRef(false);
+  // A field that goes with its page (Back, say) takes its focus with it, and React tells of no blur.
+  useEffect(() => (mailPage ? () => setFindFocused(false) : undefined), [mailPage]);
   // Enter and ⇧Enter step through the email's matches and keep the keys. Esc ends find. Backspace
   // only ever deletes letters.
   const onFindKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -358,7 +367,7 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
         leftWindow.current = !document.hasFocus();
         setWhole(false);
         setFocused(false);
-        if (mailPage) setFindFocused(false);
+        if (mailPage) setFindFocused(false, leftWindow.current);
       }} />
   );
   const counted = scoped ? findCount(find.current, find.total, find.text) : null;
@@ -401,7 +410,7 @@ export function SearchField<R>({search, onAsk, onEnter, label = 'Search mail', a
           search.clear();
           input.current?.blur();
         }}><Icon name="close" size={18} /></button>
-      ) : <span className="kbd">{active || focused ? 'Esc' : findOnly ? '⌘F' : '/'}</span>}
+      ) : <span className="kbd">{active || focused ? 'Esc' : '⌘F'}</span>}
     </label>
   );
 }

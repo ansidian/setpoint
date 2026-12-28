@@ -11,7 +11,7 @@
 //   menu on Security mail; Alfred's proposal chip from ⌘K, a new event from the words and a change
 //   to one, made only by Create and Save.
 // - Gmail-style operators typed in the field, marked, with people offered after from:
-// Calendar search, from the header's button, `/` or ⌘F, with its results in the right pane. A click,
+// Calendar search, from the header's button or ⌘F, with its results in the right pane. A click,
 // Enter, ↓ and J / K select results on the grid. E goes to the editor and back. Then Esc.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -162,7 +162,7 @@ test('search: typing makes no chip and asks no model; a pause offers a reading, 
   const {setpoint, fake, stop} = await withAlfred();
   try {
     const page = await load(setpoint);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     assert.equal(await focused(page), 'Search inbox');
     // Keyword results as it's typed, each word still a word, a date's too.
     await typeWords(page, setpoint, 'northwind rejection march');
@@ -209,8 +209,10 @@ test('search: typing makes no chip and asks no model; a pause offers a reading, 
     // The reader's next steps through the results.
     await page.locator('.rd-tools [aria-label="Next email"]').click();
     await page.locator('.rd-subj', {hasText: 'Your application for Data Engineer Intern'}).waitFor();
-    // `/` with the search open selects the whole query, chips too. End keeps it to add a word.
-    await page.keyboard.press('/');
+    // ⌘F goes to the open email, and again selects the search's whole query, chips too. End keeps it to add a word.
+    await page.keyboard.press('Meta+f');
+    assert.equal(await focused(page), 'Search Your application for Data Engineer Intern');
+    await page.keyboard.press('Meta+f');
     assert.equal(await page.locator('.search .qchip.sel').count(), 3);
     await page.keyboard.press('End');
     assert.equal(await page.locator('.search .qchip.sel').count(), 0);
@@ -220,13 +222,14 @@ test('search: typing makes no chip and asks no model; a pause offers a reading, 
     assert.equal(await page.locator('.no-results').textContent(), 'No emails matchNorthwind TalentRejectionMar 2026zebra');
     await page.locator('.no-results .x[aria-label="Remove zebra"]').click();
     await page.locator('.arow.result').first().waitFor();
-    // Esc in the field clears the search: the Inbox is back.
-    await page.keyboard.press('/');
+    // Esc in the search's field clears it: the Inbox is back.
+    await page.keyboard.press('Meta+f');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.press('Escape');
     await page.locator('.hd-title', {hasText: 'Inbox'}).waitFor();
     assert.equal(await page.locator('.qchip').count(), 0);
     await page.locator('.list .gh.day').first().waitFor();
-    // ⌘F focuses the field too: with the email still open, to search that email.
+    // With the email still open, ⌘F from the list searches that email.
     await page.locator('.list .gh.day').first().click();
     await page.keyboard.press('Meta+f');
     assert.equal(await focused(page), `Search ${await page.locator('.rd-subj').textContent()}`);
@@ -241,7 +244,7 @@ test('a suggestion comes only on a pause: none while typing and no reading of a 
   try {
     const page = await load(setpoint, {clock: 'stopped'});
     const asked = suggestionsOf(page);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     // Key by key, with no time passing between them on the page's clock, however far apart they come here.
     await page.keyboard.type('renewal');
     // Nothing is asked until the keys stop for the whole pause. A moment short of it, the words'
@@ -275,7 +278,7 @@ test('a suggestion belongs to its text: an answer for older text is dropped, and
   try {
     const page = await load(setpoint, {clock: 'stopped'});
     const release = await holdSuggestions(page, 'renewal');
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'renewal');
     const reading = page.waitForRequest(request => new URL(request.url()).pathname === '/api/search/suggestion' && (request.postDataJSON() as SuggestionRequest).model);
     await page.clock.runFor(SUGGESTION_PAUSE_MS);
@@ -316,7 +319,7 @@ test('Tab takes a suggestion, with no model call; with none showing it moves on 
     page.on('request', request => {
       if (new URL(request.url()).pathname === '/api/search/suggestion-log') log.push(JSON.parse(request.postData()!) as {event: string});
     });
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'renewal');
     await suggested(page, 'Only Parkside Apartments2 emailsTab');
     await until('shown in the log', async () => log.map(({event}) => event), events => events.join() === 'shown');
@@ -330,7 +333,7 @@ test('Tab takes a suggestion, with no model call; with none showing it moves on 
     // With nothing to take, Tab is Tab: the keys move on to Ask Alfred, the next thing that takes them.
     await page.keyboard.press('Escape');
     await page.locator('.hd-title', {hasText: 'Inbox'}).waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'no');
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.className), 'ask');
@@ -344,7 +347,7 @@ test('a date is a word as it\'s typed and a suggestion on a pause, with no model
   const setpoint = await startSetpoint();
   try {
     const page = await load(setpoint);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'renewal september');
     assert.deepEqual(await chips(page), []);
     const words = await titles(page);
@@ -381,7 +384,7 @@ test('a date comes at once and a reading joins it; several filters read as one l
   try {
     const page = await load(setpoint);
     const release = await holdSuggestions(page, 'parkside renewal september');
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'parkside renewal september', {held: true});
     // The date while the reading is held, and then the reading with it.
     await suggested(page, 'Only Sep 20261 emailTab');
@@ -408,7 +411,7 @@ test('×: the filter goes, its word is plain text again, it\'s logged, and the s
   try {
     const page = await load(setpoint, {clock: 'running'});
     const searches = searchesOf(page);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'northwind rejection march');
     await (await suggested(page, 'Only Northwind Talent · Rejection · Mar 20262 emailsTab')).click();
     await until('the chips', () => chips(page), shown => shown.join(' | ') === 'OrgNorthwind Talent | TypeRejection | DateMar 2026');
@@ -445,7 +448,7 @@ test('×: the filter goes, its word is plain text again, it\'s logged, and the s
     await noneComes();
     await page.keyboard.press('Escape');
     await page.locator('.hd-title', {hasText: 'Inbox'}).waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'northwind rejection march');
     await noneComes();
     assert.deepEqual(fake.read, ['northwind rejection march']);
@@ -463,7 +466,7 @@ test('Enter only hands over the keys: no model, no change to the list, and a sug
   try {
     const page = await load(setpoint);
     const searches = searchesOf(page);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'renewal');
     const words = await titles(page);
     await suggestion(page).waitFor();
@@ -481,7 +484,7 @@ test('Enter only hands over the keys: no model, no change to the list, and a sug
     // Before the pause, Enter waits only for the words.
     await page.keyboard.press('Escape');
     await page.locator('.hd-title', {hasText: 'Inbox'}).waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('parkside');
     await page.keyboard.press('Enter');
     await page.locator('.arow.result.cur').first().waitFor();
@@ -497,7 +500,7 @@ test('the "more" line: what the chips hid, under the fold and apart from it, a s
   try {
     const page = await load(setpoint);
     const searches = searchesOf(page);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'renewal');
     assert.equal(await page.locator('.left-out').count(), 0, 'no line for words alone');
     await suggestion(page).click();
@@ -543,7 +546,7 @@ test('the "more" line: what the chips hid, under the fold and apart from it, a s
     await until('its rows back', () => titles(page), shown => shown.length === 4);
     assert.equal(searches.filter(search => search.read === 'left_out').length, 1);
     // A word more under the chip, and its own number. The chip off, and no line.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.press('End');
     await page.keyboard.type(' policy');
     await page.locator('.left-out', {hasText: '1 more email matches your words'}).waitFor();
@@ -569,7 +572,7 @@ test('a reading too slow or failed is no suggestion and nothing else: no line, n
     page.on('response', response => {
       if (new URL(response.url()).pathname === '/api/search/suggestion') finished.push(response.status());
     });
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'renewal');
     const before = await titles(page);
     await until('the slow one given up', async () => finished.length, count => count === 2, 10_000);
@@ -599,7 +602,7 @@ test('with no key there\'s no suggestion but a date\'s, and nothing says so', as
   try {
     const page = await load(setpoint);
     const asked = suggestionsOf(page);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'renewal');
     await until('asked once, for what the grammar finds', async () => asked.length, count => count === 1);
     assert.equal(asked[0]!.model, false);
@@ -613,7 +616,7 @@ test('with no key there\'s no suggestion but a date\'s, and nothing says so', as
   }
 });
 
-test('chips go with their search: `/` or ⌘F and a new word, Backspace, Esc and another account in the sidebar', async () => {
+test('chips go with their search: ⌘F and a new word, Backspace, Esc and another account in the sidebar', async () => {
   const {setpoint, stop} = await withAlfred({readings: {...SEED_READINGS, rent: {organisations: ['Parkside Apartments'], keywords: ''}}});
   try {
     const page = await load(setpoint);
@@ -626,21 +629,20 @@ test('chips go with their search: `/` or ⌘F and a new word, Backspace, Esc and
       await suggestion(page).waitFor();
       await page.keyboard.press('Tab');
       await until(`the chips of ${text}`, () => chips(page), now => now.join(' | ') === shown);
-      // The keys go to the results, so `/` is `/` and not a slash in the field.
+      // The keys go to the results, so ⌘F comes from outside the field.
       await page.keyboard.press('Enter');
       await page.locator('.arow.result.cur').first().waitFor();
     };
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await take('renewal', 'OrgParkside Apartments');
-    // `/` selects the whole query, and what's typed replaces it, chips too.
-    await page.keyboard.press('/');
+    // ⌘F selects the whole query, and what's typed replaces it, chips too.
+    await page.keyboard.press('Meta+f');
     await take('application', 'OrgNorthwind Talent');
     assert.ok(searches.filter(search => search.text.startsWith('a')).every(search => search.chips.length === 0 || search.read), 'no search carried the chip');
-    // ⌘F the same.
     await page.keyboard.press('Meta+f');
     await take('rent', 'OrgParkside Apartments');
     // Backspace in the empty field takes the chip off, its word back and whole, and goes on as a word.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.press('End');
     await page.keyboard.press('Backspace');
     await until('the chip off', () => chips(page), shown => shown.length === 0);
@@ -650,7 +652,7 @@ test('chips go with their search: `/` or ⌘F and a new word, Backspace, Esc and
     // Esc ends it, and the next search starts clean.
     await page.keyboard.press('Escape');
     await page.locator('.hd-title', {hasText: 'Inbox'}).waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await take('renewal', 'OrgParkside Apartments');
     await page.keyboard.press('Escape');
     await page.locator('.hd-title', {hasText: 'Inbox'}).waitFor();
@@ -666,7 +668,7 @@ test('words added under a suggestion\'s chips stay words, and ask for nothing ne
   try {
     const page = await load(setpoint, {clock: 'running'});
     const searches = searchesOf(page);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'renewal');
     await suggestion(page).click();
     await until('the chip', () => chips(page), shown => shown.join() === 'OrgParkside Apartments');
@@ -693,7 +695,7 @@ test('under a suggestion a later page keeps its chips, and the fold works as it 
     const chip = {kind: 'organisation', value: 'Fourth Coffee', label: 'Fourth Coffee'};
     await page.route(url => url.pathname === '/api/search/suggestion', route => route.fulfill({json: {reads: false, suggestion: {id: 1, chips: [chip], text: 'ledger audit', typed: 'ledger audit', undated: 'ledger audit', offers: [chip], total: 120, hides: 0, words: 120}}}));
     await page.route(url => url.pathname === '/api/search/suggestion-log', route => route.fulfill({status: 204}));
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'ledger audit');
     await suggestion(page).click();
     await until('the chip', () => chips(page), shown => shown.join() === 'OrgFourth Coffee');
@@ -722,7 +724,7 @@ test('a thin first section hides nothing: its fold starts open with its line, J 
   const setpoint = await startSetpoint();
   try {
     const page = await load(setpoint);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('renewal');
     await page.keyboard.press('Enter');
     const rows = page.locator('.arow.result');
@@ -758,7 +760,7 @@ test('a thin first section hides nothing: its fold starts open with its line, J 
     await page.locator('.arow.result.cur').waitFor();
     await point(fold);
     // More of the same words: still closed, though a search of them would start open.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.press('End');
     await page.keyboard.type('s');
     await page.keyboard.press('Enter');
@@ -766,7 +768,7 @@ test('a thin first section hides nothing: its fold starts open with its line, J 
     await until('its fold', () => fold.getAttribute('aria-expanded'), expanded => expanded === 'false');
     assert.equal(await rows.count(), 3);
     // Another search decides again.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('lease');
     await page.keyboard.press('Enter');
     await page.locator('.search-list .mentions[aria-expanded="true"]').waitFor();
@@ -780,7 +782,7 @@ test('a fold that starts open pages in with no click, page 2 and on, and closing
   const setpoint = await startSetpoint({fixtures: ['ledger-audit']});
   try {
     const page = await loadTall(setpoint);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     // At once: keys one by one can sit the typing pause apart, and a search half typed draws a fold of its own.
     await typeWords(page, setpoint, 'vault inventory');
     await page.keyboard.press('Enter');
@@ -825,7 +827,7 @@ test('search\'s fold across pages: what\'s above it pages in, nothing under it i
     page.on('request', request => {
       if (request.url().endsWith('/api/search')) searches.push(JSON.parse(request.postData()!) as {offset?: number});
     });
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     // At once: keys one by one can sit the typing pause apart, and a search half typed draws a fold of its own.
     await typeWords(page, setpoint, 'ledger audit');
     await page.keyboard.press('Enter');
@@ -872,7 +874,7 @@ test('once a newer search has left, the list\'s end coming in reach asks no page
   try {
     const page = await load(setpoint);
     const searches = searchesOf(page);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     // 50 of the 60 rows above the fold, the list's end out of reach at this height: no next page yet.
     await typeWords(page, setpoint, 'ledger audit');
     await page.locator('.arow.result').nth(49).waitFor();
@@ -923,7 +925,7 @@ test('a click on a chip, the search glyph or the Esc hint keeps every chip and g
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await load(setpoint);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'northwind rejection march');
     await (await suggested(page, 'Only Northwind Talent · Rejection · Mar 20262 emailsTab')).click();
     await until('the chips', () => chips(page), shown => shown.join(' | ') === 'OrgNorthwind Talent | TypeRejection | DateMar 2026');
@@ -949,7 +951,7 @@ test('"!" leaves out what a word names, as it\'s typed and on Enter: a Not chip,
   const {setpoint, fake, stop} = await withAlfred({readings: {...SEED_READINGS, renewal: {keywords: 'renewal'}}});
   try {
     const page = await load(setpoint, {clock: 'running'});
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'application !rejection');
     // In force as it's typed, in the field's own words.
     await until('applications without the rejections', () => titles(page), shown => shown.length > 0 && !shown.some(text => /Update on your application|Data Engineer Intern/.test(text)));
@@ -998,7 +1000,7 @@ test('Gmail-style operators filter as they\'re typed and stay in the field, mark
   try {
     const page = await load(setpoint);
     const marks = () => page.locator('.search .q-marks .tok-q').allTextContents();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'has:attachment lease');
     await until('the email with an attachment', () => titles(page), shown => shown.join() === 'Lease renewal terms');
     assert.equal(await field(page).inputValue(), 'has:attachment lease');
@@ -1016,7 +1018,7 @@ test('Gmail-style operators filter as they\'re typed and stay in the field, mark
     // Sent's search reads them too.
     await page.goto(`${setpoint.base}/sent`);
     await page.locator('.list .row').first().waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'to:sam');
     await until('mail to Sam, in To and in Cc', () => titles(page), shown => shown.join() === 'Re: Saturday hike,Book club dates');
     assert.equal(await field(page).inputValue(), 'to:sam');
@@ -1030,7 +1032,7 @@ test('search results show what was done to them: an opened one loses its dot, Do
   const setpoint = await startSetpoint();
   try {
     const page = await load(setpoint);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     // Google: the protected recovery email, in Attention, so it has Done, and the sign-in alerts.
     await page.keyboard.type('google');
     await page.keyboard.press('Enter');
@@ -1073,7 +1075,7 @@ test('a snoozed email found by search, unsnoozed from the reader: its mark goes,
     const returns = new Date(Date.parse(found.results[0]!.received_at) + 30 * 86_400_000).toISOString();
     await setpoint.api('POST', `/mail/messages/${id}/snooze`, {until: returns});
     const page = await load(setpoint);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('google');
     await page.keyboard.press('Enter');
     const mark = page.locator(`.arow.result[data-id="${id}"] .snoozed`);
@@ -1099,7 +1101,7 @@ test('Alfred: ⌘Enter answers above the results with its source, a follow-up go
   const {setpoint, stop} = await withAlfred();
   try {
     const page = await load(setpoint);
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('When does my lease renewal need to be signed?');
     await page.locator('.arow.result').first().waitFor();
     await page.keyboard.press('Meta+Enter');
@@ -1148,7 +1150,7 @@ test('Alfred: the card says what Alfred is doing as it works, the steps it took 
     await page.evaluate(() => localStorage.setItem('setpoint.readingPane', '480'));
     await page.reload();
     await page.locator('.list .row').first().waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await typeWords(page, setpoint, 'northwind');
     await page.keyboard.press('Meta+Enter');
     const waiting = page.locator('.answer .waiting');
@@ -1275,7 +1277,7 @@ const LEASE_QUESTION = 'When does my lease renewal need to be signed?';
 
 /** Asks Alfred from Inbox search, and waits for the answer above the results. */
 async function askFromSearch(page: Page) {
-  await page.keyboard.press('/');
+  await page.keyboard.press('Meta+f');
   await page.keyboard.type(LEASE_QUESTION);
   await page.locator('.arow.result').first().waitFor();
   await page.keyboard.press('Meta+Enter');
@@ -1792,8 +1794,8 @@ test('calendar search: the header turns into Search, chips and results in the ri
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/calendar`);
     await page.locator('.cal-grid .ev').first().waitFor();
-    // `/` opens it: the header reads Search, the field is focused, and the pane says what it finds.
-    await page.keyboard.press('/');
+    // ⌘F opens it: the header reads Search, the field is focused, and the pane says what it finds.
+    await page.keyboard.press('Meta+f');
     await page.locator('.hd-title', {hasText: 'Search'}).waitFor();
     assert.equal(await page.locator('.hd .seg').count(), 0, 'Month | Week hides');
     assert.equal(await page.locator('.hd .cal-step').count(), 1, 'the grid still pages');
@@ -1820,9 +1822,9 @@ test('calendar search: the header turns into Search, chips and results in the ri
     await until('the marked row', () => selectedRow(page), rows => rows.join() === 'Study group');
     await page.keyboard.press('k');
     await detailOf(page, 'CS 101 lecture').waitFor();
-    // A free word: the match highlighted in the row and its reason. `/` selects the whole query,
+    // A free word: the match highlighted in the row and its reason. ⌘F selects the whole query,
     // so the word replaces it.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     assert.equal(await page.locator('.search .qchip.sel').count(), 2);
     await page.keyboard.type('blue');
     await until('the rows', () => calendarRows(page), rows => rows.join() === 'Dinner with Sam');
@@ -1875,8 +1877,8 @@ test('calendar search: the button and ⌘F, Todoist as every task under Upcoming
     await page.keyboard.press('ArrowDown');
     await detailOf(page, 'CS 101 lab report').waitFor();
     await until('the marked row', () => selectedRow(page), rows => rows.join() === 'CS 101 lab report');
-    // `/` with the search open selects the whole query, chips too. End keeps it to add a word.
-    await page.keyboard.press('/');
+    // ⌘F with the search open selects the whole query, chips too. End keeps it to add a word.
+    await page.keyboard.press('Meta+f');
     assert.equal(await page.locator('.search .qchip.sel').count(), 1);
     await page.keyboard.press('End');
     assert.equal(await page.locator('.search .qchip.sel').count(), 0);
@@ -1887,13 +1889,16 @@ test('calendar search: the button and ⌘F, Todoist as every task under Upcoming
     await page.locator('.no-results .x[aria-label="Remove zebra"]').click();
     await until('the rows', () => calendarRows(page), rows => rows.length === 4);
     // A query emptied after searching stays in Search, the keys in its field: only Esc leaves it.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.press('Backspace');
     await until('emptied', () => page.locator('.search input').inputValue(), value => value === '');
     await setpoint.idle();
     assert.equal(await page.locator('.hd-title').textContent(), 'Search');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search calendar');
-    // Esc closes the floating detail ↓ opened, then the search.
+    // ⌘F's ⌘ put away the floating detail ↓ opened, its item held: Esc gives it back, then closes it, then the search.
+    await detailOf(page, 'CS 101 lab report').waitFor({state: 'detached'});
+    await page.keyboard.press('Escape');
+    await detailOf(page, 'CS 101 lab report').waitFor();
     await page.keyboard.press('Escape');
     await detailOf(page, 'CS 101 lab report').waitFor({state: 'detached'});
     assert.equal(await page.locator('.hd-title').textContent(), 'Search');
@@ -1938,7 +1943,7 @@ test('calendar search leaves out a hidden project\'s tasks behind "1 hidden", wh
     await until('folded', () => calendarRows(page), rows => rows.join() === 'CS 101 lecture');
 
     // Nothing shown matches: the hero offers them, and open they read as the results.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('lab report');
     const hero = page.locator('.cal-search .cs-empty');
     await hero.waitFor();
@@ -2007,7 +2012,7 @@ test('no results are the field\'s own chips, and × knocking one off takes the l
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/inbox`);
     await page.locator('.list .row').first().waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('north');
     await page.locator('.arow.result').first().waitFor();
     // No results: each part is the field's own chip.

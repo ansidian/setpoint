@@ -43,7 +43,7 @@ test('⌘J switches Light and Night, from a field too, and leaves System alone',
     await page.keyboard.press('ControlOrMeta+j');
     await until('Night', () => theme(page), value => value === 'night');
     assert.equal(await page.evaluate(() => localStorage.getItem('setpoint.theme')), 'night');
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.press('ControlOrMeta+j');
     await until('Light, from the search field', () => theme(page), value => value === 'light');
     assert.equal(await page.evaluate(() => localStorage.getItem('setpoint.theme')), 'light');

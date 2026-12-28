@@ -94,7 +94,7 @@ test('Mark read\'s Undo on a conversation puts back only the emails that were un
     const page = await setpoint.page('target');
     await openInbox(page, setpoint.base);
     // Found by its words: its one result, the conversation.
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('board games');
     const result = page.locator('.search-list:not(.pending) .arow.result');
     await until('the one result', () => result.count(), count => count === 1);

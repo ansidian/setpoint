@@ -6,8 +6,8 @@
 // opening them and a close on one reaching the other; a check-in running at its time and showing in
 // Ready to read; a seeded reminder in its editor and arriving with no run; "remind me to…" set as a
 // reminder from his task proposal, in its place in the chat and under Upcoming, with no task; one asked "only if it's not done" naming its task, on hold once it's ticked and
-// skipped at its time with no run; ⌘F and `/` on the page with the shell's keys and dim (⌘F searching the chats, or the
-// open chat, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
+// skipped at its time with no run; ⌘F on the page with the shell's keys and dim (⌘F searching the chats, or the
+// open chat and again the chats, Esc ending find before it leaves the chat, Check-ins leaving ⌘F to the browser); the
 // row cursor's keys; the phone's Alfred tab, a chat row there swiping for Archive and Delete; and
 // a row set to Ask pausing him at his search for Allow or Deny, the chat kept and marked in Chats
 // from then, after a reload and on another screen, either one's Allow ending it on both; and with
@@ -485,7 +485,7 @@ test('Alfred\'s page with its keys: J and Enter open a chat, Esc, then A on the 
   }
 });
 
-test('Alfred\'s page with the shell\'s keys: ⌘F searches the chats, or the open chat with the dim around it; Esc ends find, then leaves the chat; `/` searches the chats; Check-ins leaves ⌘F to the browser', async () => {
+test('Alfred\'s page with the shell\'s keys: ⌘F searches the chats, or the open chat with the dim around it; Esc ends find, then leaves the chat; ⌘F again in its field searches the chats; Check-ins leaves ⌘F to the browser', async () => {
   const setpoint = await startSetpoint();
   try {
     const page = await chatsPage(setpoint);
@@ -516,11 +516,13 @@ test('Alfred\'s page with the shell\'s keys: ⌘F searches the chats, or the ope
     await page.keyboard.press('Escape');
     await until('the chat is left', () => at(page), path => path === '/alfred');
 
-    // `/` with a chat open searches the chats.
+    // ⌘F again, in the open chat's field, searches the chats.
     await row(page, 'Lease renewal').click();
     await pane(page).locator('.ans', {hasText: 'By Oct 31, 2026'}).waitFor();
-    await page.keyboard.press('/');
-    await until('`/` takes Search chats', () => focusedField(page), label => label === 'Search chats');
+    await page.keyboard.press('Meta+f');
+    await until('⌘F searches the chat', () => focusedField(page), label => label === 'Search Lease renewal');
+    await page.keyboard.press('Meta+f');
+    await until('⌘F again takes Search chats', () => focusedField(page), label => label === 'Search chats');
     assert.equal(await dim(page), 'page');
     await page.keyboard.press('Escape');
 

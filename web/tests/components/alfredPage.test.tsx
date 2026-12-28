@@ -5,8 +5,8 @@
 // check-ins it lists, a missing key); the page's keys (Esc out of an open chat once whatever is open
 // over it has taken its own, the letters quiet while Change time is open, no caret on arriving, New
 // chat's field ready);
-// ⌘F and `/` on the page (the shell's keys, App.tsx, as selectSearch takes them): Search chats with
-// no chat open, the open chat with one, its field dimming the page around it, Esc ending find before
+// ⌘F on the page (the shell's key, App.tsx, as selectSearch takes it): Search chats with
+// no chat open, the open chat with one and again Search chats, its field dimming the page around it, Esc ending find before
 // it leaves the chat, another chat opened ending it, a rename followed; the window put away by its ×
 // coming back as the page is left on a chat; and a check-in's editor (a time past refused, Save
 // sending only what changed, Delete held for its Undo). The server is faked at fetch. What a chat's
@@ -382,37 +382,59 @@ test('the window put away by its × stays away while the page shows, and comes b
   expect(localStorage.getItem('alfred.window.hidden')).toBeNull();
 });
 
-/** The shell's ⌘F (`find`) or `/` (`slash`) on the page as it is (App.tsx). */
-const press = (key: 'find' | 'slash') => {
+/** The shell's ⌘F on the page as it is (App.tsx). */
+const press = () => {
   const here = currentRoute();
-  return selectSearch(findScope(here.page, findableOpen(here), key));
+  return selectSearch(findScope(here.page, findableOpen(here), dimScope(findState())));
 };
 const findField = (name: string) => page.getByRole('textbox', {name});
 const count = () => document.querySelector('.hd .search .find-count')?.textContent ?? null;
+const selectedWords = () => {
+  const input = document.querySelector<HTMLInputElement>('.hd .search input')!;
+  return input.value.slice(input.selectionStart!, input.selectionEnd!);
+};
 
-test('⌘F with no chat open takes Search chats; with a chat open it searches that chat, its field dimming the page around it, and `/` goes back to the chats', async () => {
+test('⌘F with no chat open takes Search chats; with a chat open it searches that chat, its field dimming the page around it, and again in the field it switches to the chats and back, find staying open', async () => {
   window.history.replaceState(null, '', '/alfred');
   await render(<Routed />);
   await expect.element(page.getByRole('button', {name: /Chat 6/})).toBeVisible();
-  expect(press('find')).toBe(true);
+  expect(press()).toBe(true);
   await expect.element(findField('Search chats')).toHaveFocus();
   expect(dimScope(findState())).toBe('page');
   await userEvent.keyboard('{Escape}');
 
   await userEvent.click(page.getByRole('button', {name: /Chat 5/}));
   await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
-  expect(press('find')).toBe(true);
+  expect(press()).toBe(true);
   await expect.element(findField('Search Chat 5')).toHaveFocus();
   expect(dimScope(findState())).toBe('email');
   await userEvent.keyboard('answer');
   await expect.poll(count).toBe('1 of 1');
 
-  // `/` searches the chats, whether or not one is open: find ends.
-  expect(press('slash')).toBe(true);
+  // Again in the field: the chats' search, find staying open under it.
+  expect(press()).toBe(true);
   await expect.element(findField('Search chats')).toHaveFocus();
-  expect(findState().open).toBeNull();
+  expect(findState().open?.id).toBe(5);
   expect(dimScope(findState())).toBe('page');
   expect(count()).toBeNull();
+  await userEvent.keyboard('chat');
+
+  // And back: find's words, selected, with their count, then the chats' the same.
+  expect(press()).toBe(true);
+  await expect.element(findField('Search Chat 5')).toHaveFocus();
+  expect(dimScope(findState())).toBe('email');
+  expect(selectedWords()).toBe('answer');
+  expect(count()).toBe('1 of 1');
+  expect(press()).toBe(true);
+  await expect.element(findField('Search chats')).toHaveFocus();
+  expect(selectedWords()).toBe('chat');
+
+  // Out of the field, it shows find again, and ⌘F goes to the chat.
+  (document.activeElement as HTMLElement).blur();
+  await expect.element(findField('Search Chat 5')).not.toHaveFocus();
+  expect(press()).toBe(true);
+  await expect.element(findField('Search Chat 5')).toHaveFocus();
+  expect(dimScope(findState())).toBe('email');
 });
 
 test('with find open in a chat, Esc ends find first and the next leaves the chat; the follow-up field and the rename field take theirs', async () => {
@@ -421,7 +443,7 @@ test('with find open in a chat, Esc ends find first and the next leaves the chat
   await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
 
   // In its field, Esc ends find and leaves the field.
-  press('find');
+  press();
   await userEvent.keyboard('answer');
   await expect.poll(count).toBe('1 of 1');
   await userEvent.keyboard('{Escape}');
@@ -430,7 +452,7 @@ test('with find open in a chat, Esc ends find first and the next leaves the chat
   expect(pathname()).toBe('/alfred/5');
 
   // With the keys elsewhere, the follow-up field's Esc leaves the field, find staying open.
-  press('find');
+  press();
   await userEvent.keyboard('answer');
   await userEvent.click(page.getByLabelText('Ask a follow-up'));
   await userEvent.keyboard('{Escape}');
@@ -457,7 +479,7 @@ test('another chat opened ends find in the last one, and a chat renamed while it
   window.history.replaceState(null, '', '/alfred/5');
   await render(<Routed />);
   await expect.element(page.getByRole('region', {name: 'Chat'}).getByText('Answer 5.')).toBeVisible();
-  press('find');
+  press();
   await userEvent.keyboard('answer');
   await expect.poll(count).toBe('1 of 1');
   await userEvent.click(page.getByRole('button', {name: /Chat 6/}));
@@ -465,7 +487,7 @@ test('another chat opened ends find in the last one, and a chat renamed while it
   expect(findState().open).toBeNull();
   await expect.element(findField('Search chats')).toBeVisible();
 
-  press('find');
+  press();
   await expect.element(findField('Search Chat 6')).toHaveFocus();
   await userEvent.keyboard('answer');
   await userEvent.click(page.getByRole('button', {name: 'Rename'}));

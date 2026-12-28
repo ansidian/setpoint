@@ -5,7 +5,7 @@
 // used and the start of its last answer, with the unread dot and weight while a check-in's result
 // in it waits to be read, and the clock and time of the next check-in set up in it. Archived (the
 // fold row after the last chat) lists the chats untouched past Settings › Alfred's time or archived
-// by hand: each opens read-only until Unarchive. Search chats (`/`, and ⌘F with no chat open) finds
+// by hand: each opens read-only until Unarchive. Search chats (⌘F with no chat open) finds
 // chats by anything said in them, Archived included, the matching words under each name. It is the
 // mail pages' field (search/Search.tsx), so its focus dims the page around it as theirs does.
 //
@@ -15,8 +15,8 @@
 // chat, the questions, the answers (a stopped one's words, and his words as he writes them) and what
 // its cards hold (the emails, events and applications it rests on, a draft's recipients, subject and
 // lines, a check-in's what and finding, the fix on show), but not their labels, times or buttons; the
-// sources behind Show more aren't read until shown. Another chat opened, or none, ends it; `/` goes
-// back to searching the chats.
+// sources behind Show more aren't read until shown. Another chat opened, or none, ends it; ⌘F
+// again in the field switches to searching the chats, and back.
 //
 // The open chat is the reader's shell holding the Answer card's parts: Rename (its name becomes a
 // field in place: Enter or leaving it saves, Esc keeps the old one), Archive or Unarchive, and
@@ -158,7 +158,7 @@ function ChatsSection({route}: {route: AlfredRoute}) {
   const {load, chats, archivedCount, searching, settled} = useChats(route.archived === true, query);
   const now = useNow();
   const zone = zoneOf();
-  // The header's field (App's `/` and ⌘F take it): the chats' search, or find in the open chat.
+  // The header's field (App's ⌘F takes it): the chats' search, or find in the open chat.
   const search: FieldSearch<never> = {
     chips: [], text: query, active: query !== '', setText: setQuery, removeChip: () => {}, clear: () => setQuery(''),
     // Enter leaves the words where they are: the list already shows what they found.

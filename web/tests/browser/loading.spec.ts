@@ -306,7 +306,7 @@ test('a search on its way shows the results\' skeleton in the Inbox\'s place unt
     await page.locator('.list .row').first().waitFor();
     const release = await hold(page, /^\/api\/search$/);
     const inbox = page.locator('section.list[aria-label="Inbox"]');
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('northwind');
     // Once it's taken a moment: the results' skeleton.
     const sk = page.locator('[data-skeleton="search"]');

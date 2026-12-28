@@ -2,9 +2,10 @@
 // the field that shows it. ⌘F with an email open on the Inbox, Sent or Snoozed opens it on that
 // email (App.tsx, logic/find.ts › findScope), and on Alfred's page on the open chat, the same way
 // (alfred/AlfredPage.tsx). The field shows "Search <subject>", the count, and steps with Enter and
-// ⇧Enter. Esc, `/`, or the email (or chat) closing or changing ends it. On the Inbox and Sent it holds
-// the field only while the field has focus, its marks staying, and a click on the field ends it
-// (search/Search.tsx).
+// ⇧Enter. ⌘F again in the field switches it to the page's own search and back (`side`), find staying
+// open with its marks. Esc, or the email (or chat) closing or changing, ends it. On the Inbox and Sent
+// it holds the field only while the field has focus, its marks staying, and a click on the field ends
+// it (search/Search.tsx).
 //
 // What it matches: every part of the reader marked for it. A part on screen is `data-find` (the
 // subject, each email's sender line, its paragraphs, its files' names), and its matches are drawn with
@@ -29,6 +30,9 @@ export interface FindState {
   target: FindTarget | null;
   // The email find searches, while the field is scoped to one.
   open: FindTarget | null;
+  // Which search the field shows while find is open: find's, or the page's once ⌘F switched to it.
+  // Find's again when find opens or ends, or the field loses focus.
+  side: FindScope;
   text: string;
   current: number;
   total: number;
@@ -40,7 +44,7 @@ export interface FindState {
   seek: number;
 }
 
-let state: FindState = {target: null, open: null, text: '', current: 0, total: 0, focused: false, focus: 0, seek: 0};
+let state: FindState = {target: null, open: null, side: 'email', text: '', current: 0, total: 0, focused: false, focus: 0, seek: 0};
 const listeners = new Set<() => void>();
 const set = (change: Partial<FindState>) => {
   state = {...state, ...change};
@@ -63,8 +67,8 @@ export const FindsChat = createContext(false);
 /** A chat's part find reads: its `data-find` while the card is the page's chat, else none. */
 export const useFindMark = () => (useContext(FindsChat) ? '' : undefined);
 
-/** What the focused field dims around, or null while no mail page's field has focus. */
-export const dimScope = (find: FindState): FindScope | null => (find.focused ? (find.open ? 'email' : 'page') : null);
+/** What the focused field searches, which the page dims around, or null while no mail page's field has focus. */
+export const dimScope = (find: FindState): FindScope | null => (find.focused ? (find.open ? find.side : 'page') : null);
 
 // The folds find can open, by key (`email:<id>`, `quoted:<id>`), and those it opened.
 interface Fold {
@@ -99,16 +103,21 @@ export function setFindTarget(target: FindTarget | null) {
 export function openFind(): boolean {
   const {target} = state;
   if (!target) return false;
-  if (state.open?.id === target.id) set({focus: state.focus + 1});
-  else set({open: target, text: '', current: 0, total: 0, focus: state.focus + 1});
+  if (state.open?.id === target.id) set({side: 'email', focus: state.focus + 1});
+  else set({open: target, side: 'email', text: '', current: 0, total: 0, focus: state.focus + 1});
   return true;
+}
+
+/** The field shows the page's search, find staying open under it with its words and marks. */
+export function showPageSearch() {
+  if (state.open) set({side: 'page'});
 }
 
 /** Find ends: its words go, and what it unfolded folds back. */
 export function closeFind() {
   if (!state.open) return;
   foldBack();
-  set({open: null, text: '', current: 0, total: 0});
+  set({open: null, side: 'email', text: '', current: 0, total: 0});
 }
 
 export function setFindText(text: string) {
@@ -120,8 +129,13 @@ export function stepFindBy(delta: 1 | -1) {
   if (state.total > 0) set({current: stepFind(state.current, state.total, delta), seek: state.seek + 1});
 }
 
-export function setFindFocused(focused: boolean) {
-  if (state.focused !== focused) set({focused});
+/**
+ * The field took or lost focus. Losing it goes back to find's side, unless the window took it
+ * (`keepSide`), whose return gives the field back as it was.
+ */
+export function setFindFocused(focused: boolean, keepSide = focused) {
+  const side = keepSide ? state.side : 'email';
+  if (state.focused !== focused || state.side !== side) set({focused, side});
 }
 
 /** Holds the reader's open email as find's target while it shows. */

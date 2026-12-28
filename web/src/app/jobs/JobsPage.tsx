@@ -1,6 +1,6 @@
 // The Jobs page (boards 32, 32b, 33, 36a, 36b, 40): the header (Jobs, the status
-// filter with its counts, Per week, Search jobs `/`), Needs you above the table,
-// the table and the application's detail where the reading pane sits. Search (`/` or a click) turns
+// filter with its counts, Per week, Search jobs ⌘F), Needs you above the table,
+// the table and the application's detail where the reading pane sits. Search (⌘F or a click) turns
 // the header into Search. Its results replace the table's rows as the user types, company or role
 // first, then a match only in a JD's text with its line. Needs you folds away while a query is in.
 //
@@ -18,7 +18,7 @@
 // Keys: `J` / `K` move through Needs you's items, the shelf's rows and then the table's. With an
 // application open, they open the next and previous one. With an item's email open, they open the
 // next and previous email of its list. Enter opens. `P` pins or unpins the open application, else
-// the one under the cursor. `O` opens the posting. `/` searches. Esc folds an unfolded posting, then
+// the one under the cursor. `O` opens the posting. ⌘F searches. Esc folds an unfolded posting, then
 // closes the detail or the email (in a narrow window, Back), then clears the query, then leaves
 // search. `4` is the shell's (App.tsx).
 //
@@ -327,8 +327,7 @@ export function JobsPage({route}: {route: JobsRoute}) {
       else if (plainKey(event, 'Enter') && cursor?.startsWith('n:') && !(event.target instanceof Element && event.target.closest('.acts'))) {
         const item = needs.find(each => needKey(each.id) === cursor);
         if (item && item.message_id !== null) run(() => read(item));
-      } else if (plainKey(event, '/') && enabled) run(enterSearch);
-      else if (plainKey(event, 'o') && open !== null) {
+      } else if (plainKey(event, 'o') && open !== null) {
         const link = postingLink();
         if (link) {
           echoKey('o');
@@ -465,7 +464,7 @@ export function JobsPage({route}: {route: JobsRoute}) {
                   if (first) setCursor(rowKey(first.id));
                 }
               }} />
-            <span className="kbd">{searching ? 'Esc' : '/'}</span>
+            <span className="kbd">{searching ? 'Esc' : '⌘F'}</span>
           </label>
         )}
       </header>

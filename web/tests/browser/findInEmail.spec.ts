@@ -2,7 +2,8 @@
 // - ⌘F with an email open searches that email: a match in a collapsed email, inside an HTML email's
 //   frame and in the oldest email's folded quoted history opens what holds it and is marked and in
 //   view; Esc folds back what it opened and gives the field back to the Inbox
-// - `/` with an email open, and ⌘F with none open, search the Inbox
+// - ⌘F again in the field searches the Inbox and again the email, the dim following, held it switches
+//   once, and with no email open it searches the Inbox
 // - the field's focus dims the page around its scope, and a click on a dimmed part ends it and does
 //   what it does
 // - the phone's Find in email, from the reader's More, with ↑ / ↓ and Done
@@ -125,7 +126,7 @@ test('⌘F with an email open searches it: a match in a collapsed email, in an H
   }
 });
 
-test('`/` with an email open searches the Inbox, a click on the dimmed list ends the search\'s focus and opens what it hit, and ⌘F with no email open searches the Inbox', async () => {
+test('⌘F again in the field searches the Inbox, and again the email, a held one switching once; a click on the dimmed list ends the search\'s focus and opens what it hit, and ⌘F with no email open searches the Inbox', async () => {
   const setpoint = await startSetpoint();
   try {
     const {latest} = await cabin(setpoint);
@@ -133,9 +134,25 @@ test('`/` with an email open searches the Inbox, a click on the dimmed list ends
     await page.goto(`${setpoint.base}/inbox/${latest.id}`);
     await page.locator('.cv > [data-email]').first().waitFor();
 
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
+    await until('the field searches the email', () => focused(page), label => label === `Search ${SUBJECT}`);
+    assert.equal(await dim(page), 'email');
+    await page.keyboard.press('Meta+f');
     await until('the field searches the Inbox', () => focused(page), label => label === 'Search inbox');
     assert.equal(await dim(page), 'page');
+    // Held, its repeats switch nothing back, and the browser's own find never has them.
+    await page.evaluate(() => window.addEventListener('keydown', event => {
+      if (event.key === 'f') document.body.dataset.finds = `${document.body.dataset.finds ?? ''}${event.repeat ? 'r' : 'p'}${event.defaultPrevented ? '+' : '-'}`;
+    }));
+    await page.keyboard.down('Meta');
+    for (let press = 0; press < 3; press += 1) await page.keyboard.down('f');
+    await page.keyboard.up('f');
+    await page.keyboard.up('Meta');
+    await until('the held key', () => page.evaluate(() => document.body.dataset.finds), finds => finds === 'p+r+r+');
+    assert.equal(await focused(page), `Search ${SUBJECT}`);
+    assert.equal(await dim(page), 'email');
+    await page.keyboard.press('Meta+f');
+    await until('the field searches the Inbox', () => focused(page), label => label === 'Search inbox');
     // A click on the list still lands: the field lets go and the row opens.
     const other = page.locator(`.list .row[data-id]:not([data-id="${latest.id}"])`).first();
     const id = await other.getAttribute('data-id');

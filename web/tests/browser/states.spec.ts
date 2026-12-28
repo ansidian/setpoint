@@ -298,7 +298,7 @@ test('the first backfill: search says what it has indexed so far', async () => {
     const page = await setpoint.page('target');
     await page.goto(`${setpoint.base}/inbox`);
     await page.locator('.list .row').first().waitFor();
-    await page.keyboard.press('/');
+    await page.keyboard.press('Meta+f');
     await page.keyboard.type('lease');
     const line = page.locator('.search-list .bar.muted', {hasText: 'Indexing · 62%, showing what’s indexed so far'});
     await line.waitFor();

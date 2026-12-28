@@ -1,6 +1,6 @@
 // Find in email: the rules under the header's field when it searches the open email (or, on Alfred's
-// page, the open chat) instead of the page's list. Which scope a key opens, how a text is folded for matching (case and accents fall away,
-// whitespace runs become one space, a line break stays a wall no match crosses), where the words
+// page, the open chat) instead of the page's list. Which scope ⌘F opens, how a text is folded for
+// matching (case and accents fall away, whitespace runs become one space, a line break stays a wall no match crosses), where the words
 // fall in it, how the count reads and how stepping wraps. The frame's script holds the same folding
 // for an HTML email's page (server/src/domain/emailHtml.ts › MEASURE_SCRIPT).
 import type {Route} from './route.ts';
@@ -16,11 +16,14 @@ export type FindScope = 'page' | 'email';
 const FIND_PAGES: ReadonlySet<Route['page']> = new Set(['inbox', 'sent', 'snoozed', 'alfred']);
 
 /**
- * The scope a key opens: ⌘F (`find`) with an email open on the Inbox, Sent or Snoozed, or a chat open
- * on Alfred's page, searches it. `/` always searches the page, and so does ⌘F anywhere else.
+ * The scope ⌘F opens. With an email open on the Inbox, Sent or Snoozed, or a chat open on Alfred's
+ * page, it searches that, and pressed again with the keys still in the field it switches to the
+ * page's search and back. `side` is what the field searches while it has the keys, null while it
+ * hasn't. Snoozed has no search of its own to switch to. Anywhere else it searches the page.
  */
-export function findScope(page: Route['page'], open: boolean, key: 'find' | 'slash'): FindScope {
-  return key === 'find' && open && FIND_PAGES.has(page) ? 'email' : 'page';
+export function findScope(page: Route['page'], open: boolean, side: FindScope | null): FindScope {
+  if (!open || !FIND_PAGES.has(page)) return 'page';
+  return side === 'email' && page !== 'snoozed' ? 'page' : 'email';
 }
 
 /** Whether something ⌘F could search is open: an email, or a chat in Alfred's Chats (not a check-in). */
