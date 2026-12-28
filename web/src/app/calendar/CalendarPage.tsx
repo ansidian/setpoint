@@ -12,7 +12,7 @@
 // take the day's agenda's place in the right pane while the grid stays. A click on a result, or
 // J / K to it, selects it as a click on the grid does. ↓ or Enter in the field goes to the first. E
 // hands it to the editor, and the results come back after Create or Cancel. Esc closes the floating
-// detail, then the search. Emptying the query keeps the search open.
+// detail, then the search. In the field, a card ⌘F put away comes back as the search closes. Emptying the query keeps the search open.
 // After Month | Week, the Calendars menu (CalendarFilter.tsx), lit while any calendar is hidden.
 // Month | Week, M and W, and the week view (WeekGrid), whose arrows page a week. A range dragged
 // there opens the editor on it. A move or resize is sent as a drop is, with the recurring scope
@@ -614,6 +614,16 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
   const closeSearch = () => {
     setSearching(false);
     search.clear();
+  };
+  /**
+   * Esc in the search's field. ⌘F's ⌘ put an open card away: the search closes and the card is back,
+   * for the next Esc to close. Otherwise the topmost thing closes.
+   */
+  const escapeSearch = () => {
+    if (selectedItem && selection.length === 1 && selection[0] === selectedItem.key) {
+      setSelection([]);
+      closeSearch();
+    } else escape();
   };
   /** A result: its day comes into view, it's selected, and the floating detail opens or glides to it. */
   const selectResult = (result: CalendarSearchResultOut, pane = false) => {
@@ -1217,7 +1227,7 @@ export function CalendarPage({route}: {route: CalendarRoute}) {
             }}><Icon name="right_panel_open" /></button>
         )}
         {searching
-          ? <SearchField search={{...search, active: true}} label="Search calendar" arrowDown autoFocus={!keptSearch} onEnter={selectResult} onEscape={escape} />
+          ? <SearchField search={{...search, active: true}} label="Search calendar" arrowDown autoFocus={!keptSearch} onEnter={selectResult} onEscape={escapeSearch} />
           : <button className="ibtn" aria-label="Search calendar" data-tip="Search · ⌘F" onClick={() => {
             setDayPane(false);
             setPopover(null);

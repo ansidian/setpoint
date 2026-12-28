@@ -58,7 +58,7 @@ interface SearchFieldProps<R> {
   onAsk?: () => void;
   onEnter: (first: R) => void;
   // The calendar's field ("Search calendar"), where ↓ goes to the first result as Enter does,
-  // and Esc closes what's on top (the floating detail, then the search).
+  // and Esc closes what's on top (the floating detail, then the search, which gives back a card ⌘F put away).
   label?: string;
   arrowDown?: boolean;
   onEscape?: () => void;

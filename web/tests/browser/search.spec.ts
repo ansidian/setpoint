@@ -1895,15 +1895,24 @@ test('calendar search: the button and ⌘F, Todoist as every task under Upcoming
     await setpoint.idle();
     assert.equal(await page.locator('.hd-title').textContent(), 'Search');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search calendar');
-    // ⌘F's ⌘ put away the floating detail ↓ opened, its item held: Esc gives it back, then closes it, then the search.
+    // ⌘F's ⌘ put away the floating detail ↓ opened: Esc closes the search and gives it back, then closes it.
     await detailOf(page, 'CS 101 lab report').waitFor({state: 'detached'});
     await page.keyboard.press('Escape');
+    await page.locator('.hd-title', {hasText: 'October 2026'}).waitFor();
     await detailOf(page, 'CS 101 lab report').waitFor();
     await page.keyboard.press('Escape');
     await detailOf(page, 'CS 101 lab report').waitFor({state: 'detached'});
-    assert.equal(await page.locator('.hd-title').textContent(), 'Search');
+    // The same for a card opened on the grid before the search.
+    await page.locator('.cal-grid .tk', {hasText: 'CS 101 lab report'}).first().click();
+    await detailOf(page, 'CS 101 lab report').waitFor();
+    await page.keyboard.press('Meta+f');
+    await page.locator('.hd-title', {hasText: 'Search'}).waitFor();
+    await detailOf(page, 'CS 101 lab report').waitFor({state: 'detached'});
     await page.keyboard.press('Escape');
     await page.locator('.hd-title', {hasText: 'October 2026'}).waitFor();
+    await detailOf(page, 'CS 101 lab report').waitFor();
+    await page.keyboard.press('Escape');
+    await detailOf(page, 'CS 101 lab report').waitFor({state: 'detached'});
     assert.equal(await page.locator('.cal-search').count(), 0);
     assert.deepEqual(setpoint.pageErrors, []);
   } finally {
