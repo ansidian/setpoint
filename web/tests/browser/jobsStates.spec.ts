@@ -140,8 +140,8 @@ test('Jobs off: the header alone and "Jobs is off" and Turn on, no sidebar item,
     assert.equal(await page.locator('.hd').textContent(), 'Jobs');
     assert.equal(await page.locator('.hd .jb-status, .hd .jb-week, .hd .search').count(), 0);
     assert.equal(await empty.textContent(), 'Jobs is offTurn on');
-    // `/` and J find nothing to search or move to.
-    await page.keyboard.press('/');
+    // ⌘F and J find nothing to search or move to.
+    await page.keyboard.press('Meta+f');
     await page.keyboard.press('j');
     await setpoint.idle();
     assert.equal(await page.locator('.hd').textContent(), 'Jobs');

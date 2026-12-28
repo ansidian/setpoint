@@ -294,6 +294,8 @@ export function JobsPage({route}: {route: JobsRoute}) {
   useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        // Off, there's no field: it stays the browser's.
+        if (!enabled) return;
         event.preventDefault();
         enterSearch();
         return;
