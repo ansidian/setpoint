@@ -5,7 +5,7 @@
 import {isTag} from 'domhandler';
 import type {Element} from 'domhandler';
 import {getAttributeValue, textContent} from 'domutils';
-import {parseDocument} from 'htmlparser2';
+import {parseBounded} from './boundedHtml.ts';
 import {plainText, SUMMARY_MAX} from './newsIngest.ts';
 
 export interface FeedItem {
@@ -68,7 +68,7 @@ function mediaImages(element: Element, tag: 'media:content' | 'media:thumbnail',
 /** The first <img> in an item's HTML, when it's absolute http(s) (for feeds that only inline their images). */
 function firstInlineImage(html: string, base: string): string | null {
   if (!html.includes('<img')) return null;
-  const document = parseDocument(html);
+  const document = parseBounded(html);
   const stack = [...document.children];
   while (stack.length) {
     const node = stack.shift()!;
@@ -146,7 +146,7 @@ function atomEntry(entry: Element, base: string): FeedItem | null {
 
 /** A feed's items in its own order. Throws NotAFeed for anything that isn't RSS or Atom. */
 export function parseFeed(xml: string, feedUrl: string): Feed {
-  const document = parseDocument(xml.replace(/^\uFEFF/, ''), {xmlMode: true});
+  const document = parseBounded(xml.replace(/^\uFEFF/, ''), {xmlMode: true});
   const root = elementsOf(document).find(element => ['rss', 'feed', 'rdf:rdf'].includes(element.name.toLowerCase()));
   if (!root) throw new NotAFeed('This isn\'t an RSS or Atom feed.');
   if (root.name.toLowerCase() === 'feed') {

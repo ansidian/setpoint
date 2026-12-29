@@ -4,7 +4,7 @@
 // charset. Pure, so each is tested as a table.
 import {Element, Text} from 'domhandler';
 import type {ChildNode} from 'domhandler';
-import {parseDocument} from 'htmlparser2';
+import {parseBounded} from './boundedHtml.ts';
 import {STORY_TTL_MS} from './news.ts';
 import type {ProviderErrorKind} from './retry.ts';
 import {localDay, zonedInstant} from './time.ts';
@@ -97,7 +97,7 @@ export function clip(text: string, maxChars = Infinity): string {
 export function plainText(html: string | null | undefined, maxChars = Infinity): string {
   if (!html) return '';
   const out: string[] = [];
-  collect(parseDocument(html).children, out);
+  collect(parseBounded(html).children, out);
   return clip(out.join(''), maxChars);
 }
 

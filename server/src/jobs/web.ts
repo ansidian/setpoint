@@ -9,7 +9,7 @@ import {hostOf, newsGet, newsGetJson, responseText} from '../providers/news/http
 import {ProviderError} from '../sync/errors.ts';
 import type {Element} from 'domhandler';
 import {findAll, findOne, getAttributeValue, textContent} from 'domutils';
-import {parseDocument} from 'htmlparser2';
+import {parseBounded} from '../domain/boundedHtml.ts';
 import {domToMarkdown, flat, htmlToMarkdown, MIN_POSTING_CHARS, plainToMarkdown} from './markdown.ts';
 import {isMiss, PLATFORM_NAMES, postingRef} from './lookupRules.ts';
 import type {JobPlatform, PostingCandidate, PostingHosts} from './lookupRules.ts';
@@ -173,7 +173,7 @@ const attr = (element: Element, key: string) => getAttributeValue(element, key)?
 
 /** The schema.org JobPostings in a page's JSON-LD. */
 function jsonLdPostings(html: string): Json[] {
-  const document = parseDocument(html);
+  const document = parseBounded(html);
   const found: Json[] = [];
   for (const script of findAll(element => element.name === 'script' && attr(element, 'type') === 'application/ld+json', document.children)) {
     let data: unknown;
@@ -216,7 +216,7 @@ function salaryOf(salary: unknown): string | null {
 /** A posting page as a posting: its JSON-LD JobPosting when it has one, else its main content. Null with too little text. */
 export function pagePosting(html: string, link: string): FoundPosting | null {
   const ld = jsonLdPostings(html)[0];
-  const document = parseDocument(html);
+  const document = parseBounded(html);
   const meta = (key: string) => {
     const element = findOne(node => node.name === 'meta' && (attr(node, 'property') ?? attr(node, 'name'))?.toLowerCase() === key, document.children);
     return element ? attr(element, 'content') : null;
@@ -260,7 +260,7 @@ const hasClass = (element: Element, name: string) => attr(element, 'class')?.spl
 
 /** The results in the search's HTML. None in markup it doesn't recognise, so a change on the site is a miss and search still runs. */
 export function governmentJobsResults(html: string, base: string): GovernmentJob[] {
-  const items = findAll(node => node.name === 'li' && hasClass(node, 'job-item'), parseDocument(html).children);
+  const items = findAll(node => node.name === 'li' && hasClass(node, 'job-item'), parseBounded(html).children);
   return items.flatMap((item): GovernmentJob[] => {
     const part = (name: string) => findOne(node => hasClass(node, name), item.children);
     const details = part('job-details-link');

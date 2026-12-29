@@ -6,7 +6,7 @@
 import type {ChildNode, Document} from 'domhandler';
 import {Element, isTag, Text} from 'domhandler';
 import {findAll, findOne, getAttributeValue, removeElement, textContent} from 'domutils';
-import {parseDocument} from 'htmlparser2';
+import {parseBounded} from './boundedHtml.ts';
 import {clip, readDate} from './newsIngest.ts';
 import type {PostDate} from './newsIngest.ts';
 
@@ -221,7 +221,7 @@ const joinParagraphs = (paragraphs: string[]) => {
  * feed summary.
  */
 export function extractArticle(html: string, pageUrl: string): ExtractedArticle {
-  const document = parseDocument(html);
+  const document = parseBounded(html);
   const imageUrl = metaImage(document, pageUrl);
   const ld = jsonLdBody(document);
   stripNoise(document);
@@ -295,7 +295,7 @@ function postDate(card: Element): PostDate | null {
  * comes once, in the page's order, with its title and, when the page shows one, its date.
  */
 export function listedPosts(html: string, pageUrl: string): PagePost[] {
-  const document = parseDocument(html);
+  const document = parseBounded(html);
   stripNoise(document);
   const page = new URL(pageUrl);
   const prefix = `${page.pathname.replace(/\/+$/, '')}/`;
@@ -335,7 +335,7 @@ const firstSentence = (text: string) => clip(/^(.{20,}?[.!?])(\s|$)/.exec(text)?
  * on the page, its first line as the headline, and its paragraphs and list items as its text.
  */
 export function datedSections(html: string, pageUrl: string): PagePost[] {
-  const document = parseDocument(html);
+  const document = parseBounded(html);
   stripNoise(document);
   const order: Element[] = all(document, () => true);
   const posts: PagePost[] = [];

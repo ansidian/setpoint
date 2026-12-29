@@ -8,7 +8,7 @@
 // line apart. Inline emphasis and links are kept as their text, without markup.
 import type {ChildNode, Document} from 'domhandler';
 import {Element, Text} from 'domhandler';
-import {parseDocument} from 'htmlparser2';
+import {parseBounded} from '../domain/boundedHtml.ts';
 
 /** Below this a page gave a teaser or a wall, not a posting. */
 export const MIN_POSTING_CHARS = 200;
@@ -173,8 +173,8 @@ export function domToMarkdown(root: Document | Element): string {
  */
 export function htmlToMarkdown(html: string): string {
   let source = html.trim();
-  if (/^&lt;[a-z]/i.test(source)) source = flat(parseDocument(`<x>${source}</x>`, {decodeEntities: true}).children.map(inlineTextRaw).join(''));
-  return render(blocksOf(parseDocument(source, {decodeEntities: true})));
+  if (/^&lt;[a-z]/i.test(source)) source = flat(parseBounded(`<x>${source}</x>`).children.map(inlineTextRaw).join(''));
+  return render(blocksOf(parseBounded(source)));
 }
 
 // The decoded text of escaped HTML, keeping its line breaks so the markup survives.

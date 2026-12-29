@@ -1,6 +1,6 @@
-// Untrusted HTML, read only so deep. htmlparser2 keeps its open elements in a list whose every
-// change costs more the longer it gets, so a small document of nothing but nested tags would hold
-// the server for seconds. Pure: a string in, a document out.
+// Untrusted HTML (an email, a feed, a page), read only so deep. htmlparser2 keeps its open elements
+// in a list whose every change costs more the longer it gets, so a small document of nothing but
+// nested tags would hold the server for seconds. Pure: a string in, a document out.
 import {DomHandler, Parser} from 'htmlparser2';
 import type {Document} from 'domhandler';
 
@@ -18,9 +18,9 @@ class BoundedHandler extends DomHandler {
 }
 
 /** The document, read up to the first element nested past the limit: what came before it is kept, what follows isn't. */
-export function parseBounded(html: string): Document {
-  const handler = new BoundedHandler();
-  const parser = new Parser(handler);
+export function parseBounded(html: string, options: {xmlMode?: boolean} = {}): Document {
+  const handler = new BoundedHandler(undefined, options);
+  const parser = new Parser(handler, options);
   handler.tooDeep = () => parser.pause();
   parser.end(html);
   return handler.root;
