@@ -6,10 +6,10 @@ import type {Element} from 'domhandler';
 import {findAll, removeElement} from 'domutils';
 import {convert} from 'html-to-text';
 import type {HtmlToTextOptions} from 'html-to-text';
-import {parseDocument} from 'htmlparser2';
 import {simpleParser} from 'mailparser';
 import type {ParsedMail, ParsedMailAddress, ParsedMailAddressEntry, ParsedMailAttachment} from 'mailparser';
 import type {Recipient} from '@setpoint/shared';
+import {parseBounded} from '../domain/boundedHtml.ts';
 import {unsubscribeUrl} from '../domain/listUnsubscribe.ts';
 import {evaluateGmailSenderAuthentication, evaluateICloudSenderAuthentication} from '../domain/senderAuthentication.ts';
 import type {AuthenticationHeader, MailProvider} from '../domain/senderAuthentication.ts';
@@ -97,7 +97,7 @@ const INVISIBLE = /\u034f|[\u00ad\u180e\u200b-\u200d\u2060\ufeff]/g;
 /** The text an email's HTML shows, hidden elements left out. Empty when it can't be converted. */
 function htmlText(html: string): string {
   try {
-    const document = parseDocument(html);
+    const document = parseBounded(html);
     for (const element of findAll(hidden, document.children)) removeElement(element);
     return convert(render(document), HTML_TEXT_OPTIONS).replace(INVISIBLE, '').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
   } catch {
