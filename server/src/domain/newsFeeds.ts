@@ -2,8 +2,9 @@
 // date and best image, from Media RSS (media:content, media:group, media:thumbnail), an enclosure, or
 // failing those the first image in its HTML.
 // Google News search is RSS too, with each item's outlet in <source>. Pure: a string in, items out.
+import {isTag} from 'domhandler';
 import type {Element} from 'domhandler';
-import {getAttributeValue, isTag, textContent} from 'domutils';
+import {getAttributeValue, textContent} from 'domutils';
 import {parseDocument} from 'htmlparser2';
 import {plainText, SUMMARY_MAX} from './newsIngest.ts';
 

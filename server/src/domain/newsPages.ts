@@ -4,8 +4,8 @@
 // out. No outlet's layout is assumed beyond what most pages share, so a page that changes keeps
 // reading if it can. A page read that finds nothing says so (the adapter fails it).
 import type {ChildNode, Document} from 'domhandler';
-import {Element, Text} from 'domhandler';
-import {findAll, findOne, getAttributeValue, isTag, removeElement, textContent} from 'domutils';
+import {Element, isTag, Text} from 'domhandler';
+import {findAll, findOne, getAttributeValue, removeElement, textContent} from 'domutils';
 import {parseDocument} from 'htmlparser2';
 import {clip, readDate} from './newsIngest.ts';
 import type {PostDate} from './newsIngest.ts';
