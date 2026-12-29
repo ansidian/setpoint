@@ -20,6 +20,7 @@ import {calendarWorld, connectPersonal, HOLIDAYS, PERSONAL} from './calendarWorl
 const CLASSES = 'classes@group.calendar.google.com';
 import {pushedDevice} from './fakePush.ts';
 import {liveEvents, world} from './helpers.ts';
+import {OFF, shiftWorld, TUE_THU, WEEKDAYS} from './shiftWorld.ts';
 
 // A description as Google Calendar's own editor writes one (read from a real event, 2026-11-10):
 // lines joined by <br> with no paragraphs, lists straight after a line, and an empty tag left behind.
@@ -405,25 +406,11 @@ describe('changes through the command layer', () => {
     }))).toThrow('Moving the days of a repeating all-day event isn\'t supported yet.');
   });
 
-  // A weekday series with days off, which Google expands: its occurrences are rows of their own.
-  const OFF = 'EXDATE;TZID=America/Los_Angeles:20261001T090000,20261012T090000,20261126T090000';
-  const WEEKDAYS = 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
-  const TUE_THU = 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH';
-  const shiftWorld = async (extra: string[] = []) => {
-    const world = await calendarWorld();
-    world.google.put(PERSONAL, {
-      id: 'shift', summary: 'Shift', start: {dateTime: zoned('2026-09-28', '09:00'), timeZone: 'America/Los_Angeles'}, end: {dateTime: zoned('2026-09-28', '17:00'), timeZone: 'America/Los_Angeles'},
-      recurrence: [OFF, WEEKDAYS, ...extra],
-    });
-    await world.run();
-    const shift = (date: string) => world.day(date).find(entry => entry.title === 'Shift');
-    return {...world, shift};
-  };
-
+  // The shift series with days off, which Google expands: its occurrences are rows of their own.
   test('an occurrence of a series Google expands has its series\' rule, and is still one row on its day', async () => {
     const {w, google, run, shift, day} = await shiftWorld();
     expect(shift('2026-10-08')).toMatchObject({recurring: true, recurrence: WEEKDAYS, occurrence_start: null});
-    expect(itemDetail(w.store, shift('2026-10-08')!.id).recurrence).toBe(WEEKDAYS);
+    expect(itemDetail(w.store, shift('2026-10-08').id).recurrence).toBe(WEEKDAYS);
     expect(day('2026-10-08').filter(entry => entry.title === 'Shift')).toHaveLength(1);
     expect(shift('2026-10-12')).toBeUndefined();
     google.put(PERSONAL, {id: 'bins', summary: 'Bins out', start: {date: '2026-10-05'}, end: {date: '2026-10-06'}, recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO']});
@@ -434,7 +421,7 @@ describe('changes through the command layer', () => {
 
   test('one occurrence of it changed alone: no rule is stored on it or sent', async () => {
     const {w, google, run, shift, command} = await shiftWorld();
-    const id = shift('2026-10-08')!.id;
+    const id = shift('2026-10-08').id;
     const changed = updateItem(w.store, id, itemUpdateInput.parse({changes: {title: 'Shift (late)'}, scope: 'this'}));
     await run();
     expect(command(changed.id).state).toBe('confirmed');
@@ -446,17 +433,17 @@ describe('changes through the command layer', () => {
 
   test('its rule changed from an occurrence, All events: the series keeps its EXDATE and RDATE', async () => {
     const extra = 'RDATE;TZID=America/Los_Angeles:20261017T090000';
-    const {w, google, run, shift, command} = await shiftWorld([extra]);
-    const changed = updateItem(w.store, shift('2026-10-08')!.id, itemUpdateInput.parse({changes: {recurrence: TUE_THU}, scope: 'all'}));
+    const {w, google, run, shift, command} = await shiftWorld([OFF, WEEKDAYS, extra]);
+    const changed = updateItem(w.store, shift('2026-10-08').id, itemUpdateInput.parse({changes: {recurrence: TUE_THU}, scope: 'all'}));
     await run();
     expect(command(changed.id)).toMatchObject({state: 'confirmed', providerMessage: null});
     expect(google.event(PERSONAL, 'shift')).toMatchObject({recurrence: [OFF, TUE_THU, extra], start: {dateTime: zoned('2026-09-28', '09:00')}});
   });
 
   test('its rule changed from an occurrence, This and following: each side keeps the days off and extra days that are its own, a lost answer or not', async () => {
-    const {w, google, run, shift, command} = await shiftWorld(['RDATE;TZID=America/Los_Angeles:20261003T090000,20261017T090000']);
+    const {w, google, run, shift, command} = await shiftWorld([OFF, WEEKDAYS, 'RDATE;TZID=America/Los_Angeles:20261003T090000,20261017T090000']);
     google.fault({method: 'POST', path: /\/events$/, response: lostAnswer});
-    const changed = updateItem(w.store, shift('2026-10-08')!.id, itemUpdateInput.parse({changes: {recurrence: TUE_THU}, scope: 'following'}));
+    const changed = updateItem(w.store, shift('2026-10-08').id, itemUpdateInput.parse({changes: {recurrence: TUE_THU}, scope: 'following'}));
     await run();
     expect(command(changed.id).state).toBe('pending');
     w.advance(30_000);
@@ -468,9 +455,9 @@ describe('changes through the command layer', () => {
   });
 
   test.each([['the answer came', false], ['the answer was lost, and it was tried again', true]])('moved an hour later, All events: its days off stay off and its extra day moves (%s)', async (_, lost) => {
-    const {w, google, run, shift, command} = await shiftWorld(['RDATE;TZID=America/Los_Angeles:20261017T090000']);
+    const {w, google, run, shift, command} = await shiftWorld([OFF, WEEKDAYS, 'RDATE;TZID=America/Los_Angeles:20261017T090000']);
     if (lost) google.fault({method: 'PATCH', path: /\/events\/shift/, response: lostAnswer, done: true});
-    const changed = updateItem(w.store, shift('2026-10-08')!.id, itemUpdateInput.parse({changes: {starts_at: zoned('2026-10-08', '10:00'), ends_at: zoned('2026-10-08', '18:00')}, scope: 'all'}));
+    const changed = updateItem(w.store, shift('2026-10-08').id, itemUpdateInput.parse({changes: {starts_at: zoned('2026-10-08', '10:00'), ends_at: zoned('2026-10-08', '18:00')}, scope: 'all'}));
     const expectShown = () => {
       for (const date of ['2026-10-01', '2026-10-12', '2026-11-26']) expect(shift(date)).toBeUndefined();
       for (const date of ['2026-10-08', '2026-10-17', '2026-11-25']) expect(shift(date)).toMatchObject({starts_at: zoned(date, '10:00'), ends_at: zoned(date, '18:00')});

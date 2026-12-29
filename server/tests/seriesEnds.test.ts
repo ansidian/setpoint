@@ -209,9 +209,10 @@ describe('nothing is lost', () => {
     expect(atGoogle().filter(line => line.includes('series'))).toEqual([]);
   });
 
-  test.each(EACH)('an occurrence whose own change is waiting isn\'t taken away under it, %s: %s', async (scope, _, lines) => {
+  // This and following is refused the same whatever it changes (seriesSplit.test.ts).
+  test.each(KINDS)('an occurrence whose own change is waiting isn\'t taken away under it by All events: %s', async (_, lines) => {
     const {change} = await shiftWorld(lines);
     change({title: 'Shift (late)'}, 'this', '2026-10-14');
-    expect(() => change(NONE, scope)).toThrow('The last change is still waiting for its provider.');
+    expect(() => change(NONE, 'all')).toThrow('The last change is still waiting for its provider.');
   });
 });

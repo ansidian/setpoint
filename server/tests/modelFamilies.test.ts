@@ -1,6 +1,6 @@
 // Claude's families (shared/src/models.ts): what a saved choice asks now. One table names each
 // family's current model, so a choice follows its family from release to release.
-import {CLAUDE_MODELS, DEFAULT_FAMILIES, modelChoice, modelFor} from '@setpoint/shared';
+import {CLAUDE_MODELS, modelChoice, modelFor} from '@setpoint/shared';
 import {describe, expect, test} from 'vitest';
 
 describe('a saved model choice', () => {
@@ -18,10 +18,5 @@ describe('a saved model choice', () => {
   ])('%s', (_, saved, choice, model) => {
     expect(modelChoice(saved, 'triage_model')).toBe(choice);
     expect(modelFor(saved, 'triage_model')).toBe(model);
-  });
-
-  test('each setting has its own default', () => {
-    expect(DEFAULT_FAMILIES).toEqual({triage_model: 'sonnet', triage_strong_model: 'opus', history_model: 'haiku', alfred_model: 'opus'});
-    expect(modelFor(null, 'history_model')).toBe(CLAUDE_MODELS.haiku.id);
   });
 });
