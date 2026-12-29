@@ -49,8 +49,22 @@ const words = (element: Element) => [...(attr(element, 'class') ?? '').split(/\s
   .join(' ').toLowerCase().split(/[^a-z]+/).filter(Boolean);
 const LONG_PARAGRAPH = 200;
 
+/**
+ * The elements with a long paragraph somewhere inside. Each paragraph marks what holds it, once, so
+ * furniture nested in furniture isn't searched again at every level. The innermost paragraphs come
+ * first, so one holding a long one isn't read again.
+ */
+function proseHolders(root: Document | Element): Set<Element> {
+  const holders = new Set<Element>();
+  for (const paragraph of all(root, node => node.name === 'p').reverse()) {
+    if (holders.has(paragraph) || textOf(paragraph).length < LONG_PARAGRAPH) continue;
+    for (let at = paragraph.parent; at instanceof Element && !holders.has(at); at = at.parent) holders.add(at);
+  }
+  return holders;
+}
+
 /** Whether an element is the page's furniture rather than its content. */
-function isNoise(element: Element): boolean {
+function isNoise(element: Element, holders: Set<Element>): boolean {
   const name = element.name.toLowerCase();
   if (NOISE_TAGS.has(name)) return true;
   if (NOISE_ROLES.has(attr(element, 'role')?.toLowerCase() ?? '')) return true;
@@ -59,11 +73,12 @@ function isNoise(element: Element): boolean {
   if (!words(element).some(word => NOISE_WORDS.has(word))) return false;
   // A layout's wrapper can carry such a word ("with-sidebar"). It isn't noise if it holds the
   // article.
-  return !findOne(node => node.name === 'p' && textOf(node).length >= LONG_PARAGRAPH, element.children);
+  return !holders.has(element);
 }
 
 function stripNoise(root: Document | Element) {
-  for (const element of all(root, isNoise)) if (element.parent) removeElement(element);
+  const holders = proseHolders(root);
+  for (const element of all(root, node => isNoise(node, holders))) if (element.parent) removeElement(element);
 }
 
 // ---- An article's text ----

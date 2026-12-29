@@ -185,6 +185,12 @@ describe('article pages', () => {
     const html = `<div class="page has-sidebar"><p>${long}</p><p>${long} Again.</p></div><div class="sidebar"><p>A short promo that should go.</p></div>`;
     expect(extractArticle(html, BASE).text).toBe(`${long}\n\n${long} Again.`);
   });
+
+  test('noisy wrappers inside one another keep the article they all hold; a promo between them goes', () => {
+    const long = 'This paragraph is the article itself and runs long enough to be taken for prose rather than for a box of links or a promotion, as articles do, with a second sentence that carries it past two hundred characters.';
+    const html = `<div class="has-sidebar"><div class="promo"><p>A short promo that should go.</p></div><section class="with-newsletter"><div class="share-page"><p>${long}</p></div></section></div>`;
+    expect(extractArticle(html, BASE).text).toBe(long);
+  });
 });
 
 describe('page reads', () => {
